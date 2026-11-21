@@ -152,29 +152,96 @@ function render() {
       </section>
       ${me && !storeId() ? '<p class="card" role="alert">No store is assigned to this account. Supplier operations are unavailable.</p>' : ''}
 
-      <nav class="tabs" style="display:flex;gap:.5rem;margin:1rem 0;flex-wrap:wrap">
-        ${TABS.map((t) => `<button type="button" data-tab="${t}" class="${t === activeTab ? '' : 'ghost'}" style="padding:.4rem .8rem">${TAB_LABELS[t]}</button>`).join('')}
-      </nav>
-
-      ${activeTab === 'stock' ? renderStock() : ''}
-      ${activeTab === 'replenish' ? renderReplenish() : ''}
-      ${activeTab === 'orders' ? renderOrders() : ''}
-      ${activeTab === 'pricing' ? renderPricing() : ''}
-      ${activeTab === 'settlements' ? renderSettlements() : ''}
-      ${activeTab === 'notifications' ? renderNotifications() : ''}
+      ${me && storeId() ? `
+        <nav class="tabs" aria-label="Supplier operations" style="display:flex;gap:.5rem;margin:1rem 0;flex-wrap:wrap">
+          ${TABS.map((t) => `<button type="button" data-tab="${t}" class="${t === activeTab ? '' : 'ghost'}" style="padding:.4rem .8rem">${TAB_LABELS[t]}</button>`).join('')}
+        </nav>
+        ${activeTab === 'stock' ? renderStock() : ''}
+        ${activeTab === 'replenish' ? renderReplenish() : ''}
+        ${activeTab === 'orders' ? renderOrders() : ''}
+        ${activeTab === 'pricing' ? renderPricing() : ''}
+        ${activeTab === 'settlements' ? renderSettlements() : ''}
+        ${activeTab === 'notifications' ? renderNotifications() : ''}
+      ` : ''}
 
       <p class="status" role="status">${escapeHtml(statusMsg)}</p>
     </main>
   `;
 
-  bindEvent(document.querySelector('#save'), 'click', () => {
+  bindEvent(document.querySelector('#send-otp'), 'click', () => {
     if (loading) return;
-    token = (document.querySelector('#token') as HTMLTextAreaElement).value.trim();
-    loading = true; render();
-    void refresh()
-      .then(() => loadSupply())
-      .then(() => setStatus('Loaded'))
-      .catch((e) => setStatus(String(e)))
+    const phone = (document.querySelector('#auth-phone') as HTMLInputElement).value.trim();
+    const role = (document.querySelector('#auth-role') as HTMLSelectElement).value as StaffRole;
+    if (!STAFF_ROLES.some((allowed) => allowed === role)) {
+      setStatus('Select a valid staff role.');
+      return;
+    }
+    authPhone = phone;
+    authRole = role;
+    loading = true;
+    render();
+    void sendLoginOtp(API_BASE, authPhone, { role: authRole })
+      .then((policy) => {
+        otpPolicy = policy;
+        authStage = 'otp';
+        authCode = '';
+        statusMsg = 'Verification code requested. Enter the code sent to your registered phone.';
+      })
+      .catch((error) => { statusMsg = String(error); })
+      .finally(() => { loading = false; render(); });
+  });
+  bindEvent(document.querySelector('#verify-otp'), 'click', () => {
+    if (loading) return;
+    authCode = (document.querySelector('#auth-code') as HTMLInputElement).value.trim();
+    loading = true;
+    render();
+    void verifyLoginOtp(API_BASE, authPhone, authCode, { role: authRole, acceptRoles: [authRole] })
+      .then(async (session) => {
+        if (session.role !== authRole) throw new Error('Staff role mismatch.');
+        token = session.token; // Memory only, used for WebSocket authentication.
+        await refresh(); // Cookie session and current DB role/store remain authoritative.
+        await Promise.all([loadSupply(), loadReplenishments()]);
+        authCode = '';
+        statusMsg = 'Signed in.';
+      })
+      .catch((error) => { statusMsg = String(error); })
+      .finally(() => { loading = false; render(); });
+  });
+  bindEvent(document.querySelector('#auth-back'), 'click', () => {
+    if (loading) return;
+    authStage = 'phone';
+    authCode = '';
+    otpPolicy = null;
+    statusMsg = '';
+    render();
+  });
+  bindEvent(document.querySelector('#logout'), 'click', () => {
+    if (loading) return;
+    loading = true;
+    render();
+    void fetch(`${API_BASE}/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...readCsrfHeader() },
+      body: '{}',
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error('Sign out failed; retry while connected.');
+        token = '';
+        me = null;
+        store = null;
+        products = [];
+        inventory = [];
+        replenishments = [];
+        supplyOrders = [];
+        statements = [];
+        notifications = [];
+        authStage = 'phone';
+        authCode = '';
+        otpPolicy = null;
+        statusMsg = 'Signed out.';
+      })
+      .catch((error) => { statusMsg = String(error); })
       .finally(() => { loading = false; render(); });
   });
   bindEvent(document.querySelector('#reload'), 'click', () => {
