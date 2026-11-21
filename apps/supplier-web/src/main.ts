@@ -349,6 +349,31 @@ function render() {
       .catch((e) => setStatus(String(e)))
       .finally(() => { loading = false; render(); });
   });
+  document.querySelectorAll('[data-markread]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      if (loading) return;
+      const id = (btn as HTMLElement).dataset['markread']!;
+      loading = true; render();
+      void client()
+        .markNotificationRead(id)
+        .then(() => loadSupply())
+        .then(() => { loading = false; render(); setStatus('Marked read'); })
+        .catch((e) => { loading = false; render(); setStatus(String(e)); });
+    });
+  });
+  document.querySelectorAll('#markall').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      if (loading) return;
+      loading = true; render();
+      void client()
+        .markAllNotificationsRead()
+        .then(() => loadSupply())
+        .then(() => { loading = false; render(); setStatus('All marked read'); })
+        .catch((e) => { loading = false; render(); setStatus(String(e)); });
+    });
+  });
+  
+  
 }
 
 function renderStock() {
@@ -577,46 +602,33 @@ async function loadSupply() {
   }
 }
 
-void restoreBrowserSession(API_BASE).then((restored) => {
-  token = restored ?? '';
-  render();
-  if (token) {
-    void refresh().catch((e) => setStatus(String(e)));
-    void loadSupply();
-    void loadReplenishments();
-  }
-});
+void restoreBrowserSession(API_BASE)
+  .then(async (restored) => {
+    token = restored ?? '';
+    render();
+    if (!token) return;
+    try {
+      await refresh();
+      await Promise.all([loadSupply(), loadReplenishments()]);
+    } catch {
+      // An expired or revoked cookie is not a staff session.
+      token = '';
+      me = null;
+      store = null;
+      products = [];
+      inventory = [];
+      replenishments = [];
+      statusMsg = 'Your staff session has expired. Sign in to continue.';
+      render();
+    }
+  })
+  .catch(() => { token = ''; render(); });
 
 // Dark mode default (ops app)
 document.documentElement.classList.toggle(
   'dark',
   darkModeDefault({ load: () => { try { return localStorage.getItem('faltu_supplier_theme'); } catch { return null; } } }) === 'dark',
 );
-
-// Mark-read handlers
-document.querySelectorAll('[data-markread]').forEach((btn) => {
-  bindEvent(btn, 'click', () => {
-    if (loading) return;
-    const id = (btn as HTMLElement).dataset['markread']!;
-    loading = true; render();
-    void client()
-      .markNotificationRead(id)
-      .then(() => loadSupply())
-      .then(() => { loading = false; render(); setStatus('Marked read'); })
-      .catch((e) => { loading = false; render(); setStatus(String(e)); });
-  });
-});
-document.querySelectorAll('#markall').forEach((btn) => {
-  bindEvent(btn, 'click', () => {
-    if (loading) return;
-    loading = true; render();
-    void client()
-      .markAllNotificationsRead()
-      .then(() => loadSupply())
-      .then(() => { loading = false; render(); setStatus('All marked read'); })
-      .catch((e) => { loading = false; render(); setStatus(String(e)); });
-  });
-});
 
 // WebSocket push + auto-poll
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
@@ -632,7 +644,8 @@ connectOpsSocket({
 });
 setInterval(() => {
   if (token) {
-    void refresh().catch(() => undefined);
-    void loadSupply();
+    void refresh()
+      .then(() => Promise.all([loadSupply(), loadReplenishments()]))
+      .catch(() => { token = ''; me = null; render(); });
   }
 }, 120_000);
