@@ -40,3 +40,24 @@ e2e-artifacts/
 *.apk
 *.aab
 packages/db/prisma/dev.db
+
+# Prevent ad-hoc device/UI screenshots from accumulating in the repository root.
+# Keep curated screenshots under docs/assets/, and runtime images in app assets.
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+/*.gif
+
+# Ignore local environment variants, but keep deliberate public templates.
+.env.*
+!.env.example
+!.env.*.example
+
+# Common merge/debug leftovers and generated metadata.
+*.orig
+*.rej
+*.swp
+*.swo
+Thumbs.db
+desktop.ini
