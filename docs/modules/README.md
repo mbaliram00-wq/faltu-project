@@ -32,7 +32,7 @@ There are **24 package directories** under `packages/modules/*`. The current mon
 | `dispatch` | Imported; `/dispatch` routes mounted | Keep — shared rider allocation |
 | `notification` | Imported; `/notifications` routes mounted | Keep — buyer, partner and rider notifications |
 | `darkstore` | Imported; `/darkstore` routes mounted | Keep — grocery fulfilment |
-| `supplier` | Imported; `/supplier` routes mounted | Keep backend receiving; supplier UI is a separate product decision |
+| `supplier` | Imported; `/supplier` routes mounted | Keep backend receiving and the supplier-web request/receipt interface until a reviewed replacement exists |
 | `ads` | Imported; `/ads` routes mounted | Freeze expansion; retain existing route until usage and economics are measured |
 | `compliance` | Imported; `/compliance` routes mounted | Keep — operational and statutory controls |
 | `payout-settlement` | Imported; `/payouts` routes mounted | Keep — partner and rider settlement |
@@ -57,7 +57,7 @@ The `rider-onboarding` package is a policy-neutral lifecycle scaffold only. The 
 
 ## Application surfaces
 
-The active portfolio contains **13 non-backend workspaces**: six web clients, five mobile clients and two shared domain libraries. The evidence and rationale for each retain/remove decision are in [APP_PORTFOLIO.md](../APP_PORTFOLIO.md).
+The active portfolio contains **14 non-backend workspaces**: seven web clients, five mobile clients and two shared domain libraries. The evidence and rationale for each retain/remove decision are in [APP_PORTFOLIO.md](../APP_PORTFOLIO.md).
 
 - Buyer: `buyer-mobile`, `buyer-web`, `buyer-app` (shared domain library).
 - Restaurant partner / kitchen: `restaurant-mobile`, `restaurant-web`.
