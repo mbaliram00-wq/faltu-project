@@ -1,6 +1,6 @@
 /**
- * Supplier restock UI — Stage 1.
- * JWT: pnpm mint-token supplier
+ * Supplier receiving console — browser cookie session with role-bound OTP sign-in.
+ * Retail stock changes only through server-authorized replenishment receipts.
  */
 import {
   createApiClient,
@@ -14,7 +14,7 @@ import '@faltu/web-tokens/tokens.css';
 import '@faltu/web-tokens/components.css';
 import './style.css';
 import { darkModeDefault, escapeHtml, short, bindEvent } from '@faltu/utils/ui';
-import { clearLegacyAuthStorage, restoreBrowserSession } from '@faltu/utils/login-otp';
+import { clearLegacyAuthStorage, readCsrfHeader, restoreBrowserSession, sendLoginOtp, verifyLoginOtp, type OtpPolicy } from '@faltu/utils/login-otp';
 import { connectOpsSocket } from '@faltu/utils/ws';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
@@ -32,8 +32,15 @@ const TAB_LABELS: Record<Tab, string> = {
   notifications: 'Notifications',
 };
 
-let token = '';
+let token = ''; // Ephemeral WebSocket token; the HTTP API uses HttpOnly cookies.
 clearLegacyAuthStorage();
+const STAFF_ROLES = ['supplier', 'manager', 'partner', 'admin'] as const;
+type StaffRole = (typeof STAFF_ROLES)[number];
+let authRole: StaffRole = 'supplier';
+let authPhone = '';
+let authCode = '';
+let authStage: 'phone' | 'otp' = 'phone';
+let otpPolicy: OtpPolicy | null = null;
 let me: AuthUser | null = null;
 let store: Store | null = null;
 let products: StoreProduct[] = [];
@@ -75,7 +82,17 @@ function setStatus(msg: string) {
 
 async function refresh() {
   const api = client();
-  me = await api.me();
+  const session = await api.me();
+  if (!STAFF_ROLES.some((role) => role === session.role)) {
+    me = null;
+    store = null;
+    products = [];
+    inventory = [];
+    replenishments = [];
+    render();
+    throw new Error('This account does not have access to supplier operations.');
+  }
+  me = session;
   const sid = storeId();
   if (!sid) {
     store = null;
@@ -103,21 +120,34 @@ function render() {
   root!.innerHTML = `
     <main class="wrap">
       <h1>Faltu Supplier</h1>
-      <p class="muted">Restock · ${escapeHtml(API_BASE)} · <code>pnpm mint-token supplier</code></p>
+      <p class="muted">Store-scoped replenishment and inventory receiving</p>
 
       <section class="card">
-        <label>Supplier JWT</label>
-        <textarea id="token" rows="2">${escapeHtml(token)}</textarea>
-        <div class="row">
-          <button type="button" id="save" ${loading ? 'disabled' : ''}>Save & load</button>
-          <button type="button" id="reload" class="ghost" ${loading ? 'disabled' : ''}>Reload</button>
-        </div>
         ${
           me
-            ? `<p class="muted">role <span class="badge">${escapeHtml(me.role)}</span>
-               store <code>${escapeHtml(storeId())}</code>
-               ${store ? `· ${escapeHtml(store.name)}` : ''}</p>`
-            : ''
+            ? `<p class="muted">Signed in: <span class="badge">${escapeHtml(me.role)}</span>
+               Store <code>${escapeHtml(storeId())}</code>
+               ${store ? `· ${escapeHtml(store.name)}` : ''}</p>
+               <div class="row">
+                 <button type="button" id="reload" class="ghost" ${loading ? 'disabled' : ''}>Reload</button>
+                 <button type="button" id="logout" class="ghost" ${loading ? 'disabled' : ''}>Sign out</button>
+               </div>`
+            : `<h2>Staff sign-in</h2>
+                <p class="muted">Use the phone number registered for your staff role. No tokens are entered or stored in this page.</p>
+                ${authStage === 'phone'
+                  ? `<label for="auth-phone">Registered mobile number</label>
+                      <input id="auth-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="10-digit phone" value="${escapeHtml(authPhone)}" />
+                      <label for="auth-role">Staff role</label>
+                      <select id="auth-role">
+                        ${STAFF_ROLES.map((role) => `<option value="${role}" ${role === authRole ? 'selected' : ''}>${role}</option>`).join('')}
+                      </select>
+                      <button type="button" id="send-otp" ${loading ? 'disabled' : ''}>Send verification code</button>`
+                  : `<p class="muted">Code sent to your registered mobile number.</p>
+                      <label for="auth-code">Verification code</label>
+                      <input id="auth-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="${otpPolicy?.otpLength ?? 6}" value="${escapeHtml(authCode)}" />
+                      <button type="button" id="verify-otp" ${loading ? 'disabled' : ''}>Verify and sign in</button>
+                      <button type="button" id="auth-back" class="ghost" ${loading ? 'disabled' : ''}>Change phone number</button>`}
+                `
         }
       </section>
       ${me && !storeId() ? '<p class="card" role="alert">No store is assigned to this account. Supplier operations are unavailable.</p>' : ''}
