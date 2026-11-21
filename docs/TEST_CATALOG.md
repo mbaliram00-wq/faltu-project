@@ -225,6 +225,10 @@
 | `apps/support-web/src/lib/case-timeline.test.ts` | support-web | 6 tests |
 | `apps/support-web/src/lib/refund-case.test.ts` | support-web | 8 tests |
 | `apps/support-web/src/main.test.ts` | support-web | 1 tests |
+| `docs/scripts/app-coverage-policy.test.ts` | repo-checks | 5 tests |
+| `docs/scripts/app-portfolio.test.mjs` | repo-checks | 3 tests |
+| `docs/scripts/check-agents.test.mjs` | repo-checks | 14 tests |
+| `docs/scripts/check-repo-hygiene.test.mjs` | repo-checks | 4 tests |
 | `packages/ai-gateway/src/degraded.test.ts` | ai-gateway | 1 tests |
 | `packages/ai-gateway/src/eval-golden.test.ts` | ai-gateway | 4 tests |
 | `packages/ai-gateway/src/gateway.test.ts` | ai-gateway | 4 tests |
@@ -347,6 +351,12 @@
 | `packages/utils/src/validate.test.ts` | utils | 1 tests |
 | `packages/utils/src/window-kv.test.ts` | utils | 9 tests |
 | `packages/utils/src/ws.test.ts` | utils | 8 tests |
+| `scripts/check-migration-chains.test.ts` | repo-tooling | 10 tests |
+| `scripts/db-deploy.test.ts` | repo-tooling | 65 tests |
+| `scripts/local-test-target-guard.test.ts` | repo-tooling | 7 tests |
+| `scripts/setup-integration.test.ts` | repo-tooling | 4 tests |
+| `scripts/sync-test-catalog.test.ts` | repo-tooling | 8 tests |
+| `scripts/test-db-guard.test.ts` | repo-tooling | 13 tests |
 
 ## 3. Integration tests
 
@@ -372,6 +382,7 @@
 | `packages/modules/payout-settlement/src/payout-settlement.integration.test.ts` | payout-settlement | 3 tests |
 | `packages/modules/supplier/supplier.receipts.integration.test.ts` | supplier | 5 tests |
 | `packages/modules/webhooks/webhooks.delivery.integration.test.ts` | webhooks | 4 tests |
+| `scripts/db-deploy.integration.test.ts` | repo-tooling | 16 tests |
 
 ## 4. Not present yet (Planned in TESTING_STRATEGY)
 
