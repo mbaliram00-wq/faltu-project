@@ -52,12 +52,20 @@ export function countTestDeclarations(source, fileName = 'test.ts') {
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
       const isDirectTest = ts.isIdentifier(callee) && (callee.text === 'it' || callee.text === 'test');
-      const isEachTest =
+      const isModifierTest =
         ts.isPropertyAccessExpression(callee) &&
-        callee.name.text === 'each' &&
+        ['each', 'only', 'skip', 'todo', 'fails'].includes(callee.name.text) &&
         ts.isIdentifier(callee.expression) &&
         (callee.expression.text === 'it' || callee.expression.text === 'test');
-      if (isDirectTest || isEachTest) count += 1;
+      // Vitest's it.skipIf(condition)('name', fn) and runIf(...) are
+      // nested call expressions; count the outer declaration only.
+      const isConditionalTest =
+        ts.isCallExpression(callee) &&
+        ts.isPropertyAccessExpression(callee.expression) &&
+        ['skipIf', 'runIf'].includes(callee.expression.name.text) &&
+        ts.isIdentifier(callee.expression.expression) &&
+        (callee.expression.expression.text === 'it' || callee.expression.expression.text === 'test');
+      if (isDirectTest || isModifierTest || isConditionalTest) count += 1;
     }
     ts.forEachChild(node, visit);
   };
