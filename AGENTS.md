@@ -175,6 +175,7 @@ If CI exposes no job steps or logs, report the cause as unknown. If no local env
 
 ## Canonical agent-team references
 
+- [`docs/research/REA_HARNESS.md`](docs/research/REA_HARNESS.md) — pinned REA MCP registration, opt-in OpenCode use, authorized Swiggy evidence workflow and verification limits.
 - [`.opencode/agent-directory.md`](.opencode/agent-directory.md) — role directory and ownership map.
 - [`docs/standards/OPENCODE_AGENT_TEAM.md`](docs/standards/OPENCODE_AGENT_TEAM.md) — detailed role contracts, permission boundaries, delegation and ownership seams.
 - [`docs/standards/AI_AGENT_OPERATIONS.md`](docs/standards/AI_AGENT_OPERATIONS.md) — practical specialist routing and execution process.
