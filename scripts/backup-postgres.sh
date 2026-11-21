@@ -34,6 +34,10 @@ mkdir -p "$BACKUP_DIR"
 BACKUP_DIR="$(cd "$BACKUP_DIR" && pwd -P)"
 if [ -n "$UPLOAD_DIR" ]; then
   UPLOAD_DIR="$(cd "$UPLOAD_DIR" && pwd -P)"
+  if [ "$BACKUP_DIR" = "$UPLOAD_DIR" ]; then
+    echo "refusing to run: BACKUP_DIR and UPLOAD_DIR must be different directories" >&2
+    exit 4
+  fi
   case "$BACKUP_DIR/" in
     "$UPLOAD_DIR/"*)
       echo "refusing to run: BACKUP_DIR must not be inside UPLOAD_DIR" >&2
