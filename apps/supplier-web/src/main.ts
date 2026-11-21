@@ -144,7 +144,7 @@ function render() {
                         ${STAFF_ROLES.map((role) => `<option value="${role}" ${role === authRole ? 'selected' : ''}>${role}</option>`).join('')}
                       </select>
                       <button type="button" id="send-otp" ${loading ? 'disabled' : ''}>Send verification code</button>`
-                  : `<p class="muted">Code sent to your registered mobile number.</p>
+                  : `<p class="muted">Code sent to your registered mobile number. ${otpPolicy ? `Expires in ${Math.max(0, otpPolicy.expiresIn)} seconds; ${Math.max(0, otpPolicy.remainingAttempts)} attempt(s) remain.` : ""}</p>
                       <label for="auth-code">Verification code</label>
                       <input id="auth-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="${otpPolicy?.otpLength ?? 6}" value="${escapeHtml(authCode)}" />
                       <button type="button" id="verify-otp" ${loading ? 'disabled' : ''}>Verify and sign in</button>
