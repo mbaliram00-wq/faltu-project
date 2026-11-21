@@ -35,7 +35,7 @@ The public sources above do not establish Swiggy's full internal app count, code
 | Support | `apps/support-web` | Substantive support case console; support staff do not need a second thin native shell today. |
 | Manager | `apps/manager-web` | Existing facility-level manager console. This remains separate from the central admin surface. |
 | Admin | `apps/admin-web` | Existing central operations and privileged administration console. |
-| Supplier receiving | `apps/supplier-web` | Retain until a reviewed replacement exists: its replenishment request/receipt flows are absent from other retained clients. This PR removes unsafe demo-store fallback and direct restock buttons and gates request creation to partner/admin at the UI; backend role checks remain authoritative. |
+| Supplier receiving | `apps/supplier-web` | Retain until a reviewed replacement exists: its replenishment request/receipt flows are absent from other retained clients. The draft replaces the misleading token input with role-bound OTP/cookie login, disables stale/cross-store receipt actions and keeps server authorization/idempotency authoritative. Browser and stock-reconciliation acceptance are pending. |
 
 Shared code, not deployable apps: `apps/buyer-app` and `apps/delivery-app` remain domain packages used by client surfaces.
 
@@ -59,7 +59,7 @@ Shared code, not deployable apps: `apps/buyer-app` and `apps/delivery-app` remai
 
 ## Verification and acceptance
 
-The per-role evidence and unresolved parity checks are recorded in [the application portfolio acceptance audit](audit/APP_PORTFOLIO_PARITY_2026-11-21.md).
+The per-role evidence and unresolved parity checks are recorded in [the application portfolio acceptance audit](audit/APP_PORTFOLIO_PARITY_2026-11-21.md). The dated [Swiggy/Faltu delivery workflow benchmark](audit/SWIGGY_FALTU_ECOSYSTEM_REFINEMENT_2026-11-21.md) identifies documented public competitor features, repo-backed Faltu code, missing acceptance and adopt/test/ignore decisions.
 
 This consolidation updates workspace manifests, lockfile importers, Make targets, current setup/workspace documentation, coverage policy, test catalog and GitHub Actions app matrices. It does not prove the resulting code has built.
 
