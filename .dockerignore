@@ -32,3 +32,15 @@ opencode.json
 docs/assets/
 docs/audit/
 docs/research/
+
+# GitHub workflows and local AI/MCP manifests never belong in API images.
+.github/
+.mcp.json
+skills-lock.json
+
+# Untracked local root screenshots should also stay outside Docker contexts.
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+/*.gif
