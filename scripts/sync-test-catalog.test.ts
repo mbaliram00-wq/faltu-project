@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countTestDeclarations } from './sync-test-catalog.mjs';
+import { countTestDeclarations, render } from './sync-test-catalog.mjs';
 
 describe('countTestDeclarations', () => {
   it('counts direct and .each test declarations', () => {
@@ -45,5 +45,16 @@ describe('countTestDeclarations', () => {
     `;
 
     expect(countTestDeclarations(source)).toBe(0);
+  });
+});
+
+describe('live repository test catalog discovery', () => {
+  it('includes Vitest tooling suites but excludes separately executed agent-skill tests', () => {
+    const catalog = render();
+    expect(catalog).toContain('| `docs/scripts/app-portfolio.test.mjs` | repo-checks | 3 tests |');
+    expect(catalog).toContain('| `docs/scripts/check-repo-hygiene.test.mjs` | repo-checks | 4 tests |');
+    expect(catalog).toContain('| `scripts/db-deploy.test.ts` | repo-tooling | 65 tests |');
+    expect(catalog).toContain('| `scripts/db-deploy.integration.test.ts` | repo-tooling | 16 tests |');
+    expect(catalog).not.toContain('.agents/skills/archify/test/');
   });
 });
