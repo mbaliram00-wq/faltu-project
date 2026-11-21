@@ -1,7 +1,7 @@
 # Implementation Stages — Forward Checklist
 
-**Last Updated:** 2026-08-03
-**Status: Active plan** — Stage 1–5 lite are done (see their checklists). This file is the forward path to production.
+**Last Updated:** 2026-11-21
+**Status:** Partial — historical stage completion notes plus a forward checklist. Current repository source and [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) take precedence; app references have been reconciled to the draft consolidation.
 
 > Live map: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) (wins over this file).
 > Roadmap context: [ROADMAP.md](./ROADMAP.md) (aspirational; phases mapped below).
@@ -69,7 +69,7 @@ _Maps to ROADMAP Phase 2 geo items + ❌ "Delivery matching (H3)" / "Location in
 | --- | --- | --- |
 | B1.1 | Ping endpoint hardened | ✅ `POST /dispatch/location` + batch ingest (`POST /dispatch/location/batch`, up to 20 pings, 10s throttle) — max staleness guards, future timestamps rejected |
 | B1.2 | Hot storage | ✅ Rider positions in existing Redis geo-index (`geo-index.ts`); TTL per rider key; stale-rider sweeper (60s interval timer in monolith) |
-| B1.3 | Rider-app loop | ✅ delivery-app `startLocationPing` (default 15s, best-effort, stop() to end) → POST `/dispatch/location`; foreground-only — rider-web/mobile wiring is caller's job |
+| B1.3 | Rider-app loop | ✅ delivery-app `startLocationPing` (default 15s, best-effort, stop() to end) → POST `/dispatch/location`; foreground-only helper; retained rider UI is delivery-mobile, and device-level background/permission behavior remains an acceptance gate |
 | B1.4 | Privacy | ✅ Location readable only by dispatch internals + admin; rider history not persisted beyond TTL `[gap-fill: matches PRIVACY.md intent; persistent trip history is Stage C+ decision]` |
 
 ### B2. H3 candidate selection
@@ -88,7 +88,7 @@ _Maps to ROADMAP Phase 2 geo items + ❌ "Delivery matching (H3)" / "Location in
 | B3.2 | DispatchOffer model | ✅ Prisma `DispatchOffer` (orderId+riderId unique, status OFFERED/ACCEPTED/DECLINED/EXPIRED/WITHDRAWN, expiresAt). `prisma generate` + db:push applied |
 | B3.3 | Offer flow | ✅ `POST /dispatch/offers` (top-N ranked to pool), `POST /dispatch/offers/:orderId/accept` (first-accept wins, rivals WITHDRAWN, order→ASSIGNED), `GET /dispatch/my-offers` |
 | B3.4 | Expiry | ✅ **lazy expiry** (`expireStaleOffers` on any read), 30s OFFER_TTL_MS — no timer job. Revisit with a scheduler when fleet > 100 |
-| B3.5 | Rider UI + push | ✅ rider-web "Offers" card (30s countdown, Accept) + dark-store-web "Offer" button per PACKED order. Push delivery (**A4**) still deferred — polls substitute at demo scale |
+| B3.5 | Rider UI + push | 🧪 Historical rider-web UI retired; delivery-mobile includes an Offers tab and dark-store-web retains dispatch-offer controls. Real offer, notification, expiry and offline behavior must pass native/device tests before this stage can be called complete |
 | B3.6 | Metrics | ✅ `assignment_delay_seconds` histogram on `/metrics`, observed at ASSIGNED transition — `updatedAt` as PACKED-time proxy (see ponytail note in `server.ts`); assert p99 < 60s in load test |
 
 Test: `offers.test.ts` (8 cases: create/rank/withdraw, non-PACKED reject, accept win + rival withdraw + assignment + transition, expired/closed rejects, my-offers scope). API client: `createDispatchOffers` / `listMyDispatchOffers` / `acceptDispatchOffer`.
