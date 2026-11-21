@@ -24,3 +24,11 @@ docker-compose.yml
 opencode.json
 .pnpm-store
 .cache
+
+# Backend image builds do not need agent runtime/tooling or audit screenshots.
+# Keep docs/openapi.json and package sources available to the monolith.
+.agents/
+.opencode/
+docs/assets/
+docs/audit/
+docs/research/
