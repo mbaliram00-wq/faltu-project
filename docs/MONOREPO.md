@@ -1,7 +1,7 @@
 # Monorepo Layout (Stage 1)
 
-**Last Updated:** 2026-11-14
-**Status: Partial** — backend live; 6 Vite web UIs + 5 Expo mobile apps; buyer and delivery domain packages remain shared client libraries
+**Last Updated:** 2026-11-21
+**Status: Partial** — backend live; 7 Vite web UIs + 5 Expo mobile apps; buyer and delivery domain packages remain shared client libraries
 
 > Canonical workspace map. Live HTTP: [API.md](./API.md). Backend mounts: [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md).
 > Naming: [NAMING.md](./NAMING.md) · Reading list: [STAGE1_READING_LIST.md](./STAGE1_READING_LIST.md)
@@ -19,7 +19,7 @@ Defined in `pnpm-workspace.yaml`:
 | `@faltu/ws-gateway` | `apps/backend/ws-gateway` | WebSocket + `GET /health` `:3001` |
 | `@faltu/api-client` | `packages/api-client` | Stage 1 fetch client for all apps |
 | `@faltu/buyer-app` / `@faltu/delivery-app` | `apps/buyer-app`, `apps/delivery-app` | Client domain shells — `createApp()` + Stage 1 API (only 2 remaining) |
-| `@faltu/*-web` | `apps/*-web` (6) | Buyer, admin, dark-store, manager, restaurant-partner and support web UIs |
+| `@faltu/*-web` | `apps/*-web` (7) | Buyer, admin, dark-store, manager, restaurant-partner, supplier-receiving and support web UIs |
 | `@faltu/*-mobile` | `apps/*-mobile` (5) | Buyer, delivery/rider, restaurant-partner, dark-store and picker apps |
 | `@faltu/db` | `packages/db` | Prisma schema + client — [modules/db.md](./modules/db.md) |
 | `@faltu/types` | `packages/types` | Shared types — [modules/types.md](./modules/types.md) |
@@ -29,7 +29,7 @@ Defined in `pnpm-workspace.yaml`:
 | `@faltu/ai-gateway` | `packages/ai-gateway` | Cross-cutting seam (prototype-grade); `session-manager`, `feature-flags` + `mcp-gateway` never shipped/removed (zero consumers) |
 | `@faltu/modules/*` (24 directories) | `packages/modules/*` | 22 package namespaces are imported by the monolith composition root; two directories are `rider-onboarding` (unwired lifecycle scaffold) and `web-tokens` (frontend tokens). See [modules/README.md](./modules/README.md). |
 
-**Client workspaces:** 13 direct `apps/*` package manifests remain: 6 `*-web`, 5 `*-mobile`, and the `buyer-app` / `delivery-app` TypeScript domain libraries. Thin standalone surfaces were removed; their supported workflows stay in the retained role consoles. Workspace presence does not certify screen completeness, build success, role acceptance or release readiness.
+**Client workspaces:** 14 direct `apps/*` package manifests remain: 7 `*-web`, 5 `*-mobile`, and the `buyer-app` / `delivery-app` TypeScript domain libraries. Thin standalone surfaces were removed; their supported workflows stay in the retained role consoles. Workspace presence does not certify screen completeness, build success, role acceptance or release readiness.
 
 **Vite web ports (verified from each workspace's `vite.config.ts`):**
 
@@ -41,6 +41,7 @@ Defined in `pnpm-workspace.yaml`:
 | Support | 5176 |
 | Manager | 5180 |
 | Restaurant Partner | 5182 |
+| Supplier Receiving | 5181 |
 
 Port 5179 is unused by the current web workspace Vite configurations.
 
@@ -80,11 +81,11 @@ Rules of thumb:
 | `pnpm check:env-docs` | Stage 1 `getEnv()` keys ↔ `.env.example` ↔ ENV.md |
 | `pnpm check:docs` | Docs quality (Status, links, fences, contract, env, workspace) |
 | `pnpm openapi:json` | Regenerate `docs/openapi.json` from YAML |
-| `pnpm eco health` | Curl monolith + gateway `/health` |
+| `pnpm eco health` | Check monolith + gateway `/health` |
 | `pnpm eco status` | Workspace integrity + package list |
 | `pnpm eco workspace` | Workspace conventions only |
 | `pnpm db:seed` / `pnpm eco db:seed` | Demo seed (fixed UUIDs) |
-| `make db-reset` | Wipe volumes, push schema, re-seed |
+| `make db-reset` | Destructive: wipe local Docker volumes, reinitialize and re-seed (never run against shared data) |
 
 CI (`.github/workflows/ci.yml`) defines a full `pnpm verify` gate, a PostgreSQL + Redis integration job, Docker builds and a required aggregate; the Expo Android matrix is conditional on SDK58 upgrade PRs. Workflow definitions are not execution evidence. Current runner allocation and exact-head results must be checked separately.
 
