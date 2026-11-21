@@ -221,6 +221,7 @@
 | `apps/restaurant-web/src/owner-hub.test.ts` | restaurant-web | 7 tests |
 | `apps/restaurant-web/src/ticket-print.test.ts` | restaurant-web | 3 tests |
 | `apps/supplier-web/src/main.test.ts` | supplier-web | 4 tests |
+| `apps/supplier-web/src/replenishment-guards.test.ts` | supplier-web | 4 tests |
 | `apps/support-web/src/lib/action-safety.test.ts` | support-web | 7 tests |
 | `apps/support-web/src/lib/case-timeline.test.ts` | support-web | 6 tests |
 | `apps/support-web/src/lib/refund-case.test.ts` | support-web | 8 tests |
