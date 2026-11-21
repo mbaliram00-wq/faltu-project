@@ -18,6 +18,47 @@ describe('getEnv', () => {
     expect(origins.some((o) => o.includes('5173'))).toBe(true);
   });
 
+
+  it('includes every assigned local web workspace in default CORS origins', async () => {
+    const { getEnv, getCorsOrigins, resetEnvCache } = await import('./env.js');
+    const previous = process.env['CORS_ORIGINS'];
+    try {
+      delete process.env['CORS_ORIGINS'];
+      resetEnvCache();
+      const origins = getCorsOrigins(getEnv());
+      for (const port of [5173, 5174, 5175, 5176, 5177, 5178, 5180, 5181, 5182]) {
+        expect(origins).toContain(`http://localhost:${port}`);
+        expect(origins).toContain(`http://127.0.0.1:${port}`);
+      }
+    } finally {
+      if (previous === undefined) delete process.env['CORS_ORIGINS'];
+      else process.env['CORS_ORIGINS'] = previous;
+      resetEnvCache();
+    }
+  });
+
+  it('parses every assigned local web workspace origin from .env.example', async () => {
+    const { getEnv, getCorsOrigins, resetEnvCache } = await import('./env.js');
+    const example = await import('node:fs');
+    const envExample = example.readFileSync(new URL('../../../.env.example', import.meta.url), 'utf8');
+    const corsSetting = envExample.split(/\\r?\\n/).find((line) => line.startsWith('CORS_ORIGINS='));
+    if (!corsSetting) throw new Error('.env.example is missing CORS_ORIGINS');
+    const previous = process.env['CORS_ORIGINS'];
+    try {
+      process.env['CORS_ORIGINS'] = corsSetting.slice('CORS_ORIGINS='.length);
+      resetEnvCache();
+      const origins = getCorsOrigins(getEnv());
+      for (const port of [5173, 5174, 5175, 5176, 5177, 5178, 5180, 5181, 5182]) {
+        expect(origins).toContain(`http://localhost:${port}`);
+        expect(origins).toContain(`http://127.0.0.1:${port}`);
+      }
+    } finally {
+      if (previous === undefined) delete process.env['CORS_ORIGINS'];
+      else process.env['CORS_ORIGINS'] = previous;
+      resetEnvCache();
+    }
+  });
+
   it('AUTH_DEV_LOGIN and TRUST_PROXY default off', async () => {
     const { getEnv, resetEnvCache } = await import('./env.js');
     resetEnvCache();
