@@ -106,15 +106,18 @@ function sha256(s: string): string {
  */
 function operationSucceeded(response: Prisma.JsonValue | null): boolean {
   // Committed status alone is not evidence of a successful stock effect.
-  // Missing/corrupt legacy JSON must never silently authorize a replay
-  // without the expected confirmation field.
-  if (typeof response !== 'object' || response === null || Array.isArray(response) ||
-      typeof response['ok'] !== 'boolean') {
+  // Preserve old { ok: true } rows, but never interpret missing/malformed
+  // confirmation as an affirmative stock movement.
+  const ok =
+    response !== null && typeof response === 'object' && !Array.isArray(response)
+      ? response['ok']
+      : undefined;
+  if (typeof ok !== 'boolean') {
     throw conflict('Stock operation journal has no verifiable outcome', {
       code: 'STOCK_OPERATION_JOURNAL_INVALID',
     });
   }
-  return response['ok'];
+  return ok;
 }
 
 type StockOperationKind =
