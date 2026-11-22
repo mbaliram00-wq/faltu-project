@@ -183,7 +183,7 @@ describe('listStoreLevels (service)', () => {
     ] as never);
     await listStoreLevels(storeId, { productIds: [productId, productId, other] });
     const call = vi.mocked(prisma.stockSlot.groupBy).mock.calls[0]![0] as { where: { productId?: { in: string[] } } };
-    expect(call.where.productId).toEqual({ in: [productId, other] });
+    expect(call.where!.productId).toEqual({ in: [productId, other] });
   });
 
   it('returns [] for empty productIds array filter result', async () => {
@@ -297,7 +297,7 @@ describe('reserveLines (service)', () => {
     // Deliberately submit the reverse order to expose inconsistent lock order.
     const reversedLines = [...ascendingIds].reverse().map((productId) => ({ productId, quantity: 1 }));
     expect(await reserveLines(storeId, reversedLines)).toBe(false);
-    expect(vi.mocked(prisma.stockSlot.updateMany).mock.calls.map(([call]) => call.where.productId))
+    expect(vi.mocked(prisma.stockSlot.updateMany).mock.calls.map(([call]) => call.where!.productId))
       .toEqual(ascendingIds);
   });
 });
@@ -377,7 +377,7 @@ describe('StockOperation durable idempotency (service)', () => {
         response: { ok: true, lines },
       },
     });
-    expect(vi.mocked(prisma.stockSlot.updateMany).mock.calls.map(([call]) => call.where.productId))
+    expect(vi.mocked(prisma.stockSlot.updateMany).mock.calls.map(([call]) => call.where!.productId))
       .toEqual([...descendingIds].reverse());
   });
 
