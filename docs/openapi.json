@@ -1640,7 +1640,7 @@
           "Orders"
         ],
         "summary": "Create order",
-        "description": "Creates a legacy direct order for the authenticated buyer only. Prefer POST /cart/quote and POST /cart/checkout. Server-side store-city pricing resolves the delivery fee, threshold, and bounded surge, and refuses missing/unavailable pricing instead of silently granting free delivery. Customer-provided add-on prices are ignored; unknown/inactive add-ons are rejected with 400 ADDON_NOT_AVAILABLE. Free-text kitchen notes use cookingInstructions. Product prices and stock remain server-owned. Direct orders now also enforce the shared cart serviceability and require_pin policies for the supplied delivery coordinates when those flags are enabled.",
+        "description": "Creates a legacy direct order for an authenticated buyer or administrator. Prefer POST /cart/quote and POST /cart/checkout. Server-side store-city pricing resolves the delivery fee, threshold, and bounded surge, and refuses missing/unavailable pricing instead of silently granting free delivery. Customer-provided add-on prices are ignored; unknown/inactive add-ons are rejected with 400 ADDON_NOT_AVAILABLE. Free-text kitchen notes use cookingInstructions. Product prices and stock remain server-owned. Direct orders now also enforce the shared cart serviceability and require_pin policies for the supplied delivery coordinates when those flags are enabled.",
         "operationId": "createOrder",
         "security": [
           {
