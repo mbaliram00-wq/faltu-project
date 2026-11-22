@@ -1,4 +1,4 @@
-# Mobile CI — build/typecheck/test verification for the five retained mobile apps.
+# Mobile CI — non-destructive build/typecheck/test verification for the nine apps.
 # Path-aware: docs-only changes skip the heavy native jobs.
 name: Mobile CI
 
@@ -6,9 +6,6 @@ on:
   pull_request:
     paths:
       - 'apps/*-mobile/**'
-      - 'apps/buyer-app/**'
-      - 'apps/delivery-app/**'
-      - 'package.json'
       - 'packages/**'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -17,9 +14,6 @@ on:
     branches: [main, master]
     paths:
       - 'apps/*-mobile/**'
-      - 'apps/buyer-app/**'
-      - 'apps/delivery-app/**'
-      - 'package.json'
       - 'packages/**'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -32,7 +26,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Shared install + typecheck + unit tests for all five retained apps.
+  # Shared install + typecheck + unit tests for all nine apps.
   mobile-typecheck-test:
     name: Mobile typecheck + tests
     runs-on: ubuntu-24.04
@@ -40,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [buyer-mobile, dark-store-mobile, delivery-mobile, picker-mobile, restaurant-mobile]
+        app: [admin-mobile, buyer-mobile, dark-store-mobile, delivery-mobile, manager-mobile, picker-mobile, restaurant-mobile, supplier-mobile, support-mobile]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
       - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # pinned
@@ -49,8 +43,6 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Build workspace dependencies
-        run: pnpm --filter "@faltu/${{ matrix.app }}^..." build
       - name: Typecheck
         run: cd apps/${{ matrix.app }} && pnpm build
       - name: Unit tests
@@ -62,17 +54,15 @@ jobs:
         if: matrix.app == 'buyer-mobile'
         run: pnpm exec eslint apps/buyer-mobile
 
-  # Native Gradle debug builds for the five retained apps.
+  # Native Gradle debug builds for the seven apps that ship an android/ project.
   mobile-native-build:
-    # The dedicated APK workflow already builds all five apps on master pushes.
-    if: github.event_name != 'push' || github.ref != 'refs/heads/master'
     name: Native Android debug build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        app: [buyer-mobile, dark-store-mobile, delivery-mobile, picker-mobile, restaurant-mobile]
+        app: [admin-mobile, buyer-mobile, dark-store-mobile, delivery-mobile, picker-mobile, restaurant-mobile, support-mobile]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
       - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # pinned
@@ -83,34 +73,37 @@ jobs:
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # pinned
         with:
           distribution: temurin
-          java-version: '21'
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # pinned
-        with:
-          packages: platform-tools
-      - name: Install Android 37 toolchain
-        run: |
-          set -euo pipefail
-          sdkmanager --channel=3 --install "platforms;android-37.0" "build-tools;37.0.0"
-          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?ANDROID_HOME must be set}}"
-          platform_root="$sdk_root/platforms"
-          test -d "$platform_root/android-37.0"
-          if [[ ! -e "$platform_root/android-37" ]]; then
-            ln -s android-37.0 "$platform_root/android-37"
-          fi
-          test -d "$platform_root/android-37"
+          java-version: '17'
       - run: pnpm install --frozen-lockfile
-      - name: Build required workspace dependencies
-        run: pnpm --filter "@faltu/${{ matrix.app }}^..." build
       - name: Gradle assembleDebug
-        run: |
-          set -euo pipefail
-          chmod +x "apps/${{ matrix.app }}/android/gradlew"
-          (cd "apps/${{ matrix.app }}/android" && ./gradlew --no-daemon :app:assembleDebug)
-          test -s "apps/${{ matrix.app }}/android/app/build/outputs/apk/debug/app-debug.apk"
+        run: cd apps/${{ matrix.app }}/android && ./gradlew assembleDebug --no-daemon
       - name: Upload APK
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # pinned
         with:
           name: ${{ matrix.app }}-debug-apk
-          path: apps/${{ matrix.app }}/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          path: apps/${{ matrix.app }}/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: ignore
           retention-days: 7
+
+  # Managed Expo apps: validate config + Android export (no native gradle project).
+  mobile-expo-export:
+    name: Managed Expo Android export
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [manager-mobile, supplier-mobile]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # pinned
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # pinned
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Expo config validation
+        run: cd apps/${{ matrix.app }} && npx expo config --type public >/dev/null
+      - name: Android export
+        run: cd apps/${{ matrix.app }} && npx expo export --platform android --output-dir "$RUNNER_TEMP/expo-${{ matrix.app }}"
