@@ -120,7 +120,8 @@ See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for the shared-secret/HMAC
 | Model | Role |
 | --- | --- |
 | `Payment` | orderId (unique), userId, amountPaisa, status, provider, gatewayTxId? |
-| `ProcessedWebhook` | unique gatewayTxId ledger for confirm idempotency |
+| `ProcessedWebhook` | unique gatewayTxId ledger for authoritative confirmation idempotency |
+| `YoupiWebhookDelivery` | Unique signed advisory receipt key, payment and gateway IDs, event name, SHA-256 of signed body, timestamp. No financial authority; additive active-chain migration. |
 | `Refund` | refund ledger (R4): paymentId, orderId, amountPaisa, status, pspRefundId?, reason?, actorId?, supportCaseId?, supportCaseAuditRecordedAt?, unique idempotencyKey |
 
 ## Payment/provider retirement safety (2026-11-22)
@@ -138,9 +139,13 @@ historical Razorpay refund was processed without proof of external transfer.
 YouPI settlement/return remains advisory and refunds are disabled.
 
 YouPI V2 webhook headers are checked against the signed body, including
-delivery ID, timestamp and event. The 2-hour window is not a durable inbox:
-there is currently no persisted delivery deduplication or bank verification,
-so these callbacks cannot change financial or fulfillment state.
+delivery ID, timestamp and event. Advisory receipts are durably inserted into
+the separate `YoupiWebhookDelivery` table before HTTP 202. Concurrent retries
+share a unique delivery key; byte-identical retries are acknowledged, while
+delivery ID collisions with different signed bodies are refused. Older V1
+messages without IDs are hashed for best-effort replay handling.
+The 2-hour freshness window and inbox do **not** establish independent bank
+verification; callbacks cannot change financial or fulfillment state.
 
 ## Payment/provider correlation
 
