@@ -137,7 +137,7 @@ import {
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
 import { processRefundOrderSideEffects } from './refund-order-outbox-worker.js';
-import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, sweepOfflineDeliveries, createExotelLeadAssistAllocator, deallocateExotelLeadAssistAllocation, normalizeIndiaE164, isValidMaskedIndiaNumber } from '@faltu/modules/dispatch';
+import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, sweepOfflineDeliveries, createExotelLeadAssistAllocator, deallocateExotelLeadAssistAllocation, normalizeIndiaE164, isValidMaskedIndiaNumber, isMaskedContactOrderStatus } from '@faltu/modules/dispatch';
 import type { DispatchSignal } from '@faltu/modules/dispatch';
 import { latLngToCell, cellToLatLng } from 'h3-js';
 import { haversineKm } from '@faltu/utils/geo';
@@ -2406,7 +2406,7 @@ const dispatchDeps = {
           if (
             !assignment ||
             assignment.riderId !== riderId ||
-            !['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'FAILED_DELIVERY', 'RE_ATTEMPT'].includes(assignment.order.status)
+            !isMaskedContactOrderStatus(assignment.order.status)
           ) {
             await revokeMaskedContactSession(orderId, riderId);
             throw new AppError(404, 'NOT_FOUND', 'Active delivery assignment not found');
@@ -2474,7 +2474,7 @@ const dispatchDeps = {
             if (
               !current ||
               current.riderId !== riderId ||
-              !['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'FAILED_DELIVERY', 'RE_ATTEMPT'].includes(current.order.status)
+              !isMaskedContactOrderStatus(current.order.status)
             ) {
               throw new AppError(404, 'NOT_FOUND', 'Active delivery assignment not found');
             }
@@ -2543,7 +2543,7 @@ const dispatchDeps = {
             if (
               !latest ||
               latest.riderId !== riderId ||
-              !['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'FAILED_DELIVERY', 'RE_ATTEMPT'].includes(latest.order.status)
+              !isMaskedContactOrderStatus(latest.order.status)
             ) {
               await revokeMaskedContactSession(orderId, riderId);
               throw new AppError(404, 'NOT_FOUND', 'Active delivery assignment not found');
