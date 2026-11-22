@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { runHealthCheck } from './eco.js'
 
 const makeLogger = () => ({
@@ -11,6 +12,11 @@ afterEach(() => {
 })
 
 describe('pnpm eco health', () => {
+  it('registers the eco CLI from the repository root package script', () => {
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+    expect(pkg.scripts.eco).toBe('node scripts/eco.js')
+  })
+
   it('returns success when every required health endpoint responds with 2xx', async () => {
     const logger = makeLogger()
     const fetchImpl = vi.fn().mockResolvedValue({
