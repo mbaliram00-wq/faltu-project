@@ -47,6 +47,24 @@ describe('Faltu active client portfolio', () => {
     expect(clean).not.toMatch(/docker compose down -v|db:seed|db:init|db:deploy/);
   });
 
+  it('retains source-call seams for critical former role workflows', () => {
+    // This is a static deletion guard, not behavioral parity or role-authorization proof.
+    const expectedCalls = [
+      ['apps/admin-web/src/main.ts', ['cancelOrder', 'refundPayment', 'assignDispatch', 'resolveReturnRequest']],
+      ['apps/manager-web/src/main.ts', ['restockInventory', 'assignDispatch', 'transitionOrderStatus']],
+      ['apps/support-web/src/main.ts', ['listSupportCases', 'refundPayment', 'cancelOrder']],
+      ['apps/supplier-web/src/main.ts', ['listReplenishments', 'createReplenishment', 'receiveReplenishment']],
+      ['apps/picker-mobile/src/hooks/usePicker.ts', ['getOrderPicklist', 'setPickItemPickedQty', 'substituteOrderItem', 'scanStoreBarcode']],
+      ['apps/delivery-mobile/src/useRiderData.ts', ['acceptDispatchOffer', 'declineDispatchOffer', 'transitionOrderStatus', 'updateDispatchLocation']],
+    ];
+    for (const [path, calls] of expectedCalls) {
+      const source = read(path);
+      for (const name of calls) {
+        expect(source, path + ' lost critical workflow call ' + name).toContain(name);
+      }
+    }
+  });
+
   it('does not keep removed workspaces in live build/test manifests', () => {
     const liveConfigs = [
       'Makefile',
