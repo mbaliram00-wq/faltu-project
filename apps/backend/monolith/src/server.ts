@@ -14,6 +14,7 @@ import { logger } from '@faltu/utils/logger';
 import { incCounter, observeDuration, renderMetrics, setGauge, recordHttpRequest, httpErrorSnapshot } from './metrics.js';
 import { createOrderStatusReaction } from './order-reactions.js';
 import { reserveWithFallback, whenStocked } from './fulfilment.js';
+import { resolveDirectOrderPricing } from './direct-order-pricing.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { ordersListFork } from './versioned-handlers.js';
 import {
@@ -1533,6 +1534,22 @@ riderRelayPruneTimer.unref();
 
 app.use('/orders', ordersPostLimiter, createOrderRoutes({
   ...orderStock,
+  // Legacy direct orders must use the same server-owned city fee and surge
+  // policy as cart checkout. Missing store/city mapping fails closed.
+  resolveDirectOrderPricing: (storeId: string) =>
+    resolveDirectOrderPricing(storeId, {
+      findStore: (id) => prisma.store.findUnique({
+        where: { id },
+        select: { citySlug: true },
+      }),
+      listCities: () => listCities({ kv: configKv }),
+      cityDeliveryFeesEnabled: () => isFeatureEnabled('city_delivery_fees'),
+      getSurgeMultiplier: async () =>
+        (await currentSurgeStatus({
+          timeZone: await surgeTimeZone(),
+          weatherAt: surgeWeatherAt,
+        })).multiplier,
+    }),
   // ETERNAL_SPLIT: true when the store is a restaurant (Store.cuisine set).
   // A menu store has no pick floor — no picklist row, no picker claim.
   isMenuStore,
