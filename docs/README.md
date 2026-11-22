@@ -1,12 +1,13 @@
 # Documentation Index
 
-**Last Updated:** 2026-11-21 (index and source-of-truth navigation review)
+**Last Updated:** 2026-11-21 (monorepo health report linked)
 **Status: Implemented** — navigation index only; this page does not certify implementation status.
 
 > **For project overview and quick start, start with [`../README.md`](../README.md).**
 > **Product boundary:** restaurant food delivery and grocery / quick commerce only. Research and proposals for other verticals are not Faltu product scope.
 > **Documentation is a first-class engineering artifact** — see [standards/documentation-excellence.md](standards/documentation-excellence.md).
-> **Latest documentation audit:** [audit/DOCUMENTATION_AUDIT_2026-11-17.md](audit/DOCUMENTATION_AUDIT_2026-11-17.md) — findings and verification limits for the reviewed revision; treat it as a dated evidence snapshot, not a live status feed.
+> **Current monorepo health snapshot:** [audit/MONOREPO_HEALTH_REPORT_2026-11-21.md](audit/MONOREPO_HEALTH_REPORT_2026-11-21.md) — source-backed health, stale-report reconciliation, release blockers and phase acceptance evidence.
+> **Current documentation audit:** [audit/DOCUMENTATION_AUDIT_2026-11-17.md](audit/DOCUMENTATION_AUDIT_2026-11-17.md) — current findings, completed remediation and verification limits.
 > **Current focused reconciliation:** [audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md). Earlier corpus audits: [2026-08-14](audit/documentation-gap-analysis-2026-08-14.md) · [2026-07-25](audit/documentation-gap-analysis-2026-07-25.md).
 
 ### Truth hierarchy (read this first)
@@ -293,6 +294,7 @@ If two documents disagree about **live** behavior, inspect current code and runt
 
 ### Audit
 
+| [`audit/MONOREPO_HEALTH_REPORT_2026-11-21.md`](audit/MONOREPO_HEALTH_REPORT_2026-11-21.md) | **Current monorepo health snapshot** — reconciled source findings, exact-head verification limitations, release blockers and execution phases |
 | [`audit/architecture-review-2026-11-16-fourth-pass.md`](audit/architecture-review-2026-11-16-fourth-pass.md) | **Current fourth-pass architecture audit** — master SHA `821450aee4172e3632481516a6185d3270388ef6`, newly merged inventory/moderation/mobile work, CI evidence and remaining P0/P1 gates |
 | Document | Purpose |
 | --- | --- |
