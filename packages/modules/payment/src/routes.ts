@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '@faltu/utils/validate';
 import { requireAuth } from '@faltu/utils/auth';
-import { asyncHandler, badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/utils/error';
+import { AppError, asyncHandler, badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/utils/error';
 import * as service from './service.js';
 import * as repo from './repository.js';
 import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
@@ -100,6 +100,17 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     if (!payment || payment.provider !== 'youpi') throw notFound('YouPI payment');
     if (String(event.amountPaise) !== String(payment.amountPaisa) || event.currency !== 'INR') {
       throw badRequest('YouPI webhook amount or currency does not match internal payment');
+    }
+    // The callback's signed orderId is our internal Payment.id; its paymentId
+    // must independently equal the provider session we durably linked during
+    // checkout. A webhook that raced the DB link is retryable, not authoritative.
+    if (!payment.youpiPaymentId) {
+      throw new AppError(503, 'YOUPI_SESSION_NOT_LINKED', 'YouPI checkout session is not yet linked; retry');
+    }
+    if (payment.youpiPaymentId !== event.paymentId) {
+      throw conflict('YouPI webhook session does not match internal payment', {
+        code: 'YOUPI_SESSION_MISMATCH',
+      });
     }
     // Persist before acknowledging: if PostgreSQL is down, fail instead of
     // losing a signed callback. This inbox has NO financial authority.
