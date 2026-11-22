@@ -3480,6 +3480,9 @@ const cartDeps = {
       })),
     };
   },
+  // Production COD-only until a bank-verifiable online PSP is approved.
+  // Non-production YouPI testing requires the explicit sandbox boot flag.
+  prepaidCheckoutEnabled: !!youpiProvider,
   // ponytail: checkout idempotency — prevent double-tap creating duplicate orders.
   idempotencyKv,
 };
