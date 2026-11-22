@@ -162,6 +162,8 @@ export interface CartServiceDeps {
   /** Roadmap 2.5 — AI reorder candidate source + picker. */
   listRecentOrdersForReorder?: ListRecentOrdersForReorder;
   pickReorderCandidate?: PickReorderCandidate;
+  /** Reject a client-selected city that does not own the durable cart store. */
+  assertStoreCityMatches?: (storeId: string, citySlug: string) => Promise<void>;
   /** Stage 3 lite — resolve city delivery fee for checkout. */
   getCityDeliveryFees?: GetCityDeliveryFees;
   /** DYNAMIC_PRICING.md — surge multiplier (≥1, capped 3) applied to the delivery fee. */
@@ -824,6 +826,15 @@ async function prepareCheckout(
   const serviceabilityStoreId = cart.storeId;
   if (!serviceabilityStoreId) {
     throw conflict('Cart is empty', { code: 'EMPTY_CART' });
+  }
+  // Do not price a Patna outlet with a cheaper client-selected city.
+  // Check before serviceability, fee lookup, quote creation, or any stock work.
+  if (deps.assertStoreCityMatches) {
+    await deps.assertStoreCityMatches(serviceabilityStoreId, citySlug);
+  } else if (process.env['NODE_ENV'] === 'production') {
+    throw conflict('Checkout store-city guard is not configured', {
+      code: 'STORE_CITY_GUARD_UNAVAILABLE',
+    });
   }
 
   const enforce = !deps.isFeatureEnabled || (await deps.isFeatureEnabled('serviceability_enforcement'));
