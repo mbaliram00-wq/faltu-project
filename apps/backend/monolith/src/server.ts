@@ -1533,6 +1533,8 @@ riderRelayPruneTimer.unref();
 
 app.use('/orders', ordersPostLimiter, createOrderRoutes({
   ...orderStock,
+  // Order routes mount before gateway creation; evaluate on each request.
+  prepaidCheckoutEnabled: () => !!youpiProvider,
   // ETERNAL_SPLIT: true when the store is a restaurant (Store.cuisine set).
   // A menu store has no pick floor — no picklist row, no picker claim.
   isMenuStore,
