@@ -70,6 +70,7 @@ After a verification failure and its fix, record a reusable lesson in [`docs/aud
 - **Documentation:** every top-level `docs/*.md`, `docs/apps/*.md` and `docs/standards/*.md` requires `**Status:**` in the first 40 lines (`Implemented | Partial | Planned | Historical`) and must pass `pnpm check:docs`.
 - **New domain module:** follow [`docs/modules/README.md`](docs/modules/README.md) and add its module document and indexes.
 - **Errors/logging:** use the established `AppError` envelope and Pino structured logger. Do not add `console.log` in application paths.
+- **Staff session isolation:** any browser role/store/account change must invalidate pending `/me` and tenant-data reads; reconnect live subscriptions only after server-verified sign-in, and close old credentials on logout. Test response reordering, expired sessions and cross-store refusal.
 
 ## Current domain ownership and integration seams
 
