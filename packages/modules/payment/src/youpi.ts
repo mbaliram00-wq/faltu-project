@@ -1,0 +1,143 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+/**
+ * Experimental YouPI HTTP adapter. This is deliberately NOT an authority for
+ * settlement: observer alerts, UTR claims and even CSV-imported RECONCILED
+ * events must pass an independent Faltu bank reconciliation review.
+ */
+export interface YoupiConfig {
+  apiBase: string;
+  checkoutOrigin: string;
+  merchantId: string;
+  apiKey: string;
+  webhookSecret: string;
+  returnUrl: string;
+  allowLoopbackHttp?: boolean;
+}
+
+export interface YoupiCheckout {
+  paymentId: string;
+  checkoutUrl: string;
+}
+
+export interface YoupiWebhookEvent {
+  event: string;
+  orderId: string;
+  paymentId: string;
+  amountPaise: string | number;
+  currency: string;
+  method?: string;
+  settlementState?: string;
+  deliveryId?: string;
+  timestamp?: number | string;
+}
+
+export function paisaToInr(amountPaisa: number): string {
+  if (!Number.isSafeInteger(amountPaisa) || amountPaisa <= 0 || amountPaisa > 2_147_483_647) {
+    throw new Error('Invalid positive integer paisa amount');
+  }
+  return String(Math.floor(amountPaisa / 100)) + '.' + String(amountPaisa % 100).padStart(2, '0');
+}
+
+function validateUrl(value: string, allowLoopbackHttp: boolean): URL {
+  const url = new URL(value);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (
+    (url.protocol !== 'https:' && !(allowLoopbackHttp && url.protocol === 'http:' && loopback)) ||
+    url.username || url.password || url.hash
+  ) {
+    throw new Error('YouPI URL must use HTTPS (or loopback HTTP in non-production)');
+  }
+  return url;
+}
+
+export function createYoupiProvider(config: YoupiConfig) {
+  if (!config.merchantId || !config.apiKey || !config.webhookSecret) {
+    throw new Error('YouPI merchant and webhook credentials are required');
+  }
+  const allowLocal = config.allowLoopbackHttp === true;
+  const apiUrl = validateUrl(config.apiBase, allowLocal);
+  const portalOrigin = validateUrl(config.checkoutOrigin, allowLocal).origin;
+  validateUrl(config.returnUrl, allowLocal);
+  if (apiUrl.pathname !== '/' || apiUrl.search || apiUrl.hash) {
+    throw new Error('YouPI API base must be an origin, not an API path');
+  }
+  if (new URL(config.checkoutOrigin).origin !== new URL(config.checkoutOrigin).href.replace(/\/$/, '')) {
+    throw new Error('YouPI checkout origin must not include a path');
+  }
+
+  return {
+    async createPayment(input: { paymentId: string; orderId: string; amountPaisa: number }): Promise<YoupiCheckout> {
+      const amount = paisaToInr(input.amountPaisa);
+      const response = await fetch(new URL('/api/v1/payments', apiUrl).toString(), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Merchant-Id': config.merchantId,
+          'X-Merchant-Key': config.apiKey,
+          'Idempotency-Key': input.paymentId,
+        },
+        body: JSON.stringify({
+          orderId: input.paymentId, // Stable, unique merchant correlation key (Faltu Payment.id).
+          amount,
+          currency: 'INR',
+          returnUrl: config.returnUrl,
+          metadata: { faltuPaymentId: input.paymentId, faltuOrderId: input.orderId },
+        }),
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!response.ok) {
+        // Do not propagate response bodies: vendors sometimes echo private data.
+        throw new Error('YouPI checkout failed with HTTP ' + response.status);
+      }
+      const body: unknown = await response.json();
+      if (!body || typeof body !== 'object') throw new Error('Invalid YouPI checkout response');
+      const data = body as Record<string, unknown>;
+      if (
+        typeof data['paymentId'] !== 'string' || !data['paymentId'] ||
+        data['orderId'] !== input.paymentId ||
+        String(data['amountPaise']) !== String(input.amountPaisa) ||
+        data['currency'] !== 'INR' ||
+        typeof data['checkoutUrl'] !== 'string'
+      ) {
+        throw new Error('YouPI checkout response does not match Faltu payment');
+      }
+      const url = validateUrl(data['checkoutUrl'], allowLocal);
+      if (url.origin !== portalOrigin) throw new Error('YouPI checkout URL origin mismatch');
+      return { paymentId: data['paymentId'], checkoutUrl: url.toString() };
+    },
+    verifyWebhook(rawBody: string, signature: string | undefined): YoupiWebhookEvent {
+      if (!rawBody || !signature || !/^sha256=[a-f0-9]{64}$/i.test(signature)) {
+        throw new Error('Invalid YouPI webhook signature');
+      }
+      const expected = createHmac('sha256', config.webhookSecret).update(rawBody).digest();
+      const supplied = Buffer.from(signature.slice(7), 'hex');
+      if (supplied.length !== expected.length || !timingSafeEqual(expected, supplied)) {
+        throw new Error('Invalid YouPI webhook signature');
+      }
+      const parsed: unknown = JSON.parse(rawBody);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Invalid YouPI webhook event');
+      }
+      const event = parsed as Record<string, unknown>;
+      if (
+        typeof event['event'] !== 'string' ||
+        typeof event['paymentId'] !== 'string' || !event['paymentId'] ||
+        typeof event['orderId'] !== 'string' || !event['orderId'] ||
+        !Number.isSafeInteger(Number(event['amountPaise'])) ||
+        typeof event['currency'] !== 'string'
+      ) {
+        throw new Error('Invalid YouPI webhook event fields');
+      }
+      if (event['timestamp'] !== undefined) {
+        const timestamp = Number(event['timestamp']);
+        if (!Number.isFinite(timestamp) || Math.abs(Date.now() - timestamp) > 2 * 60 * 60 * 1000) {
+          throw new Error('Expired YouPI webhook timestamp');
+        }
+      }
+      return event as unknown as YoupiWebhookEvent;
+    },
+  };
+}
+
+export type YoupiProvider = ReturnType<typeof createYoupiProvider>;
