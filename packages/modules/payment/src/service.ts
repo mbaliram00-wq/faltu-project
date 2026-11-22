@@ -135,6 +135,29 @@ function assertReplayMatches(
 }
 
 
+/**
+ * Retryable provider initiation: YouPI's idempotency key is the immutable
+ * internal Payment.id. Persist the returned provider session BEFORE giving
+ * its checkout URL to any buyer. Conflicting provider sessions fail closed.
+ */
+async function createBoundYoupiSession(
+  payment: Payment,
+  youpiProvider: YoupiProvider,
+): Promise<{ payment: Payment; youpi: YoupiCheckout }> {
+  if (payment.provider !== 'youpi' || payment.status !== 'PENDING') {
+    throw conflict('Only pending YouPI payments can start hosted checkout', {
+      code: 'YOUPI_CHECKOUT_NOT_PAYABLE',
+    });
+  }
+  const youpi = await youpiProvider.createPayment({
+    paymentId: payment.id,
+    orderId: payment.orderId,
+    amountPaisa: payment.amountPaisa,
+  });
+  await repo.linkYoupiCheckout(payment.id, youpi.paymentId);
+  return { payment: { ...payment, youpiPaymentId: youpi.paymentId }, youpi };
+}
+
 export async function createCheckout(
   input: CheckoutBody,
   deps: PaymentServiceDeps = {},
@@ -201,10 +224,11 @@ export async function createCheckout(
     const existing = await repo.findByIdempotencyKey(input.idempotencyKey);
     if (existing) {
       assertReplayMatches(existing, expected);
-      const youpi = deps.youpi && existing.provider === 'youpi' && existing.status === 'PENDING'
-        ? await deps.youpi.createPayment({ paymentId: existing.id, orderId: existing.orderId, amountPaisa })
-        : undefined;
-      return { payment: existing, replayed: true, youpi };
+      if (existing.provider === 'youpi' && existing.status === 'PENDING') {
+        const result = await createBoundYoupiSession(existing, deps.youpi);
+        return { ...result, replayed: true };
+      }
+      return { payment: existing, replayed: true };
     }
   }
 
@@ -229,10 +253,11 @@ export async function createCheckout(
       const winner = await repo.findByIdempotencyKey(input.idempotencyKey);
       if (winner) {
         assertReplayMatches(winner, expected);
-        const youpi = deps.youpi && winner.provider === 'youpi' && winner.status === 'PENDING'
-          ? await deps.youpi.createPayment({ paymentId: winner.id, orderId: winner.orderId, amountPaisa })
-          : undefined;
-        return { payment: winner, replayed: true, youpi };
+        if (winner.provider === 'youpi' && winner.status === 'PENDING') {
+          const result = await createBoundYoupiSession(winner, deps.youpi);
+          return { ...result, replayed: true };
+        }
+        return { payment: winner, replayed: true };
       }
     }
     const p2002 = (err as { code?: string })?.code === 'P2002';
@@ -250,12 +275,11 @@ export async function createCheckout(
     await deps.onCardUse(full.cardFingerprint, payment.orderId).catch(() => undefined);
   }
 
-  // Only YouPI creates new provider sessions. Historical Razorpay payment
-  // rows remain readable for dispute and refund reconciliation.
-  const youpi = await deps.youpi.createPayment({
-    paymentId: payment.id, orderId: payment.orderId, amountPaisa,
-  });
-  return { payment, replayed: false, youpi };
+  // A returned checkout URL must have a durable binding to its exact
+  // gateway session. A lost DB write leaves checkout pending and retryable,
+  // never a buyer-visible URL that cannot be correlated later.
+  const result = await createBoundYoupiSession(payment, deps.youpi);
+  return { ...result, replayed: false };
 }
 
 export async function getPayment(id: string): Promise<Payment | null> {
