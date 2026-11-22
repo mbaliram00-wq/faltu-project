@@ -119,8 +119,9 @@ export function createYoupiProvider(config: YoupiConfig) {
       }
       const url = validateUrl(data['checkoutUrl'], allowLocal);
       if (url.origin !== portalOrigin) throw new Error('YouPI checkout URL origin mismatch');
-      if (!/^\/checkout\/[^/]+\/?$/.test(url.pathname) || url.search) {
-        throw new Error('YouPI checkout URL must be a direct hosted checkout session');
+      if (!/^\/checkout\/[A-Za-z0-9_-]+\/?$/.test(url.pathname) || url.search ||
+          url.pathname.replace(/^\/checkout\//, '').replace(/\/$/, '') !== data['paymentId']) {
+        throw new Error('YouPI checkout URL must be a direct hosted checkout session matching its payment ID');
       }
       return { paymentId: data['paymentId'], checkoutUrl: url.toString() };
     },
@@ -145,7 +146,7 @@ export function createYoupiProvider(config: YoupiConfig) {
       if (hasV2Headers) {
         if (!headers.signatureV2 || !headers.timestamp || !headers.deliveryId ||
             !/^sha256=[a-f0-9]{64}$/i.test(headers.signatureV2) ||
-            !/^\\d{13}$/.test(headers.timestamp)) {
+            !/^\d{13}$/.test(headers.timestamp)) {
           throw new Error('Invalid YouPI V2 webhook headers');
         }
         const deliveryTime = Number(headers.timestamp);
@@ -171,7 +172,10 @@ export function createYoupiProvider(config: YoupiConfig) {
         typeof event['event'] !== 'string' ||
         typeof event['paymentId'] !== 'string' || !event['paymentId'] ||
         typeof event['orderId'] !== 'string' || !event['orderId'] ||
-        !Number.isSafeInteger(Number(event['amountPaise'])) ||
+        !((typeof event['amountPaise'] === 'number' && Number.isSafeInteger(event['amountPaise'])) ||
+          (typeof event['amountPaise'] === 'string' && /^[1-9][0-9]*$/.test(event['amountPaise']) &&
+            Number.isSafeInteger(Number(event['amountPaise'])))) ||
+        Number(event['amountPaise']) <= 0 ||
         typeof event['currency'] !== 'string'
       ) {
         throw new Error('Invalid YouPI webhook event fields');
