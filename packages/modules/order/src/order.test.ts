@@ -1809,6 +1809,54 @@ describe('addItemsToPaidOrder', () => {
     expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
   });
 
+  it('compensates a confirmed-payment decrease rejection without appending items', async () => {
+    const paidAt = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const releaseLines = vi.fn().mockResolvedValue(true);
+    const onOrderTotalIncreased = vi.fn().mockRejectedValue(
+      Object.assign(new Error('Confirmed payment cannot be lowered'), {
+        statusCode: 409,
+        details: { code: 'AMOUNT_SYNC_DECREASE_FORBIDDEN' },
+      }),
+    );
+    const key = 'add-items-decrease-rejected-0001';
+    await expect(addItemsToPaidOrder(
+      orderId,
+      [{ productId, quantity: 1 }],
+      buyerId,
+      key,
+      { reserveLines, releaseLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
+      new Date(paidAt.getTime() + 1_000),
+    )).rejects.toMatchObject({
+      details: { code: 'AMOUNT_SYNC_DECREASE_FORBIDDEN', terminal: true },
+    });
+
+    expect(releaseLines).toHaveBeenCalledWith(
+      storeId,
+      [{ productId, quantity: 1 }],
+      undefined,
+      `${orderId}:ADD_ITEMS:${key}:rollback`,
+    );
+    expect(prisma.orderItem.update).not.toHaveBeenCalled();
+    expect(prisma.orderItem.create).not.toHaveBeenCalled();
+    const mutation = await prisma.orderMutationIdempotency.findFirst({
+      where: { orderId, state: { notIn: ['COMPLETED'] } },
+    });
+    expect(mutation?.state).toBe('FAILED');
+  });
+
   it('allows COD add-items without a PSP payment callback or Payment row', async () => {
     const paidAt = new Date();
     const codOrder = {
