@@ -387,6 +387,7 @@
 | `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 21 tests |
 | `packages/modules/order/src/order-mutation.integration.test.ts` | order | 7 tests |
 | `packages/modules/notification/src/device-token-ownership.integration.test.ts` | notification | 1 tests |
+| `packages/modules/payment/src/amount-sync.integration.test.ts` | payment | 2 tests |
 | `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 4 tests |
 | `packages/modules/payout-settlement/src/payout-settlement.integration.test.ts` | payout-settlement | 3 tests |
 | `packages/modules/supplier/supplier.receipts.integration.test.ts` | supplier | 5 tests |
