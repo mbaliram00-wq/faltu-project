@@ -248,6 +248,9 @@ function render() {
     }
     authPhone = phone;
     authRole = role;
+    // An in-flight startup cookie restoration must not replace a manual login.
+    authEpoch += 1;
+    refreshSequence += 1;
     loading = true;
     render();
     void sendLoginOtp(API_BASE, authPhone, { role: authRole })
@@ -265,16 +268,23 @@ function render() {
     authCode = (document.querySelector('#auth-code') as HTMLInputElement).value.trim();
     loading = true;
     render();
+    const pendingEpoch = authEpoch;
     void verifyLoginOtp(API_BASE, authPhone, authCode, { role: authRole, acceptRoles: [authRole] })
       .then(async (session) => {
-        if (session.role !== authRole) throw new Error('Staff role mismatch.');
-        token = session.token; // Memory only, used for WebSocket authentication.
-        await refresh(); // Cookie session and current DB role/store remain authoritative.
-        await Promise.all([loadSupply(), loadReplenishments()]);
+        if (pendingEpoch !== authEpoch) return;
+        if (session.role !== authRole || !session.token) throw new Error('Staff role mismatch or missing session.');
+        token = session.token; // Memory only; HTTP still requires the server cookie.
+        const fresh = await refreshAll(); // Current DB role/store and cookie must be valid.
+        if (!fresh || !me) return;
+        opsSocket?.reconnect();
         authCode = '';
         statusMsg = 'Signed in.';
       })
-      .catch((error) => { token = ''; statusMsg = String(error); })
+      .catch((error) => {
+        if (pendingEpoch !== authEpoch) return;
+        clearSession();
+        statusMsg = String(error);
+      })
       .finally(() => { loading = false; render(); });
   });
   bindEvent(document.querySelector('#auth-back'), 'click', () => {
@@ -287,6 +297,8 @@ function render() {
   });
   bindEvent(document.querySelector('#logout'), 'click', () => {
     if (loading) return;
+    // Prevent outstanding /me and store responses from racing the logout.
+    refreshSequence += 1;
     loading = true;
     render();
     void fetch(`${API_BASE}/auth/logout`, {
@@ -297,10 +309,7 @@ function render() {
     })
       .then((response) => {
         if (!response.ok) throw new Error('Sign out failed; retry while connected.');
-        authEpoch += 1;
-        token = '';
-        me = null;
-        clearOperationalData();
+        clearSession();
         authStage = 'phone';
         authCode = '';
         otpPolicy = null;
@@ -312,9 +321,8 @@ function render() {
   bindEvent(document.querySelector('#reload'), 'click', () => {
     if (loading) return;
     loading = true; render();
-    void refresh()
-      .then(() => Promise.all([loadSupply(), loadReplenishments()]))
-      .then(() => setStatus(replenishmentsUnavailable ? 'Receipt status unavailable. Retry reload.' : 'Reloaded'))
+    void refreshAll()
+      .then((fresh) => { if (fresh) setStatus(replenishmentsUnavailable ? 'Receipt status unavailable. Retry reload.' : 'Reloaded'); })
       .catch((e) => setStatus(String(e)))
       .finally(() => { loading = false; render(); });
   });
@@ -332,8 +340,8 @@ function render() {
       loading = true; render();
       void client()
         .transitionSupplyOrder(id, to)
-        .then(() => refresh())
-        .then(() => setStatus(`Supply order ${to}`))
+        .then(() => refreshAll())
+        .then((fresh) => { if (fresh) setStatus(`Supply order ${to}`); })
         .catch((e) => setStatus(String(e)))
         .finally(() => { loading = false; render(); });
     });
@@ -428,9 +436,8 @@ function render() {
     if (loading) return;
     q = (document.querySelector('#q') as HTMLInputElement).value.trim();
     loading = true; render();
-    void refresh()
-      .then(() => loadSupply())
-      .then(() => setStatus(q ? `Filter "${q}"` : 'All products'))
+    void refreshAll()
+      .then((fresh) => { if (fresh) setStatus(q ? `Filter "${q}"` : 'All products'); })
       .catch((e) => setStatus(String(e)))
       .finally(() => { loading = false; render(); });
   });
