@@ -186,6 +186,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [live, setLive] = useState(false);
   const [toast, setToast] = useState<{ msg: string; tone: Tone }>({ msg: '', tone: 'neutral' });
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Prevent an older store/session refresh from overwriting the latest one.
+  const loadRequestId = useRef(0);
 
   const [me, setMe] = useState<AuthUser | null>(null);
   const [storeId, setStoreId] = useState('');
@@ -196,6 +198,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [inventory, setInventory] = useState<InventoryLevel[]>([]);
   const [dispatchQueue, setDispatchQueue] = useState<DispatchQueueItem[]>([]);
   const [riderLoads, setRiderLoads] = useState<RiderLoad[]>([]);
+  const [dispatchReadError, setDispatchReadError] = useState('');
+  const [riderLoadReadError, setRiderLoadReadError] = useState('');
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [supplyAvailable, setSupplyAvailable] = useState<boolean | null>(null);
   const [statementsAvailable, setStatementsAvailable] = useState<boolean | null>(null);
@@ -263,18 +267,33 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   }, []);
 
   const clearSession = useCallback(() => {
+    loadRequestId.current += 1;
+    setLoading(false);
+    setRefreshing(false);
     void SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
     setToken('');
     setTokenDraft('');
     setMe(null);
+    setStoreId('');
+    setStore(null);
     setOrders([]);
     setProducts([]);
     setInventory([]);
     setDispatchQueue([]);
     setRiderLoads([]);
+    setDispatchReadError('');
+    setRiderLoadReadError('');
+    setSupplyAvailable(null);
+    setStatementsAvailable(null);
+    setLastSyncAt(null);
     setNotifications([]);
     setSupplyOrders([]);
     setStatements([]);
+    setPicklist(null);
+    setPicklistError('');
+    setPicklistLoading(false);
+    setTimeline(null);
+    setTimelineLoading(false);
     setSelected(null);
     setPickupHandoverCodes({});
     setPickupHandoverEnabled(false);
@@ -375,7 +394,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const signIn = useCallback(async (raw: string) => {
     const t = raw.trim();
     if (!t) {
-      say('Paste a partner session token first', 'warning');
+      say('Paste a partner JWT first', 'warning');
       return;
     }
     setToken(t);
@@ -406,25 +425,74 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     say('Signed out');
   }, [clearSession, say]);
 
+  const switchToStore = useCallback(
+    async (sid: string) => {
+      const r = await api.switchStore(sid);
+      // Never leave the previous outlet's operational data actionable while
+      // the newly-scoped token is loading, or let its late requests win.
+      loadRequestId.current += 1;
+      setLoading(true);
+      setStoreId('');
+      setStore(null);
+      setOrders([]);
+      setProducts([]);
+      setInventory([]);
+      setDispatchQueue([]);
+      setRiderLoads([]);
+      setDispatchReadError('');
+      setRiderLoadReadError('');
+      setNotifications([]);
+      setSupplyOrders([]);
+      setSupplyAvailable(null);
+      setStatements([]);
+      setStatementsAvailable(null);
+      setLastSyncAt(null);
+      setSelected(null);
+      setPicklist(null);
+      setPicklistError('');
+      setPicklistLoading(false);
+      setTimeline(null);
+      setTimelineLoading(false);
+      setPickupHandoverCodes({});
+      setCountMode(false);
+      setCountDraft({});
+      setDegraded(false);
+      setToken(r.token);
+      setTokenDraft(r.token);
+      await SecureStore.setItemAsync(TOKEN_KEY, r.token);
+      say(`Switched to ${r.storeName}`, 'success');
+    },
+    [api, say],
+  );
+
   /* ── Data loading ────────────────────────────────────────────────────── */
 
   const load = useCallback(
     async (opts: { quiet?: boolean } = {}) => {
       if (!opts.quiet) setLoading(true);
+      const requestId = ++loadRequestId.current;
+      const isCurrent = () => loadRequestId.current === requestId;
       try {
         const u = await api.me();
+        if (!isCurrent()) return;
         setMe(u);
         const sid = (u.storeId as string | undefined) || '';
         setStoreId(sid);
         try {
           const mine = await api.listMyStores();
+          if (!isCurrent()) return;
           setMyStores(mine.stores);
         } catch {
+          if (!isCurrent()) return;
           setMyStores([]);
         }
         if (!sid) {
           setProducts([]);
           setInventory([]);
+          setDispatchQueue([]);
+          setRiderLoads([]);
+          setDispatchReadError('');
+          setRiderLoadReadError('');
           setDegraded(false);
           say('Token has no storeId — mint a store-scoped partner token', 'warning');
           return;
@@ -432,64 +500,68 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         const [o, inv, q, loads, st] = await Promise.all([
           api.listOrders(),
           api.listStoreInventory(sid),
-          api.listDispatchQueue().catch(() => [] as DispatchQueueItem[]),
-          api.listDispatchLoads().catch(() => [] as RiderLoad[]),
+          api.listDispatchQueue().then((value) => ({ value })).catch((error: unknown) => ({ error })),
+          api.listDispatchLoads().then((value) => ({ value })).catch((error: unknown) => ({ error })),
           api.getStore(sid).catch(() => null),
         ]);
+        if (!isCurrent()) return;
         setOrders(o);
         const assignedIds = new Set(o.filter((order) => String(order.status) === 'ASSIGNED').map((order) => String(order.id)));
         setPickupHandoverCodes((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => assignedIds.has(id))));
         setInventory(inv);
-        setDispatchQueue(q);
-        setRiderLoads(loads);
+        if ('value' in q) {
+          setDispatchQueue(q.value);
+          setDispatchReadError('');
+        } else {
+          setDispatchReadError(friendlyError(q.error));
+        }
+        if ('value' in loads) {
+          setRiderLoads(loads.value);
+          setRiderLoadReadError('');
+        } else {
+          setRiderLoadReadError(friendlyError(loads.error));
+        }
         setStore(st);
         setDegraded(false);
         setLastSyncAt(new Date());
         try {
-          setSupplyOrders(await api.listSupplyOrders());
+          const nextSupplyOrders = await api.listSupplyOrders();
+          if (!isCurrent()) return;
+          setSupplyOrders(nextSupplyOrders);
           setSupplyAvailable(true);
         } catch {
+          if (!isCurrent()) return;
           setSupplyAvailable(false);
           setSupplyOrders([]);
         }
         try {
-          setStatements(await api.listSupplierStatements());
+          const nextStatements = await api.listSupplierStatements();
+          if (!isCurrent()) return;
+          setStatements(nextStatements);
           setStatementsAvailable(true);
         } catch {
+          if (!isCurrent()) return;
           setStatementsAvailable(false);
           setStatements([]);
         }
         try {
-          setNotifications(await api.listNotifications({ limit: 40 }));
+          const nextNotifications = await api.listNotifications({ limit: 40 });
+          if (!isCurrent()) return;
+          setNotifications(nextNotifications);
         } catch {
+          if (!isCurrent()) return;
           /* alerts are best-effort */
         }
       } catch (e) {
-        setDegraded(true);
-        say(friendlyError(e), 'error');
+        if (isCurrent()) {
+          setDegraded(true);
+          say(friendlyError(e), 'error');
+        }
       } finally {
-        setLoading(false);
+        if (isCurrent()) setLoading(false);
       }
     },
     [api, say],
-  );
-
-  const switchToStore = useCallback(
-    async (sid: string) => {
-      const r = await api.switchStore(sid);
-      // Bearer clients get the same token back; cookie clients keep their
-      // HttpOnly cookie. The active store scope is always re-read from /me.
-      if (r.token) {
-        setToken(r.token);
-        setTokenDraft(r.token);
-        await SecureStore.setItemAsync(TOKEN_KEY, r.token);
-      }
-      setSelected(null);
-      setPickupHandoverCodes({});
-      await load({ quiet: true });
-      say(`Switched to ${r.storeName}`, 'success');
-    },
-    [api, load, say],
   );
 
   useEffect(() => {
@@ -1035,7 +1107,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             </View>
           </Card>
           <Card>
-            <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Partner session token</Text>
+            <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Partner JWT</Text>
             <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
               Mint with <Text style={{ fontFamily: 'monospace' }}>pnpm mint-token partner</Text> and paste below. Stored on device only.
             </Text>
@@ -1048,7 +1120,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               onChangeText={setTokenDraft}
               placeholder="eyJ…"
               placeholderTextColor={colors.textMuted}
-              accessibilityLabel="Partner session token token"
+              accessibilityLabel="Partner JWT token"
               testID="auth-jwt"
             />
             <View style={{ marginTop: space.sm, gap: space.xs }}>
@@ -1063,7 +1135,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   variant="ghost"
                   testID="auth-dev-login"
                   onPress={() => void devSignIn()}
-                  accessibilityHint="Mints a seed-partner session token. Needs AUTH_DEV_LOGIN=1. Hidden in release builds."
+                  accessibilityHint="Mints a seed-partner JWT. Needs AUTH_DEV_LOGIN=1. Hidden in release builds."
                 />
               ) : null}
             </View>
@@ -1717,8 +1789,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const renderDispatch = () => (
     <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingBottom: space.xl }}>
-      <SectionTitle>Rider loads ({riderLoads.length})</SectionTitle>
-      {riderLoads.length === 0 ? (
+      <SectionTitle>Rider loads {riderLoadReadError ? '(unavailable)' : `(${riderLoads.length})`}</SectionTitle>
+      {riderLoadReadError ? (
+        <Card style={{ marginBottom: space.xs }}>
+          <Text style={{ color: colors.text, fontWeight: '700' }}>Rider availability unavailable</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>The rider list could not be refreshed. {riderLoadReadError}</Text>
+          <Btn title="Retry" variant="soft" compact onPress={() => void load({ quiet: true })} />
+        </Card>
+      ) : riderLoads.length === 0 ? (
         <Empty icon="truck" title="No riders online" sub="Riders appear when they ping location" />
       ) : (
         riderLoads.map((r) => (
@@ -1734,13 +1812,13 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         ))
       )}
       <View style={styles.rowBetween}>
-        <SectionTitle>Dispatch queue ({dispatchQueue.length})</SectionTitle>
+        <SectionTitle>Dispatch queue {dispatchReadError ? '(unavailable)' : `(${dispatchQueue.length})`}</SectionTitle>
         <Btn
           title="Auto-assign"
           variant="soft"
           compact
           loading={busy === 'auto-assign'}
-          disabled={dispatchQueue.length === 0}
+          disabled={Boolean(dispatchReadError) || dispatchQueue.length === 0}
           onPress={() =>
             Alert.alert('Auto-assign?', 'Assigns packed orders in the queue to riders.', [
               { text: 'Cancel', style: 'cancel' },
@@ -1749,7 +1827,13 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           }
         />
       </View>
-      {dispatchQueue.length === 0 ? (
+      {dispatchReadError ? (
+        <Card style={{ marginBottom: space.xs }}>
+          <Text style={{ color: colors.text, fontWeight: '700' }}>Dispatch queue unavailable</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>The queue could not be refreshed. No dispatch action is available until it is current. {dispatchReadError}</Text>
+          <Btn title="Retry" variant="soft" compact onPress={() => void load({ quiet: true })} />
+        </Card>
+      ) : dispatchQueue.length === 0 ? (
         <Empty icon="truck" title="Empty queue" sub="Pack orders first, then dispatch" />
       ) : (
         dispatchQueue.map((q) => {
@@ -2756,7 +2840,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       <Card>
         <Text style={{ color: colors.text, fontWeight: '700', fontSize: 15, marginBottom: space.xs }}>Session</Text>
         <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: space.xs }}>
-          Paste a different session token to switch store, or sign out to clear it from this device.
+          Paste a different JWT to switch store, or sign out to clear it from this device.
         </Text>
         <TextInput
           style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
@@ -2767,7 +2851,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           onChangeText={setTokenDraft}
           placeholder="eyJ…"
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Partner session token token"
+          accessibilityLabel="Partner JWT token"
           testID="dev-jwt"
         />
         <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.sm }}>

@@ -178,9 +178,9 @@
 | `apps/dark-store-mobile/src/mock/mockData.test.ts` | dark-store-mobile | 11 tests |
 | `apps/dark-store-mobile/src/pickup-handover.test.ts` | dark-store-mobile | 8 tests |
 | `apps/dark-store-mobile/src/role-ownership-regression.test.ts` | dark-store-mobile | 4 tests |
-| `apps/dark-store-mobile/src/role-recovery-regression.test.ts` | dark-store-mobile | 3 tests |
+| `apps/dark-store-mobile/src/role-recovery-regression.test.ts` | dark-store-mobile | 5 tests |
 | `apps/dark-store-mobile/src/role-surface.test.ts` | dark-store-mobile | 3 tests |
-| `apps/dark-store-web/src/main.test.ts` | dark-store-web | 2 tests |
+| `apps/dark-store-web/src/main.test.ts` | dark-store-web | 3 tests |
 | `apps/dark-store-web/src/role-recovery-regression.test.ts` | dark-store-web | 5 tests |
 | `apps/delivery-app/src/availability-machine.test.ts` | delivery-app | 28 tests |
 | `apps/delivery-app/src/chrome.test.ts` | delivery-app | 5 tests |
