@@ -6,6 +6,7 @@ import { AppError, badRequest, conflict, forbidden, notFound, unauthorized } fro
 import { assessRefund, type RefundAssessment } from './refund-engine.js';
 import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
 import { type RazorpayProvider } from './razorpay.js';
+import type { YoupiProvider, YoupiCheckout } from './youpi.js';
 import type { Payment, CreateCheckoutInput, Refund } from './types.js';
 
 export interface OrderCheckoutView {
@@ -39,6 +40,8 @@ export interface PaymentServiceDeps {
   razorpayWebhookSecret?: string;
   /** Razorpay provider for real refunds (A3.5). When provided, refunds call Razorpay API. */
   razorpay?: RazorpayProvider;
+  /** Experimental checkout only. Never permits paid/fulfilled state. */
+  youpi?: YoupiProvider;
   /**
    * Support→refund case gate (Stage 1 R7). Injected by the monolith composition
    * root (backed by the support module) so payment stays sibling-free.
@@ -104,6 +107,8 @@ export interface CheckoutResult {
   replayed: boolean;
   /** Razorpay checkout handle — present only when a live PSP is configured. */
   razorpay?: { orderId: string; keyId: string };
+  /** Hosted checkout for sandbox-only YouPI experiments. */
+  youpi?: YoupiCheckout;
 }
 
 /**
@@ -208,7 +213,13 @@ export async function createCheckout(
   deps: PaymentServiceDeps = {},
 ): Promise<CheckoutResult> {
   let amountPaisa = input.amountPaisa;
-  const provider = input.provider?.trim() || 'razorpay';
+  const provider = input.provider?.trim() || (deps.youpi ? 'youpi' : 'razorpay');
+  if (provider === 'youpi' && !deps.youpi) {
+    throw badRequest('YouPI checkout is not enabled');
+  }
+  if (deps.youpi && provider !== 'youpi') {
+    throw badRequest('Sandbox payment provider does not match the active gateway');
+  }
 
   if (deps.getOrder) {
     const order = await deps.getOrder(input.orderId);
@@ -255,10 +266,13 @@ export async function createCheckout(
     if (existing) {
       assertReplayMatches(existing, expected);
       let razorpay: { orderId: string; keyId: string } | undefined;
-      if (deps.razorpay) {
+      if (deps.razorpay && existing.provider === 'razorpay') {
         razorpay = await ensureRazorpayCheckout(existing, amountPaisa, deps);
       }
-      return { payment: existing, replayed: true, razorpay };
+      const youpi = deps.youpi && existing.provider === 'youpi' && existing.status === 'PENDING'
+        ? await deps.youpi.createPayment({ paymentId: existing.id, orderId: existing.orderId, amountPaisa })
+        : undefined;
+      return { payment: existing, replayed: true, razorpay, youpi };
     }
   }
 
@@ -284,10 +298,13 @@ export async function createCheckout(
       if (winner) {
         assertReplayMatches(winner, expected);
         let razorpay: { orderId: string; keyId: string } | undefined;
-        if (deps.razorpay) {
+        if (deps.razorpay && winner.provider === 'razorpay') {
           razorpay = await ensureRazorpayCheckout(winner, amountPaisa, deps);
         }
-        return { payment: winner, replayed: true, razorpay };
+        const youpi = deps.youpi && winner.provider === 'youpi' && winner.status === 'PENDING'
+          ? await deps.youpi.createPayment({ paymentId: winner.id, orderId: winner.orderId, amountPaisa })
+          : undefined;
+        return { payment: winner, replayed: true, razorpay, youpi };
       }
     }
     const p2002 = (err as { code?: string })?.code === 'P2002';
@@ -309,11 +326,14 @@ export async function createCheckout(
   // from the order total — never from the client). Failures here propagate and
   // leave the internal payment PENDING; retry recovers via ensureRazorpayCheckout.
   let razorpay: { orderId: string; keyId: string } | undefined;
-  if (deps.razorpay) {
+  if (deps.razorpay && payment.provider === 'razorpay') {
     razorpay = await ensureRazorpayCheckout(payment, amountPaisa, deps);
   }
+  const youpi = deps.youpi && payment.provider === 'youpi'
+    ? await deps.youpi.createPayment({ paymentId: payment.id, orderId: payment.orderId, amountPaisa })
+    : undefined;
 
-  return { payment, replayed: false, razorpay };
+  return { payment, replayed: false, razorpay, youpi };
 }
 
 export async function getPayment(id: string): Promise<Payment | null> {
@@ -378,6 +398,10 @@ export async function confirmPayment(
   actorId: string,
   deps: PaymentServiceDeps = {},
 ): Promise<Payment | null> {
+  const target = await repo.findById(id);
+  if (target?.provider === 'youpi') {
+    throw forbidden('YouPI settlements require independent bank reconciliation; client/manual confirmation is disabled');
+  }
   const existing = await repo.findByGatewayTxId(gatewayTxId);
   if (existing) {
     if (existing.id === id) {
@@ -439,6 +463,7 @@ export async function confirmFromWebhook(
   }
   const payment = await repo.findById(paymentId);
   if (!payment) throw notFound('Payment');
+  if (payment.provider === 'youpi') throw forbidden('YouPI webhook cannot confirm payment');
   if (payment.status === 'REFUNDED') return payment;
 
   if (payment.status === 'FAILED') {
@@ -568,6 +593,7 @@ export async function markFailedFromWebhook(
   }
   const payment = await repo.findById(paymentId);
   if (!payment) throw notFound('Payment');
+  if (payment.provider === 'youpi') throw forbidden('YouPI webhook cannot change the payment state');
   if (payment.status === 'FAILED') {
     if (payment.gatewayTxId !== gatewayTxId) {
       throw conflict('Failed webhook transaction does not match the stored payment entity', {
@@ -864,6 +890,11 @@ export async function markRefunded(
 ): Promise<Payment> {
   const payment = await repo.findById(id);
   if (!payment) throw notFound('Payment');
+  if (payment.provider === 'youpi') {
+    throw conflict('YouPI does not provide an approved refund execution and reconciliation flow', {
+      code: 'YOUPI_REFUND_UNAVAILABLE',
+    });
+  }
 
   // Cumulative accounting: a payment may be refunded in several slices. The
   // refundable balance is what is left of the charged amount after prior slices.
