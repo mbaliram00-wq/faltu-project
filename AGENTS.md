@@ -62,7 +62,7 @@ After a verification failure and its fix, record a reusable lesson in [`docs/aud
 - **Money:** integer paisa only (`₹1 = 100 paisa`). Never use floating-point currency or `cents`. Convert for display at the UI boundary. ADR-005.
 - **Order states:** the only canonical order graph is `packages/modules/order/src/state-machine.ts`. Do not add client, worker or event-handler status enums. Keep public/UI dialects synchronized with the approved shared codec. ADR-002/010.
 - **Order history:** preserve `OrderEvent` audit semantics. Do not mutate order status outside the canonical transition/repository path.
-- **Module boundaries:** no sibling domain imports; cross-domain effects go through composition-root injection. ADR-013.
+- **Module boundaries:** no sibling domain imports; cross-domain effects go through composition-root injection. ADR-013. Both package manifests and TypeScript source imports must pass `pnpm check:module-boundaries` (also invoked by `pnpm check:workspace`). Use only typed injected interfaces for cross-domain orchestration; do not bypass the check with relative paths, type-only imports, re-exports or literal dynamic imports.
 - **Packages:** follow current `@faltu/*`, ESM, `private: true`, export/build and `workspace:*` conventions in neighboring packages.
 - **HTTP change:** update OpenAPI, `docs/API.md` and `docs/API_CONTRACT_MATRIX.md`; run the API contract check.
 - **Environment change:** update `.env.example` and `docs/ENV.md`; never put secrets in source, docs, logs or examples.

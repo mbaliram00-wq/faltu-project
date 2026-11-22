@@ -1,6 +1,6 @@
 # Lessons Ledger
 
-**Last Updated:** 2026-10-21
+**Last Updated:** 2026-11-22
 **Status: Implemented** — failure-response ledger for the implementation loop.
 
 > The self-improving half of the loop. Every fix that taught the codebase something
@@ -35,6 +35,15 @@
 ---
 
 ## Entries
+
+### 2026-11-22 — dependency manifest checks did not protect TypeScript module boundaries
+
+- **Symptom (source audit):** The workspace checker rejected sibling-domain `package.json` dependencies but never inspected real `packages/modules/*/src` import edges. TS aliases, relative imports and type-only imports could violate the intended modular-monolith boundary without a manifest entry.
+- **Root cause:** Architecture enforcement tested declared dependencies, not source references. Passing `check:workspace` was stronger evidence for manifests than for source composition.
+- **Fix:** Add a TypeScript-AST read-only checker and five fixture tests; wire `check:module-boundaries` through `check:workspace` so the existing `verify` gate protects both. Source scan includes alias/path traversal, re-exports, TypeScript import-equals, literal dynamic imports and require calls.
+- **Prevention rule:** Domain source must never import a sibling domain directly, including with `import type`; use composition-root injection in the same Express monolith. Every future test of architecture ownership should validate actual imports, not just manifests.
+- **Verification:** Five synthetic tests passed with local Node v22 and system TypeScript. No repo checkout, supported-Node exact-head `pnpm verify`, or CI runner execution was available; PR #303 remains draft.
+- **Promoted:** `AGENTS.md` boundary rule and `pnpm check:workspace` source checker; real-head verification pending.
 
 ### 2026-10-17 — buyer add-on write path: one new item field, four validation hops
 
