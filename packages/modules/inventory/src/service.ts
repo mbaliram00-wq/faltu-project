@@ -94,6 +94,18 @@ function mergeLines(lines: { productId: string; quantity: number }[]): Map<strin
   return merged.size === 0 ? null : merged;
 }
 
+/** All multi-SKU stock writers acquire locks in the same product order.
+ * Keep the original Map insertion order for existing StockOperation hashes and
+ * persisted response.lines; changing those would break historical key replay.
+ */
+function stockLinesInLockOrder(lines: ReadonlyMap<string, number>): [string, number][] {
+  return [...lines.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+}
+
+function stockKeyCompare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function sha256(s: string): string {
   return createHash('sha256').update(s).digest('hex');
 }
@@ -207,7 +219,7 @@ export async function reserveLines(
 
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const [productId, quantity] of merged) {
+      for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
           where: { storeId, productId, status: 'AVAILABLE', quantity: { gte: quantity } },
           data: { quantity: { decrement: quantity } },
@@ -257,7 +269,7 @@ export async function releaseLines(
 
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const [productId, quantity] of merged) {
+      for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const hard = await tx.stockSlot.findFirst({ where: { storeId, productId, status: 'HARD' } });
         if (!hard || hard.quantity < quantity) throw new Error('Insufficient reserved stock');
         const decHard = await tx.stockSlot.updateMany({ where: { id: hard.id, quantity: { gte: quantity } }, data: { quantity: { decrement: quantity } } });
@@ -303,7 +315,7 @@ export async function restockLines(
 
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const [productId, quantity] of merged) {
+      for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         await tx.stockSlot.upsert({
           where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
           create: { storeId, productId, quantity, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
@@ -354,7 +366,7 @@ export async function countLines(
     try {
       await prisma.$transaction(
         async (tx: Prisma.TransactionClient) => {
-          for (const { productId, countedQty } of lines) {
+          for (const { productId, countedQty } of [...lines].sort((a, b) => stockKeyCompare(a.productId, b.productId))) {
             const prev = await tx.stockSlot.findUnique({
               where: {
                 storeId_productId_status_holderKey: {
@@ -436,7 +448,7 @@ export async function consumeLines(
 
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const [productId, quantity] of merged) {
+      for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const hard = await tx.stockSlot.findFirst({ where: { storeId, productId, status: 'HARD' } });
         if (!hard || hard.quantity < quantity) throw new Error('Insufficient reserved stock');
         const decHard = await tx.stockSlot.updateMany({ where: { id: hard.id, quantity: { gte: quantity } }, data: { quantity: { decrement: quantity } } });
@@ -475,7 +487,11 @@ export async function expireSoftReservations(now: Date = new Date()): Promise<nu
   });
   if (expired.length === 0) return 0;
   await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    for (const row of expired) {
+    for (const row of [...expired].sort((a, b) =>
+      stockKeyCompare(a.storeId, b.storeId) ||
+      stockKeyCompare(a.productId, b.productId) ||
+      stockKeyCompare(a.id, b.id)
+    )) {
       const dec = await tx.stockSlot.updateMany({
         where: { id: row.id, quantity: { gte: row.quantity } },
         data: { quantity: { decrement: row.quantity }, reservedUntil: null },
@@ -509,7 +525,7 @@ export async function softReserveLines(
   await expireSoftReservations();
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const [productId, quantity] of merged) {
+      for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
           where: { storeId, productId, status: 'AVAILABLE', quantity: { gte: quantity } },
           data: { quantity: { decrement: quantity } },
@@ -553,7 +569,7 @@ export async function promoteLines(
   await expireSoftReservations();
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const [productId, quantity] of merged) {
+      for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
           where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity } },
           data: { quantity: { decrement: quantity }, reservedUntil: null },
@@ -596,7 +612,7 @@ export async function releaseSoftLines(
 
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const [productId, quantity] of merged) {
+      for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
           where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity } },
           data: { quantity: { decrement: quantity }, reservedUntil: null },
