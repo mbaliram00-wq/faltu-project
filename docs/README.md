@@ -1,13 +1,13 @@
 # Documentation Index
 
-**Last Updated:** 2026-11-21 (added read-only ETA baseline query)
+**Last Updated:** 2026-11-21 (backup evidence archive implementation status)
 **Status: Implemented** — navigation index only; this page does not certify implementation status.
 
 > **For project overview and quick start, start with [`../README.md`](../README.md).**
 > **Product boundary:** restaurant food delivery and grocery / quick commerce only. Research and proposals for other verticals are not Faltu product scope.
 > **Documentation is a first-class engineering artifact** — see [standards/documentation-excellence.md](standards/documentation-excellence.md).
 > **Current documentation audit:** [audit/DOCUMENTATION_AUDIT_2026-11-17.md](audit/DOCUMENTATION_AUDIT_2026-11-17.md) — current findings, completed remediation and verification limits.
-> **Current ETA baseline query:** [audit/ETA_STAGE_BASELINE_2026-11-21.md](audit/ETA_STAGE_BASELINE_2026-11-21.md) — read-only PostgreSQL stage metrics; authored but not yet executed.
+> **Backup evidence handling:** [BACKUP_RESTORE.md](BACKUP_RESTORE.md) now documents the optional uploaded-file archive and the remaining Redis metadata/production storage gaps.
 > **Current focused reconciliation:** [audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md). Earlier corpus audits: [2026-08-14](audit/documentation-gap-analysis-2026-08-14.md) · [2026-07-25](audit/documentation-gap-analysis-2026-07-25.md).
 
 ### Truth hierarchy (read this first)
