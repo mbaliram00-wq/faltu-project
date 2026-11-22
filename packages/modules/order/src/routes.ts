@@ -65,6 +65,17 @@ export type OrderRouteDeps = OrderServiceDeps & {
    * assignment). Injected at the composition root (order must not import dispatch).
    */
   assignedRiderOf?: (orderId: string) => Promise<string | null>;
+  /**
+   * Legacy POST /orders gets city fees from the monolith, never the buyer.
+   * The preferred buyer path remains POST /cart/quote → POST /cart/checkout.
+   */
+  resolveDirectOrderPricing?: (storeId: string) => Promise<{
+    citySlug: string;
+    deliveryFeePaisa: number;
+    freeDeliveryAbovePaisa: number;
+    surgeMultiplier: number;
+    surgeFeePaisa: number;
+  }>;
   /** Order-create idempotency (architecture §9.2): `Idempotency-Key` → orderId, 24h TTL. */
   idempotencyKv?: {
     get: (key: string) => Promise<string | null>;
@@ -655,6 +666,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
 
   orderRoutes.post('/', requireAuth, validate(createOrderSchema), asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    if (user.role !== 'buyer') throw forbidden('Only buyers may create orders');
     const input = { ...req.body, buyerId: user.sub };
     // Durable order-creation idempotency (P0): the (buyerId, key) unique
     // index in Postgres is the authority; Redis is no longer on this path.
@@ -728,7 +740,15 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
 
     let order;
     try {
-      order = await service.createOrder(input, deps);
+      // Resolve dynamic fees only for the winning request. A same-key replay
+      // returns the existing order above even if city fees/surge have changed.
+      const directPricing = await deps.resolveDirectOrderPricing?.(input.storeId);
+      if (!directPricing && process.env['NODE_ENV'] === 'production') {
+        throw conflict('Direct order checkout pricing is not configured', {
+          code: 'DIRECT_ORDER_PRICING_UNAVAILABLE',
+        });
+      }
+      order = await service.createOrder({ ...input, ...(directPricing ?? {}) }, deps);
     } catch (err) {
       if (claimedKey) {
         try {
