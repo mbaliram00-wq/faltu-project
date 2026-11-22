@@ -70,6 +70,8 @@ All routes are mounted below `/inventory`. Every route requires authentication. 
 | POST | `/inventory/:storeId/soft-reserve` | Create / increase a per-holder SOFT hold |
 | POST | `/inventory/:storeId/release-soft` | Release the authenticated holder's SOFT hold |
 
+**Ambiguous stock reservation outcomes:** `reserveLines` returns `false` only when a conditional AVAILABLE-stock update definitively found insufficient quantity (or the input was invalid). A connection failure, transaction failure, or unconfirmed commit with no matching journal record **throws** instead of being reported as insufficient stock. The caller must retry with its original `StockOperation.operationKey`; a matching committed journal is replayed without moving stock a second time. Do not mark a checkout/add-items intent terminal merely because the inventory database was unavailable. This guarantee applies to the journalled `reserveLines` path; it is not a substitute for a complete stock reconciliation or a deployed failure-injection test.
+
 Mutation routes accept the optional `Idempotency-Key` header (legacy alias `X-Idempotency-Key`); accepted keys are 8–128 characters from `[A-Za-z0-9._:-]`. With Redis wired, the HTTP response replay is cached for 24 hours. The durable journal key is also passed to the service. A request-body mismatch under the same key is a conflict, not a new movement.
 
 See the OpenAPI spec and contract matrix for exact request schemas and response bodies. This module document is not a substitute for those contracts.
