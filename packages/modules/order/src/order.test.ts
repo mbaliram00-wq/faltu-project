@@ -1308,6 +1308,40 @@ describe('addItemsToPaidOrder', () => {
     vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
   });
 
+  it('rejects unpersistable add-items money before stock and payment side effects', async () => {
+    const paidAt = new Date();
+    const pricedOrderId = crypto.randomUUID();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: pricedOrderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 10_000,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [],
+    } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 2_147_483_647 } as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const onOrderTotalIncreased = vi.fn().mockResolvedValue({ amountPaisa: 1, status: 'CONFIRMED' });
+    await expect(addItemsToPaidOrder(
+      pricedOrderId,
+      [{ productId, quantity: 1 }],
+      buyerId,
+      'add-items-money-overflow-0001',
+      { reserveLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
+      new Date(paidAt.getTime() + 1000),
+    )).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'ADD_ITEMS_TOTAL_OUT_OF_RANGE' },
+    });
+    expect(reserveLines).not.toHaveBeenCalled();
+    expect(onOrderTotalIncreased).not.toHaveBeenCalled();
+    expect(prisma.orderMutationIdempotency.create).not.toHaveBeenCalled();
+    expect(prisma.orderItem.create).not.toHaveBeenCalled();
+  });
+
   it('prices post-checkout add-on customizations from active server catalog records', async () => {
     const addonOrderId = crypto.randomUUID();
     const paidAt = new Date();
