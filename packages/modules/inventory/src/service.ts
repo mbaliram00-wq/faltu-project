@@ -102,17 +102,25 @@ function operationSucceeded(response: Prisma.JsonValue | null): boolean {
   return typeof ok === 'boolean' ? ok : true;
 }
 
+type StockOperationKind =
+  | 'reserve' | 'release' | 'restock' | 'count'
+  | 'consume' | 'soft-reserve' | 'promote' | 'release-soft';
+
 async function replayCommittedOperation(
   operationKey: string,
   requestHash: string,
+  expectedKind: StockOperationKind,
 ): Promise<boolean | null> {
   const row = await prisma.stockOperation.findUnique({
     where: { operationKey },
-    select: { status: true, response: true, requestHash: true },
+    select: { status: true, kind: true, response: true, requestHash: true },
   });
   if (row?.status !== 'committed') return null;
-  if (row.requestHash !== requestHash) {
-    throw conflict('Idempotency-Key reused with a different request body', {
+  // The request hash predates the operation kind. Two distinct stock moves
+  // can have identical store/lines hashes, so a shared key must NEVER let
+  // release/consume replay a reserve (or the reverse) without moving stock.
+  if (row.requestHash !== requestHash || row.kind !== expectedKind) {
+    throw conflict('Idempotency-Key reused with a different stock operation', {
       code: 'IDEMPOTENCY_KEY_CONFLICT',
     });
   }
@@ -122,16 +130,17 @@ async function replayCommittedOperation(
 async function replayIfCommitted(
   operationKey: string | undefined,
   requestHash: string,
+  expectedKind: StockOperationKind,
 ): Promise<boolean | null> {
   if (!operationKey) return null;
-  return replayCommittedOperation(operationKey, requestHash);
+  return replayCommittedOperation(operationKey, requestHash, expectedKind);
 }
 
 async function recordOperation(
   tx: Prisma.TransactionClient,
   operationKey: string | undefined,
   storeId: string,
-  kind: string,
+  kind: StockOperationKind,
   requestHash: string,
   lines: { productId: string; quantity: number }[],
 ): Promise<void> {
@@ -175,7 +184,7 @@ export async function reserveLines(
   if (!merged) return false;
   const hash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()] }));
 
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'reserve');
   if (replayed !== null) return replayed;
 
   try {
@@ -200,7 +209,7 @@ export async function reserveLines(
     // Check the durable journal first to recognize a successful replay
     // without applying the inventory movement twice.
     if (operationKey) {
-      const replayed = await replayCommittedOperation(operationKey, hash);
+      const replayed = await replayCommittedOperation(operationKey, hash, 'reserve');
       if (replayed !== null) return replayed;
     }
     // Only the conditional stock decrement's zero-row result is a
@@ -225,7 +234,7 @@ export async function releaseLines(
   if (!merged) return false;
   const hash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()] }));
 
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'release');
   if (replayed !== null) return replayed;
 
   try {
@@ -250,7 +259,7 @@ export async function releaseLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const replayed = await replayCommittedOperation(operationKey, hash);
+      const replayed = await replayCommittedOperation(operationKey, hash, 'release');
       if (replayed !== null) return replayed;
     }
     return false;
@@ -271,7 +280,7 @@ export async function restockLines(
   if (!merged) return false;
   const hash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()] }));
 
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'restock');
   if (replayed !== null) return replayed;
 
   try {
@@ -292,7 +301,7 @@ export async function restockLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const replayed = await replayCommittedOperation(operationKey, hash);
+      const replayed = await replayCommittedOperation(operationKey, hash, 'restock');
       if (replayed !== null) return replayed;
     }
     return false;
@@ -314,7 +323,7 @@ export async function countLines(
   }
 
   const hash = sha256(JSON.stringify({ storeId, lines }));
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'count');
   if (replayed !== null) return replayed;
 
   // A shelf count is an absolute write, while reservations are concurrent
@@ -381,7 +390,7 @@ export async function countLines(
       // A concurrent same-key worker may have committed the operation before
       // this transaction observed its unique constraint/connection outcome.
       if (operationKey) {
-        const replayed = await replayCommittedOperation(operationKey, hash);
+        const replayed = await replayCommittedOperation(operationKey, hash, 'count');
         if (replayed !== null) return replayed;
       }
       return false;
@@ -404,7 +413,7 @@ export async function consumeLines(
   if (!merged) return false;
   const hash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()] }));
 
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'consume');
   if (replayed !== null) return replayed;
 
   try {
@@ -429,7 +438,7 @@ export async function consumeLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const replayed = await replayCommittedOperation(operationKey, hash);
+      const replayed = await replayCommittedOperation(operationKey, hash, 'consume');
       if (replayed !== null) return replayed;
     }
     return false;
@@ -476,7 +485,7 @@ export async function softReserveLines(
   if (!merged) return false;
   const hash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()], ttlMs, holderKey }));
 
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'soft-reserve');
   if (replayed !== null) return replayed;
 
   await expireSoftReservations();
@@ -503,7 +512,7 @@ export async function softReserveLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const replayed = await replayCommittedOperation(operationKey, hash);
+      const replayed = await replayCommittedOperation(operationKey, hash, 'soft-reserve');
       if (replayed !== null) return replayed;
     }
     return false;
@@ -520,7 +529,7 @@ export async function promoteLines(
   if (!merged) return false;
   const hash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()], holderKey }));
 
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'promote');
   if (replayed !== null) return replayed;
 
   await expireSoftReservations();
@@ -547,7 +556,7 @@ export async function promoteLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const replayed = await replayCommittedOperation(operationKey, hash);
+      const replayed = await replayCommittedOperation(operationKey, hash, 'promote');
       if (replayed !== null) return replayed;
     }
     return false;
@@ -564,7 +573,7 @@ export async function releaseSoftLines(
   if (!merged) return false;
   const hash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()], holderKey }));
 
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'release-soft');
   if (replayed !== null) return replayed;
 
   try {
@@ -590,7 +599,7 @@ export async function releaseSoftLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const replayed = await replayCommittedOperation(operationKey, hash);
+      const replayed = await replayCommittedOperation(operationKey, hash, 'release-soft');
       if (replayed !== null) return replayed;
     }
     return false;
