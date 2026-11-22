@@ -154,6 +154,17 @@ export async function reserve(productId: string, storeId: string, quantity: numb
   return reserveLines(storeId, [{ productId, quantity }], undefined, operationKey);
 }
 
+/**
+ * The conditional UPDATE returning zero rows is a confirmed shortage; a
+ * database failure or lost COMMIT acknowledgement is not.
+ */
+class InsufficientAvailableStock extends Error {
+  constructor() {
+    super('Insufficient available stock');
+    this.name = 'InsufficientAvailableStock';
+  }
+}
+
 export async function reserveLines(
   storeId: string,
   lines: { productId: string; quantity: number }[],
@@ -174,7 +185,7 @@ export async function reserveLines(
           where: { storeId, productId, status: 'AVAILABLE', quantity: { gte: quantity } },
           data: { quantity: { decrement: quantity } },
         });
-        if (dec.count !== 1) throw new Error('Insufficient stock');
+        if (dec.count !== 1) throw new InsufficientAvailableStock();
         await tx.stockSlot.upsert({
           where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: SHARED_HOLDER } },
           create: { storeId, productId, quantity, status: 'HARD', holderKey: SHARED_HOLDER },
@@ -184,16 +195,19 @@ export async function reserveLines(
       await recordOperation(tx, operationKey, storeId, 'reserve', hash, [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
     });
     return true;
-  } catch {
-    // Any failure inside the transaction (domain error or unique violation)
-    // may be the result of a concurrent commit that landed first. Re-check
-    // the durable journal before reporting failure: a committed row with a
-    // matching hash is a successful replay, not a failure.
+  } catch (error) {
+    // A transaction may COMMIT even when its acknowledgement is lost.
+    // Check the durable journal first to recognize a successful replay
+    // without applying the inventory movement twice.
     if (operationKey) {
       const replayed = await replayCommittedOperation(operationKey, hash);
       if (replayed !== null) return replayed;
     }
-    return false;
+    // Only the conditional stock decrement's zero-row result is a
+    // deterministic shortage. All other failures remain retryable and
+    // must never terminalize a potentially committed add-items reserve.
+    if (error instanceof InsufficientAvailableStock) return false;
+    throw error;
   }
 }
 
