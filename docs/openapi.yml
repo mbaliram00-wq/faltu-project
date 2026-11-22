@@ -1207,10 +1207,15 @@ paths:
         POST /cart/quote → POST /cart/checkout path. Server-resolved store-city
         delivery fees, free-delivery thresholds and surge are mandatory at the
         production monolith; the shared cart serviceability and require_pin
-        policies also apply to direct-order coordinates; clients cannot supply pricing overrides. A missing
+        policies also apply to direct-order coordinates; production requires
+        a complete delivery pin and Idempotency-Key even if serviceability
+        flags are disabled (400 PIN_REQUIRED / IDEMPOTENCY_KEY_REQUIRED).
+        Clients cannot supply pricing overrides. A missing
         store-city configuration returns 409, rather than silently charging no fee.
         Client-supplied add-on prices are ignored. Unknown or inactive catalog
-        add-ons return 400 ADDON_NOT_AVAILABLE; use cookingInstructions for free text.
+        add-ons return 400 ADDON_NOT_AVAILABLE; ambiguous or invalid active
+        catalog add-on prices return 409 ADDON_CONFIGURATION_INVALID; use
+        cookingInstructions for free text.
 
         Unit prices from Product.pricePaisa (missing/wrong store → 400). HARD-reserves stock before insert (insufficient →
         409).
@@ -1223,10 +1228,12 @@ paths:
       - name: Idempotency-Key
         in: header
         required: false
-        description: 'Optional idempotency key (8–128 chars of [A-Za-z0-9._:-]). A
+        description: 'Required in production; optional in development (8–128 chars
+          of [A-Za-z0-9._:-]). A
           retry with the same key and same buyer returns the already-created order
-          (200) instead of creating a duplicate. Key → orderId mapping held in Redis
-          for 24h. Legacy alias `X-Idempotency-Key` accepted with identical semantics.
+          (200) instead of creating a duplicate. The durable Postgres
+          order-creation claim is authoritative. Legacy alias `X-Idempotency-Key`
+          accepted with identical semantics.
           '
         schema:
           type: string
