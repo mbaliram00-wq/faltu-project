@@ -8,7 +8,7 @@
  * literal dynamic imports and literal require() calls are checked.
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -52,6 +52,8 @@ export function importReferences(source, filename) {
       add(literalString(node.moduleSpecifier), node);
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
       add(literalString(node.argument.literal), node);
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      add(literalString(node.moduleReference.expression), node);
     } else if (ts.isCallExpression(node) && node.arguments.length === 1) {
       if (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
           (ts.isIdentifier(node.expression) && node.expression.text === 'require') ||
@@ -70,7 +72,10 @@ export function importReferences(source, filename) {
 /** True only when importing a DIFFERENT domain module. */
 export function crossingDomainBoundary(specifier, owner, filename, modulesRoot) {
   if (specifier.startsWith('@faltu/modules/')) {
-    const target = specifier.slice('@faltu/modules/'.length).split('/')[0];
+    const normalized = posix.normalize(specifier);
+    const target = normalized.startsWith('@faltu/modules/')
+      ? normalized.slice('@faltu/modules/'.length).split('/')[0]
+      : null;
     return Boolean(target && target !== owner);
   }
   if (!specifier.startsWith('.')) return false;
