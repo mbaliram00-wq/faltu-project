@@ -61,8 +61,39 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
       }
       input.idempotencyKey = key;
     }
-    const { payment, replayed, razorpay } = await service.createCheckout(input, deps);
-    res.status(replayed ? 200 : 201).json(razorpay ? { ...payment, razorpay } : payment);
+    const { payment, replayed, razorpay, youpi } = await service.createCheckout(input, deps);
+    res.status(replayed ? 200 : 201).json({
+      ...payment,
+      ...(razorpay ? { razorpay } : {}),
+      ...(youpi ? { youpi } : {}),
+    });
+  }));
+
+  // Experimental, signed YouPI notifications never grant payment authority.
+  // OBSERVED_SUCCESS, SUCCESS, MANUAL_REVIEW and even RECONCILED are advisory:
+  // Faltu requires independently verified official bank settlement evidence.
+  paymentRoutes.post('/youpi/webhook', asyncHandler(async (req, res) => {
+    if (!deps.youpi) throw notFound('YouPI webhook');
+    const raw = (req as unknown as { rawBody?: Buffer }).rawBody?.toString('utf8');
+    const signature = req.headers['x-gateway-signature'];
+    let event;
+    try {
+      event = deps.youpi.verifyWebhook(raw ?? '', typeof signature === 'string' ? signature : undefined);
+    } catch {
+      throw unauthorized('Invalid YouPI webhook');
+    }
+    const payment = await repo.findById(event.orderId);
+    if (!payment || payment.provider !== 'youpi') throw notFound('YouPI payment');
+    if (String(event.amountPaise) !== String(payment.amountPaisa) || event.currency !== 'INR') {
+      throw badRequest('YouPI webhook amount or currency does not match internal payment');
+    }
+    // This endpoint intentionally writes no payment status / ledger / order / stock.
+    res.status(202).json({
+      received: true,
+      confirmed: false,
+      paymentStatus: payment.status,
+      requiresBankReview: true,
+    });
   }));
 
   // Static paths before /:id — body may be Stage 1 flat or Razorpay-like envelope
