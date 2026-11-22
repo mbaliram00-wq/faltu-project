@@ -117,12 +117,30 @@ describe('runBuy', () => {
       confirmPayment: vi.fn().mockResolvedValue({ id: 'pay_1' }),
       getOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED', totalPaisa: ORDER_TOTAL }),
     };
-    const result = await runBuy(api as any, 'store_1', 'prod_1');
+    const result = await runBuy(api as any, 'store_1', 'prod_1', 'quick-buy-test-0001');
     expect(result.id).toBe('order_1');
     expect(api.createOrder).toHaveBeenCalledWith(
       { storeId: 'store_1', items: [{ productId: 'prod_1', quantity: 1 }] },
-      { idempotencyKey: 'order_store_1_prod_1:1' },
+      { idempotencyKey: 'quick-buy-test-0001' },
     );
+  });
+
+  it('forwards the selected delivery pin with an idempotent direct order', async () => {
+    const api = {
+      createOrder: vi.fn().mockResolvedValue(mockOrder),
+      createPaymentCheckout: vi.fn().mockResolvedValue(mockPayment),
+      confirmPayment: vi.fn().mockResolvedValue(mockPayment),
+      getOrder: vi.fn().mockResolvedValue(mockOrder),
+    };
+    await runBuy(api as any, 'store_1', 'prod_1', 'quick-buy-test-0002', {
+      lat: 25.61, lng: 85.13,
+    });
+    expect(api.createOrder).toHaveBeenCalledWith({
+      storeId: 'store_1',
+      items: [{ productId: 'prod_1', quantity: 1 }],
+      deliveryLat: 25.61,
+      deliveryLng: 85.13,
+    }, { idempotencyKey: 'quick-buy-test-0002' });
   });
 
   it('retries createOrder on transient failure', async () => {
@@ -135,7 +153,7 @@ describe('runBuy', () => {
       confirmPayment: vi.fn().mockResolvedValue({ id: 'pay_1' }),
       getOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED', totalPaisa: ORDER_TOTAL }),
     };
-    const result = await runBuy(api as any, 'store_1', 'prod_1');
+    const result = await runBuy(api as any, 'store_1', 'prod_1', 'quick-buy-test-0001');
     expect(result.id).toBe('order_1');
     expect(api.createOrder).toHaveBeenCalledTimes(2);
   });
@@ -147,7 +165,7 @@ describe('runBuy', () => {
       confirmPayment: vi.fn(),
       getOrder: vi.fn(),
     };
-    await expect(runBuy(api as any, 'store_1', 'prod_1')).rejects.toThrow('Payment amount mismatch');
+    await expect(runBuy(api as any, 'store_1', 'prod_1', 'quick-buy-test-0001')).rejects.toThrow('Payment amount mismatch');
     expect(api.confirmPayment).not.toHaveBeenCalled();
   });
 });
