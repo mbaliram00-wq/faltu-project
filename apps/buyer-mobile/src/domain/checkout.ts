@@ -159,6 +159,7 @@ export async function runBuy(
     createPaymentCheckout: (orderId: string, opts: { idempotencyKey: string }) => Promise<Payment>;
     confirmPayment: (paymentId: string, gatewayTxId: string) => Promise<Payment>;
     getOrder: (orderId: string) => Promise<Order>;
+    getPaymentByOrder?: (orderId: string) => Promise<Payment>;
     openRazorpay?: (opts: {
       key: string;
       amount: number;
@@ -186,6 +187,28 @@ export async function runBuy(
     ),
   );
   assertServerOrderTotal(order);
+  if (api.getPaymentByOrder) {
+    // A retried order might already have a PSP attempt. Do not launch a new
+    // payment flow until the existing payment has been reconciled.
+    let existing: Payment | null = null;
+    try {
+      existing = await api.getPaymentByOrder(order.id);
+    } catch (error) {
+      if ((error as { status?: number } | null)?.status !== 404) throw error;
+    }
+    if (existing) {
+      assertPaymentMatchesOrder(order, existing);
+      if (existing.status === 'CONFIRMED') {
+        return { order: await api.getOrder(order.id), paymentPending: false };
+      }
+      if (existing.status === 'PENDING') {
+        return { order, paymentPending: true };
+      }
+      // A failed or refunded attempt needs explicit recovery via Orders,
+      // never automatic payment replay under a stale intent.
+      throw new Error('A previous payment requires review. Check Orders before retrying.');
+    }
+  }
   const payment = await api.createPaymentCheckout(order.id, {
     idempotencyKey: `checkout_${order.id}`,
   });
@@ -208,6 +231,9 @@ export async function runBuy(
     // A client callback is not a payment confirmation. Polling/reconciliation
     // belongs to the order-status flow, not an optimistic success toast.
     const updated = await api.getOrder(order.id).catch(() => null);
+    if (updated && ['CANCELLED', 'REFUNDED'].includes(updated.status)) {
+      throw new Error('Order was cancelled or refunded. Check Orders before retrying.');
+    }
     return {
       order: updated ?? order,
       paymentPending: updated == null || ['CREATED', 'PENDING_PAYMENT'].includes(updated.status),
