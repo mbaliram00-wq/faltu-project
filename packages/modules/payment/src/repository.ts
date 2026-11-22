@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { prisma } from '@faltu/db';
 import type { Prisma } from '@faltu/db';
-import { conflict, notFound } from '@faltu/utils/error';
+import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import type { CreateCheckoutInput, Payment, Refund } from './types.js';
 
 function toPayment(row: {
@@ -31,6 +32,61 @@ function toPayment(row: {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+/**
+ * Durable receipts for signed YouPI notifications. The inbox only acknowledges
+ * an advisory event; it MUST NOT mutate Payment, Order, Refund or stock.
+ *
+ * Delivery IDs are stable across upstream retries. Legacy V1 events without
+ * one are deduplicated by their exact signed-body SHA-256. The PK is a DB
+ * concurrency guard, so Redis loss, restart or two servers cannot double-log
+ * the same signed delivery.
+ */
+export async function recordYoupiWebhookDelivery(input: {
+  paymentId: string;
+  gatewayPaymentId: string;
+  eventName: string;
+  rawBody: string;
+  deliveryId?: string;
+}): Promise<{ duplicate: boolean }> {
+  if (input.deliveryId !== undefined &&
+      !/^[A-Za-z0-9._:-]{1,128}$/.test(input.deliveryId)) {
+    throw badRequest('Invalid YouPI delivery identifier');
+  }
+  const bodySha256 = createHash('sha256').update(input.rawBody, 'utf8').digest('hex');
+  const deliveryKey = input.deliveryId
+    ? `id:${input.deliveryId}`
+    : `legacy-body:${bodySha256}`;
+  try {
+    await prisma.youpiWebhookDelivery.create({
+      data: {
+        deliveryKey,
+        paymentId: input.paymentId,
+        gatewayPaymentId: input.gatewayPaymentId,
+        eventName: input.eventName,
+        bodySha256,
+      },
+    });
+    return { duplicate: false };
+  } catch (err) {
+    if ((err as { code?: string })?.code !== 'P2002') throw err;
+    // Only an exact byte-for-byte replay may be acknowledged as a duplicate.
+    // Reusing a delivery ID with different signed contents is a conflict.
+    const existing = await prisma.youpiWebhookDelivery.findUnique({
+      where: { deliveryKey },
+    });
+    if (!existing ||
+        existing.paymentId !== input.paymentId ||
+        existing.gatewayPaymentId !== input.gatewayPaymentId ||
+        existing.eventName !== input.eventName ||
+        existing.bodySha256 !== bodySha256) {
+      throw conflict('YouPI delivery key reused with inconsistent event', {
+        code: 'YOUPI_DELIVERY_CONFLICT',
+      });
+    }
+    return { duplicate: true };
+  }
 }
 
 export async function findById(id: string): Promise<Payment | null> {
