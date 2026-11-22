@@ -130,6 +130,11 @@ export function createYoupiProvider(config: YoupiConfig) {
       signature: string | undefined,
       headers: YoupiWebhookHeaders = {},
     ): YoupiWebhookEvent {
+      // Reject oversized callbacks before HMAC/JSON work. Provider event bodies
+      // contain only identifiers and a few status fields, never large payloads.
+      if (Buffer.byteLength(rawBody, 'utf8') > 16_384) {
+        throw new Error('YouPI webhook body too large');
+      }
       if (!rawBody || !signature || !/^sha256=[a-f0-9]{64}$/i.test(signature)) {
         throw new Error('Invalid YouPI webhook signature');
       }
