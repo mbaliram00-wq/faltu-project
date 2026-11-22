@@ -6,7 +6,7 @@ import type { OrderStatus } from '@faltu/types';
 
 export interface ApiClientOptions {
   baseUrl: string;
-  /** Bearer JWT; omit for public routes only */
+  /** Opaque bearer session credential; omit when using HttpOnly cookie auth or public routes. */
   getToken?: () => string | null | Promise<string | null>;
   fetchImpl?: typeof fetch;
   /** Called on 401 — use to refresh token before retry. */
@@ -1126,7 +1126,7 @@ export interface FaltuApiClient {
     resendAfter: number;
     remainingAttempts: number;
   }>;
-  switchStore: (storeId: string) => Promise<{ token: string; storeId: string; storeName: string }>;
+  switchStore: (storeId: string) => Promise<{ token?: string; storeId: string; storeName: string }>;
   /** Search envelope — Stage 35/63/71/75/88: inStock, sort, limit, offset, price. */
   searchCatalog: (
     storeId: string,
@@ -3341,7 +3341,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         '/auth/partner/register',
         input,
       ),
-    switchStore: (storeId) => request<{ token: string; storeId: string; storeName: string }>('POST', '/me/switch-store', { storeId }),
+    switchStore: (storeId) => request<{ token?: string; storeId: string; storeName: string }>('POST', '/me/switch-store', { storeId }),
     getOrderPicklist: (orderId) => request<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean; reason?: string | null }[] }>('GET', `/orders/${orderId}/picklist`),
     setPickItemPickedQty: (orderId, productId, pickedQty, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => request<unknown>('PATCH', `/orders/${orderId}/picklist/item`, { productId, pickedQty, ...(reason == null ? {} : { reason }) }),
     searchCatalog: (storeId, opts) => {

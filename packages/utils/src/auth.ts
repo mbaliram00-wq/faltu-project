@@ -28,6 +28,11 @@ export interface SessionKv {
   del: (k: string) => Promise<unknown>;
 }
 
+/** Redis adapter for security-sensitive session mutations that must be atomic. */
+export interface AtomicSessionKv extends SessionKv {
+  eval: (script: string, numKeys: number, ...args: (string | number)[]) => Promise<unknown>;
+}
+
 const SESSION_TTL_SEC = 24 * 3600;
 
 /** Shared deny-list prefix used by HTTP and WebSocket session validation. */
@@ -123,19 +128,43 @@ export async function revokeSession(kv: SessionKv, sessionIdOrToken: string): Pr
   await kv.del(sessionKey(sessionId));
 }
 
+/**
+ * Atomically patch a live session without extending its lifetime.
+ *
+ * A GET → SET sequence can resurrect a session if logout/revocation deletes
+ * the key between those commands. Redis executes this script atomically with
+ * DEL, so either this patch happens before revocation (and DEL wins) or after
+ * it (and the missing key is rejected). PTTL is retained; persistent or
+ * expired keys are rejected because issued access sessions must have a TTL.
+ */
+export const UPDATE_SESSION_SCRIPT = `
+local raw = redis.call('GET', KEYS[1])
+if not raw then return 0 end
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl <= 0 then return 0 end
+
+local data = cjson.decode(raw)
+local patch = cjson.decode(ARGV[1])
+if patch.role ~= nil then data.role = patch.role end
+if patch.storeId ~= nil then data.storeId = patch.storeId end
+if patch.restricted ~= nil then data.restricted = patch.restricted end
+
+redis.call('SET', KEYS[1], cjson.encode(data), 'PX', ttl)
+return 1
+`;
+
 export async function updateSession(
-  kv: SessionKv,
+  kv: AtomicSessionKv,
   sessionId: string,
   patch: Partial<Pick<AuthPayload, 'role' | 'storeId' | 'restricted'>>,
-  ttlSec: number = SESSION_TTL_SEC,
-): Promise<void> {
-  const raw = await kv.get(sessionKey(sessionId));
-  if (!raw) return;
-  const data = JSON.parse(raw) as Record<string, unknown>;
-  if (patch.role !== undefined) data['role'] = patch.role;
-  if (patch.storeId !== undefined) data['storeId'] = patch.storeId;
-  if (patch.restricted !== undefined) data['restricted'] = patch.restricted;
-  await kv.set(sessionKey(sessionId), JSON.stringify(data), ttlSec);
+): Promise<boolean> {
+  const result = await kv.eval(
+    UPDATE_SESSION_SCRIPT,
+    1,
+    sessionKey(sessionId),
+    JSON.stringify(patch),
+  );
+  return Number(result) === 1;
 }
 
 export function expressAuth(kv: SessionKv) {

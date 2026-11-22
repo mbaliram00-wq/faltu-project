@@ -670,9 +670,9 @@ function render() {
     if (!val || val === storeId()) return;
     loading = true;
     void client().switchStore(val).then((r) => {
-      token = r.token;
+      if (r.token) token = r.token;
       tokenDraft = '';
-      // Store scope is captured at handshake; replace socket with the new JWT.
+      // Store scope is server-side; reconnect with the same current credential.
       opsSocket?.reconnect();
       return refresh();
     }).then(() => setStatus(`Switched store`)).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });

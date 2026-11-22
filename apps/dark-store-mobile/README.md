@@ -18,7 +18,7 @@ LAN alternative: `EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 EXPO_PUBLIC_WS_URL=ws
 
 ## Scope
 
-- Paste partner JWT once — persisted (AsyncStorage), sign out clears it
+- Paste partner opaque session token once — persisted in SecureStore with legacy AsyncStorage migration, sign out clears it
 - Dashboard: order/revenue/avg KPIs, to-accept / preparing / to-dispatch, stock + rider rollups, quick actions
 - Orders: status chips + search, order detail with items, stock hints, server timeline, accept, return completion (admin/support)
 - Dispatch: rider loads, queue, per-order Offer + Dispatch, auto-assign

@@ -5,7 +5,7 @@
  * Menu (price / add / 86) · More. Live via ws-gateway + 60s poll.
  *
  * Run: pnpm --filter @faltu/restaurant-mobile start
- * Token: JWT from `pnpm mint-token partner` scoped to a cuisine storeId.
+ * Token: session token from `pnpm mint-token partner` scoped to a cuisine storeId.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -476,7 +476,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** One-shot guard: the cold-start tap is read at most once per app session. */
   const coldStartRef = useRef<boolean>(false);
   const firstLoad = useRef(true);
-  /** Invalidate async reads when auth changes; a prior JWT must not repopulate a new session. */
+  /** Invalidate async reads when auth changes; a prior session token must not repopulate a new session. */
   const authGenerationRef = useRef(0);
   const pendingLoadRef = useRef(false);
   const loadRef = useRef<((opts?: { quiet?: boolean }) => Promise<void>) | null>(null);
@@ -490,7 +490,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     AccessibilityInfo.announceForAccessibility(msg);
   }, []);
 
-  /** Clear all account-owned data before a JWT change or session expiry. */
+  /** Clear all account-owned data before a session token change or session expiry. */
   const clearAccountSessionData = useCallback(() => {
     setMe(null);
     setStoreId('');
@@ -629,7 +629,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     async (raw: string) => {
       const t = raw.trim();
       if (!t) {
-        say('Paste a partner JWT first', 'warning');
+        say('Paste a partner session token first', 'warning');
         return;
       }
       // Revoke the previous login and release its push mapping before switching
@@ -638,7 +638,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         await queuePendingPartnerLogout(token).catch(() => {});
       }
       await flushPendingPartnerLogouts(API_BASE);
-      // Invalidate all reads made with the previous JWT and clear account-owned UI immediately.
+      // Invalidate all reads made with the previous session token and clear account-owned UI immediately.
       authGenerationRef.current += 1;
       clearAccountSessionData();
       setToken(t);
@@ -767,7 +767,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const loadInFlight = useRef(false);
   // Capture the generation with this token-bound API client. A delayed callback
-  // from an old socket/render must not start a request using the old JWT.
+  // from an old socket/render must not start a request using the old session token.
   const loadGeneration = authGenerationRef.current;
   const load = useCallback(
     async (opts: { quiet?: boolean } = {}) => {
@@ -793,7 +793,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
         setStoreId(sid);
 
-        // Statements are self-scoped by JWT subject; they do not require a storeId claim.
+        // Statements are self-scoped by session token subject; they do not require a storeId claim.
         if (u.role === 'partner') {
           // Reuse cached rows only when they belong to this authenticated partner.
           setSettlements((current) =>
@@ -1595,7 +1595,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const switchOutlet = (id: string) =>
     run(`switch:${id}`, async () => {
       const r = await api.switchStore(id);
-      await signIn(r.token);
+      if (r.token) await signIn(r.token);
+      await loadRef.current?.({ quiet: true });
       return `Switched · ${r.storeName}`;
     });
 
@@ -1777,7 +1778,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Menu/Pause/report/ratings are partner/manager/admin reads — kitchen 403s them (silently empty). */
   const isOwnerRole = OWNER_ROLES.has(role);
   const isRestaurantRole = RESTAURANT_ROLES.has(role);
-  /** /payouts/settlements pays the JWT sub — manager 403s, admin 400s without payeeId. */
+  /** /payouts/settlements pays the session token sub — manager 403s, admin 400s without payeeId. */
   const canSeeStatements = role === 'partner';
   /** /me/stores lists partner-owned stores (admin: all). A manager has none to switch. */
   const canSeeOutlets = role === 'partner' || role === 'admin';
@@ -2002,9 +2003,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               autoCorrect={false}
               value={tokenDraft}
               onChangeText={setTokenDraft}
-              placeholder="eyJ…"
+              placeholder="Paste opaque session token"
               placeholderTextColor={colors.textMuted}
-              accessibilityLabel="Partner JWT token"
+              accessibilityLabel="Partner session token"
             />
             <View style={{ marginTop: space.sm, gap: space.xs }}>
               <Btn title="Sign in" onPress={() => void signIn(tokenDraft)} accessibilityHint="Validates the token and loads the console" />

@@ -1359,7 +1359,7 @@ function renderOutlets(): string {
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Outlets (${total}) ${pill}</h2>
       ${rows}
-      <p class="muted" style="margin:.3rem 0 0;font-size:.85rem">Switching mints a store-scoped token — the console reloads on that outlet.</p>
+      <p class="muted" style="margin:.3rem 0 0;font-size:.85rem">Switching updates this session's active outlet scope — the console reloads on that outlet.</p>
     </section>`;
 }
 
@@ -2473,7 +2473,7 @@ function render() {
       render();
     });
   });
-  // Outlets: switch mints a store-scoped token, then the console reloads on it.
+  // Outlets: switch updates the current session's outlet scope before refreshing the console.
   document.querySelectorAll('[data-switch-store]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['switchStore']!;
@@ -2482,7 +2482,7 @@ function render() {
       void client()
         .switchStore(id)
         .then(async (r) => {
-          token = r.token;
+          if (r.token) token = r.token;
           tokenDraft = '';
           restartOpsSocket();
           expandedIds.clear();
