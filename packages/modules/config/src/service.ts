@@ -18,6 +18,7 @@ import type {
   UpdatePromoInput,
 } from './types.js';
 
+export const MAX_CITY_FEE_PAISA = 2_147_483_647; // PostgreSQL Int32 boundary
 const REDIS_CITY_KEY = (slug: string) => `faltu:city:${slug}`;
 /** Single JSON map of flag key → boolean | partial FeatureFlag. */
 export const REDIS_FLAGS_KEY = 'faltu:flags';
@@ -89,7 +90,7 @@ function validatedCityOverlay(raw: unknown): UpdateCityInput {
   for (const key of ['deliveryFeePaisa', 'freeDeliveryAbovePaisa'] as const) {
     if (key in input) {
       const amount = input[key];
-      if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0) {
+      if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0 || amount > MAX_CITY_FEE_PAISA) {
         throw badRequest(`${key} must be a non-negative safe integer (paisa)`);
       }
       patch[key] = amount;
