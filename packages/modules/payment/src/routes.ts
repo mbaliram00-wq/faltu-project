@@ -76,9 +76,22 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     if (!deps.youpi) throw notFound('YouPI webhook');
     const raw = (req as unknown as { rawBody?: Buffer }).rawBody?.toString('utf8');
     const signature = req.headers['x-gateway-signature'];
+    const v2Signature = req.headers['x-gateway-signature-v2'];
+    const timestamp = req.headers['x-gateway-timestamp'];
+    const deliveryId = req.headers['x-gateway-delivery-id'];
+    const gatewayEvent = req.headers['x-gateway-event'];
     let event;
     try {
-      event = deps.youpi.verifyWebhook(raw ?? '', typeof signature === 'string' ? signature : undefined);
+      event = deps.youpi.verifyWebhook(
+        raw ?? '',
+        typeof signature === 'string' ? signature : undefined,
+        {
+          signatureV2: typeof v2Signature === 'string' ? v2Signature : undefined,
+          timestamp: typeof timestamp === 'string' ? timestamp : undefined,
+          deliveryId: typeof deliveryId === 'string' ? deliveryId : undefined,
+          event: typeof gatewayEvent === 'string' ? gatewayEvent : undefined,
+        },
+      );
     } catch {
       throw unauthorized('Invalid YouPI webhook');
     }
