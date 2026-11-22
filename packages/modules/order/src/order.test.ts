@@ -355,6 +355,24 @@ describe('createOrder (service)', () => {
     expect(prisma.order.create).not.toHaveBeenCalled();
   });
 
+  it('rejects unlisted add-ons rather than silently making them free', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.addon.findMany).mockResolvedValue([]);
+    await expect(quoteOrderPricing({
+      buyerId,
+      storeId,
+      items: [{
+        productId,
+        quantity: 1,
+        customizations: [{ name: 'Extra cheese', value: 'yes', pricePaisa: 0 }],
+      }],
+    })).rejects.toMatchObject({
+      statusCode: 400,
+      details: { code: 'ADDON_NOT_AVAILABLE', productId, name: 'Extra cheese' },
+    });
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
   it('changes the pricing fingerprint when catalogue price changes', async () => {
     vi.mocked(prisma.product.findFirst)
       .mockResolvedValueOnce({ pricePaisa: 4500 } as never)
@@ -628,17 +646,14 @@ describe('createOrder (service)', () => {
         {
           productId,
           quantity: 2,
-          // Client-sent pricePaisa (-99999 / +99999) is ignored — the server's
-          // own Addon price (1500) is what charges.
+          // Only active server-catalogued add-ons are accepted and priced.
           customizations: [
             { name: 'Extra cheese', value: '', pricePaisa: -99_999 },
-            { name: 'Bogus addon', value: '', pricePaisa: 99_999 },
-            { name: 'Spice', value: 'Medium' },
           ],
         },
       ],
     });
-    // 4500 base + 1500 server add-on = 6000/unit × 2 = 12_000 (unknown names fold zero).
+    // 4500 base + 1500 server add-on = 6000/unit × 2 = 12_000.
     expect(order.totalPaisa).toBe(12_000);
     const created = vi.mocked(prisma.order.create).mock.lastCall?.[0] as { data: { items: { create: { unitPricePaisa: number }[] } } };
     expect(created?.data?.items?.create?.[0]?.unitPricePaisa).toBe(6000);
@@ -1420,8 +1435,6 @@ describe('addItemsToPaidOrder', () => {
         customizations: [
           // A caller cannot waive a priced add-on by submitting zero.
           { name: 'Extra cheese', value: '', pricePaisa: 0 },
-          // Nor can an unknown add-on name inject a caller-selected charge.
-          { name: 'Bogus addon', value: '', pricePaisa: 99_999 },
         ],
       }],
       buyerId,
@@ -1449,7 +1462,6 @@ describe('addItemsToPaidOrder', () => {
     expect(created.data.unitPricePaisa).toBe(6_000);
     expect(created.data.customizations).toEqual([
       { name: 'Extra cheese', value: '', pricePaisa: 1_500 },
-      { name: 'Bogus addon', value: '', pricePaisa: 0 },
     ]);
   });
 
