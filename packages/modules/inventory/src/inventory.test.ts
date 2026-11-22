@@ -254,6 +254,18 @@ describe('reserveLines (service)', () => {
     vi.clearAllMocks();
   });
 
+  it('rejects duplicate SKU quantities that overflow PostgreSQL stock Int32', async () => {
+    expect(await reserveLines(storeId, [
+      { productId: p1, quantity: 2_147_483_647 },
+      { productId: p1, quantity: 1 },
+    ])).toBe(false);
+    expect(await reserveLines(storeId, [
+      { productId: p1, quantity: Number.MAX_SAFE_INTEGER + 1 },
+    ])).toBe(false);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.stockSlot.updateMany).not.toHaveBeenCalled();
+  });
+
   it('merges duplicate product lines and reserves once', async () => {
     vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
@@ -441,6 +453,31 @@ describe('StockOperation durable idempotency (service)', () => {
       details: { code: 'IDEMPOTENCY_KEY_CONFLICT' },
     });
     expect(prisma.stockOperation.findUnique).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not trust a committed journal with an unverifiable response', async () => {
+    const operationKey = `stock:corrupt:${crypto.randomUUID()}`;
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
+      .digest('hex');
+    for (const response of [null, {}, [], { ok: 'true' }]) {
+      vi.mocked(prisma.stockOperation.findUnique).mockResolvedValue({
+        status: 'committed',
+        kind: 'reserve',
+        requestHash,
+        response,
+      } as never);
+      await expect(reserveLines(
+        storeId,
+        [{ productId, quantity: 2 }],
+        undefined,
+        operationKey,
+      )).rejects.toMatchObject({
+        details: { code: 'STOCK_OPERATION_JOURNAL_INVALID' },
+      });
+    }
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.stockSlot.updateMany).not.toHaveBeenCalled();
   });
 
   it('rejects a committed key reused with a different request hash', async () => {
