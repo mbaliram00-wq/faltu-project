@@ -9262,11 +9262,13 @@ paths:
                 deliveryFeePaisa:
                   type: integer
                   minimum: 0
-                  description: Non-negative safe integer paisa; input must be a JSON number.
+                  maximum: 2147483647
+                  description: Non-negative integer paisa within PostgreSQL Int32.
                 freeDeliveryAbovePaisa:
                   type: integer
                   minimum: 0
-                  description: Non-negative safe integer paisa; input must be a JSON number.
+                  maximum: 2147483647
+                  description: Non-negative integer paisa within PostgreSQL Int32.
                 slaMinutes:
                   type: integer
                   minimum: 1
