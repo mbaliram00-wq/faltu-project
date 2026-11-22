@@ -22,12 +22,16 @@ import type { SearchContextValue } from './SearchContext';
 
 const mocks = vi.hoisted(() => ({
   searchGlobal: vi.fn(),
+  checkServiceability: vi.fn(),
+  lat: null as number | null,
+  lng: null as number | null,
 }));
 vi.mock('../hooks/useBuyerApi', () => ({
-  useBuyerApi: () => ({ searchGlobal: mocks.searchGlobal }),
+  useBuyerApi: () => ({ searchGlobal: mocks.searchGlobal, raw: { checkServiceability: mocks.checkServiceability } }),
   errorMessage: (e: unknown) => (e as Error)?.message ?? String(e),
 }));
 vi.mock('./ServiceContext', () => ({ useService: () => ({ mode: 'grocery' }) }));
+vi.mock('./LocationContext', () => ({ useLocation: () => ({ lat: mocks.lat, lng: mocks.lng }) }));
 vi.mock('../observability/logger', () => ({ logEvent: vi.fn() }));
 
 let ctx: SearchContextValue;
@@ -59,6 +63,136 @@ beforeEach(() => {
   // cannot overwrite `ctx` when its pending promise settles.
   cleanup();
   mocks.searchGlobal.mockReset();
+  mocks.checkServiceability.mockReset();
+  mocks.lat = null;
+  mocks.lng = null;
+});
+
+describe('exact outlet serviceability', () => {
+  it('checks each returned outlet separately and keeps its own result', async () => {
+    mocks.lat = 23.7956;
+    mocks.lng = 86.4304;
+    mocks.searchGlobal.mockResolvedValue({
+      products: [
+        { ...page('p-a', 'Milk'), storeId: 'store-a' },
+        { ...page('p-b', 'Bread'), storeId: 'store-b' },
+      ],
+      stores: [{ id: 'store-a' }, { id: 'store-b' }],
+      categories: [],
+      total: 2,
+    });
+    mocks.checkServiceability
+      .mockResolvedValueOnce({ scope: 'store', hits: [{ storeId: 'store-a', serviceable: true }] })
+      .mockResolvedValueOnce({ scope: 'store', hits: [{ storeId: 'store-b', serviceable: false }] });
+    mount();
+
+    await act(async () => { ctx.setQuery('milk'); });
+    await tick(DEBOUNCE);
+    await tick(0);
+    await tick(0);
+
+    expect(mocks.checkServiceability).toHaveBeenCalledWith({
+      lat: 23.7956, lng: 86.4304, storeId: 'store-a',
+    });
+    expect(mocks.checkServiceability).toHaveBeenCalledWith({
+      lat: 23.7956, lng: 86.4304, storeId: 'store-b',
+    });
+    expect(ctx.deliveryByStore['store-a']).toBe('available');
+    expect(ctx.deliveryByStore['store-b']).toBe('unavailable');
+  });
+
+  it('keeps a failed or legacy city-scope lookup unknown, not unavailable', async () => {
+    mocks.lat = 23.7956;
+    mocks.lng = 86.4304;
+    mocks.searchGlobal.mockResolvedValue({
+      products: [{ ...page('p-a', 'Milk'), storeId: 'store-a' }],
+      stores: [{ id: 'store-a' }],
+      categories: [],
+      total: 1,
+    });
+    mocks.checkServiceability.mockRejectedValueOnce(new Error('network down'));
+    mount();
+
+    await act(async () => { ctx.setQuery('milk'); });
+    await tick(DEBOUNCE);
+    await tick(0);
+
+    expect(ctx.deliveryByStore['store-a']).toBe('unknown');
+  });
+
+  it('retries an unknown outlet without re-running the catalog search', async () => {
+    mocks.lat = 23.7956;
+    mocks.lng = 86.4304;
+    mocks.searchGlobal.mockResolvedValue({
+      products: [{ ...page('p-a', 'Milk'), storeId: 'store-a' }],
+      stores: [{ id: 'store-a' }],
+      categories: [],
+      total: 1,
+    });
+    mocks.checkServiceability
+      .mockRejectedValueOnce(new Error('temporary network failure'))
+      .mockResolvedValueOnce({ scope: 'store', hits: [{ storeId: 'store-a', serviceable: true }] });
+    mount();
+
+    await act(async () => { ctx.setQuery('milk'); });
+    await tick(DEBOUNCE);
+    await tick(0);
+    expect(ctx.deliveryByStore['store-a']).toBe('unknown');
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(1);
+
+    await act(async () => { ctx.retryOutletAvailability(); });
+    await tick(0);
+    await tick(0);
+
+    expect(mocks.checkServiceability).toHaveBeenCalledTimes(2);
+    expect(ctx.deliveryByStore['store-a']).toBe('available');
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores an old pin response and rechecks if the buyer returns to that pin', async () => {
+    mocks.lat = 23.7;
+    mocks.lng = 86.3;
+    const oldPin = deferred<any>();
+    mocks.searchGlobal.mockResolvedValue({
+      products: [{ ...page('p-a', 'Milk'), storeId: 'store-a' }],
+      stores: [{ id: 'store-a' }],
+      categories: [],
+      total: 1,
+    });
+    mocks.checkServiceability
+      .mockReturnValueOnce(oldPin.promise)
+      .mockResolvedValueOnce({ scope: 'store', hits: [{ storeId: 'store-a', serviceable: true }] })
+      .mockResolvedValueOnce({ scope: 'store', hits: [{ storeId: 'store-a', serviceable: true }] });
+    const view = mount();
+
+    await act(async () => { ctx.setQuery('milk'); });
+    await tick(DEBOUNCE);
+    expect(mocks.checkServiceability).toHaveBeenCalledTimes(1);
+    expect(ctx.deliveryByStore['store-a']).toBe('checking');
+
+    mocks.lat = 23.9;
+    mocks.lng = 86.5;
+    view.rerender(React.createElement(SearchProvider, null, React.createElement(Probe)));
+    await tick(0);
+    await tick(0);
+    expect(mocks.checkServiceability).toHaveBeenCalledTimes(2);
+    expect(ctx.deliveryByStore['store-a']).toBe('available');
+
+    await act(async () => {
+      oldPin.resolve({ scope: 'store', hits: [{ storeId: 'store-a', serviceable: false }] });
+    });
+    expect(ctx.deliveryByStore['store-a']).toBe('available');
+
+    // The stale request is discarded rather than leaving a permanent
+    // "checking" result in the old pin's cache.
+    mocks.lat = 23.7;
+    mocks.lng = 86.3;
+    view.rerender(React.createElement(SearchProvider, null, React.createElement(Probe)));
+    await tick(0);
+    await tick(0);
+    expect(mocks.checkServiceability).toHaveBeenCalledTimes(3);
+    expect(ctx.deliveryByStore['store-a']).toBe('available');
+  });
 });
 
 describe('stale responses', () => {

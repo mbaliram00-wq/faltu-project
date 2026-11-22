@@ -29,10 +29,10 @@ import { useBottomChrome } from '../hooks/useBottomChrome';
 import { maxContentWidth } from '../theme/adaptive';
 import { useLocale } from '../i18n/LocaleProvider';
 
-const APPEARANCE_OPTIONS: { mode: AppearanceMode; label: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
-  { mode: 'system', label: 'System', icon: 'smartphone' },
-  { mode: 'light', label: 'Light', icon: 'sun' },
-  { mode: 'dark', label: 'Dark', icon: 'moon' },
+const APPEARANCE_OPTIONS: { mode: AppearanceMode; labelKey: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
+  { mode: 'system', labelKey: 'settings.themeSystem', icon: 'smartphone' },
+  { mode: 'light', labelKey: 'settings.themeLight', icon: 'sun' },
+  { mode: 'dark', labelKey: 'settings.themeDark', icon: 'moon' },
 ];
 
 export function SettingsScreen() {
@@ -98,7 +98,7 @@ export function SettingsScreen() {
           description={loading && !me ? undefined : profileName}
           interaction="navigation"
           onPress={() => (navigation as any).navigate('editProfile')}
-          hint="Opens edit profile"
+          hint={t('settings.editProfile')}
           testID="settings-identity"
         />
       </SettingsGroup>
@@ -108,11 +108,11 @@ export function SettingsScreen() {
         <SettingsRow
           icon="bell"
           title={t('settings.notifications')}
-          description="Channels and quiet hours"
-          value={pushOn === null ? undefined : pushOn ? 'App push on' : 'App push off'}
+          description={t('settings.notificationChannelsQuietHours')}
+          value={pushOn === null ? undefined : pushOn ? t('settings.appPushOn') : t('settings.appPushOff')}
           interaction="navigation"
           onPress={() => (navigation as any).navigate('notificationSettings')}
-          hint="Opens notification settings"
+          hint={t('settings.openNotificationSettings')}
           testID="settings-notifications"
         />
       </SettingsGroup>
@@ -122,10 +122,12 @@ export function SettingsScreen() {
         {APPEARANCE_OPTIONS.map((opt) => (
           <AppearanceRow
             key={opt.mode}
-            label={opt.label}
+            label={t(opt.labelKey)}
             icon={opt.icon}
             selected={appearance === opt.mode}
             onPress={() => setAppearance(opt.mode)}
+            hintContext={t('settings.appearanceSuffix')}
+            testID={`settings-appearance-${opt.mode}`}
           />
         ))}
       </SettingsGroup>
@@ -139,6 +141,8 @@ export function SettingsScreen() {
             icon="type"
             selected={locale === id}
             onPress={() => setLocale(id)}
+            hintContext={t('settings.languageSuffix')}
+            testID={`settings-language-${id}`}
           />
         ))}
       </SettingsGroup>
@@ -191,34 +195,34 @@ export function SettingsScreen() {
         />
       </SettingsGroup>
 
-      <Text style={styles.section} accessibilityRole="header">Support</Text>
+      <Text style={styles.section} accessibilityRole="header">{t('settings.support')}</Text>
       <SettingsGroup>
         <SettingsRow
           icon="help-circle"
-          title="Help center"
-          description="Answers about orders, returns and delivery"
+          title={t('settings.help')}
+          description={t('settings.helpDescription')}
           interaction="navigation"
           onPress={() => (navigation as any).navigate('help')}
-          hint="Opens the help center"
+          hint={t('settings.help')}
           testID="settings-help"
         />
         <SettingsRow
           icon="message-circle"
-          title="Report an issue"
-          description="Email the team — help@faltu.app"
+          title={t('settings.reportIssue')}
+          description={t('settings.reportDescription')}
           interaction="action"
           onPress={onReportIssue}
-          hint="Opens your email app"
+          hint={t('settings.reportHint')}
           testID="settings-report"
         />
       </SettingsGroup>
 
-      <Text style={styles.section} accessibilityRole="header">Account</Text>
+      <Text style={styles.section} accessibilityRole="header">{t('settings.account')}</Text>
       <SettingsGroup>
         <SettingsRow
           icon="log-out"
           title={t('settings.logout')}
-          description="Signs out this device only"
+          description={t('settings.accountDeviceOnly')}
           interaction="action"
           destructive
           onPress={() => setLogoutOpen(true)}
@@ -229,16 +233,16 @@ export function SettingsScreen() {
 
       {__DEV__ ? (
         <View>
-          <Text style={styles.section} accessibilityRole="header">Developer</Text>
+          <Text style={styles.section} accessibilityRole="header">{t('settings.developer')}</Text>
           <TextInput
             style={styles.input}
             multiline
             value={token}
             onChangeText={setToken}
-            placeholder="JWT from pnpm mint-token…"
+            placeholder={t('settings.jwtPlaceholder')}
             autoCapitalize="none"
             placeholderTextColor={colors.textMuted}
-            accessibilityLabel="JWT authentication token"
+            accessibilityLabel={t('settings.jwtLabel')}
           />
         </View>
       ) : null}
@@ -249,8 +253,8 @@ export function SettingsScreen() {
         body={t('settings.logoutBody')}
         onClose={() => setLogoutOpen(false)}
         actions={[
-          { label: 'Stay signed in', kind: 'secondary', onPress: () => undefined },
-          { label: 'Log out', kind: 'destructive', onPress: () => void handleLogout() },
+          { label: t('settings.staySignedIn'), kind: 'secondary', onPress: () => undefined },
+          { label: t('settings.logout'), kind: 'destructive', onPress: () => void handleLogout() },
         ]}
       />
     </ScrollView>
@@ -262,21 +266,26 @@ function AppearanceRow({
   icon,
   selected,
   onPress,
+  hintContext,
+  testID,
 }: {
   label: string;
   icon: React.ComponentProps<typeof Feather>['name'];
   selected: boolean;
   onPress: () => void;
+  hintContext: string;
+  testID: string;
 }) {
   const { colors } = useTheme();
+  const { t } = useLocale();
   return (
     <TouchableOpacity
       onPress={onPress}
       accessibilityRole="radio"
       accessibilityLabel={label}
       accessibilityState={{ selected, checked: selected }}
-      accessibilityHint={`${selected ? 'Currently selected' : 'Selects'} ${label.toLowerCase()} appearance`}
-      testID={`settings-appearance-${label.toLowerCase()}`}
+      accessibilityHint={`${t(selected ? 'settings.currentlySelected' : 'settings.select')} ${label.toLowerCase()} ${hintContext}`}
+      testID={testID}
       style={rowStyles.row}
     >
       <View style={[rowStyles.icon, { backgroundColor: colors.accentPale }]}>

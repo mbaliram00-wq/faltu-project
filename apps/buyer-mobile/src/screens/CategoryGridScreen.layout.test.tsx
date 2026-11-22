@@ -29,7 +29,10 @@ describe('grocery category discovery', () => {
     const filteredEmpty = source.indexOf('shownProducts.length === 0');
 
     expect(filteredEmpty).toBeGreaterThan(unfilteredEmpty);
-    expect(source).toContain('No products match these filters');
+    expect(source).toContain("t('category.emptyFilterTitle')");
     expect(source).toContain('setFilters(DEFAULT_FILTERS)');
+    expect(source).toContain("t('category.emptyFilterBody')");
+    expect(source).toContain("t('category.clearFilters')");
+    expect(source).toContain("t('category.title')");
   });
 });

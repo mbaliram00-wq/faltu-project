@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { stepTimesFromEvents, trackingTimeline } from '../utils/trackingTimeline';
 
 describe('trackingTimeline', () => {
+  it('uses translated status steps and ETA labels when a locale formatter is supplied', () => {
+    const copy: Record<string, string> = {
+      'status.STORE_ACCEPTED': 'स्टोर ने स्वीकार किया',
+      'tracking.eta': 'अनुमानित समय',
+    };
+    const localized = trackingTimeline('STORE_ACCEPTED', '12 मिनट', (key) => copy[key] ?? key);
+    expect(localized.steps[0].label).toBe('स्टोर ने स्वीकार किया');
+    expect(localized.statusText).toContain('अनुमानित समय');
+  });
+
   it('STORE_ACCEPTED → step 0 current', () => {
     const t = trackingTimeline('STORE_ACCEPTED', '12 min');
     expect(t.steps[0].current).toBe(true);

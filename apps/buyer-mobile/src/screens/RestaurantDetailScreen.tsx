@@ -48,6 +48,7 @@ import { isPlaceholderImage, mediaTint } from '../utils/mediaTint';
 import { pricedSubtotalPaisa } from '../utils/cartPricing';
 import { buildMenuSections, type MenuSection } from '../utils/menuSections';
 import type { Store, StoreProduct } from '@faltu/api-client';
+import { useLocale } from '../i18n/LocaleProvider';
 
 const STORE_SKELETON: SkeletonBlock[] = [
   { kind: 'image', widthRatio: 1, heightPx: 160 },
@@ -64,6 +65,7 @@ const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 5 };
 
 export function RestaurantDetailScreen() {
   const { colors, radius, space, isDark } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const route = useRoute<any>();
   const storeId: string = route.params?.storeId ?? '';
@@ -179,18 +181,18 @@ export function RestaurantDetailScreen() {
   const handleSetQty = useCallback(async (productId: string, next: number) => {
     try {
       await setQty(productId, Math.max(0, next));
-      if (next === 0) toast('info', 'Removed from cart');
+      if (next === 0) toast('info', t('cart.removed'));
     } catch {
-      toast('error', 'Failed to update quantity');
+      toast('error', t('cart.qtyUpdateFailed'));
     }
-  }, [setQty]);
+  }, [setQty, t]);
   const handleAdjustQty = useCallback(async (productId: string, delta: number) => {
     try {
       await adjustQty(productId, delta);
     } catch {
-      toast('error', 'Failed to update quantity');
+      toast('error', t('cart.qtyUpdateFailed'));
     }
-  }, [adjustQty]);
+  }, [adjustQty, t]);
 
   const handleToggleFavorite = useCallback(async (productId: string) => {
     if (!storeId) return;
@@ -358,7 +360,7 @@ export function RestaurantDetailScreen() {
           style={[styles.backBtn, { backgroundColor: colors.cardOverlay }]}
           testID="restaurant-back"
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={t('detail.back')}
         >
           <Feather name="arrow-left" size={20} color={colors.textOnAccent} />
         </TouchableOpacity>
@@ -367,7 +369,7 @@ export function RestaurantDetailScreen() {
           style={[styles.backBtn, styles.shareBtn, { backgroundColor: colors.cardOverlay }]}
           testID="restaurant-share"
           accessibilityRole="button"
-          accessibilityLabel="Share restaurant"
+          accessibilityLabel={t('detail.shareRestaurant')}
         >
           <Feather name="share-2" size={18} color={colors.textOnAccent} />
         </TouchableOpacity>
@@ -459,20 +461,20 @@ export function RestaurantDetailScreen() {
           style={[styles.searchInput, { color: colors.text }]}
           value={query}
           onChangeText={setQuery}
-          placeholder="Search menu…"
+          placeholder={t('detail.searchMenu')}
           placeholderTextColor={colors.textMuted}
           // Local filter is instant; server q only when the menu hit the 200 cap.
           onSubmitEditing={() => { if (products.length >= 200) void loadMenu(query); }}
           returnKeyType="search"
           testID="restaurant-menu-search"
           accessibilityRole="search"
-          accessibilityLabel="Search this menu"
+          accessibilityLabel={t('detail.searchMenu')}
         />
         {query ? (
           <TouchableOpacity
             onPress={() => { setQuery(''); void loadMenu(''); }}
             accessibilityRole="button"
-            accessibilityLabel="Clear menu search"
+            accessibilityLabel={t('detail.clearMenu')}
             testID="restaurant-menu-clear"
             style={styles.clearBtn}
           >
@@ -503,10 +505,10 @@ export function RestaurantDetailScreen() {
             disabled={menuRefreshing}
             testID="restaurant-menu-retry"
             accessibilityRole="button"
-            accessibilityLabel="Retry menu refresh"
+            accessibilityLabel={t('detail.retryMenu')}
             style={styles.menuNoticeAction}
           >
-            <Text style={[type.label, { color: colors.statusWarning }]}>Retry</Text>
+            <Text style={[type.label, { color: colors.statusWarning }]}>{t('detail.retryMenu')}</Text>
           </TouchableOpacity>
         </View>
       ) : null}
@@ -526,10 +528,10 @@ export function RestaurantDetailScreen() {
             onPress={() => setVegOnly((v) => !v)}
             accessibilityRole="switch"
             accessibilityState={{ checked: vegOnly }}
-            accessibilityLabel="Show vegetarian items only"
+            accessibilityLabel={t('detail.vegOnly')}
           >
             <VegMark veg />
-            <Text style={[type.label, { color: vegOnly ? colors.statusSuccess : colors.text }]}>Veg</Text>
+            <Text style={[type.label, { color: vegOnly ? colors.statusSuccess : colors.text }]}>{t('detail.veg')}</Text>
           </TouchableOpacity>
           <Text style={[type.caption, { color: colors.textMuted }]} testID="restaurant-item-count">
             {visibleCount} {visibleCount === 1 ? 'item' : 'items'}
@@ -547,9 +549,9 @@ export function RestaurantDetailScreen() {
         testID="restaurant-about"
         accessibilityRole="button"
         accessibilityState={{ expanded: aboutOpen }}
-        accessibilityLabel="About this restaurant"
+        accessibilityLabel={t('detail.aboutRestaurant')}
       >
-        <Text style={[type.section, { color: colors.text }]}>About</Text>
+        <Text style={[type.section, { color: colors.text }]}>{t('detail.about')}</Text>
         <Feather name={aboutOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} />
       </TouchableOpacity>
       {aboutOpen ? (
@@ -562,7 +564,7 @@ export function RestaurantDetailScreen() {
               ? `Hours: ${store.openLocal} – ${store.closeLocal}`
               : 'Hours vary by day'}
           </Text>
-          {status.etaLabel ? <Text style={[type.body, { color: colors.textSecondary }]}>Delivery in {status.etaLabel}</Text> : null}
+          {status.etaLabel ? <Text style={[type.body, { color: colors.textSecondary }]}>{t('detail.deliveryIn').replace('{eta}', status.etaLabel)}</Text> : null}
           {status.feeLabel ? <Text style={[type.body, { color: colors.textSecondary }]}>{status.feeLabel}</Text> : null}
           {status.freeAboveLabel ? <Text style={[type.body, { color: colors.textSecondary }]}>{status.freeAboveLabel}</Text> : null}
           {store?.rating?.average != null ? (
@@ -599,7 +601,7 @@ export function RestaurantDetailScreen() {
               accessibilityRole="tab"
               accessibilityState={{ selected: !activeCategory }}
             >
-              <Text style={[type.label, { color: !activeCategory ? colors.textOnAccentPrimary : colors.text }]}>All</Text>
+              <Text style={[type.label, { color: !activeCategory ? colors.textOnAccentPrimary : colors.text }]}>{t('detail.all')}</Text>
             </TouchableOpacity>
             {categories.map((c) => (
               <TouchableOpacity

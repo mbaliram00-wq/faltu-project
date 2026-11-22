@@ -8,7 +8,7 @@ const source = readFileSync(new URL('./ProductDetailScreen.tsx', import.meta.url
 describe('food product detail presentation', () => {
   it('detects restaurant dishes from the loaded store context', () => {
     expect(source).toContain('const isFoodProduct = Boolean(currentStore?.cuisine?.trim());');
-    expect(source).toContain("From {currentStore.name}");
+    expect(source).toContain("t('product.from').replace('{store}', currentStore.name)");
   });
 
   it('declares storeId before deriving the active food store', () => {

@@ -25,9 +25,12 @@ interface RestaurantCardProps {
    * instead of one-and-a-half.
    */
   layout?: 'card' | 'row';
+  /** Exact-pin availability supplied by global search; absent on general shelves. */
+  deliveryState?: 'available' | 'unavailable' | 'unknown' | 'checking';
+  deliveryLabel?: string;
 }
 
-export const RestaurantCard = React.memo(function RestaurantCard({ store, onPress, imageUrl, testID = 'restaurant-card', layout = 'card' }: RestaurantCardProps) {
+export const RestaurantCard = React.memo(function RestaurantCard({ store, onPress, imageUrl, testID = 'restaurant-card', layout = 'card', deliveryState, deliveryLabel }: RestaurantCardProps) {
   const { colors, radius, isDark } = useTheme();
 
   const availability = restaurantAvailability(store.openNow);
@@ -57,7 +60,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
       onPress={onPress}
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={`${store.name}${rating != null && rating > 0 ? `, rated ${rating.toFixed(1)}` : ''}${etaMin ? `, ${etaMin} min` : ''}, ${availabilityCopy}`}
+      accessibilityLabel={`${store.name}${rating != null && rating > 0 ? `, rated ${rating.toFixed(1)}` : ''}${etaMin ? `, ${etaMin} min` : ''}, ${availabilityCopy}${deliveryLabel ? `, ${deliveryLabel}` : ''}`}
     >
       <View style={isRow ? styles.mediaRow : undefined}>
         {hasPhoto ? (
@@ -143,9 +146,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
                 </Text>
               ) : null}
             </View>
-          ) : (
-            <Text style={[styles.eta, { color: colors.textMuted }]}>NEW</Text>
-          )}
+          ) : null}
 
           {store.minOrderPaisa != null && store.minOrderPaisa > 0 ? (
             <Text style={[styles.price, { color: colors.textMuted }]}>
@@ -181,6 +182,34 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
             <View style={[styles.pill, { backgroundColor: colors.statusSuccessSurface, borderRadius: radius.xs }]}>
               <Text style={[styles.pillText, { color: colors.statusSuccess }]}>
                 Free above {formatPaisa(store.freeDeliveryAbovePaisa)}
+              </Text>
+            </View>
+          ) : null}
+          {deliveryState && deliveryLabel ? (
+            <View
+              testID="restaurant-delivery-eligibility"
+              style={[
+                styles.pill,
+                {
+                  backgroundColor: deliveryState === 'available'
+                    ? colors.statusSuccessSurface
+                    : deliveryState === 'unavailable'
+                      ? colors.statusErrorSurface
+                      : colors.surface,
+                  borderColor: colors.border,
+                  borderWidth: deliveryState === 'checking' || deliveryState === 'unknown' ? StyleSheet.hairlineWidth : 0,
+                  borderRadius: radius.xs,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.pillText,
+                  { color: deliveryState === 'available' ? colors.statusSuccess : deliveryState === 'unavailable' ? colors.statusError : colors.textSecondary },
+                ]}
+                numberOfLines={2}
+              >
+                {deliveryLabel}
               </Text>
             </View>
           ) : null}

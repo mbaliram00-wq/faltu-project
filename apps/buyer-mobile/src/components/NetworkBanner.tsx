@@ -4,14 +4,15 @@
  * A failed API health check can mean no network, DNS/TLS trouble, or an unavailable backend.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, StyleSheet, Text, View } from 'react-native';
+import { AppState, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { probeApiHealth, type NetworkState } from '../infrastructure/networkProbe';
+import { useLocale } from '../i18n/LocaleProvider';
 
 export type { NetworkState } from '../infrastructure/networkProbe';
 
-export function useNetworkStatus(): NetworkState {
+export function useNetworkStatus(retryToken = 0): NetworkState {
   const [state, setState] = useState<NetworkState>('online');
   const inFlightRef = useRef(false);
 
@@ -41,33 +42,48 @@ export function useNetworkStatus(): NetworkState {
       clearInterval(intervalId);
       appStateSubscription.remove();
     };
-  }, []);
+  }, [retryToken]);
 
   return state;
 }
 
 interface NetworkBannerProps {
   state: NetworkState;
+  onRetry?: () => void;
 }
 
-export function NetworkBanner({ state }: NetworkBannerProps) {
+export function NetworkBanner({ state, onRetry }: NetworkBannerProps) {
   const { colors, isDark } = useTheme();
+  const { t } = useLocale();
   const padTop = { paddingTop: 6 };
   // networkSlow/networkOffline are bright in dark mode — dark text stays legible
   const onNetwork = isDark ? colors.textOnWarning : colors.textOnAccent;
 
   if (state === 'online') return null;
 
+  const retryAction = onRetry ? (
+    <TouchableOpacity
+      onPress={onRetry}
+      testID="network-retry"
+      accessibilityRole="button"
+      accessibilityLabel={t('network.retry')}
+      style={styles.retryButton}
+    >
+      <Text style={[styles.retryText, { color: onNetwork }]}>{t('network.retry')}</Text>
+    </TouchableOpacity>
+  ) : null;
+
   if (state === 'slow') {
     return (
       <View
         style={[styles.banner, padTop, { backgroundColor: colors.networkSlow }]}
         accessibilityRole="alert"
-        accessibilityLabel="Slow connection to Faltu"
+        accessibilityLabel={t('network.slow')}
         accessibilityLiveRegion="polite"
       >
         <Feather name="cloud-off" size={14} color={onNetwork} />
-        <Text style={[styles.text, { color: onNetwork }]}>Faltu is responding slowly — updates may be delayed</Text>
+        <Text style={[styles.text, { color: onNetwork }]}>{t('network.slow')}</Text>
+        {retryAction}
       </View>
     );
   }
@@ -76,16 +92,19 @@ export function NetworkBanner({ state }: NetworkBannerProps) {
     <View
       style={[styles.banner, padTop, { backgroundColor: colors.networkOffline }]}
       accessibilityRole="alert"
-      accessibilityLabel="Faltu services are temporarily unreachable"
+      accessibilityLabel={t('network.unreachable')}
       accessibilityLiveRegion="assertive"
     >
-      <Feather name="wifi-off" size={14} color={onNetwork} />
-      <Text style={[styles.text, { color: onNetwork }]}>Can't reach Faltu right now. Retry shortly.</Text>
+      <Feather name="cloud-off" size={14} color={onNetwork} />
+      <Text style={[styles.text, { color: onNetwork }]}>{t('network.unreachable')}</Text>
+      {retryAction}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   banner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: 12 },
-  text: { fontSize: 13, fontWeight: '600' },
+  text: { fontSize: 13, fontWeight: '600', flexShrink: 1 },
+  retryButton: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 8 },
+  retryText: { fontSize: 13, fontWeight: '800', textDecorationLine: 'underline' },
 });

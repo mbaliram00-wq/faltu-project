@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => {
       _opts: { idempotencyKey: string },
     ) => ({
       id: 'order-1',
+      status: 'PAYMENT_CONFIRMED',
       totalPaisa: 12000,
       addedPaisa: 6000,
       paymentAmountPaisa: 12000,
@@ -45,11 +46,11 @@ const mocks = vi.hoisted(() => {
     mode: 'grocery' as 'grocery' | 'food',
     // LocationContext drives the address → city reload (D3).
     citySlug: null as string | null,
+    placedOrder: { id: 'order-new', status: 'PAYMENT_CONFIRMED', totalPaisa: 1000 } as any,
   };
 });
 
-// HomeContext imports { Alert } from react-native; RN's flow-typed entry can't
-// be parsed by vite, and nothing RN renders in these tests (Probe returns null).
+// HomeContext imports React Native APIs but does not render native UI in tests.
 vi.mock('@react-native-async-storage/async-storage', () => ({
   default: {
     getItem: vi.fn(async (key: string) => mocks.storage.get(key) ?? null),
@@ -60,6 +61,9 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 vi.mock('react-native', () => ({ Alert: { alert: vi.fn() } }));
 vi.mock('../theme/ThemeProvider', () => ({
   useTheme: () => ({ colors: {}, isDark: false }),
+}));
+vi.mock('../domain/checkout', () => ({
+  runBuy: vi.fn(async () => mocks.placedOrder),
 }));
 vi.mock('../hooks/useBuyerApi', () => ({
   useBuyerApi: () => mocks.api,
@@ -96,15 +100,21 @@ function Probe() {
 }
 const tree = () => <HomeProvider><Probe /></HomeProvider>;
 
+// Valid JWT-shaped fixtures exercise the same stable subject parser as CartProvider.
+const BUYER_A_TOKEN = 'e30.eyJzdWIiOiJidXllci1hIn0=.sig';
+const BUYER_B_TOKEN = 'e30.eyJzdWIiOiJidXllci1iIn0=.sig';
+
 beforeEach(() => {
   mocks.token = '';
   mocks.authLoading = false;
   mocks.mode = 'grocery';
   mocks.citySlug = null;
+  mocks.placedOrder = { id: 'order-new', status: 'PAYMENT_CONFIRMED', totalPaisa: 1000 };
   mocks.storage.clear();
   mocks.api.addOrderItems.mockReset();
   mocks.api.addOrderItems.mockResolvedValue({
     id: 'order-1',
+    status: 'PAYMENT_CONFIRMED',
     totalPaisa: 12000,
     addedPaisa: 6000,
     paymentAmountPaisa: 12000,
@@ -112,6 +122,7 @@ beforeEach(() => {
   } as never);
   mocks.api.getHomeFeed.mockClear();
   mocks.api.me.mockClear();
+  mocks.api.loadOrders.mockReset().mockResolvedValue([]);
   mocks.api.listCities.mockClear();
   mocks.api.raw.listStoreRecommendations.mockClear();
   mocks.api.raw.listPromos.mockClear();
@@ -140,6 +151,131 @@ describe('home feed auth gate', () => {
     mocks.token = 'tok';
     render(tree());
     await waitFor(() => expect(mocks.api.getHomeFeed).toHaveBeenCalled());
+  });
+});
+
+describe('recent order recovery', () => {
+  it('clears buyer A history and pending orders before buyer B history is shown', async () => {
+    mocks.token = BUYER_A_TOKEN;
+    mocks.api.loadOrders.mockResolvedValue([]);
+    const view = render(tree());
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    act(() => ctx.setStoreId('store-1'));
+    await waitFor(() => expect(ctx.storeId).toBe('store-1'));
+
+    await act(async () => { await ctx.buy('product-1'); });
+    expect(ctx.recentOrders[0].id).toBe('order-new');
+
+    const buyerBOrders = [{ id: 'buyer-b-order', status: 'DELIVERED' }] as any;
+    mocks.api.loadOrders.mockResolvedValueOnce(buyerBOrders);
+    // Explicit sign-out must clear the prior buyer before the next login.
+    mocks.token = '';
+    view.rerender(tree());
+    expect(ctx.recentOrders).toEqual([]);
+    expect(ctx.lastOrder).toBeNull();
+
+    mocks.token = BUYER_B_TOKEN;
+    view.rerender(tree());
+
+    await waitFor(() => expect(ctx.recentOrders).toEqual(buyerBOrders));
+    expect(ctx.lastOrder).toEqual(buyerBOrders[0]);
+    expect(ctx.recentOrders.some((order: any) => order.id === 'order-new')).toBe(false);
+  });
+
+  it('does not retain buyer A history when buyer B history read fails', async () => {
+    mocks.token = BUYER_A_TOKEN;
+    const buyerAOrders = [{ id: 'buyer-a-order', status: 'DELIVERED' }] as any;
+    mocks.api.loadOrders.mockResolvedValueOnce(buyerAOrders);
+    const view = render(tree());
+    await waitFor(() => expect(ctx.recentOrders).toEqual(buyerAOrders));
+
+    mocks.api.loadOrders.mockRejectedValueOnce(new Error('network unavailable'));
+    // Explicit sign-out must clear the prior buyer before the next login.
+    mocks.token = '';
+    view.rerender(tree());
+    expect(ctx.recentOrders).toEqual([]);
+    expect(ctx.lastOrder).toBeNull();
+
+    mocks.token = BUYER_B_TOKEN;
+    view.rerender(tree());
+
+    await waitFor(() => expect(mocks.api.loadOrders).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    expect(ctx.recentOrders).toEqual([]);
+    expect(ctx.lastOrder).toBeNull();
+  });
+
+  it('ignores a delayed buyer A history response after buyer B signs in', async () => {
+    let resolveBuyerA!: (orders: any[]) => void;
+    mocks.token = BUYER_A_TOKEN;
+    mocks.api.loadOrders.mockReturnValueOnce(new Promise((resolve) => { resolveBuyerA = resolve; }));
+    const view = render(tree());
+    await waitFor(() => expect(mocks.api.loadOrders).toHaveBeenCalledTimes(1));
+
+    const buyerBOrders = [{ id: 'buyer-b-order', status: 'DELIVERED' }] as any;
+    mocks.api.loadOrders.mockResolvedValueOnce(buyerBOrders);
+    // Explicit sign-out must clear the prior buyer before the next login.
+    mocks.token = '';
+    view.rerender(tree());
+    expect(ctx.recentOrders).toEqual([]);
+    expect(ctx.lastOrder).toBeNull();
+
+    mocks.token = BUYER_B_TOKEN;
+    view.rerender(tree());
+    await waitFor(() => expect(ctx.recentOrders).toEqual(buyerBOrders));
+
+    await act(async () => { resolveBuyerA([{ id: 'buyer-a-late-order', status: 'DELIVERED' }]); });
+    expect(ctx.recentOrders).toEqual(buyerBOrders);
+    expect(ctx.lastOrder).toEqual(buyerBOrders[0]);
+  });
+  it('keeps the last confirmed orders when a later history read fails', async () => {
+    mocks.token = 'tok';
+    const saved = [{ id: 'order-123', status: 'DELIVERED' }] as any;
+    mocks.api.loadOrders.mockResolvedValueOnce(saved);
+    render(tree());
+    await waitFor(() => expect(ctx.recentOrders).toEqual(saved));
+    expect(ctx.lastOrder).toEqual(saved[0]);
+
+    mocks.api.loadOrders.mockRejectedValueOnce(new Error('network unavailable'));
+    await act(async () => { await ctx.load(); });
+
+    expect(ctx.recentOrders).toEqual(saved);
+    expect(ctx.lastOrder).toEqual(saved[0]);
+  });
+
+  it('accepts a confirmed empty history as an empty list', async () => {
+    mocks.token = 'tok';
+    mocks.api.loadOrders.mockResolvedValueOnce([]);
+    render(tree());
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    expect(ctx.recentOrders).toEqual([]);
+  });
+});
+
+describe('order placement and eventually consistent history', () => {
+  it('keeps a newly placed order visible until the history endpoint includes it', async () => {
+    mocks.token = 'tok';
+    mocks.api.loadOrders.mockResolvedValue([]);
+    render(tree());
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    act(() => ctx.setStoreId('store-1'));
+    await waitFor(() => expect(ctx.storeId).toBe('store-1'));
+
+    await act(async () => { await ctx.buy('product-1'); });
+    expect(ctx.lastOrder.id).toBe('order-new');
+    expect(ctx.recentOrders[0].id).toBe('order-new');
+
+    // A successful but not-yet-indexed [] response must not erase the order.
+    await act(async () => { await ctx.load(); });
+    expect(ctx.lastOrder.id).toBe('order-new');
+    expect(ctx.recentOrders[0].id).toBe('order-new');
+
+    // Once history includes it, the server snapshot becomes authoritative.
+    mocks.api.loadOrders.mockResolvedValueOnce([
+      { id: 'order-new', status: 'STORE_ACCEPTED', totalPaisa: 1000 },
+    ]);
+    await act(async () => { await ctx.load(); });
+    expect(ctx.recentOrders[0].status).toBe('STORE_ACCEPTED');
   });
 });
 
@@ -333,8 +469,9 @@ describe('HomeContext type exports', () => {
   });
 });
 
+
 describe('post-checkout add-items retries', () => {
-  it('reuses a key after a network timeout and rotates it after success', async () => {
+  it('reuses the persisted key after a timeout and rotates it after success', async () => {
     mocks.token = 'tok';
     mocks.api.loadOrders.mockResolvedValue([
       { id: 'order-1', status: 'PAYMENT_CONFIRMED' },
@@ -343,6 +480,7 @@ describe('post-checkout add-items retries', () => {
       .mockRejectedValueOnce(new Error('network timeout'))
       .mockResolvedValue({
         id: 'order-1',
+        status: 'PAYMENT_CONFIRMED',
         totalPaisa: 12000,
         addedPaisa: 6000,
         paymentAmountPaisa: 12000,
@@ -351,6 +489,7 @@ describe('post-checkout add-items retries', () => {
 
     render(tree());
     await waitFor(() => expect(ctx.loading).toBe(false));
+    await waitFor(() => expect(ctx.recentOrders).toHaveLength(1));
 
     await act(async () => { await ctx.addOrderItems('product-1'); });
     expect(mocks.api.addOrderItems).toHaveBeenCalledTimes(1);

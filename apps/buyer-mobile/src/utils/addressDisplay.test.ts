@@ -12,6 +12,26 @@ describe('pinLines', () => {
   });
 });
 
+describe('pinLines saved address labels', () => {
+  it('separates a stable Home title from the saved locality and landmark detail', () => {
+    const lines = pinLines({
+      label: 'Home — House 12, Sector 29 Extension, Near Community Park, Block C, Gurgaon',
+      citySlug: 'gurgaon',
+    });
+    expect(lines).toEqual({
+      title: 'Home',
+      detail: 'House 12, Sector 29 Extension, Near Community Park, Block C, Gurgaon · gurgaon',
+    });
+  });
+
+  it('preserves a custom title when no detail delimiter is stored', () => {
+    expect(pinLines({ label: 'Office', citySlug: 'patna' })).toEqual({
+      title: 'Office',
+      detail: 'patna',
+    });
+  });
+});
+
 describe('composePinLabel', () => {
   it('keeps line1 alone so the add flow still names the pin', () => {
     expect(composePinLabel('', 'E2E Test Pin')).toBe('E2E Test Pin');

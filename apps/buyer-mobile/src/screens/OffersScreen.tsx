@@ -13,9 +13,11 @@ import { useCart } from '../state/CartProvider';
 import { maxContentWidth } from '../theme/adaptive';
 import type { PromoCode } from '@faltu/api-client';
 import { statusLabel } from '../utils/statusLabel';
+import { useLocale } from '../i18n/LocaleProvider';
 
 export function OffersScreen() {
   const { colors, radius } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const api = useBuyerApi();
   const { cart } = useCart();
@@ -42,7 +44,7 @@ export function OffersScreen() {
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const apply = (code: string) => {
-    toast('success', `${code} ready at checkout`);
+    toast('success', t('offers.ready').replace('{code}', code));
     if (cart?.items?.length) {
       (navigation as any).navigate('cart', { screen: 'checkout', params: { promoCode: code } });
     }
@@ -50,7 +52,7 @@ export function OffersScreen() {
 
   return (
     <View style={styles.root}>
-      <ScreenHeader title="Offers" onBack={() => navigation.goBack()} />
+      <ScreenHeader title={t('offers.title')} onBack={() => navigation.goBack()} />
       {error ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : null}
       <FlatList
         style={{ flex: 1 }}
@@ -82,15 +84,15 @@ export function OffersScreen() {
             </Text>
             {/* Skip the amount line when the description already says it ("Flat ₹50 off") */}
             {item.discountPaisa && !item.description?.includes(formatPaisa(item.discountPaisa)) ? (
-              <Text style={[type.caption, { color: colors.priceSavings, marginTop: 4 }]}>{formatPaisa(item.discountPaisa)} off</Text>
+              <Text style={[type.caption, { color: colors.priceSavings, marginTop: 4 }]}>{formatPaisa(item.discountPaisa)} {t('offers.off')}</Text>
             ) : null}
             <TouchableOpacity
               onPress={() => apply(item.code)}
               style={[styles.apply, { backgroundColor: colors.accent, borderRadius: radius.sm }]}
               accessibilityRole="button"
-              accessibilityLabel={`Apply ${item.code}`}
+              accessibilityLabel={t('offers.applyLabel').replace('{code}', item.code)}
             >
-              <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>Apply at checkout</Text>
+              <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>{t('offers.apply')}</Text>
             </TouchableOpacity>
           </View>
         )}

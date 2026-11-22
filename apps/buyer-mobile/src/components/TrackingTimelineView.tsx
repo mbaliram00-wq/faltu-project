@@ -4,6 +4,7 @@ import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { type } from '../theme/type';
 import type { TrackingTimeline } from '../utils/trackingTimeline';
+import { useLocale } from '../i18n/LocaleProvider';
 export type { TrackingStepId, TrackingStep, TrackingTimeline } from '../utils/trackingTimeline';
 export { trackingTimeline } from '../utils/trackingTimeline';
 
@@ -15,11 +16,12 @@ interface TrackingTimelineViewProps {
 
 export function TrackingTimelineView({ timeline, times }: TrackingTimelineViewProps) {
   const { colors, space } = useTheme();
+  const { t, locale } = useLocale();
   const lastIndex = timeline.steps.length - 1;
   return (
     <View>
       {timeline.steps.map((step, i) => {
-        const stateLabel = step.current ? 'in progress' : step.done ? 'done' : 'pending';
+        const stateLabel = t(step.current ? 'tracking.progressInProgress' : step.done ? 'tracking.progressDone' : 'tracking.progressPending');
         return (
           <View
             key={step.id}
@@ -69,9 +71,9 @@ export function TrackingTimelineView({ timeline, times }: TrackingTimelineViewPr
                   type.caption,
                   { color: colors.textMuted, marginLeft: 'auto' },
                 ]}
-                accessibilityLabel={`Done at ${new Date(times[step.id]).toLocaleString()}`}
+                accessibilityLabel={t('tracking.doneAt').replace('{time}', new Date(times[step.id]).toLocaleString(locale === 'en' ? 'en-IN' : 'hi-IN'))}
               >
-                {new Date(times[step.id]).toLocaleString(undefined, {
+                {new Date(times[step.id]).toLocaleString(locale === 'en' ? 'en-IN' : 'hi-IN', {
                   month: 'short',
                   day: 'numeric',
                   hour: 'numeric',

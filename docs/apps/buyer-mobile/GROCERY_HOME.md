@@ -1,7 +1,7 @@
 # Buyer Mobile — Grocery Home
 
 **Status:** Implemented
-**Last updated:** 2026-11-12
+**Last updated:** 2026-11-19
 **Scope:** `apps/buyer-mobile` only. Grocery is not a route — it is the grocery
 branch of `HomeScreen` (`serviceMode === 'grocery'` from `ServiceContext`).
 Backend data unchanged: catalog facets + `/feed/home` city-level delivery.
@@ -33,9 +33,12 @@ Backend data unchanged: catalog facets + `/feed/home` city-level delivery.
 10. `Under ₹300` — only when `valueShelf()` narrows ≥3 (seed is uniformly
      sub-₹300, so it usually does not render).
 11. Products — `N items` + first 10 `ProductCard`, `See all` → Search.
-12. Grocery stores on Faltu — vertical cards from the global `/stores`
-     directory (not geo-filtered); opening a card enters StoreDetail, which
-     checks serviceability for that specific store and the selected pin.
+12. Grocery stores on Faltu — the initial directory shows up to eight compact
+     media-left rows. **See all N grocery stores** expands the remaining entries;
+     **Show fewer stores** collapses back to the first eight. The count reflects
+     all returned store records. The source is the global `/stores` directory
+     (not geo-filtered); opening a card enters StoreDetail, which checks
+     serviceability for that specific store and the selected pin.
 13. Hero (`home-hero-promo-*`) — rendered **below the shelves it used to bury**
      (D2). Two slides in grocery: the store/promo slide and `promo-savings`,
      whose title/subtitle quote the first enabled record from

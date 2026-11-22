@@ -6,6 +6,7 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ServiceMode } from '../components/ServiceSwitcher';
 import { useIsDark } from '../theme/ThemeProvider';
+import { useLocale } from '../i18n/LocaleProvider';
 import { logEvent } from '../observability/logger';
 
 export interface ServiceConfig {
@@ -84,6 +85,7 @@ const ServiceCtx = createContext<ServiceContextValue | null>(null);
 
 export function ServiceProvider({ children }: { children: React.ReactNode }) {
   const isDark = useIsDark();
+  const { t } = useLocale();
   const [mode, setModeState] = useState<ServiceMode>('grocery');
   // A tap before AsyncStorage resolves must win. Late hydration used to
   // overwrite Grocery (just pinned) back to the previous Food preference —
@@ -107,7 +109,17 @@ export function ServiceProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const config = resolveConfig(CONFIGS[mode], isDark);
+  const resolved = resolveConfig(CONFIGS[mode], isDark);
+  const config: ServiceConfig = {
+    ...resolved,
+    label: t(mode === 'food' ? 'service.food' : 'service.grocery'),
+    searchPlaceholder: t(mode === 'food' ? 'service.searchFood' : 'service.searchGrocery'),
+    emptyMessage: t(mode === 'food' ? 'service.emptyFood' : 'service.emptyGrocery'),
+    homeSections: {
+      primary: t(mode === 'food' ? 'service.homeFoodPrimary' : 'service.homeGroceryPrimary'),
+      secondary: t(mode === 'food' ? 'service.homeFoodSecondary' : 'service.homeGrocerySecondary'),
+    },
+  };
 
   return (
     <ServiceCtx.Provider value={{ mode, config, setMode }}>

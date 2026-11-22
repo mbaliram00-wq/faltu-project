@@ -8,8 +8,10 @@ import { RestaurantCard, type RestaurantCardStore } from './ui/RestaurantCard';
 import { FilterBar } from './ui/FilterBar';
 import { EmptyState } from './ui/EmptyState';
 import { correctTypo } from '../lib/search';
+import { useWebLocale } from './ui/LocaleProvider';
 
 export function SearchPage() {
+  const { t } = useWebLocale();
   const [params, setParams] = useSearchParams();
   const query = params.get('q') ?? '';
   const cat = params.get('cat') ?? '';
@@ -17,10 +19,18 @@ export function SearchPage() {
   const stockParam = params.get('stock');
   const products = useStore((s) => s.products ?? []);
   const searchStores = useStore((s) => s.searchStores ?? []);
+  const searchDeliveryByStore = useStore((s) => s.searchDeliveryByStore ?? {});
+  const searchDeliveryPinKey = useStore((s) => s.searchDeliveryPinKey ?? 'no-pin');
+  const retrySearchDelivery = useStore((s) => s.retrySearchOutletAvailability);
   const mode = useStore((s) => s.serviceMode ?? 'grocery');
   const searchProducts = useStore((s) => s.searchProducts);
   const searchLoading = useStore((s) => s.searchLoading ?? false);
   const searchError = useStore((s) => s.searchError ?? null);
+  const searchTotal = useStore((s) => s.searchTotal ?? 0);
+  const searchHasMore = useStore((s) => s.searchHasMore ?? false);
+  const searchLoadingMore = useStore((s) => s.searchLoadingMore ?? false);
+  const searchLoadMoreError = useStore((s) => s.searchLoadMoreError ?? null);
+  const loadMoreSearchProducts = useStore((s) => s.loadMoreSearchProducts);
   const categories = useStore((s) => s.categories ?? []);
   const storeCat = useStore((s) => s.productCategory ?? '');
   const storeSort = useStore((s) => s.productSort ?? 'name');
@@ -61,6 +71,23 @@ export function SearchPage() {
   const typo = query.trim() ? correctTypo(query) : null;
   const qMatch = (intent?.text || query).trim().toLowerCase();
   const shownStores = qMatch.length >= 2 ? searchStores : [];
+  const hasDeliveryPin = searchDeliveryPinKey !== 'no-pin';
+  const deliveryStateFor = (storeId: string) =>
+    searchDeliveryByStore[storeId] ?? (hasDeliveryPin ? 'checking' : 'unknown');
+  const deliveryLabelFor = (state: 'available' | 'unavailable' | 'unknown' | 'checking') => {
+    switch (state) {
+      case 'available': return t('search.deliveryAvailable');
+      case 'unavailable': return t('search.deliveryUnavailable');
+      case 'checking': return t('search.deliveryChecking');
+      default: return hasDeliveryPin ? t('search.deliveryUnknown') : t('search.deliverySetAddress');
+    }
+  };
+  const resultStoreIds = [...new Set([
+    ...shownStores.map((store) => String(store.id)),
+    ...products.map((product) => String((product as { storeId?: string }).storeId ?? '')),
+  ].filter(Boolean))];
+  const hasUnknownDeliveryEligibility = hasDeliveryPin && resultStoreIds.some((id) => deliveryStateFor(id) === 'unknown');
+  const needsDeliveryAddress = !hasDeliveryPin && resultStoreIds.length > 0;
   const empty = !searchLoading && !searchError && (query || cat) && products.length === 0 && shownStores.length === 0;
 
   return (
@@ -73,7 +100,7 @@ export function SearchPage() {
           )}
           {typo && (
             <p className="muted" style={{ marginTop: '.5rem' }}>
-              Showing results for <button type="button" className="ghost" onClick={() => run(typo)}>{typo}</button>
+              {t('search.showingFor')} <button type="button" className="ghost" onClick={() => run(typo)}>{typo}</button>
             </p>
           )}
           <div className="filter-chips filter-chips--mobile">
@@ -88,57 +115,114 @@ export function SearchPage() {
           )}
           {searchError && !searchLoading && (
             <EmptyState
-              title="Couldn't load search results"
-              subtitle="Check your connection and try again."
+              title={t('search.cantLoad')}
+              subtitle={t('search.checkConnection')}
               action={
                 <button type="button" className="filter-chip" onClick={() => void searchProducts?.(query)}>
-                  Retry
+                  {t('search.retryAction')}
                 </button>
               }
             />
           )}
+          {needsDeliveryAddress && (
+            <p className="muted" role="status" style={{ marginTop: '.75rem' }}>
+              <Link to="/addresses">{t('search.deliverySetAddress')}</Link>
+            </p>
+          )}
+          {hasUnknownDeliveryEligibility && (
+            <button
+              type="button"
+              className="filter-chip"
+              onClick={() => retrySearchDelivery?.()}
+              disabled={!retrySearchDelivery}
+              aria-label={t('search.retryDeliveryCheck')}
+              style={{ marginTop: '.75rem', minHeight: '2.75rem' }}
+            >
+              {t('search.retryDeliveryCheck')}
+            </button>
+          )}
           {shownStores.length > 0 && (
-            <section aria-label={isRestaurants ? 'Restaurants' : 'Stores'} style={{ marginTop: '1rem' }}>
-              <h2 className="section-title">{isRestaurants ? 'Restaurants' : 'Stores'}</h2>
+            <section aria-label={isRestaurants ? t('search.restaurants') : t('search.stores')} style={{ marginTop: '1rem' }}>
+              <h2 className="section-title">{isRestaurants ? t('search.restaurants') : t('search.stores')}</h2>
               <div className="restaurant-grid__track">
-                {shownStores.map((store) => (
-                  <RestaurantCard key={String(store.id)} store={store as RestaurantCardStore} />
-                ))}
+                {shownStores.map((store) => {
+                  const deliveryState = deliveryStateFor(String(store.id));
+                  return (
+                    <RestaurantCard
+                      key={String(store.id)}
+                      store={store as RestaurantCardStore}
+                      deliveryState={deliveryState}
+                      deliveryLabel={deliveryLabelFor(deliveryState)}
+                    />
+                  );
+                })}
               </div>
             </section>
           )}
           {products.length > 0 && (
             <>
               <h2 className="section-title" style={{ marginTop: '1rem' }}>
-                {isRestaurants ? 'Dishes' : 'Products'}
+                {isRestaurants ? t('search.dishes') : t('search.products')}
               </h2>
               <div className="product-grid">
-                {products.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product as ProductCardProduct}
-                    storeId={String((product as { storeId?: string }).storeId ?? '') || undefined}
-                  />
-                ))}
+                {products.map((product) => {
+                  const storeId = String((product as { storeId?: string }).storeId ?? '');
+                  const deliveryState = deliveryStateFor(storeId);
+                  return (
+                    <ProductCard
+                      key={product.id}
+                      product={product as ProductCardProduct}
+                      storeId={storeId || undefined}
+                      orderable={deliveryState === 'available'}
+                      orderabilityLabel={deliveryLabelFor(deliveryState)}
+                    />
+                  );
+                })}
               </div>
+              {searchTotal > 0 && (
+                <p className="muted" role="status" aria-live="polite" style={{ marginTop: '.75rem' }}>
+                  {t('search.showingCount')
+                    .replace('{shown}', String(products.length))
+                    .replace('{total}', String(searchTotal))}
+                </p>
+              )}
+              {searchHasMore && (
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '.5rem', marginTop: '1rem' }}>
+                  {searchLoadMoreError && <p className="muted" role="alert">{t('search.loadMoreFailed')}</p>}
+                  <button
+                    type="button"
+                    className="filter-chip"
+                    onClick={() => void loadMoreSearchProducts?.()}
+                    disabled={searchLoadingMore || !loadMoreSearchProducts}
+                    aria-busy={searchLoadingMore}
+                    style={{ minHeight: '2.75rem', minWidth: '10rem' }}
+                  >
+                    {searchLoadingMore
+                      ? t('search.loadingMore')
+                      : searchLoadMoreError
+                        ? t('search.retryLoadMore')
+                        : t('search.loadMore')}
+                  </button>
+                </div>
+              )}
             </>
           )}
           {empty && (
             <EmptyState
-              title={`Nothing matched “${query || cat}”`}
-              subtitle="Try another term or browse a category"
+              title={t('search.nothingMatched').replace('{query}', query || cat)}
+              subtitle={t('search.tryTerm')}
               action={
                 <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', justifyContent: 'center' }}>
                   {categories.slice(0, 4).map((c) => (
                     <button key={c.value} type="button" className="filter-chip" onClick={() => run(c.value)}>{c.value}</button>
                   ))}
-                  <Link to="/">Browse home</Link>
+                  <Link to="/">{t("search.browseHome")}</Link>
                 </div>
               }
             />
           )}
           {!query && !cat && !searchLoading && (
-            <p className="muted" style={{ marginTop: '1rem' }}>Type to search products and stores</p>
+            <p className="muted" style={{ marginTop: '1rem' }}>{t("search.typeToSearch")}</p>
           )}
         </div>
       </main>

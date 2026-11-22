@@ -24,12 +24,13 @@ const mocks = vi.hoisted(() => ({
   mode: 'grocery' as string,
 }));
 vi.mock('../hooks/useBuyerApi', () => ({
-  useBuyerApi: () => ({ searchGlobal: mocks.searchGlobal }),
+  useBuyerApi: () => ({ searchGlobal: mocks.searchGlobal, raw: { checkServiceability: vi.fn() } }),
   errorMessage: (e: unknown) => (e as Error)?.message ?? String(e),
 }));
 vi.mock('./ServiceContext', () => ({
   useService: () => ({ mode: mocks.mode }),
 }));
+vi.mock('./LocationContext', () => ({ useLocation: () => ({ lat: null, lng: null }) }));
 vi.mock('../observability/logger', () => ({ logEvent: vi.fn() }));
 
 let ctx: SearchContextValue;
@@ -81,6 +82,7 @@ describe('SearchContext type exports', () => {
       products: [],
       categories: [],
       stores: [],
+      deliveryByStore: {},
       loading: false,
       refreshing: false,
       hasMore: true,
