@@ -115,13 +115,15 @@ describe('YouPI experimental adapter', () => {
     const mockFetch = vi.fn()
       .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, amount: '90.01' }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, status: 'SUCCESS' }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, checkoutUrl: 'http://127.0.0.1:7000/admin' }) });
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, checkoutUrl: 'http://127.0.0.1:7000/admin' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, checkoutUrl: 'http://127.0.0.1:7000/checkout/other-session' }) });
     vi.stubGlobal('fetch', mockFetch);
     try {
       const input = { paymentId: 'internal-payment-1', orderId: 'order-1', amountPaisa: 9000 };
       await expect(gateway().createPayment(input)).rejects.toThrow('does not match');
       await expect(gateway().createPayment(input)).rejects.toThrow('does not match');
       await expect(gateway().createPayment(input)).rejects.toThrow('direct hosted checkout');
+      await expect(gateway().createPayment(input)).rejects.toThrow('matching its payment ID');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -168,7 +170,7 @@ describe('YouPI experimental adapter', () => {
     expect(gateway().verifyWebhook(raw, v1, headers)).toMatchObject(event);
     expect(() => gateway().verifyWebhook(raw, v1, { ...headers, signatureV2: 'sha256=' + '0'.repeat(64) }))
       .toThrow('V2 webhook signature');
-    expect(() => gateway().verifyWebhook(raw, v1, { ...headers, signatureV2: undefined }))
+    expect(() => gateway().verifyWebhook(raw, v1, { timestamp, deliveryId, event: 'OBSERVED_SUCCESS' }))
       .toThrow('V2 webhook headers');
     expect(() => gateway().verifyWebhook(raw, v1, { ...headers, deliveryId: 'different' }))
       .toThrow('delivery ID header/body mismatch');
