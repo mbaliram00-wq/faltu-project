@@ -1203,7 +1203,8 @@ paths:
         buyerId is taken from the JWT `sub` claim and cannot be set by the client.
 
         Unit prices from Product.pricePaisa (missing/wrong store → 400). HARD-reserves stock before insert (insufficient →
-        409).
+        409). PREPAID and omitted paymentMethod are rejected with ONLINE_PAYMENT_UNAVAILABLE
+        unless the isolated YouPI test provider is configured. COD is permitted.
 
         '
       operationId: createOrder
@@ -7716,7 +7717,9 @@ paths:
         options, expires after 120 seconds, and creates neither an order nor a HARD
         inventory reservation. The buyer must submit quoteId to POST /cart/checkout.
         Cart, options, stock, promo, fee and catalogue pricing are revalidated before
-        order creation. The response is private and no-store.'
+        order creation. PREPAID or omitted paymentMethod is rejected with
+        ONLINE_PAYMENT_UNAVAILABLE unless an isolated YouPI test provider is enabled.
+        COD stays available. The response is private and no-store.'
       operationId: quoteCheckout
       security:
       - bearerAuth: []
@@ -7750,6 +7753,8 @@ paths:
       description: 'Requires quoteId from POST /cart/quote. Revalidates the buyer-bound cart/options/pricing quote before
 
         creating the order (stock reserve) and clearing the unchanged cart.
+        PREPAID or omitted paymentMethod returns ONLINE_PAYMENT_UNAVAILABLE
+        when no approved online provider is active. COD checkout is permitted.
 
         Optional `citySlug` applies Stage 3 lite delivery fee from city config
 
