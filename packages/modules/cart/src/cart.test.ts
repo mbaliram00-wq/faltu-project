@@ -888,6 +888,28 @@ describe('cart store', () => {
     });
   });
 
+  it('rejects missing delivery coordinates in production even with serviceability off', async () => {
+    const originalEnv = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = 'production';
+    try {
+      const storeId = '22222222-2222-4222-8222-222222222222';
+      const productId = '33333333-3333-4333-8333-333333333333';
+      await addItem('u1', storeId, productId, 1);
+      const createOrder = vi.fn();
+      await expect(checkout('u1', {
+        createOrder,
+        isFeatureEnabled: async () => false,
+      }, { citySlug: 'gurgaon' })).rejects.toMatchObject({
+        statusCode: 400,
+        details: { code: 'PIN_REQUIRED' },
+      });
+      expect(createOrder).not.toHaveBeenCalled();
+    } finally {
+      if (originalEnv === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = originalEnv;
+    }
+  });
+
   it('refuses another city\'s fee schedule for the selected store', async () => {
     const storeId = '22222222-2222-4222-8222-222222222222';
     const productId = '33333333-3333-4333-8333-333333333333';
