@@ -202,6 +202,28 @@ describe('order mutation / lifecycle row-lock contract (real PG)', () => {
     }
   });
 
+  it('refuses an unrepresentable order total before creating an add-items intent', async () => {
+    const { repository } = await load();
+    const fixture = await seedPaidOrder();
+    const leaseToken = randomUUID();
+    try {
+      expect(await repository.acquireOrderMutationLease(
+        fixture.orderId, leaseToken, new Date(), 60_000,
+      )).toBe(true);
+      await expect(repository.createAddItemsMutation({
+        ...mutationInput({ ...fixture, leaseToken }),
+        addTotalPaisa: 2_147_483_647,
+      })).rejects.toMatchObject({ details: { code: 'ADD_ITEMS_TOTAL_OUT_OF_RANGE' } });
+      expect(await prisma.orderMutationIdempotency.count({
+        where: { orderId: fixture.orderId },
+      })).toBe(0);
+      expect((await prisma.order.findUnique({ where: { id: fixture.orderId } }))?.totalPaisa)
+        .toBe(10_000);
+    } finally {
+      await cleanupFixture(fixture);
+    }
+  });
+
   it('serializes add-items intent creation against cancellation', async () => {
     const { repository, service } = await load();
     const fixture = await seedPaidOrder();
