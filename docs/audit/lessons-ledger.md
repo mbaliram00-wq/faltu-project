@@ -36,6 +36,14 @@
 
 ## Entries
 
+### 2026-11-22 — make clean could delete database volumes
+
+- **Symptom:** the ordinary `make clean` target executed `docker compose down -v`, deleting local Compose volumes, while `make db-reset` needed no distinct operator confirmation.
+- **Root cause:** temporary build cleanup and destructive data maintenance shared developer-script assumptions; seeded setup also embedded acknowledgement flags in the recipe instead of requiring the operator to supply them.
+- **Fix:** make `clean` remove only build output/dependencies; require explicit opt-in and local-target preflight before seeded setup and any volume reset. Add a pure guard plus automated regression tests.
+- **Prevention rule:** no generic cleanup or setup command may implicitly delete volumes, reset databases or approve demo seeding; irreversible actions need a separate exact confirmation, local-only guard and a test that verifies guard ordering.
+- **Promoted:** existing AGENTS.md destructive-demo-seed rule; `scripts/guard-local-maintenance.test.mjs` (2026-11-22). Runtime tests remain pending CI recovery.
+
 ### 2026-10-17 — buyer add-on write path: one new item field, four validation hops
 
 - **Symptom:** `pnpm verify` typecheck failed mid-batch — `addItemsToPaidOrder` accepted a field its caller schema stripped (`TS2339: Property 'customizations' does not exist on type '{ productId: string; quantity: number }'`), after the create-path fold worked.
