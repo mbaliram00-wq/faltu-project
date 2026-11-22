@@ -43,6 +43,11 @@ export interface ConfigServiceDeps {
       findMany: unknown;
       upsert: unknown;
     };
+    /** Draft-only launch proposals; never used by checkout or serviceability. */
+    cityLaunchDraft?: {
+      create: unknown;
+      findUnique: unknown;
+    };
     /** Per-store serviceability coords (SERVICEABILITY.md) — structural subset. */
     store?: {
       findUnique: unknown;
