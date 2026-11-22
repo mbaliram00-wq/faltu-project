@@ -9260,11 +9260,13 @@ paths:
               type: object
               properties:
                 deliveryFeePaisa:
-                  type: number
+                  type: integer
                   minimum: 0
+                  description: Non-negative safe integer paisa; input must be a JSON number.
                 freeDeliveryAbovePaisa:
-                  type: number
+                  type: integer
                   minimum: 0
+                  description: Non-negative safe integer paisa; input must be a JSON number.
                 slaMinutes:
                   type: integer
                   minimum: 1
