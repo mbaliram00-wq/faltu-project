@@ -1640,7 +1640,7 @@
           "Orders"
         ],
         "summary": "Create order",
-        "description": "Creates an order in CREATED status for the authenticated buyer.\nbuyerId is taken from the JWT `sub` claim and cannot be set by the client.\nUnit prices from Product.pricePaisa (missing/wrong store → 400). HARD-reserves stock before insert (insufficient → 409).\n",
+        "description": "Creates a legacy direct order for the authenticated buyer only. Prefer POST /cart/quote and POST /cart/checkout. Server-side store-city pricing resolves the delivery fee, threshold, and bounded surge, and refuses missing/unavailable pricing instead of silently granting free delivery. Customer-provided add-on prices are ignored; unknown/inactive add-ons are rejected with 400 ADDON_NOT_AVAILABLE. Free-text kitchen notes use cookingInstructions. Product prices and stock remain server-owned.",
         "operationId": "createOrder",
         "security": [
           {
@@ -1695,8 +1695,11 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "409": {
-            "description": "Insufficient stock for one or more line items",
+            "description": "Insufficient stock or unavailable store-city delivery pricing",
             "content": {
               "application/json": {
                 "schema": {
@@ -21501,7 +21504,7 @@
           "Payouts"
         ],
         "summary": "Run weekly payout settlement calculation (admin)",
-        "description": "C1.2 \u2014 weekly settlement batch. If the selected ISO week contains DELIVERED rider assignments and no approved, effective-dated rider rate card is configured, returns 409 CONFLICT with details.code RIDER_RATE_CARD_NOT_CONFIGURED before any rider or partner settlement rows are written. No compensation rate is inferred or substituted. When no delivered rider assignments require an unapproved rate, calculates menu-store partner settlements at 15% of food gross; dark-store inventory is excluded. Existing READY/PAYOUT_CREATED settlements are never overwritten.",
+        "description": "C1.2 — weekly settlement batch. If the selected ISO week contains DELIVERED rider assignments and no approved, effective-dated rider rate card is configured, returns 409 CONFLICT with details.code RIDER_RATE_CARD_NOT_CONFIGURED before any rider or partner settlement rows are written. No compensation rate is inferred or substituted. When no delivered rider assignments require an unapproved rate, calculates menu-store partner settlements at 15% of food gross; dark-store inventory is excluded. Existing READY/PAYOUT_CREATED settlements are never overwritten.",
         "operationId": "calculateWeeklySettlements",
         "security": [
           {
