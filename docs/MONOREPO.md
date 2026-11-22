@@ -8,6 +8,35 @@
 
 ---
 
+## Safe local maintenance (2026-11-22)
+
+`make clean` removes generated dependencies and build output only. It **does not**
+stop Docker, remove named volumes or reset PostgreSQL/Redis. Do not use
+`docker compose down -v` for ordinary cleanup.
+
+`make setup` initializes and demo-seeds a database, so it now requires a
+deliberate, local-only opt-in before any setup steps start. Export a valid
+**local development** `DATABASE_URL` through your usual secure shell
+environment first. Then invoke:
+
+```bash
+DB_INIT_CONFIRM=yes ALLOW_DEMO_SEED=yes make setup
+```
+
+`make db-reset` is destructive: it deletes the local Compose volumes,
+recreates the database and seeds demo rows. It requires a separate exact
+confirmation and the same local URL:
+
+```bash
+DB_INIT_CONFIRM=yes ALLOW_DEMO_SEED=yes CONFIRM_DB_RESET=ERASE_LOCAL_VOLUMES make db-reset
+```
+
+Both commands reject production, remote database/Redis/Typesense targets and
+remote Docker endpoints. Do not use them on shared or valuable data. For
+forward-only migrations, use the existing guarded `pnpm db:deploy` path
+instead. The Makefile guard does not replace a database backup or a Docker
+context/volume review.
+
 ## Workspace packages
 
 Defined in `pnpm-workspace.yaml`:

@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 help:
 	@echo "Faltu Development Commands"
-	@echo "  make setup     — Full first-time setup (install, infra, seed, build packages)"
+	@echo "  make setup     — Local first-time setup; DB init/seed requires explicit opt-in"
 	@echo "  make dev       — Build packages + start monolith + WS gateway"
 	@echo "  make buyer-web — Vite buyer UI on :5173 (API on :3000)"
 	@echo "  make admin-web — Vite admin ops UI on :5174"
@@ -33,10 +33,11 @@ help:
 	@echo "  make check-workspace — Package naming, exports, no cross-module deps"
 	@echo "  make check-monorepo — workspace + api + env + docs"
 	@echo "  make lint|test|typecheck|build"
-	@echo "  make db-reset  — Wipe volumes, recreate DB, re-seed"
-	@echo "  make clean     — Remove node_modules, dist files, docker volumes"
+	@echo "  make db-reset  — DANGER: explicitly opt in to delete local volumes and reseed"
+	@echo "  make clean     — Remove only generated dependencies/build files; preserve Docker volumes"
 
 setup:
+	@node scripts/guard-local-maintenance.mjs setup
 	@echo "==> Checking prerequisites..."
 	@node --version | grep -q "v24" || (echo "Node.js 24 required"; exit 1)
 	@pnpm --version 2>/dev/null | grep -q "10.33" || (echo "Installing pnpm..."; corepack enable && corepack prepare pnpm@10.33.0 --activate)
@@ -55,9 +56,9 @@ setup:
 	@echo "==> Waiting for PostgreSQL..."
 	@until docker compose exec postgres pg_isready -U faltu -d faltudb 2>/dev/null; do sleep 2; done
 	@echo "==> Initializing database from baseline migrations..."
-	@DB_INIT_CONFIRM=yes pnpm db:init
+	@pnpm db:init
 	@echo "==> Seeding data..."
-	@ALLOW_DEMO_SEED=yes pnpm --filter @faltu/db db:seed
+	@pnpm --filter @faltu/db db:seed
 	@echo "==> Done. Run 'make dev' to start the monolith."
 
 dev:
@@ -158,16 +159,16 @@ build:
 	pnpm build
 
 db-reset:
+	@node scripts/guard-local-maintenance.mjs db-reset
 	docker compose down -v && docker compose up -d && \
 		sleep 3 && \
-		DB_INIT_CONFIRM=yes pnpm db:init && \
-		ALLOW_DEMO_SEED=yes pnpm --filter @faltu/db db:seed
+		pnpm db:init && \
+		pnpm --filter @faltu/db db:seed
 
 clean:
 	rm -rf node_modules
-	rm -rf apps/backend/*/node_modules apps/*-app/node_modules apps/ad-platform/node_modules
+	rm -rf apps/backend/*/node_modules apps/*/node_modules
 	rm -rf packages/*/node_modules packages/modules/*/node_modules
-	rm -rf apps/backend/*/dist apps/*-app/dist apps/ad-platform/dist
+	rm -rf apps/backend/*/dist apps/*/dist
 	rm -rf packages/*/dist packages/modules/*/dist
-	docker compose down -v
-	@echo "==> Clean. Run 'make setup' to rebuild."
+	@echo "==> Generated files removed; databases and Docker volumes preserved."
