@@ -15,17 +15,30 @@ export function parseCityPatch(body: unknown): UpdateCityInput {
   }
   const o = body as Record<string, unknown>;
   const patch: UpdateCityInput = {};
-  const numFields = ['deliveryFeePaisa', 'freeDeliveryAbovePaisa', 'radiusKm'] as const;
-  for (const f of numFields) {
+  // Never coerce currency at the HTTP boundary: Number(null), Number(''),
+  // and Number(false) otherwise become 0, silently changing customer fees.
+  for (const f of ['deliveryFeePaisa', 'freeDeliveryAbovePaisa'] as const) {
     if (f in o) {
-      const n = Number(o[f]);
-      if (!Number.isFinite(n) || n < 0) throw badRequest(`${f} must be a non-negative number`);
+      const n = o[f];
+      if (typeof n !== 'number' || !Number.isSafeInteger(n) ||
+          n < 0 || n > service.MAX_CITY_FEE_PAISA) {
+        throw badRequest(`${f} must be a non-negative PostgreSQL Int32 integer (paisa)`);
+      }
       patch[f] = n;
     }
   }
+  if ('radiusKm' in o) {
+    const n = o['radiusKm'];
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) {
+      throw badRequest('radiusKm must be a non-negative finite number');
+    }
+    patch.radiusKm = n;
+  }
   if ('slaMinutes' in o) {
-    const n = Number(o['slaMinutes']);
-    if (!Number.isInteger(n) || n < 1) throw badRequest('slaMinutes must be an integer ≥ 1');
+    const n = o['slaMinutes'];
+    if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 1) {
+      throw badRequest('slaMinutes must be a positive safe integer');
+    }
     patch.slaMinutes = n;
   }
   for (const f of ['openLocal', 'closeLocal'] as const) {

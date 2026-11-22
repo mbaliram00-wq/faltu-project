@@ -9325,11 +9325,15 @@ paths:
               type: object
               properties:
                 deliveryFeePaisa:
-                  type: number
+                  type: integer
                   minimum: 0
+                  maximum: 2147483647
+                  description: Non-negative integer paisa within PostgreSQL Int32.
                 freeDeliveryAbovePaisa:
-                  type: number
+                  type: integer
                   minimum: 0
+                  maximum: 2147483647
+                  description: Non-negative integer paisa within PostgreSQL Int32.
                 slaMinutes:
                   type: integer
                   minimum: 1
