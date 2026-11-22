@@ -834,9 +834,23 @@ async function prepareCheckout(
   let deliveryFeePaisa = 0;
   let freeDeliveryAbovePaisa = 0;
   const feesEnabled = !deps.isFeatureEnabled || (await deps.isFeatureEnabled('city_delivery_fees'));
-  if (feesEnabled && deps.getCityDeliveryFees) {
-    const fees = await deps.getCityDeliveryFees(citySlug);
-    if (fees) {
+  if (feesEnabled) {
+    if (!deps.getCityDeliveryFees && process.env['NODE_ENV'] === 'production') {
+      throw conflict('City fee resolver is not configured', {
+        code: 'CITY_PRICING_UNAVAILABLE',
+        citySlug,
+      });
+    }
+    if (deps.getCityDeliveryFees) {
+      const fees = await deps.getCityDeliveryFees(citySlug);
+      // A failed config lookup must never become a free-delivery promotion.
+      if (!fees || ![fees.deliveryFeePaisa, fees.freeDeliveryAbovePaisa]
+        .every((value) => Number.isSafeInteger(value) && value >= 0)) {
+        throw conflict('City delivery pricing is unavailable', {
+          code: 'CITY_PRICING_UNAVAILABLE',
+          citySlug,
+        });
+      }
       deliveryFeePaisa = fees.deliveryFeePaisa;
       freeDeliveryAbovePaisa = fees.freeDeliveryAbovePaisa;
     }
