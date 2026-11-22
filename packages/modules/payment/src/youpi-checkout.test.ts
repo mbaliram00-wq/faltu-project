@@ -25,6 +25,7 @@ const paymentRow = {
   amountPaisa: 9000,
   status: 'PENDING',
   gatewayTxId: null,
+  youpiPaymentId: null,
   cardFingerprint: null,
   refundedAmountPaisa: null,
   createdAt: new Date(),
@@ -36,6 +37,7 @@ describe('YouPI sandbox integration invariants', () => {
     vi.clearAllMocks();
     vi.mocked(prisma.payment.create).mockResolvedValue(paymentRow as never);
     vi.mocked(prisma.payment.findUnique).mockResolvedValue(paymentRow as never);
+    vi.mocked(prisma.payment.updateMany).mockResolvedValue({ count: 1 } as never);
   });
 
   it('rejects retired gateway names before creating payment or provider sessions', async () => {
@@ -83,6 +85,11 @@ describe('YouPI sandbox integration invariants', () => {
       payment: { status: 'PENDING', provider: 'youpi' },
       youpi: { paymentId: 'external-session' },
     });
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'pay-1', provider: 'youpi', status: 'PENDING', youpiPaymentId: null },
+      data: { youpiPaymentId: 'external-session' },
+    });
+    expect(result.payment.youpiPaymentId).toBe('external-session');
     expect(onConfirmed).not.toHaveBeenCalled();
   });
 
@@ -94,6 +101,34 @@ describe('YouPI sandbox integration invariants', () => {
     )).rejects.toThrow('Card tokens are not accepted');
     expect(prisma.payment.create).not.toHaveBeenCalled();
     expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it('fails closed if a database error prevents linking the gateway session', async () => {
+    vi.mocked(prisma.payment.updateMany).mockRejectedValue(new Error('PostgreSQL unavailable'));
+    const createPayment = vi.fn().mockResolvedValue({
+      paymentId: 'external-session', checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session',
+    });
+    await expect(createCheckout(
+      { orderId: 'order-1', userId: 'buyer-1', amountPaisa: 9000 },
+      { youpi: { createPayment, verifyWebhook: vi.fn() } as any },
+    )).rejects.toThrow('PostgreSQL unavailable');
+    expect(createPayment).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a provider session collision instead of returning an unbound hosted URL', async () => {
+    vi.mocked(prisma.payment.updateMany).mockResolvedValue({ count: 0 } as never);
+    const createPayment = vi.fn().mockResolvedValue({
+      paymentId: 'gateway-different', checkoutUrl: 'http://127.0.0.1:7000/checkout/gateway-different',
+    });
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+      ...paymentRow, youpiPaymentId: 'already-linked',
+    } as never);
+    await expect(createCheckout(
+      { orderId: 'order-1', userId: 'buyer-1', amountPaisa: 9000 },
+      { youpi: { createPayment, verifyWebhook: vi.fn() } as any },
+    )).rejects.toMatchObject({
+      code: 'CONFLICT', details: { code: 'YOUPI_SESSION_CONFLICT' },
+    });
   });
 
   it('rejects forged client amounts before initiating YouPI payment', async () => {
