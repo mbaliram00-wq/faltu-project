@@ -827,6 +827,11 @@ async function prepareCheckout(
   if (!serviceabilityStoreId) {
     throw conflict('Cart is empty', { code: 'EMPTY_CART' });
   }
+  // Production never books an order against a synthetic city-center pin,
+  // even when a serviceability feature flag is disabled for rollout/testing.
+  if (process.env['NODE_ENV'] === 'production' && (lat == null || lng == null)) {
+    throw badRequest('A delivery pin is required for live checkout', { code: 'PIN_REQUIRED' });
+  }
   // Do not price a Patna outlet with a cheaper client-selected city.
   // Check before serviceability, fee lookup, quote creation, or HARD stock reservation.
   if (deps.assertStoreCityMatches) {
