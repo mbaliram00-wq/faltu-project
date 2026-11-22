@@ -27,6 +27,12 @@ Issue #228 calls for PostgreSQL-backed review/publish/disable, safe city-specifi
 4. Exercise route auth: unauthenticated and buyer/partner/rider roles denied; admin allowed; request with `state=PUBLISHED` rejected before persistence. Verify request bodies are never logged with private credentials.
 5. Run complete migration, unit, integration, security and Android checks against the exact head when runner issue #54 is resolved. Until then keep draft and unmerged.
 
+## Isolated DB integration coverage
+
+`apps/backend/monolith/src/city-launch.integration.test.ts` adds two PostgreSQL tests for persistence, duplicate slugs, actor provenance and the guarantee that draft-only rows remain absent from the active city registry.
+
+The repository integration harness uses Prisma `db push`, **not** the hand-written migration SQL. These tests therefore **do not prove** the migration CHECK constraint. A separate disposable database must receive `prisma migrate deploy`, followed by a negative SQL update (`state='PUBLISHED'`) to confirm the CHECK is enforced. Never run that test on production.
+
 ## Remaining #228 phases (not implemented here)
 
 - Authorized submit/review/approve/publish/disable lifecycle with separation of duties and immutable audit history; real outlet, rider, support, financial and privacy readiness gates.
