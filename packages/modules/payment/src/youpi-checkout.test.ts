@@ -74,6 +74,16 @@ describe('YouPI sandbox integration invariants', () => {
     expect(onConfirmed).not.toHaveBeenCalled();
   });
 
+  it('rejects card tokens before any payment row or PSP request is created', async () => {
+    const createPayment = vi.fn();
+    await expect(createCheckout(
+      { orderId: 'order-1', userId: 'buyer-1', amountPaisa: 9000, cardToken: 'test-card-token' },
+      { youpi: { createPayment, verifyWebhook: vi.fn() } as any },
+    )).rejects.toThrow('Card tokens are not accepted');
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
   it('rejects forged client amounts before initiating YouPI payment', async () => {
     const createPayment = vi.fn();
     const getOrder = vi.fn().mockResolvedValue({
