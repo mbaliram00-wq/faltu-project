@@ -91,7 +91,7 @@ describe('supplier OTP, WebSocket lifecycle and tenant isolation', () => {
     expect(document.querySelector('#app')?.textContent).not.toContain('Outlet A');
   });
 
-  it('ignores a superseded /me response after a newer staff account takes ownership', async () => {
+  it('rejects a changed staff cookie and ignores older /me results without exposing either tenant', async () => {
     await signIn();
     await wait(() => mocks.socket.reconnect.mock.calls.length === 3);
     const old = deferred<{ sub: string; role: string; storeId: string }>();
@@ -101,11 +101,13 @@ describe('supplier OTP, WebSocket lifecycle and tenant isolation', () => {
     mocks.options!.onEvent('stock-changed', {});
     mocks.options!.onEvent('stock-changed', {});
     next.resolve({ sub: 'user-b', role: 'supplier', storeId: 'store-b' });
-    await wait(() => (document.querySelector('#app')?.textContent ?? '').includes('Outlet B'));
+    await wait(() => (document.querySelector('#app')?.textContent ?? '').includes('Sign in again.'));
     old.resolve({ sub: 'user-a', role: 'supplier', storeId: 'store-a' });
     await Promise.resolve();
     await Promise.resolve();
-    expect(document.querySelector('#app')?.textContent).toContain('Outlet B');
+    expect(document.querySelector('#auth-phone')).not.toBeNull();
+    expect(document.querySelector('#app')?.textContent).not.toContain('Outlet B');
     expect(document.querySelector('#app')?.textContent).not.toContain('Outlet A');
+    expect(mocks.options?.getToken()).toBeNull();
   });
 });
