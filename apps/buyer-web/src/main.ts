@@ -6555,9 +6555,9 @@ function checkoutPaymentStep(): string {
             <span class="checkout-payment-label">Cash on Delivery</span>
           </label>
           <label class="checkout-payment-option ${checkoutPaymentMethod === 'prepaid' ? 'checkout-payment-option--selected' : ''}">
-            <input type="radio" name="payment" value="prepaid" ${checkoutPaymentMethod === 'prepaid' ? 'checked' : ''} />
+            <input type="radio" name="payment" value="prepaid" ${import.meta.env.PROD ? 'disabled aria-disabled="true"' : ''} ${checkoutPaymentMethod === 'prepaid' && !import.meta.env.PROD ? 'checked' : ''} />
             <span class="checkout-payment-icon">${icon('phone')}</span>
-            <span class="checkout-payment-label">Pay Online (Prepaid)</span>
+            <span class="checkout-payment-label">${import.meta.env.PROD ? 'Online payment temporarily unavailable — choose COD' : 'Pay Online (YouPI test only)'}</span>
           </label>
         </div>
       </fieldset>
