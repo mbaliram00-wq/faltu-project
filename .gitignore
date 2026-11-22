@@ -61,3 +61,6 @@ packages/db/prisma/dev.db
 *.swo
 Thumbs.db
 desktop.ini
+
+# Local visual QA captures for the Archify sample diagram.
+/.agents/skills/archify/minimal-workflow.visual-check.*
