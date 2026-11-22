@@ -1201,7 +1201,7 @@ paths:
       description: 'Creates an order in CREATED status for the authenticated buyer.
 
         buyerId is taken from the JWT `sub` claim and cannot be set by the client.
-        Only the buyer role may create an order.
+        Buyer and administrator roles may create an order.
 
         Legacy direct create remains for existing clients; prefer the quoted
         POST /cart/quote → POST /cart/checkout path. Server-resolved store-city
