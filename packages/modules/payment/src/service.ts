@@ -296,14 +296,13 @@ export async function syncAmountToOrderTotal(
       requestedPaisa: orderTotalPaisa,
     });
   }
-  // When a real PSP is configured, a CONFIRMED payment amount is capture
-  // truth. Never raise it without a second charge. Do not use gatewayTxId
-  // presence as a mock/live discriminator: a missing id on a confirmed row is
-  // inconsistent payment data and must fail closed too. Dev-only mock mode is
-  // identified by the absence of the real PSP dependency at composition time.
+  // A historical PSP may be disconnected during migration. Payment provider
+  // identity (the persisted ledger fact), not the presence of a runtime
+  // adapter, determines whether its captured amount is immutable.
+  // A non-mock CONFIRMED amount cannot increase without another verified charge.
   const raisesCapturedAmount =
     orderTotalPaisa > payment.amountPaisa &&
-    !!deps.razorpay;
+    (payment.provider !== 'mock' || process.env.NODE_ENV === 'production');
   if (raisesCapturedAmount) {
     throw conflict('Cannot raise a captured amount — the delta needs a new charge', {
       code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE',
