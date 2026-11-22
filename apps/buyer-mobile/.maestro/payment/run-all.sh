@@ -58,14 +58,15 @@ step "$ROOT/scripts/e2e-buyer.sh" "$HERE/cod.yaml"
 step "$ROOT/scripts/e2e-buyer.sh" "$HERE/orders.yaml"
 step "$ROOT/scripts/e2e-buyer.sh" "$HERE/coupon.yaml"
 step "$ROOT/scripts/e2e-buyer.sh" "$HERE/coupon-invalid.yaml"
-step check_status "$HERE/upi.yaml" PAYMENT_CONFIRMED
+# UPI/Card are disabled on mobile; verify the disabled UI, not fake PSP success.
+step "$ROOT/scripts/e2e-buyer.sh" "$HERE/upi.yaml"
 step "$ROOT/scripts/e2e-buyer.sh" "$HERE/track.yaml"
 step check_status "$HERE/cancel.yaml" CANCELLED
 step "$ROOT/scripts/e2e-buyer.sh" "$HERE/restart.yaml"
 step check_count "$HERE/duplicate.yaml"
-# Self-contained fixture (checkout + payment.failed webhook) — runs last so
-# its newest-status side effects don't mask the assertions above.
-step "$HERE/run-upi-failed.sh"
+# Historical mock-UPI failure journey is excluded: new prepaid checkouts
+# are refused unless the isolated YouPI sandbox is enabled (web only).
+# Do not reintroduce a mock-confirm path to make this test pass.
 
 echo ""
 echo "=== payment suite done rc=$RC ==="
