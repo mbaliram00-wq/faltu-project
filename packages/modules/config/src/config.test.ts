@@ -572,6 +572,8 @@ describe('serviceability', () => {
       expect(isOpenAt(open, close, now, 'Asia/Kolkata')).toBe(false);
     }
     expect(isOpenAt('07:00', '23:00', now, 'Invalid/Timezone')).toBe(false);
+    expect(isOpenAt('07:00', '23:00', now, '')).toBe(false);
+    expect(isOpenAt('07:00', '23:00', now, undefined as unknown as string)).toBe(false);
     expect(isOpenAt('07:00', '23:00', new Date(NaN), 'Asia/Kolkata')).toBe(false);
     expect(isOpenAt('00:00', '00:00', now, 'Asia/Kolkata')).toBe(true);
     expect(isOpenAt('22:00', '06:00', new Date('2026-07-25T20:00:00.000Z'), 'Asia/Kolkata')).toBe(true);
