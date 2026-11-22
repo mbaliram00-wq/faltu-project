@@ -672,6 +672,12 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       throw forbidden('Only buyers or administrators may create orders');
     }
     const input = { ...req.body, buyerId: user.sub };
+    // A live delivery order without an actual destination cannot be dispatched.
+    // Do not let feature-flag rollout or a legacy city-anchor fallback bypass this.
+    if (process.env['NODE_ENV'] === 'production' &&
+        (input.deliveryLat == null || input.deliveryLng == null)) {
+      throw badRequest('A delivery pin is required for live orders', { code: 'PIN_REQUIRED' });
+    }
     // Durable order-creation idempotency (P0): the (buyerId, key) unique
     // index in Postgres is the authority; Redis is no longer on this path.
     // X-Idempotency-Key accepted as legacy alias (architecture §12.1).
@@ -680,6 +686,11 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       req.headers['x-idempotency-key'];
     let claimedKey: string | null = null;
     let payloadHash: string | null = null;
+    if (idemKey === undefined && process.env['NODE_ENV'] === 'production') {
+      throw badRequest('Idempotency-Key is required for live order creation', {
+        code: 'IDEMPOTENCY_KEY_REQUIRED',
+      });
+    }
     if (idemKey !== undefined) {
       const key = String(idemKey);
       if (!IDEMPOTENCY_KEY_RE.test(key)) {
