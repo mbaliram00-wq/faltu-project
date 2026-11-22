@@ -74,6 +74,31 @@ Use a test buyer and a test-only order:
 8. Verify `NODE_ENV=production` plus `YOUPI_SANDBOX_ENABLED=1` refuses
    startup. Never bypass this guard for testing.
 
+## Gateway contract and signed delivery checks
+
+Verified against public upstream documentation on **2026-11-22**:
+[YouPI README](https://github.com/youpi-pg/YouPI-PG/blob/main/README.md),
+[merchant integration guide](https://github.com/youpi-pg/YouPI-PG/blob/main/docs/MERCHANT_INTEGRATION.md).
+Upstream documentation is not live execution evidence and does not certify the
+payment service. Pin the actual YouPI commit SHA in test evidence.
+
+- Checkout creation accepts the documented INR rupee string response and, when
+  present, the exact integer `amountPaise`. Disagreeing representations fail.
+- The returned checkout URL must have the configured HTTPS/loopback origin and
+  the `/checkout/<paymentId>` path for the actual created provider session.
+- Signed notifications: verify `X-Gateway-Signature` over the exact raw body.
+  When `X-Gateway-Signature-V2` is present, also require and verify
+  `X-Gateway-Timestamp` and `X-Gateway-Delivery-Id` and compare signed
+  event/timestamp/delivery ID to the corresponding headers. An invalid V2
+  signature must not fall back to legacy verification.
+- The 2-hour signature-freshness allowance accommodates the upstream's
+  documented retry period; this is not durable replay prevention. Delivery
+  IDs are **not yet persisted or deduplicated** in a dedicated inbox. Never
+  grant payment authority based solely on these notifications.
+- Historical Razorpay refunds must not be marked PROCESSED while its live
+  refund executor is disconnected. Use an authorized manual reconciliation
+  workflow outside this sandbox; no automatic customer refund is available.
+
 ## Acceptance evidence to capture
 
 Record git SHA, pnpm/node versions, YouPI revision, isolated URLs (no secrets),
