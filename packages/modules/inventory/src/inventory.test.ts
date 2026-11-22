@@ -323,7 +323,6 @@ describe('StockOperation durable idempotency (service)', () => {
       .mockResolvedValueOnce(null as never)
       .mockResolvedValueOnce({
         status: 'committed',
-      kind: 'reserve',
         kind: 'reserve',
         requestHash,
         response: { ok: true, lines: [{ productId, quantity: 2 }] },
@@ -362,7 +361,6 @@ describe('StockOperation durable idempotency (service)', () => {
         storeId,
         kind: 'reserve',
         status: 'committed',
-      kind: 'reserve',
         kind: 'reserve',
         requestHash,
         response: { ok: true, lines: [{ productId, quantity: 2 }] },
