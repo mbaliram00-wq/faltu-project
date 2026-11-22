@@ -74,6 +74,23 @@ Use a test buyer and a test-only order:
 8. Verify `NODE_ENV=production` plus `YOUPI_SANDBOX_ENABLED=1` refuses
    startup. Never bypass this guard for testing.
 
+## New checkout gateway replacement boundary
+
+The new-payment service creates **YouPI-only** checkout sessions and does not
+create or recover new Razorpay orders. The HTTP checkout response contains
+`youpi`, never a newly created `razorpay` session. Requests naming
+`razorpay`, `mock`, or another provider are rejected before a payment row
+is created. Existing Razorpay columns, transaction history, refund ledgers,
+provider interfaces and compatibility tests are intentionally retained:
+deleting them would orphan historical financial obligations.
+
+This is **not** full production migration. The production flag still disables
+YouPI because the repo has no independently authenticated bank settlement,
+approved refund execution, durable event inbox, or verified gateway license.
+A successful YouPI checkout or signed notification does not authorize
+order fulfillment. COD is the only currently permitted production tender.
+Do not remove the production guard or set a customer-facing live UPI flag.
+
 ## Gateway contract and signed delivery checks
 
 Verified against public upstream documentation on **2026-11-22**:
