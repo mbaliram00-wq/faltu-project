@@ -90,7 +90,7 @@ afterEach(async () => {
 async function sendYoupi(
   payload: Record<string, unknown>,
   tamper?: { signature?: string },
-): Promise<Response> {
+): Promise<globalThis.Response> {
   const raw = JSON.stringify(payload);
   const timestamp = String(payload['timestamp']);
   const v1 = 'sha256=' + createHmac('sha256', WEBHOOK_SECRET).update(raw).digest('hex');
