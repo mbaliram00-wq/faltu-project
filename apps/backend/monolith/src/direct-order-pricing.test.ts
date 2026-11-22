@@ -94,6 +94,22 @@ describe('legacy direct order server pricing', () => {
     expect(assertCheckoutAllowed).not.toHaveBeenCalled();
   });
 
+  it('cannot disable live serviceability with the rollout flag', async () => {
+    const current = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = 'production';
+    try {
+      const assertCheckoutAllowed = vi.fn().mockRejectedValue(new Error('NOT_SERVICEABLE'));
+      await expect(resolveDirectOrderPricing('store-one', deps({
+        serviceabilityEnforced: vi.fn().mockResolvedValue(false),
+        assertCheckoutAllowed,
+      }), { lat: 29, lng: 77 })).rejects.toThrow('NOT_SERVICEABLE');
+      expect(assertCheckoutAllowed).toHaveBeenCalledTimes(1);
+    } finally {
+      if (current === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = current;
+    }
+  });
+
   it('only disables fees when the city_delivery_fees flag explicitly says so', async () => {
     const priced = await resolveDirectOrderPricing('store-one', deps({
       cityDeliveryFeesEnabled: vi.fn().mockResolvedValue(false),
