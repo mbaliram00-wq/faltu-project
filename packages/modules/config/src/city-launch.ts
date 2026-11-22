@@ -43,7 +43,7 @@ export function parseCityLaunchDraft(body: unknown): CityLaunchDraftInput {
   }
   const slug = input['slug'];
   const name = input['name'];
-  if (typeof slug !== 'string' || slug.length > 48 ||
+  if (typeof slug !== 'string' || slug.length < 2 || slug.length > 48 ||
     !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(slug)) {
     throw badRequest('slug must be a lowercase city identifier (2–48 chars)');
   }
@@ -139,11 +139,17 @@ export async function createCityLaunchDraft(
     throw conflict('City launch draft storage is not configured', { code: 'CITY_DRAFT_STORAGE_UNAVAILABLE' });
   }
   if (!actorId) throw badRequest('Authenticated actor required');
+  // The service must revalidate in case a future caller skips the HTTP parser.
+  const checked = parseCityLaunchDraft({
+    ...(input.proposedConfig ?? {}),
+    slug: input.slug,
+    name: input.name,
+  });
   try {
     return await (db.cityLaunchDraft.create as (args: {
       data: { slug: string; name: string; proposedConfig: Record<string, string | number>; state: 'DRAFT'; createdBy: string };
     }) => Promise<CityLaunchDraftRow>)({
-      data: { ...input, state: 'DRAFT', createdBy: actorId },
+      data: { ...checked, state: 'DRAFT', createdBy: actorId },
     });
   } catch (error) {
     if ((error as { code?: string } | null)?.code === 'P2002') {
