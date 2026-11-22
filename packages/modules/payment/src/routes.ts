@@ -101,9 +101,18 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     if (String(event.amountPaise) !== String(payment.amountPaisa) || event.currency !== 'INR') {
       throw badRequest('YouPI webhook amount or currency does not match internal payment');
     }
-    // This endpoint intentionally writes no payment status / ledger / order / stock.
+    // Persist before acknowledging: if PostgreSQL is down, fail instead of
+    // losing a signed callback. This inbox has NO financial authority.
+    const { duplicate } = await repo.recordYoupiWebhookDelivery({
+      paymentId: payment.id,
+      gatewayPaymentId: event.paymentId,
+      eventName: event.event,
+      rawBody: raw ?? '',
+      ...(event.deliveryId ? { deliveryId: event.deliveryId } : {}),
+    });
     res.status(202).json({
       received: true,
+      duplicate,
       confirmed: false,
       paymentStatus: payment.status,
       requiresBankReview: true,
