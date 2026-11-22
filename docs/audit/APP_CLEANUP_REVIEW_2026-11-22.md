@@ -96,3 +96,20 @@ The test catalog and additional regression suites are source artifacts. The PR d
 6. Final diff review, documented test commands/SHA, reviewer sign-off, rollback plan and then manual merge authorization.
 
 **Conclusion:** Source-level cleanup is broadly consistent, but **PR #295 remains draft and blocked**. This audit made no application-code deletions and did not simulate passing tests. Specialist agent profiles were available as repository files, but no external specialist process or REA harness was launched.
+
+## Execution update — 2026-11-22
+
+**Current status: source changes implemented on draft PR #295; exact-head runtime verification still blocked.** This update supplements, rather than rewrites, the findings from the frozen audit head.
+
+| Priority | Source remediation | Status |
+| --- | --- | --- |
+| P1-01 Supplier WebSocket | Retained the `OpsSocket` handle, reconnect on valid OTP sign-in and successful refresh-cookie restoration, close the old authenticated socket when `clearSession()` runs | **Source-fixed; browser regression authored, not executed** |
+| P1-02 Session race | `refreshSequence` is captured *before* `api.me()`, with current account epoch checks at the first and second network boundaries; stale supply/receipt responses are sequenced; changed account/store cookie requires fresh sign-in rather than reuse of prior WebSocket bearer | **Source-fixed; deferred-response regression authored, not executed** |
+| P1-03 Receipt retry | Added mocked-browser cases for unavailable durable receipt-ID storage, lost receipt response and retry with the same `receiptId`; backend request/receipt store guard and transaction unchanged | **Browser unit coverage authored; real Postgres and browser acceptance pending** |
+| P0-02 Deleted role parity | Added a *static source-call* test for retained admin, manager, support, supplier, picker and delivery entry points | **Not signed off; device/browser/role boundary parity pending** |
+| P2-01 Stale environment inventory | Replaced deleted standalone backend `.env.example` paths in the historical inventory and extended `check-env-docs.mjs` to reject missing referenced example files | **Source-fixed; gate execution pending** |
+| P0-01 / P2-02 Test execution | Added/updated suite entries in `docs/TEST_CATALOG.md`; did not disable CI and did not alter runtime/build checks | **Blocked by Actions runner allocation, issue #54** |
+
+**Preserved invariants:** no HTTP, money, order state-machine, supplier receipt service, inventory algorithm, payout or migration code was altered in this execution. Server-side roles and receipt IDs remain authoritative. The app portfolio remains seven web, five Android, and two shared app libraries.
+
+**Independent acceptance still required:** checkout and fulfilment of both verticals, cross-role and cross-store auth, cookie/CSRF/logout, live WebSocket lifecycle, receipt pending/replay/failure with a disposable database, five Android builds, physical-device checks, and the exact final head's full gate outputs. None of these is claimed passing by source readback. Repository agent profiles were not invoked as independent specialists; REA runtime was not authorized or run.
