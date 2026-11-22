@@ -1717,7 +1717,9 @@ app.use(
     // Audit C2: with a real PSP configured, payments are confirmed only via
     // the HMAC-verified webhook — client-side POST /payments/:id/confirm
     // would be free goods (no PSP order is ever created in the mock flow).
-    disableClientConfirm: !!razorpayProvider || !!youpiProvider,
+    // Never reactivate direct confirmation when all PSPs are disconnected.
+    disableClientConfirm: true,
+    disableLegacyWebhook: true,
     getOrder: async (orderId) => {
       const o = await getOrder(orderId);
       if (!o) return null;
