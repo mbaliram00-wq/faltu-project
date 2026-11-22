@@ -91,6 +91,9 @@ function clearSession(): void {
   refreshSequence += 1;
   token = '';
   me = null;
+  authStage = 'phone';
+  authCode = '';
+  otpPolicy = null;
   clearOperationalData();
   opsSocket?.reconnect(); // Close the old authenticated channel; no reconnect without a token.
 }
@@ -292,7 +295,10 @@ function render() {
       })
       .catch((error) => {
         if (pendingEpoch !== authEpoch) return;
-        clearSession();
+        // An invalid OTP must not force another paid SMS; only a session
+        // that was already issued and then failed validation is discarded.
+        if (token) clearSession();
+        else authCode = '';
         statusMsg = String(error);
       })
       .finally(() => { loading = false; render(); });
