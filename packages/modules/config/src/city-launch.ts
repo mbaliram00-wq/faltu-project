@@ -19,7 +19,7 @@ export interface CityLaunchDraftRow extends CityLaunchDraftInput {
 }
 
 export interface CityLaunchDraftDb {
-  cityLaunchDraft: {
+  cityLaunchDraft?: {
     create: unknown;
     findUnique: unknown;
   };
@@ -140,10 +140,9 @@ export async function createCityLaunchDraft(
   }
   if (!actorId) throw badRequest('Authenticated actor required');
   try {
-    const create = db.cityLaunchDraft.create as (args: {
+    return await (db.cityLaunchDraft.create as (args: {
       data: { slug: string; name: string; proposedConfig: Record<string, string | number>; state: 'DRAFT'; createdBy: string };
-    }) => Promise<CityLaunchDraftRow>;
-    return await create({
+    }) => Promise<CityLaunchDraftRow>)({
       data: { ...input, state: 'DRAFT', createdBy: actorId },
     });
   } catch (error) {
@@ -164,10 +163,9 @@ export async function getCityLaunchDraft(
   if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 48) {
     throw badRequest('Invalid city draft slug');
   }
-  const findUnique = db.cityLaunchDraft.findUnique as (
+  const row = await (db.cityLaunchDraft.findUnique as (
     args: { where: { slug: string } },
-  ) => Promise<CityLaunchDraftRow | null>;
-  const row = await findUnique({ where: { slug } });
+  ) => Promise<CityLaunchDraftRow | null>)({ where: { slug } });
   if (!row) throw notFound('City launch draft');
   return row;
 }
