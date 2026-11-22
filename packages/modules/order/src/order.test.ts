@@ -1308,6 +1308,46 @@ describe('addItemsToPaidOrder', () => {
     vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
   });
 
+  it('preserves a PREPARED add-items intent after an ambiguous inventory failure', async () => {
+    const paidAt = new Date();
+    const retryOrderId = crypto.randomUUID();
+    const retryKey = 'add-items-stock-db-retry-0001';
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: retryOrderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 10_000,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [],
+    } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 100 } as never);
+    const outage = new Error('stock transaction outcome unavailable');
+    const reserveLines = vi.fn().mockRejectedValue(outage);
+    const releaseLines = vi.fn().mockResolvedValue(true);
+    const onOrderTotalIncreased = vi.fn();
+
+    await expect(addItemsToPaidOrder(
+      retryOrderId,
+      [{ productId, quantity: 1 }],
+      buyerId,
+      retryKey,
+      { reserveLines, releaseLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
+      new Date(paidAt.getTime() + 1_000),
+    )).rejects.toBe(outage);
+
+    const pending = await prisma.orderMutationIdempotency.findFirst({
+      where: { orderId: retryOrderId, state: { notIn: ['COMPLETED', 'FAILED'] } },
+    });
+    expect(pending?.state).toBe('PREPARED');
+    expect(pending?.key).toBe(retryKey);
+    expect(prisma.orderMutationIdempotency.updateMany).not.toHaveBeenCalled();
+    expect(releaseLines).not.toHaveBeenCalled();
+    expect(onOrderTotalIncreased).not.toHaveBeenCalled();
+  });
+
   it('rejects unpersistable add-items money before stock and payment side effects', async () => {
     const paidAt = new Date();
     const pricedOrderId = crypto.randomUUID();
