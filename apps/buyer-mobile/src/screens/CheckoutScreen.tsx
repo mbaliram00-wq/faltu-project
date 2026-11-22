@@ -95,7 +95,7 @@ export function CheckoutScreen() {
   const [noCutlery, setNoCutlery] = useState(false);
   const [tipRupees, setTipRupees] = useState(String(route.params?.tipRupees ?? ''));
   const selectedTipPaisa = Math.min(Math.max(Math.round(Number(tipRupees) * 100) || 0, 0), 50_000);
-  const [method, setMethod] = useState<(typeof METHODS)[number]>('UPI');
+  const [method, setMethod] = useState<(typeof METHODS)[number]>('COD');
   // A tap before AsyncStorage resolves must win (ServiceContext pattern) —
   // late hydration must not flip the chip the buyer just chose.
   const methodChosen = useRef(false);
@@ -301,7 +301,8 @@ export function CheckoutScreen() {
   useEffect(() => {
     void AsyncStorage.getItem(PAY_METHOD_KEY).then((stored) => {
       if (methodChosen.current) return;
-      if ((METHODS as readonly string[]).includes(stored ?? '')) setMethod(stored as (typeof METHODS)[number]);
+      // Do not restore a legacy UPI/CARD selection: mobile has no verified PSP flow.
+      if (stored === 'COD') setMethod('COD');
     });
   }, []);
 
@@ -328,6 +329,10 @@ export function CheckoutScreen() {
       }
       if (serviceable === false) {
         toast('error', 'Not serviceable at this pin');
+        return;
+      }
+      if (method !== 'COD') {
+        setError('Online payments are temporarily unavailable in the app. Select Cash on Delivery.');
         return;
       }
       const authed = await requireBiometric('Authenticate to checkout');
@@ -597,7 +602,9 @@ export function CheckoutScreen() {
           {METHODS.map((m) => (
             <TouchableOpacity
               key={m}
+              disabled={m !== 'COD'}
               onPress={() => {
+                if (m !== 'COD') return;
                 methodChosen.current = true;
                 setMethod(m);
               }}
@@ -606,17 +613,21 @@ export function CheckoutScreen() {
                 {
                   borderColor: method === m ? colors.accent : colors.border,
                   backgroundColor: method === m ? colors.accentPale : colors.surface,
+                  opacity: m === 'COD' ? 1 : 0.45,
                   borderRadius: radius.full,
                 },
               ]}
               accessibilityRole="button"
-              accessibilityState={{ selected: method === m }}
+              accessibilityState={{ selected: method === m, disabled: m !== 'COD' }}
               accessibilityLabel={m}
             >
               <Text style={[type.label, { color: method === m ? colors.accentDeep : colors.text }]}>{m}</Text>
             </TouchableOpacity>
           ))}
         </View>
+        <Text style={[type.caption, { color: colors.textMuted }]} accessibilityLiveRegion="polite">
+          UPI and card payments are unavailable in this app. Cash on Delivery is available.
+        </Text>
 
         {promoCode.trim() ? (
           <Text
