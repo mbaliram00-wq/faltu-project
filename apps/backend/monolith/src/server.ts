@@ -1649,7 +1649,11 @@ if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
   logger.info('Razorpay provider initialized');
 } else {
   assertLivePspInProduction(false, env.NODE_ENV);
-  logger.info('Razorpay not configured — using mock PSP (dev only)');
+  if (youpiProvider) {
+    logger.warn('Razorpay not configured — experimental YouPI sandbox checkout only');
+  } else {
+    logger.info('Razorpay not configured — using mock PSP (dev only)');
+  }
 }
 
 app.use(
