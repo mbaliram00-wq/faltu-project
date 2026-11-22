@@ -842,7 +842,8 @@ async function prepareCheckout(
     });
   }
 
-  const enforce = !deps.isFeatureEnabled || (await deps.isFeatureEnabled('serviceability_enforcement'));
+  const enforce = process.env['NODE_ENV'] === 'production' ||
+    !deps.isFeatureEnabled || (await deps.isFeatureEnabled('serviceability_enforcement'));
   if (enforce && deps.assertCheckoutAllowed) {
     await deps.assertCheckoutAllowed({ citySlug, storeId: serviceabilityStoreId, lat, lng });
   }
