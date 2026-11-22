@@ -174,9 +174,12 @@ export function createYoupiProvider(config: YoupiConfig) {
       }
       const event = parsed as Record<string, unknown>;
       if (
-        typeof event['event'] !== 'string' ||
-        typeof event['paymentId'] !== 'string' || !event['paymentId'] ||
-        typeof event['orderId'] !== 'string' || !event['orderId'] ||
+        typeof event['event'] !== 'string' || !event['event'] || event['event'].length > 128 ||
+        typeof event['paymentId'] !== 'string' || !event['paymentId'] || event['paymentId'].length > 128 ||
+        typeof event['orderId'] !== 'string' || !event['orderId'] || event['orderId'].length > 128 ||
+        (event['deliveryId'] !== undefined &&
+          (typeof event['deliveryId'] !== 'string' ||
+            !/^[A-Za-z0-9._:-]{1,128}$/.test(event['deliveryId']))) ||
         !((typeof event['amountPaise'] === 'number' && Number.isSafeInteger(event['amountPaise'])) ||
           (typeof event['amountPaise'] === 'string' && /^[1-9][0-9]*$/.test(event['amountPaise']) &&
             Number.isSafeInteger(Number(event['amountPaise'])))) ||
