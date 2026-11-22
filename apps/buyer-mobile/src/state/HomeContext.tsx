@@ -4,11 +4,18 @@
  */
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  clearAddItemsRequestKey,
+  getOrCreateAddItemsRequestKey,
+  isTerminalAddItemsError,
+} from '../domain/addItemsIdempotency.js';
 import { useTheme } from '../theme/ThemeProvider';
 import { useBuyerApi, errorMessage, normalizeError } from '../hooks/useBuyerApi';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { useCart } from '../state/CartProvider';
 import { useCatalog } from '../state/CatalogContext';
+import { buyerIdFromAccessToken } from '../utils/buyerIdentity';
 import { useLocation } from '../state/LocationContext';
 import { runBuy } from '../domain/checkout';
 import type { ServiceMode } from '../components/ServiceSwitcher';
@@ -81,6 +88,11 @@ export function useHome(): HomeContextValue {
 export function HomeProvider({ children }: { children: ReactNode }) {
   const { colors, isDark } = useTheme();
   const { mode: serviceMode, setMode: setServiceMode } = useService();
+  const { token, loading: authLoading } = useSecureAuth();
+  // Match CartProvider's stable buyer subject. If a token cannot be decoded,
+  // scope its local history to that session rather than sharing it globally.
+  const buyerId = buyerIdFromAccessToken(token);
+  const buyerScope = token ? (buyerId ? `buyer:${buyerId}` : `session:${token}`) : null;
   // Serviceability's city slug: the address picker only writes LocationContext,
   // so without this Home would keep the previous city's store/catalog forever.
   const { citySlug: locCitySlug, serviceable: locServiceable } = useLocation();
@@ -93,6 +105,36 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const [cities, setCities] = useState<any[]>([]);
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
   const [lastOrder, setLastOrder] = useState<any>(null);
+  const [recentOrdersScope, setRecentOrdersScope] = useState<string | null>(null);
+  // Pending history is buyer-owned. A token refresh for the same subject keeps
+  // it; logout or a different subject drops it.
+  const pendingOrderRef = useRef<{ scope: string; order: any } | null>(null);
+  const activeBuyerScopeRef = useRef<string | null>(buyerScope);
+  activeBuyerScopeRef.current = buyerScope;
+  const orderHistoryRequestRef = useRef(0);
+  const isCurrentBuyerScope = useCallback(
+    (scope: string | null, requestId?: number) =>
+      activeBuyerScopeRef.current === scope &&
+      (requestId === undefined || orderHistoryRequestRef.current === requestId),
+    [],
+  );
+
+  // Hide old-account state immediately during render, then physically clear it
+  // and invalidate pending reads as soon as the auth subject changes.
+  const previousBuyerScopeRef = useRef<string | null>(buyerScope);
+  useEffect(() => {
+    const changed = previousBuyerScopeRef.current !== buyerScope;
+    previousBuyerScopeRef.current = buyerScope;
+    if (changed) {
+      orderHistoryRequestRef.current += 1;
+      pendingOrderRef.current = null;
+      setRecentOrders([]);
+      setLastOrder(null);
+    }
+    setRecentOrdersScope(buyerScope);
+  }, [buyerScope]);
+  const visibleRecentOrders = recentOrdersScope === buyerScope ? recentOrders : [];
+  const visibleLastOrder = recentOrdersScope === buyerScope ? lastOrder : null;
   const { cart, cartCount, cartItems, addToCart, setQty, adjustQty, removeFromCart, clearCart, reorder } = useCart();
   const [feed, setFeed] = useState<any>(null);
   const [popularIds, setPopularIds] = useState<string[]>([]);
@@ -102,9 +144,13 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const [selectedStore, setSelectedStore] = useState<any>(null);
 
   const api = useBuyerApi();
+  const addItemsInFlight = useRef(new Set<string>());
   const { loadProducts, loadStores } = useCatalog();
 
   const load = useCallback(async () => {
+    const requestScope = buyerScope;
+    const requestId = ++orderHistoryRequestRef.current;
+    const isCurrent = () => isCurrentBuyerScope(requestScope, requestId);
     setLoading(true);
     // Swallowed per-request failures below would otherwise render as the
     // "Nothing matched that" empty state while the backend is simply down.
@@ -113,8 +159,10 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       if (normalizeError(e).retryable) networkDown = true;
     };
     try {
-      const me = await api.me().catch(() => null);
+      await api.me().catch(() => null);
+      if (!isCurrent()) return;
       const cityList = await api.listCities().catch((e) => { track(e); return []; });
+      if (!isCurrent()) return;
       setCities(cityList);
       const city = cityList.find((c: any) => c.slug === citySlug) ?? cityList[0] ?? null;
       if (city) setCitySlug(city.slug);
@@ -133,24 +181,48 @@ export function HomeProvider({ children }: { children: ReactNode }) {
           track(e);
           throw e;
         }
+        if (!isCurrent()) return;
       }
       await loadStores().catch((e) => { track(e); return []; });
-      const orders = await api.loadOrders().catch(() => []);
-      setRecentOrders(orders);
-      if (orders[0]) setLastOrder(orders[0]);
+      if (!isCurrent()) return;
+      // A signed-out provider has no history scope and must not retain or
+      // request any account's private order data.
+      const orders = requestScope
+        ? await api.loadOrders().catch((e) => { track(e); return null; })
+        : null;
+      if (!isCurrent()) return;
+      // A failed optional history read is not the same as a verified empty list.
+      // Keep only this buyer's last confirmed orders so Buy Again can recover offline.
+      if (orders !== null) {
+        const pendingRecord = pendingOrderRef.current;
+        const pending = pendingRecord?.scope === requestScope ? pendingRecord.order : null;
+        const pendingIncluded = pending && orders.some((order: any) => String(order.id) === String(pending.id));
+        if (pendingIncluded && pendingRecord && pendingOrderRef.current === pendingRecord) {
+          pendingOrderRef.current = null;
+        }
+        const visibleOrders = pending && !pendingIncluded
+          ? [pending, ...orders.filter((order: any) => String(order.id) !== String(pending.id))]
+          : orders;
+        setRecentOrdersScope(requestScope);
+        setRecentOrders(visibleOrders);
+        setLastOrder(visibleOrders[0] ?? null);
+      }
       setStatus(serviceMode === 'grocery' && category ? `Showing ${category}` : '');
     } catch (e) {
-      setStatus(errorMessage(e));
+      if (isCurrent()) setStatus(errorMessage(e));
     } finally {
-      setLoadFailed(networkDown);
-      setLoading(false);
+      // An older buyer's request must not mutate the active buyer's loading or
+      // failure state after an account switch or a newer history request.
+      if (isCurrent()) {
+        setLoadFailed(networkDown);
+        setLoading(false);
+      }
     }
-  }, [api, citySlug, storeId, category, serviceMode, loadProducts, loadStores, locServiceable]);
+  }, [api, citySlug, storeId, category, serviceMode, loadProducts, loadStores, locServiceable, buyerScope, isCurrentBuyerScope]);
 
   // Auth hydrates from SecureStore asynchronously — wait for it so cold start
   // fires exactly one load (mount-load + token-load used to double-fetch every
   // home endpoint). token still triggers reloads on sign-in/out.
-  const { token, loading: authLoading } = useSecureAuth();
   const loadRef = useRef(load);
   loadRef.current = load;
 
@@ -311,34 +383,95 @@ export function HomeProvider({ children }: { children: ReactNode }) {
 
   const buy = useCallback(
     async (productId: string) => {
-      if (!storeId) return;
+      const requestScope = buyerScope;
+      if (!storeId || !requestScope) return;
       setLoading(true);
       try {
         const full = await runBuy(api.raw, storeId, productId);
+        if (!isCurrentBuyerScope(requestScope)) return;
+        const pendingRecord = { scope: requestScope, order: full };
+        pendingOrderRef.current = pendingRecord;
+        setRecentOrdersScope(requestScope);
+        setRecentOrders((current) => [full, ...current.filter((order: any) => String(order.id) !== String(full.id))]);
         setLastOrder(full);
-        const orders = await api.loadOrders().catch(() => []);
-        setRecentOrders(orders);
+        const orders = await api.loadOrders().catch(() => null);
+        if (!isCurrentBuyerScope(requestScope)) return;
+        if (orders !== null) {
+          const pendingIncluded = orders.some((order: any) => String(order.id) === String(full.id));
+          if (pendingIncluded && pendingOrderRef.current === pendingRecord) pendingOrderRef.current = null;
+          const visibleOrders = pendingIncluded
+            ? orders
+            : [full, ...orders.filter((order: any) => String(order.id) !== String(full.id))];
+          setRecentOrdersScope(requestScope);
+          setRecentOrders(visibleOrders);
+          setLastOrder(visibleOrders.find((order: any) => String(order.id) === String(full.id)) ?? visibleOrders[0] ?? full);
+        }
         toast('success', 'Order placed!');
         logEvent('order.placed', { orderId: full.id, productId, storeId });
       } catch (e) {
+        if (!isCurrentBuyerScope(requestScope)) return;
         toast('error', 'Order failed');
         setStatus(errorMessage(e));
         logEvent('order.failed', { productId, storeId, error: errorMessage(e) });
-      } finally { setLoading(false); }
+      } finally {
+        if (isCurrentBuyerScope(requestScope)) setLoading(false);
+      }
     },
-    [api, storeId],
+    [api, storeId, buyerScope, isCurrentBuyerScope],
   );
 
   const addOrderItems = useCallback(
     async (productId: string) => {
-      const open = recentOrders.find((o) => String(o.status) === 'PAYMENT_CONFIRMED');
-      if (!open) return;
+      const requestScope = buyerScope;
+      const open = visibleRecentOrders.find((order) =>
+        ['PAYMENT_CONFIRMED', 'STORE_ACCEPTED'].includes(String(order.status)),
+      );
+      if (!requestScope || !open) return;
+      const orderId = String(open.id);
+      const inFlightKey = `${requestScope}:${orderId}:${productId}:1`;
+      if (addItemsInFlight.current.has(inFlightKey)) return;
+      addItemsInFlight.current.add(inFlightKey);
       setLoading(true);
       try {
-        const o = await api.addOrderItems(String(open.id), [{ productId, quantity: 1 }]);
+        // Persist before sending stock/payment-affecting work. Ambiguous
+        // timeouts must replay the same server mutation, not create a new one.
+        const idempotencyKey = await getOrCreateAddItemsRequestKey(
+          AsyncStorage,
+          orderId,
+          productId,
+          1,
+        );
+        // The buyer may sign out while SecureStore/AsyncStorage is resolving.
+        // Never send an old buyer's order mutation using the next buyer's token.
+        if (!isCurrentBuyerScope(requestScope)) return;
+        const o = await api.addOrderItems(
+          orderId,
+          [{ productId, quantity: 1 }],
+          { idempotencyKey },
+        );
+        // Server success is durable even if the user switched accounts while
+        // the request was in flight, so clean up the exact request key first.
+        await clearAddItemsRequestKey(AsyncStorage, orderId, productId, 1).catch(() => undefined);
+        if (!isCurrentBuyerScope(requestScope)) return;
+
+        const pendingRecord = { scope: requestScope, order: o };
+        pendingOrderRef.current = pendingRecord;
+        setRecentOrdersScope(requestScope);
+        setRecentOrders((current) => [o, ...current.filter((order: any) => String(order.id) !== String(o.id))]);
         setLastOrder(o);
-        const orders = await api.loadOrders().catch(() => []);
-        setRecentOrders(orders);
+
+        const orders = await api.loadOrders().catch(() => null);
+        if (!isCurrentBuyerScope(requestScope)) return;
+        if (orders !== null) {
+          const pendingIncluded = orders.some((order: any) => String(order.id) === String(o.id));
+          if (pendingIncluded && pendingOrderRef.current === pendingRecord) pendingOrderRef.current = null;
+          const visibleOrders = pendingIncluded
+            ? orders
+            : [o, ...orders.filter((order: any) => String(order.id) !== String(o.id))];
+          setRecentOrdersScope(requestScope);
+          setRecentOrders(visibleOrders);
+          setLastOrder(visibleOrders.find((order: any) => String(order.id) === String(o.id)) ?? visibleOrders[0] ?? o);
+        }
         const sec = Math.ceil(((o as any).addItemsWindowMsRemaining ?? 0) / 1000);
         toast('success', `Added to order · ${sec}s left`);
         setStatus(
@@ -346,17 +479,28 @@ export function HomeProvider({ children }: { children: ReactNode }) {
             (o.paymentAmountPaisa != null ? ` · pay ${o.paymentAmountPaisa}p` : '') +
             ` · ${sec}s left`,
         );
-      } catch (e) { setStatus(errorMessage(e)); }
-      finally { setLoading(false); }
+      } catch (e) {
+        if (isTerminalAddItemsError(e)) {
+          await clearAddItemsRequestKey(AsyncStorage, orderId, productId, 1).catch(() => undefined);
+        }
+        // Keep the key on timeout/network/recoverable saga failures. Retry the
+        // same idempotent request when the buyer explicitly taps again.
+        if (isCurrentBuyerScope(requestScope)) setStatus(errorMessage(e));
+      } finally {
+        addItemsInFlight.current.delete(inFlightKey);
+        if (isCurrentBuyerScope(requestScope)) {
+          setLoading(addItemsInFlight.current.size > 0);
+        }
+      }
     },
-    [api, recentOrders],
+    [api, visibleRecentOrders, buyerScope, isCurrentBuyerScope],
   );
 
   return (
     <HomeCtx.Provider
       value={{
         serviceMode, status, loading, refreshing, category, storeId, citySlug,
-        cities, recentOrders, lastOrder, feed, popularIds, promos,
+        cities, recentOrders: visibleRecentOrders, lastOrder: visibleLastOrder, feed, popularIds, promos,
         selectedProduct, selectedStore,
         cart, cartCount, cartItems, api, colors, isDark, loadFailed,
         setServiceMode, setSelectedProduct, setSelectedStore, setLoading, setStatus,

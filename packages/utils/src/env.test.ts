@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeAll } from 'vitest';
 
 describe('getEnv', () => {
@@ -16,6 +17,45 @@ describe('getEnv', () => {
     const origins = getCorsOrigins(env);
     expect(origins).toContain(env.API_URL);
     expect(origins.some((o) => o.includes('5173'))).toBe(true);
+  });
+
+  it('includes every assigned local web workspace in default CORS origins', async () => {
+    const { getEnv, getCorsOrigins, resetEnvCache } = await import('./env.js');
+    const previous = process.env['CORS_ORIGINS'];
+    try {
+      delete process.env['CORS_ORIGINS'];
+      resetEnvCache();
+      const origins = getCorsOrigins(getEnv());
+      for (const port of [5173, 5174, 5175, 5176, 5177, 5178, 5180, 5181, 5182]) {
+        expect(origins).toContain(`http://localhost:${port}`);
+        expect(origins).toContain(`http://127.0.0.1:${port}`);
+      }
+    } finally {
+      if (previous === undefined) delete process.env['CORS_ORIGINS'];
+      else process.env['CORS_ORIGINS'] = previous;
+      resetEnvCache();
+    }
+  });
+
+  it('parses every assigned local web workspace origin from .env.example', async () => {
+    const { getEnv, getCorsOrigins, resetEnvCache } = await import('./env.js');
+    const envExample = readFileSync(new URL('../../../.env.example', import.meta.url), 'utf8');
+    const corsSetting = envExample.split('\n').find((line) => line.startsWith('CORS_ORIGINS='));
+    if (!corsSetting) throw new Error('.env.example is missing CORS_ORIGINS');
+    const previous = process.env['CORS_ORIGINS'];
+    try {
+      process.env['CORS_ORIGINS'] = corsSetting.slice('CORS_ORIGINS='.length);
+      resetEnvCache();
+      const origins = getCorsOrigins(getEnv());
+      for (const port of [5173, 5174, 5175, 5176, 5177, 5178, 5180, 5181, 5182]) {
+        expect(origins).toContain(`http://localhost:${port}`);
+        expect(origins).toContain(`http://127.0.0.1:${port}`);
+      }
+    } finally {
+      if (previous === undefined) delete process.env['CORS_ORIGINS'];
+      else process.env['CORS_ORIGINS'] = previous;
+      resetEnvCache();
+    }
   });
 
   it('AUTH_DEV_LOGIN and TRUST_PROXY default off', async () => {
@@ -73,6 +113,8 @@ describe('production environment safety', () => {
     OTP_HMAC_SECRET: 'OtpProd8K4sN7vP3mR9xT2cW6aH5qL1zB_random_secret',
     PAYMENT_WEBHOOK_SECRET: 'PaymentProd8K4sN7vP3mR9xT2cW6aH5qL1zB_random_secret',
     AUTH_DEV_LOGIN: '0',
+    RIDER_MASKED_CALL_ENABLED: '0',
+    RIDER_MASKED_CALL_PRIVACY_APPROVED: '0',
     API_URL: 'https://api.faltu.app',
     CORS_ORIGINS: 'https://faltu.app,https://admin.faltu.app',
   };
@@ -166,6 +208,65 @@ describe('production environment safety', () => {
       RAZORPAY_WEBHOOK_SECRET: 'RazorpayWebhook8K4sN7vP3mR9xT2cW6aH5qL1zB_random',
     }, (getEnv) => {
       expect(getEnv()).toMatchObject({ NODE_ENV: 'production' });
+    });
+  });
+
+  it('keeps masked rider calling disabled by default', async () => {
+    await withProductionEnv({}, (getEnv) => {
+      expect(getEnv()).toMatchObject({ RIDER_MASKED_CALL_ENABLED: '0' });
+    });
+  });
+
+  it('rejects enabling masked rider calls without the approved provider setup', async () => {
+    await withProductionEnv({ RIDER_MASKED_CALL_ENABLED: '1' }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('requires explicit privacy approval even when Exotel credentials are complete', async () => {
+    await withProductionEnv({
+      RIDER_MASKED_CALL_ENABLED: '1',
+      EXOTEL_LEADASSIST_TENANT_ID: 'tenant-123',
+      EXOTEL_LEADASSIST_ACCOUNT_SID: 'account-123',
+      EXOTEL_LEADASSIST_TOKEN: 'ExotelLeadAssistToken_2026_12_345',
+      EXOTEL_LEADASSIST_DURATION_SEC: '600',
+    }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+  });
+
+  it('accepts an explicitly configured Lead Assist account and an approved TTL', async () => {
+    await withProductionEnv({
+      RIDER_MASKED_CALL_ENABLED: '1',
+      RIDER_MASKED_CALL_PRIVACY_APPROVED: '1',
+      EXOTEL_LEADASSIST_TENANT_ID: 'tenant-123',
+      EXOTEL_LEADASSIST_ACCOUNT_SID: 'account-123',
+      EXOTEL_LEADASSIST_TOKEN: 'ExotelLeadAssistToken_2026_12_345',
+      EXOTEL_LEADASSIST_DURATION_SEC: '600',
+    }, (getEnv) => {
+      expect(getEnv()).toMatchObject({ RIDER_MASKED_CALL_ENABLED: '1', EXOTEL_LEADASSIST_DURATION_SEC: 600 });
+    });
+  });
+
+  it('rejects weak or placeholder Lead Assist tokens and missing TTL', async () => {
+    await withProductionEnv({
+      RIDER_MASKED_CALL_ENABLED: '1',
+      RIDER_MASKED_CALL_PRIVACY_APPROVED: '1',
+      EXOTEL_LEADASSIST_TENANT_ID: 'tenant-123',
+      EXOTEL_LEADASSIST_ACCOUNT_SID: 'account-123',
+      EXOTEL_LEADASSIST_TOKEN: 'placeholder',
+      EXOTEL_LEADASSIST_DURATION_SEC: '600',
+    }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
+    });
+    await withProductionEnv({
+      RIDER_MASKED_CALL_ENABLED: '1',
+      RIDER_MASKED_CALL_PRIVACY_APPROVED: '1',
+      EXOTEL_LEADASSIST_TENANT_ID: 'tenant-123',
+      EXOTEL_LEADASSIST_ACCOUNT_SID: 'account-123',
+      EXOTEL_LEADASSIST_TOKEN: 'ExotelLeadAssistToken_2026_12_345',
+    }, (getEnv) => {
+      expect(() => getEnv()).toThrow('process.exit');
     });
   });
 

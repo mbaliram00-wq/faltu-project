@@ -9,6 +9,10 @@ import { RestaurantCard, type RestaurantCardStore } from './ui/RestaurantCard';
 import { FilterBar } from './ui/FilterBar';
 import { imgSrc } from '../lib/media';
 import { categoryIcon } from '../main';
+import { useWebLocale } from './ui/LocaleProvider';
+import { selectHomeRepeatOrder } from '../utils/homeRepeatOrder';
+
+const HOME_PRODUCT_PREVIEW_COUNT = 12;
 
 interface FeedSection {
   id: string;
@@ -17,9 +21,11 @@ interface FeedSection {
 }
 
 export function HomePage() {
+  const { t } = useWebLocale();
   const bootLoading = useStore((s) => s.bootLoading ?? false);
   const mode = useStore((s) => s.serviceMode ?? 'grocery');
   const products = useStore((s) => s.products ?? []);
+  const homeProducts = products.slice(0, HOME_PRODUCT_PREVIEW_COUNT);
   const stores = useStore((s) => s.stores ?? []);
   const categories = useStore((s) => s.categories ?? []);
   const homeFeed = useStore((s) => s.homeFeed as { sections?: FeedSection[] } | null);
@@ -28,7 +34,7 @@ export function HomePage() {
   const setCat = useStore((s) => s.setProductCategory);
   const reorder = useStore((s) => s.reorderOrder);
   const navigate = useNavigate();
-  const repeatLabel = mode === 'grocery' ? 'Buy again' : 'Order again';
+  const repeatLabel = mode === 'grocery' ? t('home.buyAgain') : t('home.orderAgain');
   const fmtPaisa = useStore((s) => s.fmtPaisa!);
   const token = useStore((s) => s.token);
   const devLogin = useStore((s) => s.devLogin);
@@ -36,15 +42,15 @@ export function HomePage() {
   const hasCatalog = mode === 'restaurants' ? stores.length > 0 : products.length > 0;
   const offline = /connection|internet|lost/i.test(statusMsg);
 
-  const last = orders[0];
+  const repeatOrder = useMemo(() => selectHomeRepeatOrder(orders, stores, mode), [orders, stores, mode]);
   const greeting = useMemo(() => {
     const h = new Date().getHours();
-    if (h >= 5 && h < 10) return { emoji: '🌅', text: 'Good morning!', sub: 'Breakfast favourites to start your day' };
-    if (h < 14) return { emoji: '🍽️', text: 'Lunchtime specials', sub: 'Quick bites & combo meals' };
-    if (h < 17) return { emoji: '☕', text: 'Evening snacks & chai', sub: 'Tea-time picks & light bites' };
-    if (h < 21) return { emoji: '🌙', text: 'Dinner time', sub: 'Delicious meals delivered hot' };
-    return { emoji: '🍔', text: 'Late night cravings?', sub: mode === 'grocery' ? 'Open stores near you' : 'Open restaurants near you' };
-  }, [mode]);
+    if (h >= 5 && h < 10) return { emoji: '🌅', text: t('home.goodMorning'), sub: t('home.breakfastSubtitle') };
+    if (h < 14) return { emoji: '🍽️', text: t('home.lunchSpecials'), sub: t('home.lunchSubtitle') };
+    if (h < 17) return { emoji: '☕', text: t('home.eveningSnacks'), sub: t('home.eveningSubtitle') };
+    if (h < 21) return { emoji: '🌙', text: t('home.dinnerTime'), sub: t('home.dinnerSubtitle') };
+    return { emoji: '🍔', text: t('home.lateNight'), sub: mode === 'grocery' ? t('home.lateNightStores') : t('home.lateNightRestaurants') };
+  }, [mode, t]);
   const showHomeFilters = mode === 'restaurants' ? stores.length >= 8 : products.length >= 8;
   const feedSections = useMemo(() => {
     const seen = new Set<string>();
@@ -78,15 +84,15 @@ export function HomePage() {
             <div><div className="time-banner-text">{greeting.text}</div><div className="time-banner-sub">{greeting.sub}</div></div>
           </div>
         )}
-        {last && (
-          <section className="card reorder-hero" aria-label="Reorder">
+        {repeatOrder && (
+          <section className="card reorder-hero" aria-label={t('home.reorderAria')}>
             <div className="row-header">
               <div>
-                <div className="muted">Your usual</div>
-                <strong>{fmtPaisa(last.totalPaisa ?? 0)}</strong>
-                <span className="muted"> · {last.items?.length ?? 0} items</span>
+                <div className="muted">{t("home.yourUsual")}</div>
+                <strong>{fmtPaisa(repeatOrder.totalPaisa ?? 0)}</strong>
+                <span className="muted"> · {t("home.items").replace("{count}", String(repeatOrder.items?.length ?? 0))}</span>
               </div>
-              <button type="button" className="primary" onClick={() => void reorder?.(String(last.id))}>
+              <button type="button" className="primary" onClick={() => void reorder?.(String(repeatOrder.id))}>
                 {repeatLabel}
               </button>
             </div>
@@ -94,8 +100,8 @@ export function HomePage() {
         )}
 
         {mode === 'grocery' && categories.length > 0 && (
-          <section className="category-grid-section" aria-label="Browse categories">
-            <h2 className="category-grid-title">What's on your mind?</h2>
+          <section className="category-grid-section" aria-label={t("home.browseCategories")}>
+            <h2 className="category-grid-title">{t("home.whatsOnMind")}</h2>
             <div className="category-grid" role="list">
               {categories.slice(0, 12).map((c) => (
                 <button
@@ -124,13 +130,23 @@ export function HomePage() {
           <section key={section.id} className="discovery-rail" aria-label={section.title}>
             <h2 className="discovery-rail-title">{section.title}</h2>
             <div className="discovery-rail-track" role="list">
-              {section.items.map((s) => (
-                <Link key={s.id} to={`/store/${s.id}`} className="rail-card" role="listitem">
-                  {imgSrc(s.imageUrl) ? <img src={imgSrc(s.imageUrl)!} alt="" width={48} height={48} loading="lazy" /> : null}
-                  <span className="rail-card-name">{s.name}</span>
-                  <span className="rail-card-meta">{s.rating != null && s.rating > 0 ? `${s.rating.toFixed(1)} ★` : 'NEW'}{s.etaMinutes ? ` · ${s.etaMinutes} min` : ''}</span>
-                </Link>
-              ))}
+              {section.items.map((s) => {
+                const meta = [
+                  typeof s.rating === 'number' && Number.isFinite(s.rating) && s.rating > 0
+                    ? `${s.rating.toFixed(1)} ★`
+                    : null,
+                  typeof s.etaMinutes === 'number' && Number.isFinite(s.etaMinutes) && s.etaMinutes > 0
+                    ? t("home.minutes").replace("{minutes}", String(s.etaMinutes))
+                    : null,
+                ].filter((value): value is string => value !== null);
+                return (
+                  <Link key={s.id} to={`/store/${s.id}`} className="rail-card" role="listitem">
+                    {imgSrc(s.imageUrl) ? <img src={imgSrc(s.imageUrl)!} alt="" width={48} height={48} loading="lazy" /> : null}
+                    <span className="rail-card-name">{s.name}</span>
+                    {meta.length > 0 && <span className="rail-card-meta">{meta.join(' · ')}</span>}
+                  </Link>
+                );
+              })}
             </div>
           </section>
         ))}
@@ -138,12 +154,12 @@ export function HomePage() {
         {hasCatalog && showHomeFilters && <FilterBar />}
 
         {mode === 'restaurants' ? (
-          <section className="restaurant-grid" aria-label="Restaurants">
-            {stores.length > 0 && <h2 className="discovery-rail-title">All restaurants</h2>}
+          <section className="restaurant-grid" aria-label={t('search.restaurants')}>
+            {stores.length > 0 && <h2 className="discovery-rail-title">{t("home.allRestaurants")}</h2>}
             {stores.length === 0 ? (
               <EmptyState
-                title={offline ? 'Can’t reach Faltu' : token ? 'No restaurants nearby' : 'Sign in to browse'}
-                subtitle={offline ? statusMsg : token ? 'Try another location' : 'Restaurants load after sign-in'}
+                title={offline ? t('home.cantReach') : token ? t('home.noRestaurants') : t('home.signInBrowse')}
+                subtitle={offline ? statusMsg : token ? t('home.tryLocation') : t('home.noRestaurantsSignIn')}
                 action={
                   <button
                     type="button"
@@ -153,7 +169,7 @@ export function HomePage() {
                       else void devLogin?.();
                     }}
                   >
-                    {offline || token ? 'Retry' : 'Sign in'}
+                    {offline || token ? t('home.retry') : t('nav.signIn')}
                   </button>
                 }
               />
@@ -164,12 +180,12 @@ export function HomePage() {
             )}
           </section>
         ) : (
-          <section aria-label="Products">
-            {products.length > 0 && <h2 className="discovery-rail-title">Shop</h2>}
+          <section aria-label={t('search.products')}>
+            {products.length > 0 && <h2 className="discovery-rail-title">{t("home.shop")}</h2>}
             {products.length === 0 ? (
               <EmptyState
-                title={offline ? 'Can’t reach Faltu' : token ? 'Nothing here yet' : 'Sign in to shop'}
-                subtitle={offline ? statusMsg : token ? 'Search or pick a category' : 'Catalog loads after sign-in'}
+                title={offline ? t('home.cantReach') : token ? t('home.nothingHere') : t('home.signInShop')}
+                subtitle={offline ? statusMsg : token ? t('home.searchCategory') : t('home.catalogAfterSignIn')}
                 action={
                   <button
                     type="button"
@@ -179,16 +195,25 @@ export function HomePage() {
                       else void devLogin?.();
                     }}
                   >
-                    {offline || token ? 'Retry' : 'Sign in'}
+                    {offline || token ? t('home.retry') : t('nav.signIn')}
                   </button>
                 }
               />
             ) : (
-              <div className="product-grid">
-                {products.map((p) => (
-                  <ProductCard key={p.id} product={p as ProductCardProduct} storeId={selectedStoreId} />
-                ))}
-              </div>
+              <>
+                <div className="product-grid">
+                  {homeProducts.map((p) => (
+                    <ProductCard key={p.id} product={p as ProductCardProduct} storeId={selectedStoreId} />
+                  ))}
+                </div>
+                {products.length > HOME_PRODUCT_PREVIEW_COUNT && (
+                <div style={{ display: 'flex', justifyContent: 'center', marginTop: '1rem' }}>
+                  <Link to="/search" className="filter-chip" aria-label={t('home.searchAllProducts')}>
+                    {t('home.searchAllProducts')}
+                  </Link>
+                </div>
+                )}
+              </>
             )}
           </section>
         )}

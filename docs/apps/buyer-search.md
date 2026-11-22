@@ -47,6 +47,19 @@ One SearchProvider / one SearchPage for Food and Grocery — mode is a parameter
 | P2 | Budget filter client-side, broke pagination | `maxPricePaisa` server-side (exact total) |
 | P2 | Cart add used selected store, not item's store | per-item `storeId` everywhere |
 
+## 4. Buyer Web result paging — 19 November 2026
+
+Buyer Web global search now requests the same bounded **20-product page** used by buyer-mobile:
+
+- Initial query uses `limit=20&offset=0` and preserves the server's filtered `total`.
+- The page shows an explicit, keyboard-accessible **Show more** action only when more products remain. It reports the number already shown against the server total.
+- Each append uses the current query's request generation plus a separate page-request generation. A newer query/filter/mode change invalidates an older append without allowing it to clear or replace newer results.
+- A failed append retains all previously loaded products, announces the failure, and exposes a retry action. The next page is requested only after the buyer asks; there is no automatic scroll-triggered fetch loop.
+- Outlet eligibility checks remain keyed to the selected pin and outlet. Appending a page does not cancel the initial query's outstanding checks; newly discovered or still-checking outlets are rechecked only where necessary.
+- English, Hindi and Bhojpuri result-count, loading, retry and error copy is part of the single Buyer Web locale dictionary.
+
+This is request/DOM bounding, **not** a measured performance claim. Verify paging, failure/retry, filter changes, search races, address changes, keyboard and screen-reader behavior in a real browser before closing the work.
+
 ## 4. Still deferred (no backend / out of scope)
 
 | Item | Why |

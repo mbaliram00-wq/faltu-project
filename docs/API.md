@@ -441,13 +441,14 @@ pagination, date ranges, and sparse fieldsets are not implemented.
 
 | Operation | Behavior |
 | --- | --- |
-| `POST /orders` | **Idempotent with `Idempotency-Key` header** (legacy alias `X-Idempotency-Key` accepted). Same key + same buyer → returns the already-created order (200) instead of a duplicate; mapping held in Redis 24h. Without the header, each call creates a new order. |
+| `POST /orders` | **Idempotent with `Idempotency-Key` header** (legacy alias `X-Idempotency-Key` accepted). Same buyer + key + same canonical payload → returns the already-created order (200); the PostgreSQL `OrderCreationIdempotency` unique row is authoritative and survives Redis loss. Same key + different payload → `409 IDEMPOTENCY_KEY_CONFLICT`. Without the header, each call creates a new order. |
 | `POST /payments/checkout` | **Idempotent with `Idempotency-Key` header** (legacy alias `X-Idempotency-Key` accepted). Same key + same request body → returns the existing `PENDING` payment (200) instead of a duplicate; key stored on the Payment row (unique — race-safe under concurrent double-tap). Same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT`. Without the header, each call creates a new payment. Optional `cardToken` (6–200 chars) → mock-PSP fingerprint stored on the Payment; same card >3 orders in 10 min escalates the order's FraudScore to REVIEW. |
 | `POST /payments/:id/confirm` | **Idempotent by `gatewayTxId`.** Advances order CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED via monolith inject. |
+| `POST /orders/:id/items` | **Requires `Idempotency-Key`** (8–128 chars of `[A-Za-z0-9._:-]`). Durable mutation identity is scoped to buyer + order + key. Same key + same payload resumes/replays one saga; same key + different payload → `409 IDEMPOTENCY_KEY_CONFLICT`; a deliberate second add, even with identical lines, must use a new key. The saga journals stock reserve/compensation, absolute payment amount synchronization and atomic order-line append; retries reuse the key after timeouts. Product and add-on prices are resolved from active server catalog records; any client-supplied customization price is ignored. An unrepresentable order or COD total is rejected with `409 ADD_ITEMS_TOTAL_OUT_OF_RANGE` before stock/payment side effects or creation of a durable add-items intent. The order cannot transition while a mutation remains incomplete. |
 | `GET *` | Safe and idempotent by HTTP semantics. |
-| `PATCH /orders/:id/status` | **Idempotent on a same-status replay.** Retrying a transition already applied (network timeout after the server committed) returns the committed order with **200**; no stock hook or event re-runs. Illegal machine edge → **404**; role forbidden → **403**. |
+| `PATCH /orders/:id/status` | **Idempotent on a same-status replay.** Retrying an already-committed status returns the order with **200**, emits no new `OrderEvent`, and replays journalled stock recovery (terminal transition effects and persisted substitution legs) using the original operation keys. Completed stock operations are no-ops; a failed recovery is surfaced as a conflict. Illegal machine edge → **404**; role forbidden → **403**. |
 
-Other Stage 1 mutations do not support the `Idempotency-Key` header, except the inventory stock mutations (reserve / release / consume / promote / soft-reserve / release-soft / count / restock) — same key + same body replays the recorded response, same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT` (24h, Redis).
+Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, except the inventory stock mutations (reserve / release / consume / promote / soft-reserve / release-soft / count / restock) — same key + same body replays the recorded response, same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT` (24h, Redis). `POST /orders/:id/items` is a separate durable PostgreSQL saga and requires the header; its recovery semantics are described above.
 
 ---
 
@@ -498,7 +499,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/orders/:id/tip` | Buyer owner | Stage 40: post-delivery tip add-on (Redis; no PSP) |
 | `PATCH` | `/orders/:id/tip` | Buyer owner | Stage 55: edit post-delivery tip (must already exist) |
 | `DELETE` | `/orders/:id/tip` | Buyer owner | Stage 56: remove post-delivery tip |
-| `POST` | `/orders/:id/items` | Buyer owner | Add items within 5 min of pay; bumps order total + payment ledger; lines accept `customizations[]` (priced add-ons fold into the added line's unit price) |
+| `POST` | `/orders/:id/items` | Buyer owner | Requires `Idempotency-Key`; add items within 5 min of payment confirmation; durable resumable stock/payment/order saga; retries reuse the same key, a new intentional add uses a new key; lines accept `customizations[]`; active add-on prices are resolved server-side and client-supplied `pricePaisa` is ignored |
 | `POST` | `/orders/:id/return` | Buyer owner | Return within 24h; Stage 32 `{ reason?, code?, evidence? }` (evidence requires code or reason, max 4 × 500 chars) |
 | `POST` | `/orders/:id/return/complete` | Ops roles | Complete return → `RETURNED` + restock + auto-refund meta |
 | `POST` | `/orders/:id/delivery-proof/otp` | rider/ops | Request delivery OTP challenge; code sent to buyer, only its hash stored |
@@ -550,7 +551,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/inventory/:storeId/:productId/restock` | Admin or partner(store) | Body `{ quantity }`; returns level |
 | `POST` | `/inventory/:storeId/count` | Admin or partner(store) | Cycle count: body `{ lines: [{ productId, countedQty }] }` (1–50). Absolute AVAILABLE for submitted lines only; uncounted unchanged; SOFT/HARD untouched. 403 if not store's partner; 409 on post failure |
 | `GET` | `/inventory/:storeId/adjustments` | Admin or partner(store) | Count/restock audit trail `{ adjustments: [{ id, storeId, productId, fromQty, toQty, delta, createdAt }] }` newest first; `?limit=` default 50 (max 200) |
-| `GET` | `/inventory/:storeId/reconcile` | Admin or partner/manager(store) | Read-only consistency check: negative balances, missing terminal order hooks, and verifiable terminal journal kind/status/hash/quantity mismatches; legacy journal rows without effect snapshots are flagged for manual review. Returns `{ storeId, checkedAt, discrepancies[], stuckOperations[] }`; never mutates stock |
+| `GET` | `/inventory/:storeId/reconcile` | Admin or partner/manager(store) | Read-only grocery check: negative balances, expired/missing-expiry SOFT holds, aggregate HARD shortfalls against active order demand, finalized unresolved short-pick lines, missing terminal hooks, substitution reserve/release journals and verifiable journal kind/status/hash/effect mismatches. Shared HARD excess is not classified because standalone reserve calls are also supported; SOFT is not compared with cart demand. Returns `{ storeId, checkedAt, discrepancies[], stuckOperations[] }`; never mutates stock |
 | `GET` | `/inventory/:storeId/summary` | Admin or partner/manager(store) | Bounded counts `{ storeId, totalProducts, outCount, lowCount }` for dashboards; `?lowThreshold=` (default 5) |
 | `POST` | `/inventory/:storeId/reserve` | Yes | Conditional AVAILABLE→HARD `{ productId, quantity }`; 409 if short |
 | `POST` | `/inventory/:storeId/release` | Yes | Conditional HARD→AVAILABLE `{ productId, quantity }` |
@@ -571,7 +572,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/stores/:storeId/approve` | admin | Stamps `Store.approvedAt` — a self-registered restaurant (via `/auth/partner/register`) can then open intake. Idempotent. |
 | `GET` | `/stores/:storeId/scan?barcode=` | session | Exact GTIN → product, 404 unknown. |
 | `GET` | `/me/stores` | authenticated partner session | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`, `approvedAt` — null = pending admin approval). |
-| `POST` | `/me/switch-store` | authenticated partner session | Body `{ storeId }` → new token scoped to that store. |
+| `POST` | `/me/switch-store` | authenticated partner session | Body `{ storeId }` → updates the active Redis access-session scope in place. Bearer clients receive the same token; cookie clients keep their existing HttpOnly cookie unchanged. No new credential is minted. |
 | `GET` | `/stores/:storeId/products` | Yes | Products; filters · Stage 140 namePrefix · Stage 160 hasCategory · `variantGroupId` siblings · `veg` = explicit dietary flag (null = unknown). On a dark store, `available === 0` is omitted by default (Blinkit shelf); menu stores ignore stock · `includeUnlisted=true` also returns 86'd rows (`listed=false`) — partner/manager (own store) or admin only |
 | `POST` | `/stores/:storeId/products` | partner, manager, admin | Create SKU: `{ name, pricePaisa (int paisa ≥ 1), ...optional fields }` → 201 product row; 403 wrong store; 404 unknown store |
 | `GET` | `/products/:productId` | Yes | Authoritative single product for PDP (identity fields + live `available`); 404 when unknown/deleted |
@@ -634,6 +635,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/cart/reorder` | Yes | Fill cart from past order (default last DELIVERED) |
 | `POST` | `/cart/reorder-ai` | Yes | AI reorder — best candidate among recent orders (LLM seam, deterministic fallback); 409 `FEATURE_DISABLED`/`REORDER_NOT_CONFIGURED` |
 | `POST` | `/cart/apply-promo` | Yes | Apply promo code; returns discount amount and description |
+| `POST` | `/config/city-launch-drafts` | admin | Persist an inactive DRAFT-only city proposal with operator-supplied slug/name and optional validated hours, fees, timezone and coordinates; never activates checkout/dispatch |
+| `GET` | `/config/city-launch-drafts/:slug` | admin | Read an inactive city proposal; absent slug returns 404 |
 | `GET` | `/config/cities` | Yes | Cities; filters · Stage 165/176 fee bounds · Stage 155 hasDefaultStore |
 | `GET` | `/config/cities/:slug` | Yes | One city (`gurgaon`, `bangalore`) |
 | `GET` | `/config/serviceability` | Yes | `?lat=&lng=` returns eligible outlet hits (`scope=store`) using GeoHash candidates + exact distance/intake checks; city-anchor fallback is labelled `scope=city`; optional `storeId` probes any outlet, not only the city default |
@@ -642,7 +645,7 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `POST` | `/orders/:id/substitute` | picker | Swap out-of-stock item during PICKING; same category, ≤1.3× price; total unchanged (delta reported); buyer notified |
 | `GET` | `/orders/:id/picklist` | order owner; matching active store staff (picker/packer/partner/manager); admin/support | Server-owned pick list and read-only per-line progress |
 | `PATCH` | `/orders/:id/picklist/item` | assigned picker only | Body `{ productId, pickedQty, reason? }`; requires `status=PICKING` and `Order.pickerId === auth.sub`; `reason` (`DAMAGED` \| `EXPIRED` \| `NOT_STOCKED`) only on a short pick, cleared at full qty |
-| `PATCH` | `/config/cities/:slug` | admin | Hot-update Redis overlay: `{ deliveryFeePaisa?, freeDeliveryAbovePaisa?, slaMinutes?, openLocal?, closeLocal?, radiusKm?, peakBands? }` — effective immediately; `peakBands` = per-city surge windows `[{ startHour, endHour, multiplier }]` (endHour exclusive, ≤ startHour wraps midnight) |
+| `PATCH` | `/config/cities/:slug` | admin | Hot-update Redis overlay: `{ deliveryFeePaisa?, freeDeliveryAbovePaisa?, slaMinutes?, openLocal?, closeLocal?, radiusKm?, peakBands? }` — fees/thresholds are non-negative PostgreSQL Int32 integers in paisa (≤2147483647) (no numeric-string/boolean/null coercion); SLA is a positive safe integer; radius is a non-negative finite number; effective immediately; `peakBands` = per-city surge windows `[{ startHour, endHour, multiplier }]` (endHour exclusive, ≤ startHour wraps midnight) |
 | `GET` | `/config/flags` | Yes | Flags; filters · Stage 135 sort · Stage 145 keyPrefix |
 | `GET` | `/config/flags/:key` | Yes | One flag (`reorder`, `auto_dispatch`, …) |
 | `PATCH` | `/config/flags/:key` | admin | Body subset of `{ enabled?, killSwitch?, rolloutPercentage?, userIds?, cohorts?, afterDate? }` → Postgres SoT + Redis hot path |
@@ -673,6 +676,8 @@ Other Stage 1 mutations do not support the `Idempotency-Key` header, except the 
 | `GET` | `/dispatch/my-offers` | rider | Open offers for the authenticated rider; stale offers auto-expire on read |
 | `GET` | `/dispatch/availability` | rider | Own online/offline availability (heartbeat TTL) |
 | `POST` | `/dispatch/availability` | rider | Set availability `{ online }`; offline riders excluded from offers |
+| `GET` | `/dispatch/contact-capability` | rider | Returns whether the approved masked-call provider is configured; private, no-store |
+| `POST` | `/dispatch/orders/:orderId/contact-session` | currently assigned rider | Creates/reuses a short-lived one-way Exotel virtual number for the rider → customer call; returns only `maskedNumber` and `expiresAt`, never real phone numbers; 404 if assignment is not active, 409 if allocation is in progress, 429 after 3 new allocations/minute/rider, 503 if provider is off/unavailable; provider allocation is revoked on reassignment/end where possible and auto-expires as fallback |
 | `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept open offer → rivals WITHDRAWN, order→ASSIGNED |
 | `POST` | `/dispatch/offers/:orderId/decline` | rider | Decline own offer → DECLINED, rivals stay open, order stays PACKED |
 | `GET` | `/dispatch/surge` | partner/manager/admin/support | Current surge multiplier (≤ 3.0) + demand/supply breakdown |
@@ -1796,6 +1801,7 @@ Recommended interim approach: generate TypeScript types from OpenAPI, or share Z
 
 | Date | Change |
 | --- | --- |
+| 2026-11-19 | Same-status `PATCH /orders/:id/status` recovery replays committed substitution reserve/release legs as well as terminal stock effects; no additional `OrderEvent` is appended. |
 | 2026-08-20 | `POST /payments/checkout` idempotent via optional `Idempotency-Key` header (alias `X-Idempotency-Key`): same key + same body → 200 with existing payment (key stored on Payment row, unique — race-safe); same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT`; no key → legacy behavior |
 | 2026-08-18 | Added `GET /healthz` (liveness) and `GET /readyz` (readiness) probes; `X-Correlation-ID` accepted as canonical trace header (alias of `X-Request-Id`); `POST /orders` idempotent via optional `Idempotency-Key` header (Redis 24h) |
 | 2026-07-24 | Added `GET /openapi.json` and `GET /openapi.yaml`; payment confirm invalid body returns `400 VALIDATION_ERROR` |

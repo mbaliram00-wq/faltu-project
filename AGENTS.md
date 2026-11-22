@@ -42,6 +42,7 @@ make dev              # monolith :3000 + WebSocket gateway :3001
 pnpm test             # unit tests
 pnpm test:integration # PostgreSQL/Redis integration against guarded disposable DB
 pnpm check:monorepo   # workspace, API, env, docs, migration and agent-policy checks
+pnpm check:repo-hygiene # reject tracked build outputs, root screenshots and private env files
 pnpm check:agents      # agent inventory, frontmatter, permission and documentation consistency
 pnpm check:agent-instructions # agent profile inventory and least-privilege policy checks
 pnpm verify           # full repository gate: typecheck, tests/coverage, lint, build and checks
@@ -69,6 +70,7 @@ After a verification failure and its fix, record a reusable lesson in [`docs/aud
 - **Documentation:** every top-level `docs/*.md`, `docs/apps/*.md` and `docs/standards/*.md` requires `**Status:**` in the first 40 lines (`Implemented | Partial | Planned | Historical`) and must pass `pnpm check:docs`.
 - **New domain module:** follow [`docs/modules/README.md`](docs/modules/README.md) and add its module document and indexes.
 - **Errors/logging:** use the established `AppError` envelope and Pino structured logger. Do not add `console.log` in application paths.
+- **Staff session isolation:** any browser role/store/account change must invalidate pending `/me` and tenant-data reads; reconnect live subscriptions only after server-verified sign-in, and close old credentials on logout. Test response reordering, expired sessions and cross-store refusal.
 
 ## Current domain ownership and integration seams
 
@@ -175,6 +177,7 @@ If CI exposes no job steps or logs, report the cause as unknown. If no local env
 
 ## Canonical agent-team references
 
+- [`docs/research/REA_HARNESS.md`](docs/research/REA_HARNESS.md) — version-pinned, default-off REA launcher, explicit per-client authorization, Swiggy evidence workflow and verification limits.
 - [`.opencode/agent-directory.md`](.opencode/agent-directory.md) — role directory and ownership map.
 - [`docs/standards/OPENCODE_AGENT_TEAM.md`](docs/standards/OPENCODE_AGENT_TEAM.md) — detailed role contracts, permission boundaries, delegation and ownership seams.
 - [`docs/standards/AI_AGENT_OPERATIONS.md`](docs/standards/AI_AGENT_OPERATIONS.md) — practical specialist routing and execution process.

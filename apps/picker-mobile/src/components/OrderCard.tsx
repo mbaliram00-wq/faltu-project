@@ -8,7 +8,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { FaltuTheme } from '@faltu/web-tokens/rn';
 import type { Order } from '@faltu/api-client';
-import { floorTransition, stageLabel, stageOf, summarisePick, type FloorJob, type ProgressMap } from '../lib/picking';
+import { floorTransition, keysFor, progressSummary, stageLabel, stageOf, summarisePick, type FloorJob, type ProgressMap } from '../lib/picking';
 import { orderRef, plural, relativeAge } from '../lib/format';
 import { t } from '../lib/strings';
 import { useNow } from '../hooks/useNow';
@@ -46,7 +46,11 @@ export function OrderCard({
   const status = String(order.status);
   const stage = stageOf(status);
   const summary = summarisePick(order, availableOf, progress);
+  const progressStats = progressSummary(summary.lines, keysFor(summary.lines), progress ?? {});
   const transition = floorTransition(status, job);
+  const progressComplete = summary.lines.length === 0 || (progress !== undefined && progressStats.remainingLines === 0);
+  const progressUnavailable = transition?.action === 'pack' && !progressComplete;
+  const primaryLocked = Boolean(pending) || progressUnavailable;
   const tone = STAGE_TONE[stage] ?? 'neutral';
   const tc = toneColors(tone, theme.colors);
   const now = useNow(1000, true);
@@ -93,6 +97,45 @@ export function OrderCard({
             {plural(summary.totalLines, t('line'), t('lines'))} · {plural(summary.totalUnits, t('unit'), t('units'))}
           </Text>
         </View>
+        {stage === 'PICKING' && progress !== undefined && progressStats.totalLines > 0 ? (
+          <View
+            style={styles.progressWrap}
+            accessibilityRole="progressbar"
+            accessibilityLabel={`${t('recorded')} ${progressStats.handledLines} of ${progressStats.totalLines} lines, ${progressStats.percent} percent`}
+            accessibilityValue={{ min: 0, max: 100, now: progressStats.percent }}
+          >
+            <View style={styles.progressHead}>
+              <Text style={[styles.progressLabel, { color: theme.colors.text }]}>
+                {t('recorded')} {progressStats.handledLines}/{progressStats.totalLines} lines
+              </Text>
+              <Text style={[styles.progressPercent, { color: theme.colors.textSecondary }]}>
+                {progressStats.percent}%
+              </Text>
+            </View>
+            <View style={[styles.progressTrack, { backgroundColor: theme.colors.surfaceHigh, borderRadius: theme.radius.sm }]}>
+              <View
+                style={[
+                  styles.progressFill,
+                  {
+                    width: `${progressStats.percent}%`,
+                    backgroundColor: progressStats.shortLines > 0 ? theme.colors.statusWarning : theme.colors.accent,
+                    borderRadius: theme.radius.sm,
+                  },
+                ]}
+              />
+            </View>
+            {progressStats.shortLines > 0 ? (
+              <Text style={[styles.progressHint, { color: theme.colors.statusWarning }]}>
+                {progressStats.shortLines} short · {progressStats.shortLines === 1 ? 'line needs review' : 'lines need review'}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+        {stage === 'PICKING' && progress !== undefined && !progressComplete ? (
+          <Text style={[styles.progressHint, { color: theme.colors.statusWarning }]}>{t('progressIncomplete')}</Text>
+        ) : stage === 'PICKING' && progress === undefined && !error ? (
+          <Text style={[styles.progressHint, { color: theme.colors.textMuted }]}>{t('loadingProgress')}</Text>
+        ) : null}
 
         {summary.substitutedLines > 0 ? (
           <View style={styles.subRow}>
@@ -132,29 +175,29 @@ export function OrderCard({
         (() => {
           // Packing a blocked order must never look like the ordinary action.
           const override = transition.action === 'pack' && !summary.canPack;
-          const label = pending
-            ? transition.action === 'start'
-              ? t('starting')
-              : t('packing')
+          const label = primaryLocked
+            ? pending
+              ? transition.action === 'start' ? t('starting') : t('packing')
+              : progress === undefined ? t('loadingProgress') : t('progressIncomplete')
             : transition.action === 'start'
               ? t('startPick')
               : override
                 ? `${t('packAnyway')} (${unitsShort} short)`
                 : t('markPacked');
-          const bg = pending
+          const bg = primaryLocked
             ? theme.colors.surfaceHigh
             : override
               ? theme.colors.statusError
               : theme.colors.accent;
-          const fg = pending ? theme.colors.textSecondary : theme.colors.textOnAccent;
+          const fg = primaryLocked ? theme.colors.textSecondary : theme.colors.textOnAccent;
           return (
             <TouchableOpacity
               style={[styles.primaryBtn, { backgroundColor: bg, borderRadius: theme.radius.md, marginTop: theme.space.sm }]}
               activeOpacity={0.8}
-              disabled={pending}
+              disabled={primaryLocked}
               onPress={onPrimary}
               accessibilityRole="button"
-              accessibilityState={{ disabled: !!pending, busy: !!pending }}
+              accessibilityState={{ disabled: primaryLocked, busy: !!pending }}
               accessibilityLabel={`${label}, order ${orderRef(order.id)}`}
             >
               <Text style={[styles.primaryText, { color: fg }]}>{label}</Text>
@@ -181,6 +224,13 @@ const styles = StyleSheet.create({
   age: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
   meta: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  progressWrap: { marginTop: 9, gap: 5 },
+  progressHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  progressLabel: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  progressPercent: { fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  progressTrack: { height: 6, overflow: 'hidden' },
+  progressFill: { height: 6 },
+  progressHint: { fontSize: 11, fontWeight: '700' },
   subRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 5 },
   subText: { fontSize: 11, fontWeight: '600' },
   blocked: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6, marginTop: 8 },

@@ -13,8 +13,9 @@ import { SkeletonView } from '../components/SkeletonView';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { maxContentWidth } from '../theme/adaptive';
-import { statusLabel } from '../utils/statusLabel';
+import { localizedStatusLabel } from '../utils/statusLabel';
 import type { Notification } from '@faltu/api-client';
+import { useLocale } from '../i18n/LocaleProvider';
 
 const ICON_MAP: Record<string, keyof typeof Feather.glyphMap> = {
   order: 'package',
@@ -24,10 +25,11 @@ const ICON_MAP: Record<string, keyof typeof Feather.glyphMap> = {
 };
 
 // ponytail: server composes raw enums ("Order PAYMENT_CONFIRMED") — humanize display only, data/ids stay raw.
-const humanize = (s: string) => s.replace(/\b[A-Z][A-Z0-9_]{2,}\b/g, (m) => statusLabel(m));
+const humanize = (s: string, t: (key: string) => string) => s.replace(/\b[A-Z][A-Z0-9_]{2,}\b/g, (m) => localizedStatusLabel(m, t));
 
 export function NotificationsScreen() {
   const { colors, radius, space } = useTheme();
+  const { t, locale } = useLocale();
   const navigation = useNavigation();
   const { loadInbox } = useBuyerApi();
   const [items, setItems] = useState<Notification[]>([]);
@@ -72,7 +74,7 @@ export function NotificationsScreen() {
         style={[styles.item, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, padding: space.sm }]}
         onPress={open}
         accessibilityRole="button"
-        accessibilityLabel={`${unread ? 'Unread. ' : ''}${humanize(item.title)}. ${item.body ? humanize(item.body) : ''}`}
+        accessibilityLabel={`${unread ? t('notifications.unread') + '. ' : ''}${humanize(item.title, t)}. ${item.body ? humanize(item.body, t) : ''}`}
       >
         <View style={[styles.iconWrap, { backgroundColor: colors.accentSoft }]}>
           <Feather name={icon} size={18} color={colors.textSecondary} />
@@ -81,17 +83,17 @@ export function NotificationsScreen() {
           <Text style={[type.label, { color: colors.text }]} numberOfLines={2}>{humanize(item.title)}</Text>
           {item.body ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]} numberOfLines={3}>{humanize(item.body)}</Text> : null}
           <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>
-            {new Date(item.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+            {new Date(item.createdAt).toLocaleString(locale === 'en' ? 'en-IN' : 'hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}
           </Text>
         </View>
         {unread ? <View style={[styles.unreadDot, { backgroundColor: colors.accent }]} /> : null}
       </TouchableOpacity>
     );
-  }, [colors, radius, space, navigation]);
+  }, [colors, radius, space, navigation, locale, t]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
-  const header = <ScreenHeader title="Notifications" onBack={() => navigation.goBack()} />;
+  const header = <ScreenHeader title={t('notifications.title')} onBack={() => navigation.goBack()} />;
 
   if (loading) {
     return (
@@ -123,7 +125,7 @@ export function NotificationsScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         accessibilityRole="list"
         ListEmptyComponent={
-          <EmptyStateView kind="notifications" onCTA={() => (navigation as any).navigate('home')} />
+          <EmptyStateView kind="notifications" title={t('notifications.emptyTitle')} body={t('notifications.emptyBody')} ctaLabel={t('notifications.browse')} onCTA={() => (navigation as any).navigate('home')} />
         }
       />
     </View>

@@ -18,6 +18,7 @@ import type {
   UpdatePromoInput,
 } from './types.js';
 
+export const MAX_CITY_FEE_PAISA = 2_147_483_647; // PostgreSQL Int32 boundary
 const REDIS_CITY_KEY = (slug: string) => `faltu:city:${slug}`;
 /** Single JSON map of flag key → boolean | partial FeatureFlag. */
 export const REDIS_FLAGS_KEY = 'faltu:flags';
@@ -42,6 +43,11 @@ export interface ConfigServiceDeps {
     featureFlag: {
       findMany: unknown;
       upsert: unknown;
+    };
+    /** Draft-only launch proposals; never used by checkout or serviceability. */
+    cityLaunchDraft?: {
+      create: unknown;
+      findUnique: unknown;
     };
     /** Per-store serviceability coords (SERVICEABILITY.md) — structural subset. */
     store?: {
@@ -77,13 +83,74 @@ function cloneFlagDefaults(): FeatureFlag[] {
   return DEFAULT_FLAGS.map((f) => ({ ...f }));
 }
 
-function mergeCity(base: CityConfig, overlay: Partial<CityConfig>): CityConfig {
-  return {
-    ...base,
-    ...overlay,
-    slug: base.slug,
-    currency: 'INR',
-  };
+// Redis is a hot overlay, never authority for city identity, coordinates,
+// currency, timezone or the associated default store.
+function validatedCityOverlay(raw: unknown): UpdateCityInput {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw badRequest('Invalid city overlay');
+  }
+  const input = raw as Record<string, unknown>;
+  const patch: UpdateCityInput = {};
+
+  for (const key of ['deliveryFeePaisa', 'freeDeliveryAbovePaisa'] as const) {
+    if (key in input) {
+      const amount = input[key];
+      if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0 || amount > MAX_CITY_FEE_PAISA) {
+        throw badRequest(`${key} must be a non-negative safe integer (paisa)`);
+      }
+      patch[key] = amount;
+    }
+  }
+  if ('slaMinutes' in input) {
+    const minutes = input['slaMinutes'];
+    if (typeof minutes !== 'number' || !Number.isSafeInteger(minutes) || minutes < 1) {
+      throw badRequest('slaMinutes must be a positive safe integer');
+    }
+    patch.slaMinutes = minutes;
+  }
+  if ('radiusKm' in input) {
+    const radius = input['radiusKm'];
+    if (typeof radius !== 'number' || !Number.isFinite(radius) || radius < 0) {
+      throw badRequest('radiusKm must be a non-negative finite number');
+    }
+    patch.radiusKm = radius;
+  }
+  for (const key of ['openLocal', 'closeLocal'] as const) {
+    if (key in input) {
+      const hour = input[key];
+      if (typeof hour !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(hour)) {
+        throw badRequest(`${key} must be HH:MM (24h)`);
+      }
+      patch[key] = hour;
+    }
+  }
+  if ('peakBands' in input) {
+    const bands = input['peakBands'];
+    if (!Array.isArray(bands) || bands.length === 0) {
+      throw badRequest('peakBands must be a non-empty array');
+    }
+    patch.peakBands = bands.map((item: unknown) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        throw badRequest('peakBands entries must be objects');
+      }
+      const band = item as Record<string, unknown>;
+      const startHour = band['startHour'];
+      const endHour = band['endHour'];
+      const multiplier = band['multiplier'];
+      const validHour = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 23;
+      if (!validHour(startHour) || !validHour(endHour) ||
+        typeof multiplier !== 'number' || !Number.isFinite(multiplier) ||
+        multiplier < 1 || multiplier > 3) {
+        throw badRequest('Invalid peakBands entry');
+      }
+      return { startHour: startHour as number, endHour: endHour as number, multiplier };
+    });
+  }
+  return patch;
+}
+
+function mergeCity(base: CityConfig, overlay: unknown): CityConfig {
+  return { ...base, ...validatedCityOverlay(overlay) };
 }
 
 function applyKillSwitch(flag: FeatureFlag): FeatureFlag {
@@ -574,17 +641,19 @@ export async function updateCity(
   if (!deps.kv?.set) {
     throw conflict('City writes not configured', { code: 'CITY_NOT_WRITABLE' });
   }
-  let overlay: Partial<CityConfig> = {};
+  // Validate caller values even for internal service calls (not only HTTP).
+  const safePatch = validatedCityOverlay(patch);
+  let overlay: UpdateCityInput = {};
   try {
     const raw = await deps.kv.get(REDIS_CITY_KEY(key));
-    if (raw) overlay = JSON.parse(raw) as Partial<CityConfig>;
+    if (raw) overlay = validatedCityOverlay(JSON.parse(raw));
   } catch {
-    // unreadable overlay → start fresh
+    // Corrupt or unknown overlay fields are not carried into the next write.
   }
-  const next = { ...overlay, ...patch };
+  const next = { ...overlay, ...safePatch };
   // A radius change alters the city-anchor coverage even though the city
   // config itself is stored outside the GeoHash bucket index.
-  if (patch.radiusKm !== undefined) await markStoreGeoIndexDirty(deps);
+  if (safePatch.radiusKm !== undefined) await markStoreGeoIndexDirty(deps);
   await deps.kv.set(REDIS_CITY_KEY(key), JSON.stringify(next));
   return getCity(key, deps);
 }
@@ -1447,13 +1516,24 @@ export function isOpenAt(
   openLocal: string,
   closeLocal: string,
   now: Date,
-  timeZone: string,
+  timeZone: string | undefined,
 ): boolean {
+  // Bad city hours or timezone cannot authorize order intake.
+  // Explicit 00:00–00:00 remains a documented 24-hour schedule.
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(openLocal) ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(closeLocal) ||
+      !Number.isFinite(now.getTime()) ||
+      typeof timeZone !== 'string' || !timeZone.trim()) return false;
   const openM = hmToMinutes(openLocal);
   const closeM = hmToMinutes(closeLocal);
-  if (openM == null || closeM == null) return true;
-  const nowM = hmToMinutes(localTimeHm(now, timeZone));
-  if (nowM == null) return true;
+  if (openM == null || closeM == null) return false;
+  let nowM: number | null;
+  try {
+    nowM = hmToMinutes(localTimeHm(now, timeZone));
+  } catch {
+    return false;
+  }
+  if (nowM == null) return false;
   if (openM === closeM) return true; // 24h
   if (closeM > openM) return nowM >= openM && nowM < closeM;
   // overnight e.g. 22:00–06:00

@@ -110,6 +110,47 @@ describe('city config', () => {
     expect(again.openLocal).toBe('06:00');
   });
 
+  it('keeps immutable city identity, coordinates and timezone out of Redis overlays', async () => {
+    const original = await getCity('gurgaon');
+    const city = await getCity('gurgaon', {
+      kv: {
+        get: async () => JSON.stringify({
+          deliveryFeePaisa: 3999,
+          slug: 'fake-city',
+          name: 'Fake',
+          lat: 0,
+          lng: 0,
+          defaultStoreId: 'attacker-outlet',
+          currency: 'USD',
+          timezone: 'UTC',
+        }),
+      },
+    });
+    expect(city.deliveryFeePaisa).toBe(3999);
+    for (const key of ['slug', 'name', 'lat', 'lng', 'defaultStoreId', 'currency', 'timezone'] as const) {
+      expect(city[key]).toEqual(original[key]);
+    }
+  });
+
+  it('ignores corrupted persisted city overlays and rejects invalid internal writes', async () => {
+    const original = await getCity('gurgaon');
+    const invalidOverlay = { deliveryFeePaisa: '0', radiusKm: Infinity };
+    const kv: CityConfigKv = {
+      get: async () => JSON.stringify(invalidOverlay),
+      set: vi.fn(async () => {}),
+    };
+    const read = await getCity('gurgaon', { kv });
+    expect(read.deliveryFeePaisa).toBe(original.deliveryFeePaisa);
+    await expect(updateCity('gurgaon', { deliveryFeePaisa: 1.5 }, { kv }))
+      .rejects.toMatchObject({ statusCode: 400 });
+    expect(kv.set).not.toHaveBeenCalled();
+
+    const valid = await updateCity('gurgaon', { slaMinutes: 14 }, { kv });
+    // The corrupt cached fee cannot be carried into a new overlay.
+    expect(valid.deliveryFeePaisa).toBe(original.deliveryFeePaisa);
+    expect(kv.set).toHaveBeenCalledWith('faltu:city:gurgaon', JSON.stringify({ slaMinutes: 14 }));
+  });
+
   it('updateCity 404 unknown / 409 without set', async () => {
     await expect(
       updateCity('nowhere', { slaMinutes: 20 }, { kv: { get: async () => null } }),
@@ -517,6 +558,25 @@ describe('serviceability', () => {
     // 2026-07-25 00:00 UTC = 05:30 IST — before open
     const early = new Date('2026-07-25T00:00:00.000Z');
     expect(isOpenAt('07:00', '23:30', early, 'Asia/Kolkata')).toBe(false);
+  });
+
+  it('keeps city intake closed when hours, clock or timezone are invalid', () => {
+    const now = new Date('2026-07-25T12:00:00.000Z');
+    for (const [open, close] of [
+      ['24:00', '23:00'],
+      ['7:00', '23:00'],
+      ['', '23:00'],
+      ['07:00', '99:00'],
+      ['07:00', ''],
+    ] as [string, string][]) {
+      expect(isOpenAt(open, close, now, 'Asia/Kolkata')).toBe(false);
+    }
+    expect(isOpenAt('07:00', '23:00', now, 'Invalid/Timezone')).toBe(false);
+    expect(isOpenAt('07:00', '23:00', now, '')).toBe(false);
+    expect(isOpenAt('07:00', '23:00', now, undefined as unknown as string)).toBe(false);
+    expect(isOpenAt('07:00', '23:00', new Date(NaN), 'Asia/Kolkata')).toBe(false);
+    expect(isOpenAt('00:00', '00:00', now, 'Asia/Kolkata')).toBe(true);
+    expect(isOpenAt('22:00', '06:00', new Date('2026-07-25T20:00:00.000Z'), 'Asia/Kolkata')).toBe(true);
   });
 
   it('serviceable near Gurgaon store during open hours', async () => {
@@ -1191,6 +1251,33 @@ describe('city peakBands (per-city surge windows)', () => {
     expect((await getCity('gurgaon', { kv })).peakBands).toEqual(BANDS);
     // cities without an overlay keep undefined → dispatch defaults apply
     expect((await getCity('bangalore')).peakBands).toBeUndefined();
+  });
+
+  it('rejects coerced or fractional city fees and accepts integer paisa', async () => {
+    const { parseCityPatch } = await import('./routes.js');
+    expect(parseCityPatch({
+      deliveryFeePaisa: 0,
+      freeDeliveryAbovePaisa: 19900,
+      slaMinutes: 12,
+      radiusKm: 3.5,
+    })).toEqual({
+      deliveryFeePaisa: 0,
+      freeDeliveryAbovePaisa: 19900,
+      slaMinutes: 12,
+      radiusKm: 3.5,
+    });
+
+    for (const field of ['deliveryFeePaisa', 'freeDeliveryAbovePaisa'] as const) {
+      for (const invalid of [null, '', '2900', true, false, 1.5, -1, Infinity, 2_147_483_648, Number.MAX_SAFE_INTEGER + 1]) {
+        expect(() => parseCityPatch({ [field]: invalid })).toThrow();
+      }
+    }
+    for (const invalid of [null, '', '15', false, 1.5, -2, Infinity]) {
+      expect(() => parseCityPatch({ slaMinutes: invalid })).toThrow();
+    }
+    for (const invalid of [null, '3', false, Infinity, -1]) {
+      expect(() => parseCityPatch({ radiusKm: invalid })).toThrow();
+    }
   });
 
   it('parseCityPatch accepts valid bands and rejects malformed ones', async () => {

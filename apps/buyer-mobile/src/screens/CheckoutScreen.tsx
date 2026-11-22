@@ -46,7 +46,12 @@ const TIP_PRESETS = ['0', '10', '20', '30'];
 const PAY_METHOD_KEY = 'faltu_last_pay_method';
 // One-tap presets over free text (Amazon Fresh / DoorDash pattern); tapping a
 // chip writes the note, tapping again clears it — no extra state to sync.
-const INSTRUCTION_CHIPS = ['Leave at the door', 'Call on arrival', 'Hand to guard', 'Ring the bell'];
+const INSTRUCTION_CHIPS = [
+  'checkout.instructionDoor',
+  'checkout.callOnArrival',
+  'checkout.handToGuard',
+  'checkout.ringBell',
+] as const;
 
 export function CheckoutScreen() {
   const { colors, radius } = useTheme();
@@ -178,13 +183,13 @@ export function CheckoutScreen() {
     } catch (e) {
       if (requestId === quoteRequestId.current) {
         setCheckoutQuote(null);
-        setQuoteError(errorMessage(e));
+        setQuoteError(checkoutErrorCopy(e));
       }
       return null;
     } finally {
       if (requestId === quoteRequestId.current) setQuoteLoading(false);
     }
-  }, [api, quoteOptions]);
+  }, [api, quoteOptions, t]);
 
   useEffect(() => {
     setCheckoutQuote(null);
@@ -206,7 +211,7 @@ export function CheckoutScreen() {
     const remaining = Date.parse(checkoutQuote.expiresAt) - Date.now();
     if (remaining <= 0) {
       setCheckoutQuote(null);
-      setQuoteError('Your price quote expired. Refresh the total before paying.');
+      setQuoteError(t('checkout.quoteExpired'));
       return;
     }
     const timer = setTimeout(() => {
@@ -214,7 +219,7 @@ export function CheckoutScreen() {
       setQuoteError('Your price quote expired. Refresh the total before paying.');
     }, remaining);
     return () => clearTimeout(timer);
-  }, [checkoutQuote?.quoteId]);
+  }, [checkoutQuote?.quoteId, t]);
 
   const pinsRequestId = useRef(0);
   const loadPins = useCallback(async () => {
@@ -432,7 +437,7 @@ export function CheckoutScreen() {
         </TouchableOpacity>
         {pinsChecking ? (
           <Text style={[type.caption, { color: colors.textMuted, marginTop: 8 }]} accessibilityLiveRegion="polite">
-            Verifying delivery address and availability…
+            {t('checkout.checkingAddress')}
           </Text>
         ) : null}
         {pinsLoaded && !pinsLoadError && !pin ? (
@@ -452,17 +457,17 @@ export function CheckoutScreen() {
               testID="checkout-address-error"
               accessibilityRole="alert"
             >
-              Couldn’t verify your delivery address. {pinsLoadError}
+              {t('checkout.addressVerificationFailed')}
             </Text>
             <TouchableOpacity
               onPress={() => void loadPins()}
               disabled={!pinsLoaded}
               accessibilityRole="button"
-              accessibilityLabel="Retry delivery address verification"
+              accessibilityLabel={t('checkout.retryAddress')}
               testID="checkout-address-retry"
               style={{ minHeight: MIN_TAP_TARGET, justifyContent: 'center', paddingHorizontal: 4 }}
             >
-              <Text style={[type.label, { color: colors.accent }]}>Retry</Text>
+              <Text style={[type.label, { color: colors.accent }]}>{t('search.retry')}</Text>
             </TouchableOpacity>
           </View>
         ) : null}
@@ -483,31 +488,32 @@ export function CheckoutScreen() {
         <View style={styles.row}>
           <TextInput
             style={[styles.input, { flex: 1 }]}
-            placeholder="Promo code"
+            placeholder={t('checkout.promoCode')}
             value={promoCode}
             onChangeText={setPromoCode}
             autoCapitalize="characters"
             placeholderTextColor={colors.textMuted}
-            accessibilityLabel="Promo code"
+            accessibilityLabel={t('checkout.promoCode')}
             testID="checkout-coupon"
           />
           <TouchableOpacity
             onPress={() => (navigation as any).navigate('offers')}
             style={[styles.linkBtn, { borderColor: colors.border, borderRadius: radius.sm }]}
             accessibilityRole="button"
-            accessibilityLabel="See offers"
+            accessibilityLabel={t('checkout.seeOffers')}
           >
-            <Text style={[type.label, { color: colors.accent }]}>Offers</Text>
+            <Text style={[type.label, { color: colors.accent }]}>{t('checkout.seeOffers')}</Text>
           </TouchableOpacity>
         </View>
         <Text style={styles.section}>{t('checkout.instructions')}</Text>
         <View style={styles.chipRow} testID="checkout-instructions">
-          {INSTRUCTION_CHIPS.map((c) => {
-            const on = deliveryNote === c;
+          {INSTRUCTION_CHIPS.map((key) => {
+            const instruction = t(key);
+            const on = deliveryNote === instruction;
             return (
               <TouchableOpacity
-                key={c}
-                onPress={() => setDeliveryNote(on ? '' : c)}
+                key={key}
+                onPress={() => setDeliveryNote(on ? '' : instruction)}
                 style={[
                   styles.chip,
                   {
@@ -518,47 +524,47 @@ export function CheckoutScreen() {
                 ]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
-                accessibilityLabel={`${c}${on ? ', selected' : ''}`}
+                accessibilityLabel={`${instruction}${on ? ', selected' : ''}`}
               >
-                <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>{c}</Text>
+                <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>{instruction}</Text>
               </TouchableOpacity>
             );
           })}
         </View>
         <TextInput
           style={styles.input}
-          placeholder="Delivery note (optional)"
+          placeholder={t('checkout.deliveryNotePlaceholder')}
           value={deliveryNote}
           onChangeText={setDeliveryNote}
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Delivery note"
+          accessibilityLabel={t('checkout.deliveryNotePlaceholder')}
         />
-        <Text style={styles.section}>Kitchen instructions</Text>
+        <Text style={styles.section}>{t('checkout.kitchenInstructions')}</Text>
         <TextInput
           style={styles.input}
-          placeholder="Kitchen note — less spicy, no onions…"
+          placeholder={t('checkout.kitchenNotePlaceholder')}
           value={cookingNote}
           onChangeText={setCookingNote}
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Kitchen cooking instructions"
+          accessibilityLabel={t('checkout.kitchenInstructions')}
         />
         <TouchableOpacity
           onPress={() => setNoCutlery(!noCutlery)}
           style={[styles.chip, { alignSelf: 'flex-start', borderColor: noCutlery ? colors.accent : colors.border, backgroundColor: noCutlery ? colors.accentPale : colors.surface, marginTop: 6 }]}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: noCutlery }}
-          accessibilityLabel="Don't send cutlery"
+          accessibilityLabel={t('checkout.noCutlery')}
         >
-          <Text style={[type.label, { color: noCutlery ? colors.accentDeep : colors.text }]}>Don't send cutlery ♻</Text>
+          <Text style={[type.label, { color: noCutlery ? colors.accentDeep : colors.text }]}>{t('checkout.noCutlery')} ♻</Text>
         </TouchableOpacity>
-        <Text style={styles.section}>Tip your rider</Text>
+        <Text style={styles.section}>{t('checkout.tipRider')}</Text>
         <View style={styles.chipRow} testID="checkout-tip">
-          {TIP_PRESETS.map((t) => {
-            const on = tipRupees === t || (t === '0' && tipRupees === '');
+          {TIP_PRESETS.map((amount) => {
+            const on = tipRupees === amount || (amount === '0' && tipRupees === '');
             return (
               <TouchableOpacity
-                key={t}
-                onPress={() => setTipRupees(t === '0' ? '' : t)}
+                key={amount}
+                onPress={() => setTipRupees(amount === '0' ? '' : amount)}
                 style={[
                   styles.chip,
                   {
@@ -569,24 +575,24 @@ export function CheckoutScreen() {
                 ]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
-                accessibilityLabel={`Tip ₹${t}${on ? ', selected' : ''}`}
+                accessibilityLabel={`${t('checkout.tipPreset').replace('{amount}', amount)}${on ? ', selected' : ''}`}
               >
-                <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>₹{t}</Text>
+                <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>₹{amount}</Text>
               </TouchableOpacity>
             );
           })}
         </View>
         <TextInput
           style={styles.input}
-          placeholder="Custom tip ₹"
+          placeholder={t('checkout.customTip')}
           keyboardType="numeric"
           value={tipRupees}
           onChangeText={setTipRupees}
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Custom tip amount in rupees"
+          accessibilityLabel={t('checkout.customTipLabel')}
         />
 
-        <Text style={styles.section}>Pay with</Text>
+        <Text style={styles.section}>{t('checkout.payWith')}</Text>
         <View style={styles.row} testID="checkout-payment">
           {METHODS.map((m) => (
             <TouchableOpacity
@@ -650,12 +656,12 @@ export function CheckoutScreen() {
           }
         />
         {needMore > 0 ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>Add {formatPaisa(needMore)} more to meet minimum.</Text> : null}
-        {quoteLoading ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 8 }]} accessibilityLiveRegion="polite">Calculating your latest total…</Text> : null}
+        {quoteLoading ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 8 }]} accessibilityLiveRegion="polite">{t('checkout.calculating')}</Text> : null}
         {quoteError ? (
           <View style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <Text style={[type.caption, { color: colors.statusError, flex: 1 }]} testID="checkout-quote-error" accessibilityRole="alert">{quoteError}</Text>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Refresh checkout total" onPress={() => void refreshQuote()} disabled={quoteLoading}>
-              <Text style={[type.label, { color: colors.accent }]}>Refresh total</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('checkout.refreshTotal')} onPress={() => void refreshQuote()} disabled={quoteLoading}>
+              <Text style={[type.label, { color: colors.accent }]}>{t('checkout.refreshTotal')}</Text>
             </TouchableOpacity>
           </View>
         ) : null}
@@ -668,8 +674,8 @@ export function CheckoutScreen() {
 
       <View style={[styles.bar, { backgroundColor: colors.surface, borderTopColor: colors.border, paddingBottom: 16 + Math.max(insets.bottom, 0) }, elevation(colors.shadow, 'sticky')]}>
         <View style={{ flex: 1 }}>
-          <Text style={[type.caption, { color: colors.textMuted }]}>To pay</Text>
-          <Text style={[type.section, { color: colors.price }]}>{checkoutQuote ? formatPaisa(toPayPaisa) : quoteLoading ? 'Calculating…' : '—'}</Text>
+          <Text style={[type.caption, { color: colors.textMuted }]}>{t('checkout.toPay')}</Text>
+          <Text style={[type.section, { color: colors.price }]}>{checkoutQuote ? formatPaisa(toPayPaisa) : quoteLoading ? t('checkout.calculating') : '—'}</Text>
         </View>
         <TouchableOpacity
           style={[styles.payBtn, { backgroundColor: colors.accent, opacity: blocked ? DISABLED_OPACITY : 1, borderRadius: radius.sm }]}
@@ -678,9 +684,9 @@ export function CheckoutScreen() {
           onPress={() => void pay()}
           accessibilityRole="button"
           accessibilityState={{ disabled: blocked, busy: submitting }}
-          accessibilityLabel={checkoutQuote ? `Pay ${formatPaisa(toPayPaisa)}` : 'Checkout total not ready'}
+          accessibilityLabel={checkoutQuote ? `Pay ${formatPaisa(toPayPaisa)}` : t('checkout.waitingTotal')}
         >
-          <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{placing ? 'Placing…' : payStarting ? 'Authenticating…' : quoteLoading ? 'Calculating…' : checkoutQuote ? `Pay ${formatPaisa(toPayPaisa)}` : 'Refresh total'}</Text>
+          <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{placing ? t('checkout.placing') : payStarting ? t('checkout.authenticating') : quoteLoading ? t('checkout.calculating') : checkoutQuote ? `Pay ${formatPaisa(toPayPaisa)}` : quoteError ? t('checkout.totalUnavailable') : !pinsLoaded || pinsChecking ? t('checkout.checkingAddress') : !pin ? t('checkout.chooseAddress') : serviceable === false ? t('checkout.notServiceable') : t('checkout.waitingTotal')}</Text>
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>

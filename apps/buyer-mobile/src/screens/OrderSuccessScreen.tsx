@@ -6,9 +6,11 @@ import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { formatPaisa } from '../components/PriceText';
 import { maxContentWidth } from '../theme/adaptive';
+import { useLocale } from '../i18n/LocaleProvider';
 
 export function OrderSuccessScreen() {
   const { colors, radius, space } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const route = useRoute<any>();
   const orderId = String(route.params?.orderId ?? '');
@@ -30,9 +32,9 @@ export function OrderSuccessScreen() {
       <View style={[styles.badge, { backgroundColor: colors.accentPale, borderRadius: radius.full }]}>
         <Feather name="check" size={36} color={colors.accent} />
       </View>
-      <Text style={[type.title, { color: colors.text, textAlign: 'center' }]}>Order placed</Text>
+      <Text style={[type.title, { color: colors.text, textAlign: 'center' }]}>{t('orderSuccess.title')}</Text>
       <Text style={[type.body, { color: colors.textMuted, textAlign: 'center' }]}>
-        {eta != null ? `Arriving in ~${eta} min` : 'We are confirming your order'}
+        {eta != null ? t('orderSuccess.arriving').replace('{minutes}', String(eta)) : t('orderSuccess.confirming')}
       </Text>
       {orderId ? <Text style={[type.caption, { color: colors.textMuted }]}>#{orderId.slice(0, 8)}</Text> : null}
       {totalPaisa > 0 ? <Text style={[type.section, { color: colors.price }]}>{formatPaisa(totalPaisa)}</Text> : null}
@@ -52,17 +54,17 @@ export function OrderSuccessScreen() {
         }}
         testID="order-track"
         accessibilityRole="button"
-        accessibilityLabel="Track order"
+        accessibilityLabel={t('orderSuccess.track')}
       >
-        <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>Track order</Text>
+        <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{t('orderSuccess.track')}</Text>
       </TouchableOpacity>
       <TouchableOpacity
         style={[styles.btn, { borderColor: colors.border, borderWidth: 1, borderRadius: radius.sm }]}
         onPress={() => (navigation as any).navigate('home')}
         accessibilityRole="button"
-        accessibilityLabel="Continue shopping"
+        accessibilityLabel={t('orderSuccess.continue')}
       >
-        <Text style={[type.bodyStrong, { color: colors.text }]}>Continue shopping</Text>
+        <Text style={[type.bodyStrong, { color: colors.text }]}>{t('orderSuccess.continue')}</Text>
       </TouchableOpacity>
     </View>
   );

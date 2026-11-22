@@ -7,6 +7,7 @@ import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { MIN_TAP_TARGET, type } from '../theme/type';
+import { useLocale } from '../i18n/LocaleProvider';
 
 type EmptyKind = 'orders' | 'cart' | 'address' | 'offline' | 'search' | 'notifications' | 'favorites' | 'offers' | 'browse' | 'serviceable' | 'catalog' | 'returns';
 
@@ -18,6 +19,8 @@ interface EmptyStateViewProps {
   /** Override the body copy when the caller knows more context than the kind
    * (e.g. no delivery location is set at all, so "this address" is wrong). */
   body?: string;
+  /** Optional localized title override. */
+  title?: string;
 }
 
 const CONFIG: Record<
@@ -102,13 +105,32 @@ const CONFIG: Record<
   },
 };
 
-export function EmptyStateView({ kind, onCTA, ctaLabel, body }: EmptyStateViewProps) {
+const EMPTY_COPY_KEYS: Record<EmptyKind, { title: string; body: string; cta: string }> = {
+  orders: { title: 'empty.ordersTitle', body: 'empty.ordersBody', cta: 'empty.ordersCTA' },
+  cart: { title: 'empty.cartTitle', body: 'empty.cartBody', cta: 'empty.cartCTA' },
+  address: { title: 'empty.addressTitle', body: 'empty.addressBody', cta: 'empty.addressCTA' },
+  offline: { title: 'empty.offlineTitle', body: 'empty.offlineBody', cta: 'empty.offlineCTA' },
+  search: { title: 'empty.searchTitle', body: 'empty.searchBody', cta: 'empty.searchCTA' },
+  notifications: { title: 'empty.notificationsTitle', body: 'empty.notificationsBody', cta: 'empty.notificationsCTA' },
+  favorites: { title: 'empty.favoritesTitle', body: 'empty.favoritesBody', cta: 'empty.favoritesCTA' },
+  offers: { title: 'empty.offersTitle', body: 'empty.offersBody', cta: 'empty.offersCTA' },
+  browse: { title: 'empty.browseTitle', body: 'empty.browseBody', cta: 'empty.browseCTA' },
+  serviceable: { title: 'empty.serviceableTitle', body: 'empty.serviceableBody', cta: 'empty.serviceableCTA' },
+  catalog: { title: 'empty.catalogTitle', body: 'empty.catalogBody', cta: 'empty.catalogCTA' },
+  returns: { title: 'empty.returnsTitle', body: 'empty.returnsBody', cta: 'empty.returnsCTA' },
+};
+
+export function EmptyStateView({ kind, onCTA, ctaLabel, body, title }: EmptyStateViewProps) {
   const { colors, radius, space } = useTheme();
+  const { t } = useLocale();
   const c = CONFIG[kind];
-  const cta = ctaLabel ?? c.cta;
+  const keys = EMPTY_COPY_KEYS[kind];
+  const titleText = title ?? t(keys.title);
+  const bodyText = body ?? t(keys.body);
+  const cta = ctaLabel ?? t(keys.cta);
 
   return (
-    <View style={styles.wrap} accessibilityRole="text">
+    <View style={styles.wrap} accessibilityRole="text" testID={`empty-state-${kind}`}>
       <View style={[styles.halo, { borderColor: colors.borderSubtle }]}>
         <View style={[styles.iconWrap, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Feather name={c.icon} size={30} color={colors.accent} />
@@ -119,13 +141,14 @@ export function EmptyStateView({ kind, onCTA, ctaLabel, body }: EmptyStateViewPr
           tree keeps the full string. Empty-state titles are single-line headings;
           numberOfLines+tail makes the intended presentation explicit. */}
       <Text
+        testID={`empty-state-title-${kind}`}
         style={[type.section, styles.title, { color: colors.text }]}
         numberOfLines={1}
         ellipsizeMode="tail"
       >
-        {c.title}
+        {titleText}
       </Text>
-      <Text style={[type.body, styles.body, { color: colors.textMuted }]}>{body ?? c.body}</Text>
+      <Text style={[type.body, styles.body, { color: colors.textMuted }]}>{bodyText}</Text>
       {onCTA ? (
         <TouchableOpacity
           style={[styles.cta, { backgroundColor: colors.accent, borderRadius: radius.sm, paddingHorizontal: space.lg }]}

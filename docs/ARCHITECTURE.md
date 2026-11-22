@@ -149,7 +149,7 @@ The system is organised into three domains. **Stage 1 (MVP)** ships a modular mo
 
 ```mermaid
 graph TB
-    subgraph Client_Layer["Client roles (illustrative; 20 app workspaces in source inventory)"]
+    subgraph Client_Layer["Client roles (illustrative; 13 app workspaces in current source inventory)"]
         BA[Buyer App]
         RA[Partner App]
         PA[Picker-Packer App]
@@ -695,6 +695,8 @@ sequenceDiagram
 ## 10. Authentication & Authorization
 
 ### 10.1 Auth Flow
+
+> **Implementation boundary:** The Firebase OTP/passkey/JWT sequence below is a Stage 2+ target sketch, not the live Stage 1 flow. Current Stage 1 authentication is phone OTP followed by opaque Redis-backed access and refresh sessions, with HttpOnly cookie + CSRF for browser sessions and opaque bearer credentials for native/internal clients. The live contract is [AUTHENTICATION.md](./AUTHENTICATION.md); source code takes precedence over this target diagram.
 
 ```mermaid
 sequenceDiagram

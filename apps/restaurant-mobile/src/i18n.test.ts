@@ -16,6 +16,20 @@ describe('t', () => {
     expect(t('hi', 'tabs.orders')).toBe('ऑर्डर');
   });
 
+  it('uses Faltu-owned copy for the business insights shortcut', () => {
+    expect(t('en', 'tile.growth')).toBe('Business\nInsights');
+    expect(t('hi', 'tile.growth')).toBe('कारोबार\nकी जानकारी');
+  });
+
+  it('localizes guided partner Help Centre labels and privacy guidance', () => {
+    expect(t('en', 'support.title')).toBe('Help centre & support');
+    expect(t('en', 'support.privacy')).toContain('UPI PINs');
+    expect(t('en', 'support.loadFailed')).toContain('Retry');
+    expect(t('hi', 'support.title')).toBe('सहायता केंद्र');
+    expect(t('hi', 'support.privacy')).toContain('UPI PIN');
+    expect(t('hi', 'support.loadFailed')).toContain('फिर कोशिश करें');
+  });
+
   it('localizes partner settlement statement details', () => {
     expect(t('en', 'more.ordersIncluded', { n: 3 })).toBe('3 orders included');
     expect(t('hi', 'more.ordersIncluded', { n: 3 })).toBe('3 ऑर्डर शामिल');

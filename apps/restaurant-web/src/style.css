@@ -124,7 +124,7 @@ h1 {
 .lane-chip .lane-count { font-weight: 700; margin-left: 2px; }
 .lane-chip.is-on {
   background: var(--color-primary, currentColor); border-color: var(--color-primary, currentColor);
-  color: var(--color-on-primary, #fff);
+  color: var(--color-text-on-accent);
 }
 .spark-chip { font-size: .8rem; }
 
@@ -138,7 +138,6 @@ html.partner-console {
   --color-accent-deep: #8f2f0e;
   --color-accent-pale: #fdf1ec;
   --color-primary: #e8541f;
-  --color-on-primary: #ffffff;
 }
 
 /* Scope header + business card (Swiggy "All Outlets"). */
@@ -170,7 +169,7 @@ button.lane-chip.is-on:not(.ghost):not(.danger),
 html.dark button.lane-chip.is-on:not(.ghost):not(.danger) {
   background: var(--color-accent, #e8541f);
   border-color: var(--color-accent, #e8541f);
-  color: var(--color-on-primary, #fff);
+  color: var(--color-text-on-accent);
 }
 
 /* The shared input rule is width:100% — a checkbox must not stretch. */
@@ -185,7 +184,7 @@ html.dark button.lane-chip.is-on:not(.ghost):not(.danger) {
    (dark text on a LIGHT accent). Swiggy's orange is dark, so the text on a
    filled primary button must be white. */
 html.dark.partner-console button:not(.ghost):not(.danger):not(.linkish) {
-  color: var(--color-on-primary, #ffffff);
+  color: var(--color-text-on-accent);
 }
 
 /* ── Auth screen (Swiggy partner parity) ───────────────────────────────────
@@ -222,7 +221,7 @@ html.dark.partner-console button:not(.ghost):not(.danger):not(.linkish) {
   margin: 0;
   font-size: 1.6rem;
   font-weight: 800;
-  color: #fff;
+  color: var(--color-text-on-accent);
 }
 .auth-subheadline {
   margin: 0;
@@ -230,8 +229,8 @@ html.dark.partner-console button:not(.ghost):not(.danger):not(.linkish) {
   color: rgba(255, 255, 255, .6);
 }
 html.partner-console .auth-card {
-  background: #fff;
-  color: #2a3a50;
+  background: var(--color-surface);
+  color: var(--color-text-strong);
   border-radius: 20px;
   padding: 1.25rem 1.7rem;
   display: grid;
@@ -242,24 +241,24 @@ html.partner-console .auth-card-title {
   margin: 0;
   font-size: 1.5rem;
   font-weight: 700;
-  color: #2a3a50;
+  color: var(--color-text-strong);
 }
 html.partner-console .auth-helper {
   margin: 0;
   font-size: .82rem;
-  color: #3d4051;
+  color: var(--color-text-secondary);
 }
 html.partner-console .auth-input {
   width: 100%;
   height: 56px;
   border-radius: 16px;
-  border: 1px solid rgba(2, 6, 12, .15);
+  border: 1px solid var(--color-border-strong);
   padding: 0 1.1rem;
   font-size: 1rem;
-  color: rgba(2, 6, 12, .92);
-  background: #fff;
+  color: var(--color-text);
+  background: var(--color-surface);
 }
-.auth-input::placeholder { color: rgba(2, 6, 12, .4); }
+.auth-input::placeholder { color: var(--color-text-muted); }
 html.partner-console .auth-error {
   margin: 0;
   font-size: .82rem;
@@ -271,7 +270,7 @@ html.partner-console .auth-cta {
   border: 0;
   border-radius: 5px;
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-text-on-accent);
   font-weight: 700;
   font-size: .95rem;
   cursor: pointer;
@@ -299,12 +298,12 @@ html.partner-console .auth-cta:disabled {
 html.partner-console .auth-terms {
   margin: 0;
   font-size: .82rem;
-  color: #3d4051;
+  color: var(--color-text-secondary);
 }
 .auth-terms-link { color: #2f5fd0; }
 html.partner-console .auth-steps {
   background: #eef0fb;
-  color: #2a3a50;
+  color: var(--color-text-strong);
   border-radius: 16px;
   padding: 1rem;
   display: grid;
@@ -319,7 +318,7 @@ html.partner-console .auth-steps-title {
   margin: 0;
   font-size: 1.05rem;
   font-weight: 700;
-  color: #2a3a50;
+  color: var(--color-text-strong);
 }
 .auth-step {
   display: flex;
@@ -343,7 +342,7 @@ html.partner-console .auth-step-text {
   display: block;
   font-size: .88rem;
   font-weight: 600;
-  color: #2a3a50;
+  color: var(--color-text-strong);
 }
 .auth-docs { display: grid; gap: .25rem; }
 .auth-doc {
@@ -370,7 +369,7 @@ html.partner-console .auth-step-text {
 html.partner-console.dark button.auth-cta:not(.ghost):not(.danger):not(.linkish),
 html.partner-console button.auth-cta:not(.ghost):not(.danger):not(.linkish) {
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-text-on-accent);
 }
 html.partner-console.dark button.auth-cta:disabled:not(.ghost):not(.danger):not(.linkish) {
   background: #d4d5d9;

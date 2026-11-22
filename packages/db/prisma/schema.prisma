@@ -265,6 +265,7 @@ model User {
   deletedAt              DateTime?
   orders                 Order[]
   creationIdempotencies  OrderCreationIdempotency[]
+  orderMutationIdempotencies OrderMutationIdempotency[]
   payments               Payment[]
   notifications          Notification[]
   deviceTokens           DeviceToken[]
@@ -386,8 +387,13 @@ model Order {
   codCollections    CodCollection[]
   /** Durable order-creation idempotency — one row per buyer+key. */
   creationIdempotencies OrderCreationIdempotency[]
+  /** Durable post-checkout line mutations — one row per buyer/order/request key. */
+  mutationIdempotencies OrderMutationIdempotency[]
+  /** Serializes post-checkout order mutations across distinct request keys. */
+  mutationLease OrderMutationLease?
 
   @@index([storeId])
+  @@index([storeId, createdAt, id])
   @@index([status])
   @@index([buyerId, status])
   @@index([createdAt])
@@ -663,6 +669,51 @@ model OrderCreationIdempotency {
   @@unique([buyerId, key])
   @@index([orderId])
   @@index([createdAt])
+}
+
+/**
+ * Durable post-checkout add-items saga. The immutable priced lines and target
+ * total let a retry resume the same intent after a process crash. State moves
+ * PREPARED → STOCK_RESERVED → PAYMENT_UPDATED → COMPLETED. COMPENSATING and
+ * FAILED are used only for a deterministic pre-commit rejection whose stock
+ * rollback is itself journalled.
+ */
+model OrderMutationIdempotency {
+  id                 String   @id @default(uuid())
+  orderId            String
+  buyerId            String
+  key                String
+  payloadHash        String
+  state              String   @default("PREPARED")
+  stockOperationKey  String
+  pricedLines        Json
+  baseTotalPaisa     Int
+  addTotalPaisa      Int
+  windowMsRemaining  Int
+  expiresAt          DateTime
+  paymentAmountPaisa Int?
+  lastErrorCode      String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  order              Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  buyer              User     @relation(fields: [buyerId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, buyerId, key])
+  @@index([orderId, state, updatedAt])
+  @@index([buyerId, createdAt])
+}
+
+/**
+ * One renewable lease per order prevents two distinct add-items request keys
+ * from racing payment.amountPaisa and Order.totalPaisa. Expired leases are
+ * reclaimable after process death; mutation state is the durable recovery log.
+ */
+model OrderMutationLease {
+  orderId     String   @id
+  leaseToken  String?
+  leaseUntil  DateTime?
+  updatedAt   DateTime @updatedAt
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
 }
 
 /**
@@ -1312,4 +1363,21 @@ model CartIdempotency {
 
   @@unique([userId, key])
   @@index([createdAt])
+}
+
+/**
+ * Draft-only Bihar/city launch intake. This table is intentionally NOT queried
+ * by checkout, dispatch, catalog, or serviceability. A draft does not activate
+ * delivery, regardless of the values stored here.
+ */
+model CityLaunchDraft {
+  slug           String   @id
+  name           String
+  proposedConfig Json
+  state          String   @default("DRAFT")
+  createdBy      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([state, createdAt])
 }

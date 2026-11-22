@@ -7,16 +7,17 @@ import React, { useMemo, useState } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
+import { useLocale } from '../i18n/LocaleProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 
 import { type SortKey, type Filters, DEFAULT_FILTERS } from '../utils/applyFilters';
 export type { SortKey, Filters };
 export { DEFAULT_FILTERS, applyFilters } from '../utils/applyFilters';
 
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: 'relevance', label: 'Relevance' },
-  { key: 'price_asc', label: 'Price: low to high' },
-  { key: 'price_desc', label: 'Price: high to low' },
+const SORTS: { key: SortKey; labelKey: string }[] = [
+  { key: 'relevance', labelKey: 'filters.relevance' },
+  { key: 'price_asc', labelKey: 'filters.priceLowHigh' },
+  { key: 'price_desc', labelKey: 'filters.priceHighLow' },
 ];
 
 interface FiltersSheetProps {
@@ -29,6 +30,7 @@ interface FiltersSheetProps {
 
 export function FiltersSheet({ visible, filters, brands, onApply, onClose }: FiltersSheetProps) {
   const { colors, radius, space } = useTheme();
+  const { t } = useLocale();
   const [draft, setDraft] = useState<Filters>(filters);
 
   // Re-sync draft whenever the sheet opens.
@@ -41,13 +43,11 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
   }
 
   const pricePresets = useMemo(
-    () => [
-      { label: 'Under ₹50', value: 5000 },
-      { label: 'Under ₹100', value: 10000 },
-      { label: 'Under ₹300', value: 30000 },
-      { label: 'Under ₹500', value: 50000 },
-    ],
-    [],
+    () => [50, 100, 300, 500].map((amount) => ({
+      label: t('filters.underAmount').replace('{amount}', String(amount)),
+      value: amount * 100,
+    })),
+    [t],
   );
 
   const chip = (label: string, active: boolean, onPress: () => void) => (
@@ -75,29 +75,29 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
       <View style={[styles.overlay, { backgroundColor: colors.scrim }]} accessibilityViewIsModal>
         <View style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.border, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl }]}>
           <View style={styles.header}>
-            <Text style={[type.section, { color: colors.text }]}>Sort & filter</Text>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close filters">
+            <Text style={[type.section, { color: colors.text }]}>{t('search.sortAndFilter')}</Text>
+            <TouchableOpacity onPress={onClose} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('category.closeFilters')}>
               <Feather name="x" size={18} color={colors.textMuted} />
             </TouchableOpacity>
           </View>
 
           <ScrollView contentContainerStyle={{ gap: space.md, paddingBottom: space.md }}>
             <View>
-              <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>Sort by</Text>
+              <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>{t('filters.sortBy')}</Text>
               <View style={styles.wrap}>
-                {SORTS.map((s) => chip(s.label, draft.sort === s.key, () => setDraft({ ...draft, sort: s.key })))}
+                {SORTS.map((s) => chip(t(s.labelKey), draft.sort === s.key, () => setDraft({ ...draft, sort: s.key })))}
               </View>
             </View>
 
             <View>
-              <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>Preferences</Text>
+              <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>{t('filters.preferences')}</Text>
               <View style={styles.wrap}>
-                {chip('In stock', draft.inStockOnly, () => setDraft({ ...draft, inStockOnly: !draft.inStockOnly }))}
+                {chip(t('filters.inStock'), draft.inStockOnly, () => setDraft({ ...draft, inStockOnly: !draft.inStockOnly }))}
               </View>
             </View>
 
             <View>
-              <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>Price</Text>
+              <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>{t('filters.price')}</Text>
               <View style={styles.wrap}>
                 {pricePresets.map((p) =>
                   chip(p.label, draft.maxPricePaisa === p.value, () =>
@@ -109,7 +109,7 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
 
             {brands.length > 0 ? (
               <View>
-                <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>Brand</Text>
+                <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>{t('filters.brand')}</Text>
                 <View style={styles.wrap}>
                   {brands.slice(0, 12).map((b) =>
                     chip(b, draft.brands.includes(b), () =>
@@ -130,17 +130,17 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
               onPress={() => setDraft(DEFAULT_FILTERS)}
               style={[styles.resetBtn, { borderColor: colors.border, borderRadius: radius.sm }]}
               accessibilityRole="button"
-              accessibilityLabel="Reset filters"
+              accessibilityLabel={t('category.resetFilters')}
             >
-              <Text style={[type.label, { color: colors.textSecondary }]}>Reset</Text>
+              <Text style={[type.label, { color: colors.textSecondary }]}>{t('category.resetFilters')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => { onApply(draft); onClose(); }}
               style={[styles.applyBtn, { backgroundColor: colors.accent, borderRadius: radius.sm }]}
               accessibilityRole="button"
-              accessibilityLabel="Apply filters"
+              accessibilityLabel={t('category.applyFilters')}
             >
-              <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>Apply</Text>
+              <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{t('filters.apply')}</Text>
             </TouchableOpacity>
           </View>
         </View>

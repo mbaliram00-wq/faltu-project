@@ -25,6 +25,8 @@ import { parseSearchIntent } from '@faltu/buyer-app';
 import { correctQuery } from '@faltu/utils/search';
 import { useService } from './ServiceContext';
 import { type Filters, DEFAULT_FILTERS } from '../utils/applyFilters';
+import { useLocation } from './LocationContext';
+import { resolveSearchOutletAvailability, type SearchOutletAvailability } from '../utils/searchOutletAvailability';
 
 const SEARCH_DEBOUNCE_MS = 250;
 const PAGE_SIZE = 20;
@@ -39,6 +41,10 @@ export interface SearchContextValue {
   products: any[];
   categories: any[];
   stores: any[];
+  /** Per-outlet delivery status for the currently selected pin. */
+  deliveryByStore: Record<string, SearchOutletAvailability>;
+  /** Retry exact-pin checks that ended unknown without re-running catalog search. */
+  retryOutletAvailability: () => void;
   loading: boolean;
   refreshing: boolean;
   hasMore: boolean;
@@ -62,6 +68,9 @@ const SearchCtx = createContext<SearchContextValue | null>(null);
 export function SearchProvider({ children }: { children: React.ReactNode }) {
   const api = useBuyerApi();
   const { mode } = useService();
+  const { lat, lng } = useLocation();
+  const hasDeliveryPin = lat != null && lng != null;
+  const locationKey = hasDeliveryPin ? String(lat) + ':' + String(lng) : 'no-pin';
 
   const [query, setQueryState] = useState('');
   const [category, setCategoryState] = useState('');
@@ -76,6 +85,96 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState('');
   const [corrected, setCorrected] = useState<string | null>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>(getRecentSearches());
+  const [deliveryByKey, setDeliveryByKey] = useState<Record<string, SearchOutletAvailability>>({});
+  const deliveryByKeyRef = useRef<Record<string, SearchOutletAvailability>>({});
+  const inFlightDeliveryRef = useRef(new Set<string>());
+  const lastDeliveryAttemptRef = useRef(new Map<string, number>());
+  const activeLocationKeyRef = useRef(locationKey);
+  activeLocationKeyRef.current = locationKey;
+  const [deliveryRetry, setDeliveryRetry] = useState(0);
+  const deliveryByStore = React.useMemo(() => {
+    const prefix = locationKey + '|';
+    const result: Record<string, SearchOutletAvailability> = {};
+    for (const [key, state] of Object.entries(deliveryByKey)) {
+      if (key.startsWith(prefix)) result[key.slice(prefix.length)] = state;
+    }
+    return result;
+  }, [deliveryByKey, locationKey]);
+
+  // Resolve global search results against the exact selected pin and outlet.
+  // Quote/checkout remains the authoritative server-side gate.
+  useEffect(() => {
+    const storeIds = [...new Set([
+      ...stores.map((store: any) => String(store.id ?? '')).filter(Boolean),
+      ...products.map((product: any) => String(product.storeId ?? '')).filter(Boolean),
+    ])];
+    if (!storeIds.length) return;
+
+    if (!hasDeliveryPin) {
+      const updates: Record<string, SearchOutletAvailability> = {};
+      for (const storeId of storeIds) updates['no-pin|' + storeId] = 'unknown';
+      deliveryByKeyRef.current = { ...deliveryByKeyRef.current, ...updates };
+      setDeliveryByKey(deliveryByKeyRef.current);
+      return;
+    }
+
+    const key = locationKey;
+    const pending = storeIds.filter((storeId) => {
+      const requestKey = key + '|' + storeId;
+      const current = deliveryByKeyRef.current[requestKey];
+      const retryUnknown = current === 'unknown' && deliveryRetry > (lastDeliveryAttemptRef.current.get(requestKey) ?? 0);
+      return (!current || retryUnknown) && !inFlightDeliveryRef.current.has(requestKey);
+    });
+    if (!pending.length) return;
+
+    const updates: Record<string, SearchOutletAvailability> = {};
+    for (const storeId of pending) {
+      const requestKey = key + '|' + storeId;
+      inFlightDeliveryRef.current.add(requestKey);
+      lastDeliveryAttemptRef.current.set(requestKey, deliveryRetry);
+      updates[requestKey] = 'checking';
+    }
+    deliveryByKeyRef.current = { ...deliveryByKeyRef.current, ...updates };
+    setDeliveryByKey(deliveryByKeyRef.current);
+
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < pending.length) {
+        const storeId = pending[cursor++];
+        const requestKey = key + '|' + storeId;
+        try {
+          const result = await api.raw.checkServiceability({
+            lat: Number(lat),
+            lng: Number(lng),
+            storeId,
+          });
+          if (activeLocationKeyRef.current === key) {
+            const state = resolveSearchOutletAvailability(result, storeId);
+            deliveryByKeyRef.current = { ...deliveryByKeyRef.current, [requestKey]: state };
+            setDeliveryByKey(deliveryByKeyRef.current);
+          }
+        } catch {
+          // A timeout/5xx/missing outlet is unknown, never a confirmed rejection.
+          if (activeLocationKeyRef.current === key) {
+            deliveryByKeyRef.current = { ...deliveryByKeyRef.current, [requestKey]: 'unknown' };
+            setDeliveryByKey(deliveryByKeyRef.current);
+          }
+        } finally {
+          inFlightDeliveryRef.current.delete(requestKey);
+          // A request that completed after the buyer left this pin is not
+          // allowed to publish a result. Remove its orphaned "checking" cache
+          // entry so returning to that pin starts a fresh exact-pin check.
+          if (activeLocationKeyRef.current !== key && deliveryByKeyRef.current[requestKey] === 'checking') {
+            const next = { ...deliveryByKeyRef.current };
+            delete next[requestKey];
+            deliveryByKeyRef.current = next;
+            setDeliveryByKey(next);
+          }
+        }
+      }
+    };
+    void Promise.all(Array.from({ length: Math.min(4, pending.length) }, () => worker()));
+  }, [api, stores, products, hasDeliveryPin, lat, lng, locationKey, deliveryRetry]);
 
   // Hydrate recent searches from AsyncStorage on mount
   useEffect(() => {
@@ -236,6 +335,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = null;
     setRefreshing(true);
+    setDeliveryRetry((current) => current + 1);
     resetPagination();
     if (query.trim()) {
       void runSearch(query, category, filters, false).finally(() => setRefreshing(false));
@@ -243,6 +343,13 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
       setRefreshing(false);
     }
   }, [query, category, filters, runSearch, resetPagination]);
+
+  // A failed exact-pin lookup can be retried independently from catalog search.
+  // The delivery effect rechecks only unknown outlets for the current pin.
+  const retryOutletAvailability = useCallback(() => {
+    if (!hasDeliveryPin) return;
+    setDeliveryRetry((current) => current + 1);
+  }, [hasDeliveryPin]);
 
   const setQuery = useCallback(
     (text: string) => {
@@ -327,7 +434,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     void runSearch(query, category, filters, false);
     // ponytail: re-run catalog when Food/Grocery flips; recents stay
     // (query/category/filters intentionally omitted from deps)
-  }, [mode, prepareReplacementSearch]);
+  }, [mode, locationKey, prepareReplacementSearch]);
 
   return (
     <SearchCtx.Provider
@@ -341,6 +448,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         products,
         categories,
         stores,
+        deliveryByStore,
         loading,
         refreshing,
         hasMore,
@@ -350,6 +458,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         recentSearches,
         loadProducts,
         refresh,
+        retryOutletAvailability,
         clear,
         clearQuery,
         commitRecent,

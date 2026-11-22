@@ -15,6 +15,7 @@ import {
   listsStoreOrders,
   listsAllOrders,
   riderOwnsAssignment,
+  canUpdatePicklist,
   pickFloorBlocked,
   kitchenFloorBlocked,
   reattemptBlocked,
@@ -949,10 +950,19 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       if (user.role !== 'buyer' || existing.buyerId !== user.sub) {
         throw forbidden('Only the buyer may add items after checkout');
       }
+      const idempotencyKey =
+        req.header('Idempotency-Key') ??
+        req.header('X-Idempotency-Key');
+      if (!idempotencyKey || !IDEMPOTENCY_KEY_RE.test(idempotencyKey)) {
+        throw badRequest('Idempotency-Key is required and must be 8–128 chars of [A-Za-z0-9._:-]', {
+          code: 'INVALID_IDEMPOTENCY_KEY',
+        });
+      }
       const order = await service.addItemsToPaidOrder(
         id,
-        (req.body as { items: { productId: string; quantity: number }[] }).items,
+        (req.body as { items: { productId: string; quantity: number; customizations?: { name: string; value: string; pricePaisa?: number }[] }[] }).items,
         user.sub,
+        idempotencyKey,
         deps,
       );
       res.status(200).json(order);
@@ -1043,6 +1053,40 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
   orderRoutes.get('/', requireAuth, asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const filter = listFilter(req as { query: Record<string, unknown> });
+    const rawPagination = req.query['pagination'];
+    if (rawPagination !== undefined && rawPagination !== 'cursor') {
+      throw badRequest('pagination must be cursor when supplied');
+    }
+    const cursorMode = rawPagination === 'cursor';
+    const rawCursor = req.query['cursor'];
+    if (rawCursor !== undefined && (typeof rawCursor !== 'string' || !rawCursor)) {
+      throw badRequest('cursor must be a non-empty order UUID');
+    }
+    if (rawCursor !== undefined && !cursorMode) {
+      throw badRequest('cursor requires pagination=cursor');
+    }
+    if (cursorMode && !listsStoreOrders(user.role)) {
+      throw badRequest('Cursor pagination is available only on store order queues');
+    }
+    if (cursorMode) {
+      const unsupported = [
+        'status', 'offset', 'sort', 'buyerId', 'storeId', 'since', 'until',
+        'updatedSince', 'updatedUntil', 'statusPrefix', 'statusSuffix',
+        'statusContains', 'minTotalPaisa', 'maxTotalPaisa', 'storeIdPrefix',
+        'storeIdSuffix', 'storeIdContains', 'buyerIdPrefix', 'buyerIdSuffix',
+        'buyerIdContains', 'excludeStatus', 'excludeStatusPrefix',
+        'excludeStatusSuffix', 'excludeStatusContains', 'excludeStoreId',
+        'excludeStoreIdPrefix', 'excludeStoreIdSuffix', 'excludeStoreIdContains',
+        'excludeBuyerId', 'excludeBuyerIdPrefix', 'excludeBuyerIdSuffix',
+        'excludeBuyerIdContains',
+      ];
+      if (unsupported.some((key) => req.query[key] !== undefined)) {
+        throw badRequest('Cursor pagination accepts only pagination, cursor, limit and partner storeIds');
+      }
+      if (user.role !== 'partner' && req.query['storeIds'] !== undefined) {
+        throw badRequest('storeIds may be supplied only by partner cursor queues');
+      }
+    }
     // Admin/support: all (optional buyerId). Store staff: store. Buyer: own.
     if (listsStoreOrders(user.role)) {
       // Partner board = every outlet they own (Swiggy "All Outlets"), optionally
@@ -1062,7 +1106,25 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         }
       }
       if (storeIds.length === 0) {
-        res.json([]);
+        res.json(cursorMode ? { items: [], nextCursor: null, hasMore: false } : []);
+        return;
+      }
+      if (cursorMode) {
+        const page = await service.listOrdersByStoresPage(
+          storeIds,
+          { limit: filter.limit, cursor: typeof rawCursor === 'string' ? rawCursor : undefined },
+          deps,
+        );
+        const items = await Promise.all(
+          page.items.map(async (order) => ({
+            ...order,
+            mac:
+              (await service.readMacPending(String(order.id), deps.noteKv)) !== null
+                ? ('PENDING' as const)
+                : null,
+          })),
+        );
+        res.json({ ...page, items });
         return;
       }
       const orders = await service.listOrdersByStores(storeIds, filter, deps);
@@ -1234,7 +1296,8 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       throw forbidden('Support cancellation must use POST /orders/:id/cancel');
     }
     // Idempotent replay (timeout → retry): the transition already happened.
-    // Return the committed row and never re-run stock hooks or event stamps.
+    // Return the committed row without appending another event; retry only
+    // journalled, idempotent stock-effect recovery below.
     if (existing.status === req.body.status) {
       // Status is already durable, but an earlier request may have failed
       // after its CAS while releasing/consuming/restocking inventory. Replay
@@ -1316,8 +1379,10 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const id = req.params['id'] as string;
     const existing = await service.getOrder(id);
     if (!existing || !(await canAccessOrderSecure(user, existing, deps.enforce?.(user)))) throw notFound('Order');
-    if (!['picker', 'packer', 'partner', 'manager', 'admin', 'kitchen'].includes(user.role)) {
-      throw forbidden('Only store staff can update the picklist');
+    // Only the picker who claimed this in-progress order may record line
+    // quantities. Packer, partner, manager and admin surfaces are read-only.
+    if (!canUpdatePicklist(user, existing)) {
+      throw forbidden('Only the assigned picker may update pick quantities');
     }
     // ETERNAL_SPLIT: a menu store has no picklist line to write against.
     const menuStore = (await deps.isMenuStore?.(existing.storeId)) ?? false;

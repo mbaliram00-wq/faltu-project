@@ -56,8 +56,15 @@ export function pinLines(
   pin: { label?: string | null; citySlug?: string | null },
   fallback = 'Saved pin',
 ): { title: string; detail: string } {
+  const [savedTitle = '', ...savedDetails] = (pin.label?.trim() ?? '').split(' — ');
+  const detail = [
+    savedDetails.join(' — ').trim(),
+    pin.citySlug?.trim() ?? '',
+  ].filter(Boolean);
   return {
-    title: pin.label?.trim() || fallback,
-    detail: pin.citySlug?.trim() ?? '',
+    // composePinLabel stores the display title and full street/locality detail
+    // in one field; split it back so Home remains a stable semantic selector.
+    title: savedTitle.trim() || fallback,
+    detail: detail.join(' · '),
   };
 }

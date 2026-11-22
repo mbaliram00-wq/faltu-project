@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '@faltu/utils/auth';
-import { asyncHandler, badRequest } from '@faltu/utils/error';
+import { asyncHandler, badRequest, forbidden } from '@faltu/utils/error';
 import * as service from './service.js';
 import type { ConfigServiceDeps } from './service.js';
+import { parseCityLaunchDraft, createCityLaunchDraft, getCityLaunchDraft } from './city-launch.js';
 import type { PromoKind, UpdateCityInput, UpdateFlagInput, UpdatePromoInput } from './types.js';
 
 export type ConfigRouteDeps = ConfigServiceDeps;
@@ -15,17 +16,30 @@ export function parseCityPatch(body: unknown): UpdateCityInput {
   }
   const o = body as Record<string, unknown>;
   const patch: UpdateCityInput = {};
-  const numFields = ['deliveryFeePaisa', 'freeDeliveryAbovePaisa', 'radiusKm'] as const;
-  for (const f of numFields) {
+  // Never coerce currency at the HTTP boundary: Number(null), Number(''),
+  // and Number(false) otherwise become 0, silently changing customer fees.
+  for (const f of ['deliveryFeePaisa', 'freeDeliveryAbovePaisa'] as const) {
     if (f in o) {
-      const n = Number(o[f]);
-      if (!Number.isFinite(n) || n < 0) throw badRequest(`${f} must be a non-negative number`);
+      const n = o[f];
+      if (typeof n !== 'number' || !Number.isSafeInteger(n) ||
+          n < 0 || n > service.MAX_CITY_FEE_PAISA) {
+        throw badRequest(`${f} must be a non-negative PostgreSQL Int32 integer (paisa)`);
+      }
       patch[f] = n;
     }
   }
+  if ('radiusKm' in o) {
+    const n = o['radiusKm'];
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) {
+      throw badRequest('radiusKm must be a non-negative finite number');
+    }
+    patch.radiusKm = n;
+  }
   if ('slaMinutes' in o) {
-    const n = Number(o['slaMinutes']);
-    if (!Number.isInteger(n) || n < 1) throw badRequest('slaMinutes must be an integer ≥ 1');
+    const n = o['slaMinutes'];
+    if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 1) {
+      throw badRequest('slaMinutes must be a positive safe integer');
+    }
     patch.slaMinutes = n;
   }
   for (const f of ['openLocal', 'closeLocal'] as const) {
@@ -203,6 +217,30 @@ function parsePromoPatch(body: unknown): UpdatePromoInput {
 export function createConfigRoutes(deps: ConfigRouteDeps = {}): ReturnType<typeof Router> {
   // Name must stay `configRoutes.*` for docs/scripts/check-api-contract.mjs markers.
   const configRoutes: ReturnType<typeof Router> = Router();
+
+  // Draft intake only. These endpoints never publish a city or change
+  // checkout, store discovery, fees, serviceability, or dispatch eligibility.
+  configRoutes.post(
+    '/city-launch-drafts',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const actorId = (req as unknown as { user?: { sub?: string } }).user?.sub;
+      if (!actorId) throw forbidden('Authenticated admin identity required');
+      const input = parseCityLaunchDraft(req.body);
+      const draft = await createCityLaunchDraft(input, actorId, deps.prisma);
+      res.status(201).json(draft);
+    }),
+  );
+
+  configRoutes.get(
+    '/city-launch-drafts/:slug',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      res.json(await getCityLaunchDraft(req.params['slug'] as string, deps.prisma));
+    }),
+  );
 
   configRoutes.get(
     '/cities',

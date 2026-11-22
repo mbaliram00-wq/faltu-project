@@ -1,79 +1,84 @@
 # Faltu Authentication Audit
 
-**Last reviewed:** 2026-11-17  
-**Review baseline:** branch was created from `master` at `a6254feb38d04e9ca17ecc8445c89e61db7e2f53`; upstream `master` has advanced since then. Phase 1 remediation is on `fix/auth-phase1-hardening-2026-11-17` and remains in draft PR #276.  
-**Status:** Source audit completed; remediation committed on a review branch. Runtime verification is pending.  
-**Canonical implementation guide:** [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) · [Authorization](docs/AUTHORIZATION.md).
+**Current review date:** 2026-11-20  
+**Inspected master:** `176a4eb9ed4a7ae9dc2c6829425e8d4dfe89b2c7`  
+**Status:** Source reconciliation complete; exact-head runtime verification remains blocked.  
+**Canonical guides:** [Authentication](docs/AUTHENTICATION.md) · [Authorization](docs/AUTHORIZATION.md).
 
-## 1. Actual authentication architecture
+> This document supersedes the historical statements below in earlier revisions that described PR #276 as unmerged. PR #276 is merged. Its merge does not prove that the current production deployment or every client has been verified.
 
-Faltu does **not** currently use Firebase Authentication or JWTs for end-user sessions. Its live model is:
+## 1. Current authentication architecture
 
-- Six-digit phone OTP; HMAC-SHA256 digest keyed by `OTP_HMAC_SECRET`; Redis challenge with a five-minute TTL.
-- OTP verification is consumed atomically by a Redis Lua script. Phone identity is normalized to Indian E.164 before rate-limit, challenge and user lookup.
-- Login creates a random 32-byte base64url opaque access token. Only its SHA-256 digest indexes the Redis session record.
-- Access-session lifetime is 24 hours by default. The session record contains the database-derived user id, role, optional store scope, session-family id and restriction state.
-- Refresh uses a random, single-use, seven-day opaque credential bound to the role at issuance. Lua atomically checks revocation and consumes the credential before rotation; the route rejects any missing or mismatched issuance role before issuing a successor.
-- Logout revokes the login's session family in Redis and consumes the presented refresh credential.
-- Browser clients use HttpOnly session/refresh cookies and a non-HttpOnly CSRF cookie. Native clients use bearer access tokens; buyer and delivery apps and the migrated partner/store apps use OS-backed secure storage.
-- The HTTP request pipeline resolves bearer/cookie authentication, checks revocation, verifies current account state and enforces cookie CSRF before protected route handlers.
-- Store-scoped roles require an active persisted `Staff` assignment for the session store. Partner access requires current database ownership of the selected outlet.
+Faltu uses phone OTP and opaque Redis-backed sessions for end-user authentication. It does not use Firebase Authentication or JWT access tokens for this flow.
 
-The access token is a bearer credential, not a self-authenticating JWT. The role in Redis is not a privilege grant independent of the current database account.
+- Six-digit phone OTP challenges are stored as HMAC-SHA256 digests keyed by `OTP_HMAC_SECRET`, with a five-minute Redis TTL and atomic single-use consumption.
+- Successful verification issues a random 32-byte base64url opaque access credential. Redis stores a session record indexed by the credential's SHA-256 digest; the raw access credential is returned to the client once.
+- Access sessions default to 24 hours. Refresh credentials are opaque, single-use and valid for seven days; rotation is atomic and preserves the login-family revocation identifier.
+- New refresh records bind the role at issuance. Refresh checks the current database role and rejects missing or mismatched issuance roles.
+- Logout revokes the login family and consumes the presented refresh credential.
+- Browser clients use HttpOnly session/refresh cookies and a separate CSRF token cookie. Native clients use bearer credentials; secure-storage behavior must be verified per app and platform.
+- Authenticated requests check revocation and current account state. The database role must match the role in the session. Store-scoped roles require an active persisted Staff assignment; partner sessions require current database ownership of the selected outlet.
+- CSRF exemption is based on a successfully resolved bearer-authentication source, not the mere presence of an Authorization header.
 
-## 2. Phase 1 hardening
+The access credential is a bearer secret, not a self-authenticating JWT. OTP proves control of a phone number only; it does not prove rider identity, KYC approval, partner ownership, staff approval or eligibility to perform privileged operations.
 
-The following source changes are on `fix/auth-phase1-hardening-2026-11-17` and are not merged into `master` yet.
+## 2. Merged hardening — PR #276
 
-| Finding | Remediation | Regression coverage |
+PR [#276](https://github.com/mbaliram00-wq/faltu-project/pull/276) was merged into master on 2026-11-17 (merge commit `7d963d9c251c0b4160e6e64d59fdd3cebd278464`).
+
+| Finding | Source-level remediation |
+|---|---|
+| Any Authorization header could bypass cookie CSRF, including Basic or malformed/empty Bearer | The middleware marks the authentication source only after a valid opaque bearer session resolves. Cookie authentication is marked separately; CSRF exemption is limited to the server-recorded bearer source. |
+| Session role could remain valid after the database role changed | The account guard compares the current database role with the session role and denies/revokes mismatched sessions. |
+| Refresh could issue a successor after a role change | Refresh records bind the role at issuance; missing or mismatched roles are rejected. |
+| Authentication docs incorrectly described opaque tokens as JWTs | Canonical authentication references were corrected. |
+
+**Migration consideration:** pre-upgrade refresh rows without a role-at-issuance value are rejected. Affected users must complete OTP sign-in once after rollout. Verify deployment timing and OTP provider capacity before rollout.
+
+## 3. Pending authentication follow-up — PR #277
+
+PR [#277](https://github.com/mbaliram00-wq/faltu-project/pull/277) is still an open draft and is not part of master.
+
+The branch addresses outlet switching after refresh rotation:
+- It updates the token-specific `sessionId`, not the shared login-family `jti`.
+- It avoids rewriting browser cookies when the raw cookie credential is not available.
+- It refreshes the client outlet context after a successful switch.
+
+The route regression tests are authored but have not been confirmed passing. Review the branch against current master, execute focused unit/integration tests, and verify browser-cookie and native bearer flows before merging.
+
+## 4. Remaining security and release gaps
+
+| Priority | Gap | Required release control |
 |---|---|---|
-| CSRF skipped for any Authorization header, including Basic or malformed/empty Bearer | `expressAuth` now marks `authSource=bearer` only after a valid opaque token resolves; cookie auth marks `authSource=cookie`; `csrfGuard` skips only the server-marked bearer source | Valid bearer, Basic + valid cookie, and empty Bearer + valid cookie cases in `cookies.test.ts` |
-| HTTP middleware did not compare session role to current `User.role` | `accountStatusGuard` now loads `deletedAt` and `role`; mismatch returns 401 and revokes the session family | Unit cases for changed buyer/admin/picker role in `auth-account.test.ts` |
-| Refresh could reissue a session after a role change | Refresh records now store issuance role; refresh compares it to current DB role, rejects missing/mismatched roles and revokes the family | Unit tests for role binding/legacy rejection plus a real-Postgres/Redis route integration test added; not executed yet |
-| Several auth files/docs called the opaque token a JWT | Corrected comments and current authentication/readiness references | Source and documentation review |
+| P0 — rider dispatch | A rider role is not evidence of approved worker eligibility. The current schema does not provide a complete persisted rider application/approval lifecycle. | Resolve [#98](https://github.com/mbaliram00-wq/faltu-project/issues/98) with approved Legal/Operations policy, reviewer authority, durable lifecycle, existing-rider reconciliation and safe active-delivery rollout. Enforce one server-side policy at every dispatch entry point. |
+| P0 — identity evidence | There is no dedicated private KYC evidence workflow. The generic public image endpoint is not an approved KYC repository. | Resolve [#99](https://github.com/mbaliram00-wq/faltu-project/issues/99): private storage, least-privilege applicant/reviewer access, encryption, short-lived access, audit, retention/deletion and Privacy approval before collection. Do not collect raw Aadhaar by default. |
+| P0 — payout destinations | The payout path rejects caller-supplied `razorpayFundAccountId`; the route is ledger-only and PSP payout execution is disabled. A verified beneficiary registry is not implemented. | Resolve [#31](https://github.com/mbaliram00-wq/faltu-project/issues/31) with server-managed beneficiary ownership/verification, account-change review and negative tests. Keep live transfers disabled. |
+| P1 — OTP delivery | Repository source does not prove a production SMS provider, delivery receipts, spend ceilings or abuse alerting are configured and healthy. | Verify provider delivery and failure behavior end-to-end; approve per-phone, per-IP and global budgets, pricing and alerts. |
+| P1 — trusted provisioning | Seed or mint-token workflows are not production staff/rider provisioning. | Use trusted, audited, invitation/approval-bound provisioning. OTP must not grant an operational role. |
+| P1 — privileged step-up | Complete backend-enforced MFA/step-up and durable audit coverage for refunds, payouts, role changes and dispatch overrides is not established. | Keep high-impact routes disabled or restricted until a reviewed step-up design and tests are in place. |
+| P2 — identity/session model | `User.role` is a single role; active-session inventory and per-device revocation UX are incomplete. | Design multi-membership and session-management changes only when required by supported workflows. |
 
-A role change is not silently refreshed into a different privilege context. Existing sessions with the stale role must authenticate again. The HTTP guard revokes a mismatched login family; other stale sessions for the same user are independently denied when they next reach the guard.
+## 5. Verification status — 2026-11-20
 
-## 3. Remaining security and product gaps
+The latest inspected retry of PR #283's CI, Mobile CI and Security workflows did not execute project steps:
 
-These are not included in Phase 1 and remain open:
+| Workflow | Run | Result |
+|---|---:|---|
+| CI | [44519389320](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44519389320) | Retry accepted; gate/integration/Docker/aggregate jobs have empty step lists; logs return `BlobNotFound`. |
+| Mobile CI | [44519389435](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44519389435) | Retry accepted; mobile typecheck/test and native build jobs have empty step lists; logs return `BlobNotFound`. |
+| Security | [44519389353](https://github.com/mbaliram00-wq/faltu-project/actions/runs/44519389353) | Retry accepted; dependency review, dependency audit, secret scan and container scan have empty step lists; logs return `BlobNotFound`. |
 
-1. **Production SMS delivery and spend controls:** confirm the configured provider with an end-to-end delivery test; align per-phone, per-IP and global caps with the carrier contract, pricing and operational alerting. A configured `SMS_WEBHOOK_URL` cannot be proven from source alone.
-2. **Rider eligibility:** current rider role checks are not a KYC/approval gate. Add an auditable application, review, approval, suspension and dispatch eligibility lifecycle. Plan backfill and active-assignment handling before enforcing the gate.
-3. **Staff/rider provisioning:** staff invitations and trusted runtime rider provisioning are not complete. Seed/mint-token workflows are not production provisioning.
-4. **Privileged step-up:** admin, role changes, refunds, payouts and dispatch overrides need backend-enforced MFA/step-up and audit records. Do not enable high-impact production actions without the required controls.
-5. **Multi-role identity:** `User.role` is a single role per phone. A buyer cannot independently hold a partner membership through the current account model. Separate identity from role and organization memberships before supporting this use case.
-6. **Session management UX:** active session inventory and per-device revocation are not a complete production capability.
-7. **Cross-platform verification:** browser execution, mobile process-restart/account-switch tests and physical device tests remain necessary. Secure storage must be checked per app; picker mobile currently uses an in-memory token model.
-8. **Authorization matrix:** maintain a complete mounted-route × role × resource × ownership matrix and exercise deny cases, not just successful authentication.
+These are runner/startup failures, not source test failures and not passes. No pnpm install, test, typecheck, lint, build, database migration, dependency scan or Android build is evidenced by these attempts.
 
-## 4. Verification status and limits
+GitHub currently reports `master.protected = false`. The available integration cannot change or inspect the required repository Actions/billing settings, and the branch-protection API read returned 403. Owner action is required under [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) and [#154](https://github.com/mbaliram00-wq/faltu-project/issues/154).
 
-The GitHub connector was used to inspect source and write a remediation branch. It cannot execute the repository's shell commands, install dependencies, start PostgreSQL/Redis, run browser automation or run Android device tests.
+This was a GitHub source/metadata review. No local package commands, PostgreSQL/Redis integration tests, browser automation, production SMS delivery or physical-device tests were run.
 
-Tests were **added or updated but not executed** in this task:
-- `apps/backend/monolith/src/auth-refresh.integration.test.ts`
-- `apps/backend/monolith/src/cookies.test.ts`
-- `apps/backend/monolith/src/auth-account.test.ts`
+## 6. Release position
 
-GitHub Actions current master attempts inspected during this audit failed before executing project steps: job metadata returned `runner_id=0` and empty step arrays. This is a runner-allocation/verification blocker, not evidence that authentication tests failed. Do not report the new tests as passing until a runner-backed exact-head run executes them.
-
-Required verification after runner allocation is restored:
-
-```bash
-pnpm --filter @faltu/utils vitest run src/auth.test.ts
-pnpm --filter @faltu/monolith vitest run src/cookies.test.ts src/auth-account.test.ts src/auth-otp.test.ts src/auth-revoke.test.ts
-pnpm test:integration
-pnpm --filter @faltu/monolith build
-pnpm verify
-```
-
-Also run real browser tests for cookie CSRF and Android tests for session restore, refresh, logout, account switching and offline logout replay. Capture exact commit SHA and step logs.
-
-## 5. Release position
-
-- Buyer/partner OTP: technically implemented; production SMS-provider and current exact-head verification remain release gates.
-- Staff/store: database-backed assignment checks exist; trusted provisioning remains incomplete.
-- Rider dispatch: do not treat OTP or `role=rider` as approval.
-- Admin/financial operations: remain restricted until step-up authentication and trusted provisioning are implemented and tested.
+- Buyer/partner authentication: source implementation exists; production provider health and current exact-head verification are still release gates.
+- Staff/store operations: database-backed assignment checks exist; trusted provisioning remains incomplete.
+- Rider dispatch: do not treat OTP or `role=rider` as eligibility approval.
+- Identity evidence: do not collect KYC documents until the private storage/privacy gate is approved.
+- Admin/financial operations: keep high-impact actions restricted; live PSP payouts remain disabled.
 - Overall authentication: **not fully production-ready**.

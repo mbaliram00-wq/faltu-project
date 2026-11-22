@@ -77,6 +77,7 @@ type Key =
   | 'noSearchResultsSub'
   | 'noAlerts'
   | 'noAlertsSub'
+  | 'markRead'
   | 'markAllRead'
   | 'storeLabel'
   | 'role'
@@ -109,6 +110,13 @@ type Key =
   | 'checkBarcode'
   | 'checkingBarcode'
   | 'scanMatch'
+  | 'scanAgain'
+  | 'savingPick'
+  | 'pickSaveFailed'
+  | 'recorded'
+  | 'loadingProgress'
+  | 'lineProgressUnavailable'
+  | 'progressIncomplete'
   | 'scanWrong'
   | 'scanUnknown'
   | 'pickNext'
@@ -205,7 +213,8 @@ const en: Record<Key, string> = {
   noSearchResultsSub: 'Try a different name or category.',
   noAlerts: 'No alerts',
   noAlertsSub: 'Order and stock alerts appear here.',
-  markAllRead: 'Mark all read',
+  markRead: 'Mark as read',
+  markAllRead: 'Mark all alerts as read',
   storeLabel: 'Store',
   role: 'Role',
   storeId: 'Store id',
@@ -236,7 +245,14 @@ const en: Record<Key, string> = {
   useCamera: 'Use the camera',
   checkBarcode: 'Check',
   checkingBarcode: 'Checking',
-  scanMatch: 'Correct item',
+  scanMatch: 'Correct item · saved',
+  scanAgain: 'Scan again',
+  savingPick: 'Saving picked quantity…',
+  pickSaveFailed: 'Barcode matched, but the pick was not saved. Retry.',
+  recorded: 'Recorded',
+  loadingProgress: 'Loading confirmed pick progress…',
+  lineProgressUnavailable: 'No confirmed pick record for this line. Retry before recording.',
+  progressIncomplete: 'Some lines are still unfinished. Pick the full quantity or record a short-pick reason before packing.',
   scanWrong: 'Wrong item',
   scanUnknown: 'Barcode not found in this store',
   pickNext: 'Pick this next',

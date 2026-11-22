@@ -71,6 +71,8 @@ let loading = false;
 let loadFailed = false;
 let refreshIssues: string[] = [];
 let refreshInFlightCount = 0;
+let liveRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let liveRefreshQueued = false;
 
 let refreshedStoreId: string | null = null;
 let supplyAvailable = true;
@@ -124,6 +126,9 @@ function client() {
 /** 401 while a bearer token was sent (or explicit sign-out) → clear session, drop to login state. */
 function handleUnauthorized(msg = 'Session expired — sign in again') {
   if (!token && msg !== 'Signed out') return;
+  if (liveRefreshTimer) clearTimeout(liveRefreshTimer);
+  liveRefreshTimer = null;
+  liveRefreshQueued = false;
   token = '';
   tokenDraft = '';
   opsSocket?.close();
@@ -351,7 +356,25 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     if (!opts.quiet) loading = false;
     refreshInFlightCount = Math.max(0, refreshInFlightCount - 1);
     render();
+    if (liveRefreshQueued) {
+      liveRefreshQueued = false;
+      scheduleLiveRefresh();
+    }
   }
+}
+
+/** Coalesce event bursts and serialize live refreshes behind active reads. */
+function scheduleLiveRefresh(): void {
+  if (!token || liveRefreshTimer || liveRefreshQueued) return;
+  liveRefreshTimer = setTimeout(() => {
+    liveRefreshTimer = null;
+    if (!token) return;
+    if (refreshInFlightCount > 0) {
+      liveRefreshQueued = true;
+      return;
+    }
+    void refresh({ quiet: true }).catch(() => undefined);
+  }, 160);
 }
 
 function invFor(productId: string): InventoryLevel | undefined {
@@ -672,9 +695,9 @@ function render() {
     if (!val || val === storeId()) return;
     loading = true;
     void client().switchStore(val).then((r) => {
-      token = r.token;
+      if (r.token) token = r.token;
       tokenDraft = '';
-      // Store scope is captured at handshake; replace socket with the new JWT.
+      // Store scope is server-side; reconnect with the same current credential.
       opsSocket?.reconnect();
       return refresh();
     }).then(() => setStatus(`Switched store`)).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
@@ -1365,7 +1388,7 @@ function restartOpsSocket(): void {
     url: WS_URL,
     getToken: () => token || null,
     onEvent: () => {
-      if (token) void refresh({ quiet: true }).catch(() => undefined);
+      scheduleLiveRefresh();
     },
     onStatus: (state) => {
       wsLive = state === 'open';
@@ -1384,5 +1407,5 @@ void restoreBrowserSession(API_BASE).then((restored) => {
   }
 });
 setInterval(() => {
-  if (token) void refresh({ quiet: true }).catch(() => undefined);
+  scheduleLiveRefresh();
 }, 120_000);

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { requireAuth, requireRole } from '@faltu/utils/auth';
 import { validate } from '@faltu/utils/validate';
 import { asyncHandler, badRequest, forbidden, notFound } from '@faltu/utils/error';
@@ -40,6 +41,11 @@ export type DispatchRouteDeps = DispatchServiceDeps & {
    * Missing = empty list for partner/manager; admin/support remain global.
    */
   canManageOrderStores?: (user: AuthPayload, orderIds: string[]) => Promise<string[]>;
+  /** Creates a short-lived masked, rider-initiated call for the currently assigned active delivery. */
+  createMaskedContactSession?: (
+    riderId: string,
+    orderId: string,
+  ) => Promise<{ maskedNumber: string; expiresAt: string }>;
 };
 
 async function assertTargetOrderStoreAccess(
@@ -1491,6 +1497,42 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
       const { online } = req.body as { online: boolean };
       const rec = await setRiderAvailability(deps.availabilityKv, user.sub, online);
       res.status(200).json(rec);
+    }),
+  );
+
+  /** Rider: discover whether the server has a fully approved masked-call provider configured. */
+  dispatchRoutes.get(
+    '/contact-capability',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (user.role !== 'rider') throw forbidden('Only riders may view contact capability');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json({ enabled: typeof deps.createMaskedContactSession === 'function' });
+    }),
+  );
+
+  /**
+   * Rider: create a short-lived, one-way masked call for the active order.
+   * The server resolves both real numbers from the order and assigned rider;
+   * neither number is accepted from or returned to the client.
+   */
+  dispatchRoutes.post(
+    '/orders/:orderId/contact-session',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      if (user.role !== 'rider') throw forbidden('Only riders may contact a customer');
+      if (!deps.createMaskedContactSession) {
+        throw new AppError(503, 'UNAVAILABLE', 'Masked customer calling is not enabled');
+      }
+      const orderId = req.params['orderId'] as string;
+      if (!z.string().uuid().safeParse(orderId).success) {
+        throw notFound('Active delivery assignment');
+      }
+      const session = await deps.createMaskedContactSession(user.sub, orderId);
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json(session);
     }),
   );
 

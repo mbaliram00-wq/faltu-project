@@ -1,6 +1,6 @@
 # Local development setup
 
-**Last Updated:** 2026-11-14  
+**Last Updated:** 2026-11-21  
 **Status: Implemented** — describes the current monorepo setup flow; optional integrations and production deployment are outside this guide.
 
 > Short path: [ONBOARDING.md](./ONBOARDING.md) · Environment reference: [ENV.md](./ENV.md) · Troubleshooting: [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) · Current implementation: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
@@ -111,8 +111,6 @@ make buyer-web
 make admin-web
 make dark-store-web
 make support-web
-make picker-web
-make rider-web
 make manager-web
 make supplier-web
 make restaurant-web
@@ -126,10 +124,8 @@ The current Vite port configuration is:
 | Admin | 5174 |
 | Dark Store | 5175 |
 | Support | 5176 |
-| Picker | 5177 |
-| Rider | 5178 |
 | Manager | 5180 |
-| Supplier | 5181 |
+| Supplier Receiving | 5181 |
 | Restaurant Partner | 5182 |
 
 Port 5179 is not assigned by these Vite configurations. The Buyer Vite configuration proxies `/api` to the local monolith; other workspaces may have different API wiring.
@@ -144,10 +140,6 @@ make delivery-mobile
 make picker-mobile
 make dark-store-mobile
 make restaurant-mobile
-make manager-mobile
-make support-mobile
-make supplier-mobile
-make admin-mobile
 ```
 
 You can also use pnpm filters, for example:

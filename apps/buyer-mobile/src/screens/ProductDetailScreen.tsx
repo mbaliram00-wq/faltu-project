@@ -44,9 +44,12 @@ import { maxContentWidth } from '../theme/adaptive';
 import { getApiClient } from '../infrastructure/apiClient';
 import { logEvent, logError } from '../observability/logger';
 import type { Addon, Store, StoreProduct } from '@faltu/api-client';
+import { useLocale } from '../i18n/LocaleProvider';
+import { resolveSearchOutletAvailability, type SearchOutletAvailability } from '../utils/searchOutletAvailability';
 
 export function ProductDetailScreen() {
   const { colors, radius, space, isDark } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const route = useRoute<any>();
   const insets = useSafeAreaInsets();
@@ -62,7 +65,8 @@ export function ProductDetailScreen() {
 
   const { cart, setQty, adjustQty } = useCart();
   const { favorites, toggleFavorite } = useFavorites();
-  const { serviceable, delivery } = useLocation();
+  const { serviceable, delivery, lat, lng } = useLocation();
+  const hasDeliveryPin = lat != null && lng != null;
 
   const [product, setProduct] = useState<StoreProduct | null>(routeProduct);
   const [fetching, setFetching] = useState(true);
@@ -78,6 +82,19 @@ export function ProductDetailScreen() {
   // silently wipes the other store's cart server-side. storeId comes from the
   // product itself (source of truth), never the route alone.
   const storeId: string = product?.storeId ?? routeStoreId ?? '';
+  const outletProbeKey = storeId + ':' + (hasDeliveryPin ? String(lat) + ':' + String(lng) : 'no-pin');
+  const [outletProbe, setOutletProbe] = useState<{ key: string; state: SearchOutletAvailability }>({ key: '', state: 'unknown' });
+  const outletDeliveryState = outletProbe.key === outletProbeKey
+    ? outletProbe.state
+    : hasDeliveryPin ? 'checking' : 'unknown';
+  const outletDeliveryLabel = outletDeliveryState === 'available'
+    ? t('search.deliveryAvailable')
+    : outletDeliveryState === 'unavailable'
+      ? t('search.deliveryUnavailable')
+      : outletDeliveryState === 'checking'
+        ? t('search.deliveryChecking')
+        : hasDeliveryPin ? t('search.deliveryUnknown') : t('search.deliverySetAddress');
+  const outletCanAdd = outletDeliveryState === 'available';
   const currentStore = store?.id === storeId ? store : null;
   const isFoodProduct = Boolean(currentStore?.cuisine?.trim());
   const { handleAddToCart, dialog } = useCartConflict(storeId);
@@ -234,6 +251,32 @@ export function ProductDetailScreen() {
     };
   }, [storeId]);
 
+  // A city-level delivery hit does not prove that this exact outlet can
+  // serve the selected pin. Probe the product's store, and keep failures unknown.
+  useEffect(() => {
+    if (!storeId || !hasDeliveryPin) {
+      setOutletProbe({ key: outletProbeKey, state: 'unknown' });
+      return;
+    }
+    let cancelled = false;
+    setOutletProbe({ key: outletProbeKey, state: 'checking' });
+    void getApiClient().checkServiceability({ lat: Number(lat), lng: Number(lng), storeId })
+      .then((result) => {
+        if (!cancelled) {
+          setOutletProbe({
+            key: outletProbeKey,
+            state: resolveSearchOutletAvailability(result, storeId),
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setOutletProbe({ key: outletProbeKey, state: 'unknown' });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [storeId, lat, lng, hasDeliveryPin, outletProbeKey]);
+
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
     for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
@@ -241,13 +284,18 @@ export function ProductDetailScreen() {
   }, [cart]);
 
   const cartQty = currentId ? cartItems[currentId] ?? 0 : 0;
+  const serviceableForOutlet = outletDeliveryState === 'available'
+    ? true
+    : outletDeliveryState === 'unavailable'
+      ? false
+      : serviceable;
 
   const cta = pdpCtaState({
     hasProduct: Boolean(product),
     refreshing: fetching,
     fetchFailed,
-    online: network !== 'offline',
-    serviceable,
+    online: network !== 'api_unreachable',
+    serviceable: serviceableForOutlet,
     pricePaisa: product?.pricePaisa ?? null,
     available: product?.available ?? null,
     cartQty,
@@ -273,8 +321,9 @@ export function ProductDetailScreen() {
 
   const isFav = currentId ? favorites.has(currentId) : false;
 
+  const canAdd = cta.enabled && outletCanAdd;
   const handleAdd = () => {
-    if (!product || !cta.enabled) return;
+    if (!product || !canAdd) return;
     const chosen = addons.filter((a) => selectedAddonIds.has(String(a.id)));
     void handleAddToCart(
       String(product.id),
@@ -295,19 +344,19 @@ export function ProductDetailScreen() {
       logEvent('pdp.qty_change', { productId: String(product.id), qty: next });
     } catch {
       logEvent('pdp.add_fail', { productId: String(product.id), reason: 'qty' });
-      toast('error', 'Could not update quantity');
+      toast('error', t('product.couldNotUpdate'));
     }
   };
 
   const handleInc = async () => {
-    if (!product) return;
+    if (!product || !canAdd) return;
     const next = cartQty + 1;
     try {
       await adjustQty(String(product.id), 1);
       logEvent('pdp.qty_change', { productId: String(product.id), qty: next });
     } catch {
       logEvent('pdp.add_fail', { productId: String(product.id), reason: 'qty' });
-      toast('error', 'Could not update quantity');
+      toast('error', t('product.couldNotUpdate'));
     }
   };
 
@@ -326,7 +375,7 @@ export function ProductDetailScreen() {
       style={styles.backBtn}
       testID="product-detail-back"
       accessibilityRole="button"
-      accessibilityLabel="Go back"
+      accessibilityLabel={t('detail.back')}
     >
       <Feather name="arrow-left" size={20} color={colors.text} />
     </TouchableOpacity>
@@ -338,7 +387,7 @@ export function ProductDetailScreen() {
       style={styles.backBtn}
       testID="product-favorite"
       accessibilityRole="button"
-      accessibilityLabel={isFav ? `Unsave ${product.name}` : `Save ${product.name}`}
+      accessibilityLabel={t(isFav ? 'product.unsaveName' : 'product.saveName').replace('{name}', product.name)}
       accessibilityState={{ selected: isFav }}
     >
       <Feather name="heart" size={18} color={isFav ? colors.danger : colors.text} />
@@ -375,9 +424,9 @@ export function ProductDetailScreen() {
       <View style={styles.root}>
         {header}
         <EmptyStateView
-          kind={network === 'offline' ? 'offline' : 'browse'}
+          kind={network === 'api_unreachable' ? 'offline' : 'browse'}
           onCTA={() => void refresh()}
-          ctaLabel="Retry"
+          ctaLabel={t('product.retry')}
         />
       </View>
     );
@@ -419,7 +468,7 @@ export function ProductDetailScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' }}>
             <VegMark veg={vegMark(product)} />
             {isFoodProduct && currentStore?.name ? (
-              <Text style={[type.caption, { color: colors.textMuted }]}>From {currentStore.name}</Text>
+              <Text style={[type.caption, { color: colors.textMuted }]}>{t('product.from').replace('{store}', currentStore.name)}</Text>
             ) : null}
             {!isFoodProduct && product.brand ? <Text style={[type.caption, { color: colors.textMuted }]}>{product.brand}</Text> : null}
             {split.pack ? <Text style={[type.caption, { color: colors.textMuted }]}>{split.pack}</Text> : null}
@@ -445,7 +494,7 @@ export function ProductDetailScreen() {
             ) : null}
             {disc ? (
               <Text style={[type.caption, { color: colors.priceSavings }]}>
-                Save {formatPaisa(disc.savePaisa)} ({disc.pct}% off)
+                {t('product.saveAmount').replace('{amount}', formatPaisa(disc.savePaisa)).replace('{percent}', String(disc.pct))}
               </Text>
             ) : null}
           </View>
@@ -454,20 +503,27 @@ export function ProductDetailScreen() {
           {product.available != null ? <StockBadge stock={product.available} testID="product-detail-stock" /> : null}
 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-            {serviceable === false ? (
+            <Text
+              testID="product-outlet-delivery"
+              style={[type.caption, { color: outletDeliveryState === 'unavailable' ? colors.statusWarning : colors.textMuted }]}
+              accessibilityLiveRegion="polite"
+            >
+              {outletDeliveryLabel}
+            </Text>
+            {outletDeliveryState === 'unavailable' ? (
               <>
                 <Feather name="truck" size={12} color={colors.statusWarning} />
-                <Text style={[type.caption, { color: colors.statusWarning }]}>Not deliverable to your address</Text>
+                <Text style={[type.caption, { color: colors.statusWarning }]}>{t('product.notDeliverable')}</Text>
               </>
-            ) : delivery?.etaMinutes != null ? (
+            ) : outletDeliveryState === 'available' && delivery?.etaMinutes != null ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.accentPale, paddingHorizontal: 8, minHeight: 28, borderRadius: 14 }}>
                 <Feather name="clock" size={12} color={colors.accent} />
-                <Text style={[type.caption, { color: colors.accent, fontWeight: '700' }]}>{delivery.etaMinutes} min</Text>
+                <Text style={[type.caption, { color: colors.accent, fontWeight: '700' }]}>{delivery.etaMinutes} {t('tracking.minutes')}</Text>
               </View>
             ) : (
               <>
                 <Feather name="truck" size={12} color={colors.textMuted} />
-                <Text style={[type.caption, { color: colors.textMuted }]}>Delivery time shown at checkout</Text>
+                <Text style={[type.caption, { color: colors.textMuted }]}>{t('product.deliveryAtCheckout')}</Text>
               </>
             )}
           </View>
@@ -475,7 +531,7 @@ export function ProductDetailScreen() {
           {siblings.length > 1 ? (
             <View style={{ marginTop: space.sm }}>
               <Text style={[type.label, { color: colors.text, marginBottom: space.xs }]}>
-                {isFoodProduct ? 'Serving size' : 'Pack size'}
+                {isFoodProduct ? t('product.servingSize') : t('product.packSize')}
               </Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
                 {siblings.map((s) => {
@@ -489,7 +545,7 @@ export function ProductDetailScreen() {
                       testID={`product-variant-${String(s.id)}`}
                       accessibilityRole="button"
                       accessibilityState={{ selected }}
-                      accessibilityLabel={`Pack ${label}${s.available === 0 ? ', out of stock' : ''}`}
+                      accessibilityLabel={t('product.pack').replace('{label}', label) + (s.available === 0 ? `, ${t('product.outOfStock')}` : '')}
                       style={[
                         styles.chip,
                         {
@@ -510,19 +566,19 @@ export function ProductDetailScreen() {
 
           {isFoodProduct && product.servingInfo ? (
             <Text style={[type.caption, { color: colors.textSecondary }]}>
-              Serving: {product.servingInfo}
+              {t('product.serving').replace('{value}', product.servingInfo)}
             </Text>
           ) : null}
           {isFoodProduct && (product.spiceLevel || product.meatType) ? (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
               {product.spiceLevel ? (
                 <Text style={[type.caption, { color: colors.textSecondary }]}>
-                  Spice: {product.spiceLevel}
+                  {t('product.spice').replace('{value}', product.spiceLevel)}
                 </Text>
               ) : null}
               {product.meatType ? (
                 <Text style={[type.caption, { color: colors.textSecondary }]}>
-                  Meat type: {product.meatType}
+                  {t('product.meatType').replace('{value}', product.meatType)}
                 </Text>
               ) : null}
             </View>
@@ -534,7 +590,7 @@ export function ProductDetailScreen() {
           {addons.length > 0 ? (
             <View style={{ marginTop: space.sm }}>
               <Text style={[type.label, { color: colors.text, marginBottom: space.xs }]}>
-                {isFoodProduct ? 'Optional extras' : 'Add-ons'}
+                {isFoodProduct ? t('product.optionalExtras') : t('product.addons')}
               </Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
                 {addons.map((a) => {
@@ -578,8 +634,8 @@ export function ProductDetailScreen() {
         {related.length > 0 ? (
           <View>
             <SectionHeader
-              title={currentStore?.name ? `More from ${currentStore.name}` : 'More from this store'}
-              actionLabel="View store"
+              title={currentStore?.name ? t('product.moreFrom').replace('{store}', currentStore.name) : t('product.moreFromStore')}
+              actionLabel={t('product.viewStore')}
               onAction={() =>
                 (navigation as any).navigate('storeDetail', { storeId, store: currentStore })
               }
@@ -604,7 +660,7 @@ export function ProductDetailScreen() {
                           await adjustQty(rid, -1);
                           logEvent('pdp.qty_change', { productId: rid, qty: Math.max(0, (cartItems[rid] ?? 0) - 1) });
                         } catch {
-                          toast('error', 'Could not update quantity');
+                          toast('error', t('product.couldNotUpdate'));
                         }
                       })();
                     }}
@@ -614,7 +670,7 @@ export function ProductDetailScreen() {
                           await adjustQty(rid, 1);
                           logEvent('pdp.qty_change', { productId: rid, qty: (cartItems[rid] ?? 0) + 1 });
                         } catch {
-                          toast('error', 'Could not update quantity');
+                          toast('error', t('product.couldNotUpdate'));
                         }
                       })();
                     }}
@@ -652,13 +708,13 @@ export function ProductDetailScreen() {
           >
             {formatPaisa(stickyPricePaisa)}
           </Text>
-          {cta.hint ? (
+          {cta.hint || !outletCanAdd ? (
             <Text
               style={[type.caption, { color: colors.statusWarning }]}
               accessibilityLiveRegion="polite"
               testID="product-cta-hint"
             >
-              {cta.hint}
+              {outletDeliveryState !== 'available' ? outletDeliveryLabel : cta.hint}
             </Text>
           ) : null}
         </View>
@@ -669,6 +725,8 @@ export function ProductDetailScreen() {
           onDec={() => void handleDec()}
           onInc={() => void handleInc()}
           disabled={!cta.enabled}
+          canAdd={outletCanAdd}
+          addDisabledReason={outletDeliveryLabel}
           productLabel={`${a11yTitle}, ${formatPaisa(stickyPricePaisa)}`}
           testIds={{
             add: 'product-add-to-cart',

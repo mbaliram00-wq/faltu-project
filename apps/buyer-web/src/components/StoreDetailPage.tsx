@@ -9,8 +9,10 @@ import { PageContainer } from './ui/PageContainer';
 import { ProductCard, type ProductCardProduct } from './ui/ProductCard';
 import { FilterBar } from './ui/FilterBar';
 import { imgSrc, storeCuisine, storeRating } from '../lib/media';
+import { useWebLocale } from './ui/LocaleProvider';
 
 export function StoreDetailPage() {
+  const { t: label } = useWebLocale();
   const { storeId } = useParams<{ storeId: string }>();
   const stores = useStore((s) => s.stores ?? []);
   const products = useStore((s) => s.products ?? []);
@@ -42,7 +44,7 @@ export function StoreDetailPage() {
     return <PageContainer><Skeleton height="200px" /><Skeleton /><Skeleton /></PageContainer>;
   }
   if (!store) {
-    return <PageContainer><EmptyState title="Store not found" subtitle="It may be outside your area" /></PageContainer>;
+    return <PageContainer><EmptyState title={label('store.notFound')} subtitle={label('store.outsideArea')} /></PageContainer>;
   }
 
   const rating = storeRating(store);
@@ -76,29 +78,29 @@ export function StoreDetailPage() {
                   <Badge variant="success">★ {rating?.toFixed(1) ?? 'New'}</Badge>
                   {openNow != null && (
                     <Badge variant={openNow ? 'success' : 'warning'}>
-                      {openNow ? 'Open now' : `Closed${store.openLocal ? ` · opens ${store.openLocal}` : ''}`}
+                      {openNow ? label('store.openNow') : label('store.closedOpens').replace('{time}', store.openLocal ?? '')}
                     </Badge>
                   )}
-                  {etaMin != null && <Badge variant="neutral">{etaMin} min</Badge>}
+                  {etaMin != null && <Badge variant="neutral">{label('home.minutes').replace('{minutes}', String(etaMin))}</Badge>}
                   {feePaisa != null && (
                     <Badge variant="neutral">
-                      {feePaisa === 0 ? 'Free delivery' : `${fmtPaisa(feePaisa)} delivery`}
+                      {feePaisa === 0 ? label('store.freeDelivery') : `${fmtPaisa(feePaisa)} ${label('store.delivery')}`}
                     </Badge>
                   )}
                 </div>
                 {(freeAbovePaisa != null && freeAbovePaisa > 0 && feePaisa != null && feePaisa > 0) && (
                   <div className="muted" style={{ marginTop: '.25rem' }}>
-                    Free delivery above {fmtPaisa(freeAbovePaisa)}
+                    {label('store.freeAbove').replace('{amount}', fmtPaisa(freeAbovePaisa))}
                   </div>
                 )}
-                {hours && <div className="muted" style={{ marginTop: '.25rem' }}>Hours {hours}</div>}
+                {hours && <div className="muted" style={{ marginTop: '.25rem' }}>{label('store.hours').replace('{hours}', hours)}</div>}
               </div>
             </div>
           </Card>
 
           {cats.length > 0 && (
-            <div className="menu-category-bar" role="navigation" aria-label="Menu categories">
-              <button type="button" className={`category-chip${!category ? ' category-chip--active' : ''}`} onClick={() => void setCat?.('')}>All</button>
+            <div className="menu-category-bar" role="navigation" aria-label={label('store.menuCategories')}>
+              <button type="button" className={`category-chip${!category ? ' category-chip--active' : ''}`} onClick={() => void setCat?.('')}>{label('store.all')}</button>
               {cats.map((c) => (
                 <button key={c} type="button" className={`category-chip${category === c ? ' category-chip--active' : ''}`} onClick={() => void setCat?.(c)}>{c}</button>
               ))}
@@ -106,18 +108,18 @@ export function StoreDetailPage() {
           )}
           <FilterBar />
 
-          <h2 style={{ fontSize: '1rem', margin: '1rem 0 .5rem' }}>Menu</h2>
+          <h2 style={{ fontSize: '1rem', margin: '1rem 0 .5rem' }}>{label('store.menu')}</h2>
           <input
             type="search"
             className="search-field__input"
             value={menuQ}
             onChange={(e) => setMenuQ(e.target.value)}
-            placeholder="Search menu…"
-            aria-label="Search menu"
+            placeholder={label('store.searchMenu')}
+            aria-label={label('store.searchMenu')}
             style={{ marginBottom: '.75rem', maxWidth: 320 }}
           />
           {filtered.length === 0 ? (
-            <EmptyState title="No items available" subtitle="Try another category" />
+            <EmptyState title={label("store.noItems")} subtitle={label("store.tryCategory")} />
           ) : (
             <div className="product-grid">
               {filtered.map((product) => (
@@ -127,8 +129,8 @@ export function StoreDetailPage() {
           )}
         </div>
         {cartCount > 0 && totals && (
-          <aside className="store-cart-rail" aria-label="Cart summary">
-            <div className="muted">{cartCount} items</div>
+          <aside className="store-cart-rail" aria-label={label('store.cartSummary')}>
+            <div className="muted">{label('store.cartItems').replace('{count}', String(cartCount))}</div>
             <strong>{fmtPaisa(totals.totalPaisa)}</strong>
             <button type="button" className="primary" style={{ width: '100%', marginTop: '.5rem' }} onClick={() => startCheckout?.()}>
               Checkout

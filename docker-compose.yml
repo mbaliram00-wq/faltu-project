@@ -55,6 +55,7 @@ services:
       - LOG_LEVEL=info
       - NODE_ENV=development
       - PORT=3000
+      - UPLOAD_DIR=/app/uploads
       - RATE_LIMIT_MAX=${RATE_LIMIT_MAX:-200}
       - AUTH_DEV_LOGIN=${AUTH_DEV_LOGIN:-0}
       # Razorpay webhook HMAC — mock PSP demo signs x-razorpay-signature with
@@ -69,6 +70,7 @@ services:
       - METRICS_TOKEN_FILE=/run/secrets/metrics-token
     volumes:
       - ./infra/secrets:/run/secrets:ro
+      - uploaded-images:/app/uploads
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -283,11 +285,13 @@ services:
       - DATABASE_URL=postgresql://faltu:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/faltudb
       - BACKUP_DIR=/backups
       - BACKUP_KEEP=${BACKUP_KEEP:-7}
+      - UPLOAD_DIR=/uploads
       # - BACKUP_UPLOAD_CMD=<owner command; $1 is the dump file>
       # - AGE_RECIPIENTS=age1...            (optional client-side encryption)
     volumes:
       - ./scripts:/scripts:ro
       - backup-data:/backups
+      - uploaded-images:/uploads:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -320,3 +324,4 @@ volumes:
   prometheus-data:
   redpanda-data:
   backup-data:
+  uploaded-images:

@@ -5,7 +5,8 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
-import { statusLabel } from '../utils/statusLabel';
+import { localizedStatusLabel } from '../utils/statusLabel';
+import { useLocale } from '../i18n/LocaleProvider';
 
 export type StatusTone = 'info' | 'success' | 'warn' | 'error';
 
@@ -25,6 +26,8 @@ export const statusToneOf = (status: string): StatusTone => TONE_FOR[status] ?? 
 
 export function StatusPill({ status }: { status: string }) {
   const { colors } = useTheme();
+  const { t } = useLocale();
+  const label = localizedStatusLabel(status, t);
   const tone = statusToneOf(status);
   const bg =
     tone === 'success' ? colors.statusSuccessSurface
@@ -49,10 +52,10 @@ export function StatusPill({ status }: { status: string }) {
         borderRadius: 999,
       }}
       accessibilityRole="text"
-      accessibilityLabel={`Status ${statusLabel(status)}`}
+      accessibilityLabel={label}
     >
       <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: fg }} />
-      <Text style={{ fontSize: 12, fontWeight: '600', color: fg }}>{statusLabel(status)}</Text>
+      <Text style={{ fontSize: 12, fontWeight: '600', color: fg }}>{label}</Text>
     </View>
   );
 }

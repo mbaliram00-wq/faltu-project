@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { floorActionsFor, showsOpsMutations, surfaceFor, tabsFor } from './role-surface';
+import { canAcceptStoreOrder, floorActionsFor, showsOpsMutations, surfaceFor, tabsFor } from './role-surface';
 
 describe('tabsFor', () => {
   it('hides earnings on the floor', () => {
@@ -28,5 +28,18 @@ describe('floor action ownership', () => {
     expect(floorActionsFor('manager')).toBe('none');
     expect(floorActionsFor('picker')).toBe('picker');
     expect(floorActionsFor('packer')).toBe('packer');
+  });
+});
+
+describe('store order acceptance ownership', () => {
+  it('matches the backend transition matrix for grocery stores', () => {
+    expect(canAcceptStoreOrder('partner')).toBe(true);
+    expect(canAcceptStoreOrder('manager')).toBe(true);
+    expect(canAcceptStoreOrder('admin')).toBe(true);
+    expect(canAcceptStoreOrder('picker')).toBe(false);
+    expect(canAcceptStoreOrder('packer')).toBe(false);
+    expect(canAcceptStoreOrder('rider')).toBe(false);
+    expect(canAcceptStoreOrder('support')).toBe(false);
+    expect(canAcceptStoreOrder(null)).toBe(false);
   });
 });

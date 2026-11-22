@@ -6,7 +6,7 @@ import type { OrderStatus } from '@faltu/types';
 
 export interface ApiClientOptions {
   baseUrl: string;
-  /** Bearer JWT; omit for public routes only */
+  /** Opaque bearer session credential; omit when using HttpOnly cookie auth or public routes. */
   getToken?: () => string | null | Promise<string | null>;
   fetchImpl?: typeof fetch;
   /** Called on 401 — use to refresh token before retry. */
@@ -64,6 +64,23 @@ export interface HealthResponse {
   service?: string;
   timestamp?: string;
   [key: string]: unknown;
+}
+
+/** Server-authoritative per-order picking progress returned by GET and PATCH picklist routes. */
+export interface OrderPicklistItem {
+  id: string;
+  productId: string;
+  quantity: number;
+  pickedQty: number;
+  picked: boolean;
+  reason?: string | null;
+}
+
+export interface OrderPicklistResponse {
+  orderId: string;
+  storeId: string;
+  status: string;
+  items: OrderPicklistItem[];
 }
 
 export interface Order {
@@ -292,6 +309,19 @@ export interface StoreReport {
   byDay: number[];
   /** Same for the equal-length window before — the sparkline comparison basis. */
   prevByDay: number[];
+  /** Uncapped operational KPI for all orders created in the outlet's local day. */
+  todayOps: {
+    total: number;
+    open: number;
+    unaccepted: number;
+    preparing: number;
+    readyToDispatch: number;
+    inDelivery: number;
+    delivered: number;
+    cancelled: number;
+    revenuePaisa: number;
+    avgOrderPaisa: number;
+  };
 }
 
 export interface Store {
@@ -542,6 +572,13 @@ export interface Notification {
   [key: string]: unknown;
 }
 
+/** Authenticated store-queue keyset page. The cursor is opaque to clients. */
+export interface StoreOrdersPage {
+  items: Order[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
 export interface FaltuApiClient {
   baseUrl: string;
   health: () => Promise<HealthResponse>;
@@ -626,6 +663,8 @@ export interface FaltuApiClient {
     /** Stage 514 */
     excludeStoreIdSuffix?: string;
 }) => Promise<Order[]>;
+  /** Keyset-paged partner/store queue; retains listOrders array API for legacy callers. */
+  listStoreOrderPage: (opts?: { limit?: number; cursor?: string }) => Promise<StoreOrdersPage>;
   getOrder: (id: string, opts?: { includeEvents?: boolean }) => Promise<Order & { events?: OrderEvent[] }>;
   getOrderEvents: (
     id: string,
@@ -699,8 +738,9 @@ export interface FaltuApiClient {
     id: string,
     decision: 'confirm' | 'deny',
   ) => Promise<Order>;
-  getOrderPicklist: (orderId: string) => Promise<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean; reason?: string | null }[] }>;
-  setPickItemPickedQty: (orderId: string, productId: string, pickedQty: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => Promise<unknown>;
+  getOrderPicklist: (orderId: string) => Promise<OrderPicklistResponse>;
+  /** PATCH returns the updated server picklist; callers should not issue a redundant GET. */
+  setPickItemPickedQty: (orderId: string, productId: string, pickedQty: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => Promise<OrderPicklistResponse>;
   /** Substitution V1: picker swaps an out-of-stock item during PICKING. */
   substituteOrderItem: (
     orderId: string,
@@ -728,6 +768,7 @@ export interface FaltuApiClient {
   addOrderItems: (
     orderId: string,
     items: { productId: string; quantity: number }[],
+    opts: { idempotencyKey: string },
   ) => Promise<Order & {
     addItemsWindowMsRemaining?: number;
     addItemsExpiresAt?: string;
@@ -1126,7 +1167,7 @@ export interface FaltuApiClient {
     resendAfter: number;
     remainingAttempts: number;
   }>;
-  switchStore: (storeId: string) => Promise<{ token: string; storeId: string; storeName: string }>;
+  switchStore: (storeId: string) => Promise<{ token?: string; storeId: string; storeName: string }>;
   /** Search envelope — Stage 35/63/71/75/88: inStock, sort, limit, offset, price. */
   searchCatalog: (
     storeId: string,
@@ -2252,6 +2293,10 @@ export interface FaltuApiClient {
   listMyDispatchHistory: (opts?: { limit?: number }) => Promise<DispatchHistoryItem[]>;
   /** Rider: own duty state (online/offline). */
   getRiderAvailability: () => Promise<RiderAvailability>;
+  /** Whether an explicitly configured server-side masked-call provider is active. */
+  getRiderContactCapability: () => Promise<{ enabled: boolean }>;
+  /** Create/reuse a short-lived assigned-order masked number; never returns either real party number. */
+  createRiderContactSession: (orderId: string) => Promise<{ maskedNumber: string; expiresAt: string }>;
   setRiderAvailability: (online: boolean) => Promise<RiderAvailability>;
   /** Rider: own weekly earnings from payout settlement. */
   getMyEarnings: () => Promise<PayoutSummary>;
@@ -2944,6 +2989,13 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       const q = params.toString() ? `?${params.toString()}` : '';
       return request<Order[]>('GET', `/orders${q}`);
     },
+    listStoreOrderPage: (opts) => {
+      const params = new URLSearchParams();
+      params.set('pagination', 'cursor');
+      params.set('limit', String(opts?.limit ?? 200));
+      if (opts?.cursor) params.set('cursor', opts.cursor);
+      return request<StoreOrdersPage>('GET', `/orders?${params.toString()}`);
+    },
     getOrder: (id, opts) => {
       const params = new URLSearchParams();
       if (opts?.includeEvents) params.set('includeEvents', 'true');
@@ -3029,8 +3081,10 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         'GET',
         `/orders/${orderId}/substitute-candidates?productId=${encodeURIComponent(productId)}`,
       ),
-    addOrderItems: (orderId, items) =>
-      request<Order>('POST', `/orders/${orderId}/items`, { items }),
+    addOrderItems: (orderId, items, opts) =>
+      request<Order>('POST', `/orders/${orderId}/items`, { items }, {
+        'Idempotency-Key': opts.idempotencyKey,
+      }),
     completeOrderReturn: (orderId) =>
       request<Order>('POST', `/orders/${orderId}/return/complete`),
     cancelOrder: (orderId, opts) => {
@@ -3341,9 +3395,9 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         '/auth/partner/register',
         input,
       ),
-    switchStore: (storeId) => request<{ token: string; storeId: string; storeName: string }>('POST', '/me/switch-store', { storeId }),
-    getOrderPicklist: (orderId) => request<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean; reason?: string | null }[] }>('GET', `/orders/${orderId}/picklist`),
-    setPickItemPickedQty: (orderId, productId, pickedQty, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => request<unknown>('PATCH', `/orders/${orderId}/picklist/item`, { productId, pickedQty, ...(reason == null ? {} : { reason }) }),
+    switchStore: (storeId) => request<{ token?: string; storeId: string; storeName: string }>('POST', '/me/switch-store', { storeId }),
+    getOrderPicklist: (orderId) => request<OrderPicklistResponse>('GET', `/orders/${orderId}/picklist`),
+    setPickItemPickedQty: (orderId, productId, pickedQty, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => request<OrderPicklistResponse>('PATCH', `/orders/${orderId}/picklist/item`, { productId, pickedQty, ...(reason == null ? {} : { reason }) }),
     searchCatalog: (storeId, opts) => {
       const params = new URLSearchParams({ storeId });
       if (opts?.q) params.set('q', opts.q);
@@ -4173,6 +4227,12 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       return request<DispatchHistoryItem[]>('GET', `/dispatch/my-history${q}`);
     },
     getRiderAvailability: () => request<RiderAvailability>('GET', '/dispatch/availability'),
+    getRiderContactCapability: () => request<{ enabled: boolean }>('GET', '/dispatch/contact-capability'),
+    createRiderContactSession: (orderId) =>
+      request<{ maskedNumber: string; expiresAt: string }>(
+        'POST',
+        `/dispatch/orders/${encodeURIComponent(orderId)}/contact-session`,
+      ),
     setRiderAvailability: (online) => request<RiderAvailability>('POST', '/dispatch/availability', { online }),
     getMyEarnings: () => request<PayoutSummary>('GET', '/payouts/earnings/me'),
     listMySettlements: (limit) =>

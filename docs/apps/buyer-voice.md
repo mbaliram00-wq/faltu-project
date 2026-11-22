@@ -87,7 +87,40 @@ no-op while location resolves and mode can flip after the tap (storage hydration
 - Maestro's dialog automation can auto-click GRANT during flow polling — the flow's deny guard must win the race (tap immediately).
 - Text asserts need exact element text; input-emptiness is proven via placeholder `Search products, brands & essentials…` (never `assertNotVisible "butter 500ml"` — recents chips persist across flows).
 
-## 6. Gates
+
+## 6. Bihar-first manual phrase acceptance suite
+
+**Purpose:** validate the recognizer/transcript path on supported Android devices without overstating the capability. The current Bhojpuri locale uses the platform's Hindi (India) recognizer and forces transcript review; this table is a test corpus, not a claim that each phrase is recognized correctly today.
+
+| Language / register | Spoken phrase | Expected meaning to verify after transcript review |
+|---|---|---|
+| Bhojpuri | आधा किलो आलू भेजीं | आलू; 500 g |
+| Bhojpuri | डेढ़ लीटर दूध दीं | दूध; 1.5 L |
+| Bhojpuri | एक किलो प्याज चाहीं | प्याज; 1 kg |
+| Bhojpuri | चना सत्तू आधा किलो | चना सत्तू; 500 g |
+| Bhojpuri | सरसों के तेल के एक लीटर | सरसों तेल; 1 L |
+| Bhojpuri | भुना चना दू सौ ग्राम | भुना चना; 200 g |
+| Hindi | एक किलो टमाटर | टमाटर; 1 kg |
+| Hindi | दही पांच सौ ग्राम | दही; 500 g |
+| Hindi | बिस्कुट के दो पैकेट | बिस्कुट; 2 packs |
+| Hindi (food) | लिट्टी चोखा | restaurant/dish search retains both dish terms |
+| Hindi (food) | समोसा चार पीस | समोसा; 4 pieces where the product/menu supports count |
+| English control | Amul butter 200 gram | Amul butter; 200 g |
+
+### Recording protocol
+
+Run this suite on each supported physical Android model and OS version; record device model, Android version, recognizer locale/provider, app build, language selected, quiet/noisy environment and run timestamp. Use at least three repetitions per phrase. Capture the recognizer's raw transcript before the buyer edits it, the final reviewed query, the resolved product/dish, and quantities/units preserved by the search intent. Record a miss rather than silently correcting the transcript in the test notes.
+
+Report:
+- Phrase retention: key product/dish terms retained.
+- Quantity retention: numeric quantity and unit retained where the parser supports them.
+- Intent correctness: grocery vs food mode and search destination.
+- Recovery: low-confidence / incorrect transcript stays uncommitted until the buyer confirms or edits.
+- Control comparison: Hindi and English behavior remains unchanged.
+
+Acceptance must be reviewed by a native Bhojpuri speaker. Do not use this manual corpus, the locale mapping unit test, or the DEV transcript seam as evidence of a Bhojpuri-specific ASR model or production recognition accuracy.
+
+## 7. Gates
 
 ```bash
 npx tsc -p tsconfig.json --noEmit   # buyer-mobile — clean

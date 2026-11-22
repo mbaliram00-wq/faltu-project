@@ -67,3 +67,10 @@ This branch does not turn on `pickup_handover_verification` or `photo_delivery_p
 ## Tracking
 
 This work contributes to [#71 — rider operational readiness](https://github.com/mbaliram00-wq/faltu-project/issues/71). It does not close the outstanding policy, privacy, payout, field-test or operational phases.
+
+
+## 2026-11-19 current-source correction — rider payout and operational readiness
+
+The 2026-11-09 statement that the active rider accrual still contains an unapproved flat ₹25/drop is now historical and is superseded by merged PR #212. Current `packages/modules/payout-settlement/src/service.ts` blocks the selected weekly batch with `409 RIDER_RATE_CARD_NOT_CONFIGURED` before rider or partner settlement writes when delivered rider assignments exist. This is a safety guard, not an approved rate card; Finance/Operations effective dates, immutable historical calculation inputs and reconciliation remain open under issue #101.
+
+Other source changes since this 2026-11-09 snapshot include private-image boundary hardening (merged #152), food/grocery failed-delivery return journeys J10/J11 (merged #182), and policy-neutral shift-attendance primitives. These do not close the private KYC storage/eligibility, masked contact, approved earnings, physical Android or full rollout gates. See [the 2026-11-19 readiness reconciliation](rider-operational-readiness-2026-11-19.md).

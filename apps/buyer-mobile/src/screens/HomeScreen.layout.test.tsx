@@ -25,20 +25,39 @@ describe('buyer home information hierarchy', () => {
   });
 
   it('does not present the global store directory as geo-scoped nearby delivery', () => {
-    expect(source).toContain('"Restaurants on Faltu"');
-    expect(source).toContain('"Restaurants delivering here"');
+    expect(source).toContain("t('home.restaurantsOnFaltu')");
+    expect(source).toContain("t('home.restaurantsDelivering')");
     expect(source).toContain('serviceableStoreIds.includes(String(s.id))');
-    expect(source).toContain('available for this address');
-    expect(source).toContain('${foodStores.length} listed');
+    expect(source).toContain("t('home.availableHere')");
+    expect(source).toContain("t('home.listed')");
     expect(source).not.toContain('title="Nearby"');
     expect(source).not.toContain('stores delivering');
-    expect(source).toContain('title="Grocery stores on Faltu"');
+    expect(source).toContain("title={t('home.groceryStores')}");
     expect(source).not.toContain('Stores delivering to you');
     expect(source).toContain('layout="row"\n                    store={item}');
     expect(source).not.toContain('openNow: delivery?.openNow');
     expect(source).toContain("eyebrow: 'Restaurant spotlight'");
     expect(source).toContain("cta: 'View menu'");
     expect(source).not.toContain("eyebrow: 'Delivering now'");
+    expect(source).toContain('visibleFoodStores.slice(0, 8)');
+    expect(source).toContain('initialNumToRender={8}');
+    expect(source).toContain('testID="home-restaurants-expand"');
+  });
+
+  it('bounds the initial grocery store directory and uses compact expandable rows', () => {
+    const start = source.indexOf("title={t('home.groceryStores')}");
+    const end = source.indexOf('/* Promotions sit after shoppable content', start);
+    const groceryDirectory = source.slice(start, end);
+
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    expect(groceryDirectory).toContain('(groceryStoresExpanded ? groceryStores : groceryStores.slice(0, 8))');
+    expect(groceryDirectory).toContain('layout="row"');
+    expect(groceryDirectory).toContain('testID="home-grocery-stores-expand"');
+    expect(groceryDirectory).toContain('accessibilityState={{ expanded: groceryStoresExpanded }}');
+    expect(source).toContain('setGroceryStoresExpanded(false)');
+    expect(groceryDirectory).toContain("t('home.showAllGroceryStores')");
+    expect(groceryDirectory).toContain("t('home.showFewerGroceryStores')");
   });
 
   it('keeps the active service context ahead of service-specific suggestions', () => {
@@ -50,5 +69,17 @@ describe('buyer home information hierarchy', () => {
     expect(promo).toBeGreaterThan(switcher);
     expect(contextual).toBeGreaterThan(switcher);
     expect(recent).toBeGreaterThan(switcher);
+  });
+
+  
+  it('offers a bounded Food reorder shelf for completed orders from known restaurant stores', () => {
+    expect(source).toContain("selectRecentDeliveredFoodOrders(recentOrders, stores, serviceableStoreIds)");
+    expect(source).toContain('{foodReorderOrders.length > 0 ? (');
+    expect(source).toContain('testID="home-food-reorder"');
+    expect(source).toContain('data={foodReorderOrders}');
+    expect(source).toContain('onPress={() => requestFoodReorder(orderId)}');
+    expect(source).toContain('if (cartCount > 0)');
+    expect(source).toContain('void handleReorder(orderId)');
+    expect(source).toContain("title={t('cart.replaceTitle')}");
   });
 });

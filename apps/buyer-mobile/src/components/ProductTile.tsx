@@ -33,6 +33,7 @@ interface ProductTileProps {
   /** City ETA, e.g. "8 min" — wins over catalog deliveryTime. */
   etaLabel?: string;
   orderable?: boolean;
+  orderabilityLabel?: string;
 }
 
 export function ProductTile({
@@ -47,6 +48,7 @@ export function ProductTile({
   width = 156,
   etaLabel,
   orderable = true,
+  orderabilityLabel,
 }: ProductTileProps) {
   const { colors, radius, space, isDark } = useTheme();
   // Placeholder URLs have no photo — monogram tile instead of a letterboxed
@@ -65,7 +67,7 @@ export function ProductTile({
   const priceLabel = formatPaisa(product.pricePaisa);
   const a11yLabel =
     `${product.name}${pack ? `, ${pack}` : ''}, ${priceLabel}` +
-    `${offerPct ? `, ${offerPct} percent off` : ''}${outOfStock ? ', out of stock' : ''}`;
+    `${offerPct ? `, ${offerPct} percent off` : ''}${outOfStock ? ', out of stock' : ''}${!orderable && orderabilityLabel ? `, ${orderabilityLabel}` : ''}`;
 
   return (
     <TouchableOpacity
@@ -140,7 +142,9 @@ export function ProductTile({
             onAdd={onAdd}
             onDec={onDec}
             onInc={onInc}
-            disabled={outOfStock || !orderable}
+            disabled={outOfStock}
+            canAdd={orderable}
+            addDisabledReason={orderabilityLabel}
             productLabel={`${product.name}${pack ? `, ${pack}` : ''}, ${priceLabel}`}
             testIds={productStepTestIds(String(product.id))}
           />
@@ -187,6 +191,11 @@ export function ProductTile({
       ) : (
         <View style={styles.stockSlot} />
       )}
+      {!orderable && orderabilityLabel ? (
+        <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={2} accessibilityRole="text">
+          {orderabilityLabel}
+        </Text>
+      ) : null}
     </TouchableOpacity>
   );
 }

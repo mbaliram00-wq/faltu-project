@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { DICTS, LOCALES, t } from './account';
 import { formatGeocode } from '../utils/addressDisplay';
 
@@ -23,11 +24,78 @@ describe('account i18n', () => {
     expect(t('en', 'settings.logoutBody')).toBe(
       'You will need to sign in again to order. Your cart and saved addresses stay on this device.',
     );
+    expect(t('en', 'service.searchFood')).toBe('Search dishes and cuisines…');
+    expect(t('hi', 'home.searchWhatNeed')).toBe('आज आपको क्या चाहिए?');
+    expect(t('bho', 'home.searchWhatNeed')).toBe('आज रउरा का चाहीं?');
+    expect(t('hi', 'search.voiceErrorMic')).not.toBe(t('en', 'search.voiceErrorMic'));
+    expect(t('bho', 'search.reviewTranscript')).toContain('{text}');
+    expect(t('en', 'cart.stockUnknown')).toContain('checkout');
+    expect(t('hi', 'cart.stockUnknown')).toContain('चेकआउट');
+    expect(t('bho', 'cart.stockUnknown')).toContain('चेकआउट');
+    expect(t('en', 'checkout.waitingTotal')).toBe('Total not ready');
+    expect(t('hi', 'checkout.checkingAddress')).toContain('डिलीवरी');
+    expect(t('bho', 'checkout.quoteExpired')).toContain('भुगतान');
+    expect(t('en', 'orders.emptyTitle')).toBe('No orders yet');
+    expect(t('hi', 'orders.track')).toBe('ट्रैक करें');
+    expect(t('bho', 'tracking.liveUnavailable')).toContain('लाइव अपडेट');
+    expect(t('hi', 'product.notDeliverable')).toContain('डिलीवरी');
+    expect(t('bho', 'detail.searchMenu')).toContain('मेन्यू');
+    expect(t('hi', 'offers.apply')).toContain('चेकआउट');
+    expect(t('bho', 'returns.reasons.damaged')).toContain('खराब');
+    expect(t('hi', 'cart.title')).toBe('कार्ट ({count})');
+    expect(t('en', 'favorites.emptyTitle')).toBe('Nothing saved yet');
+    expect(t('hi', 'favorites.addAll')).toBe('सभी जोड़ें');
+    expect(t('bho', 'favorites.remove')).toBe('हटाईं');
+    expect(t('en', 'notifications.emptyTitle')).toBe('No notifications yet');
+    expect(t('hi', 'notificationSettings.permissionIntro')).toContain('ऑपरेटिंग सिस्टम');
+    expect(t('bho', 'notificationSettings.quietHours')).toBe('शांत समय');
+    expect(t('en', 'cart.maxPerItem')).toBe('Maximum 99 per item');
+    expect(t('hi', 'orders.cancelledRefund')).toContain('रिफंड');
+    expect(t('bho', 'returns.reasonPrompt')).toContain('कारण');
+    expect(t('hi', 'status.PAYMENT_CONFIRMED')).toBe('भुगतान मिल गया');
+    expect(t('bho', 'tracking.progressInProgress')).toBe('चल रहल बा');
+    expect(t('hi', 'tracking.vehicleScooter')).toBe('स्कूटर');
+    expect(t('en', 'liveOrderStrip.runningLate')).toBe('Running late');
+    expect(t('bho', 'liveOrderStrip.waitingStore')).toContain('स्टोर');
+    expect(t('hi', 'edit.phone')).toBe('फ़ोन');
+    expect(t('bho', 'orders.returnReference')).toContain('{status}');
+    expect(t('hi', 'tracking.distanceAway')).toContain('{distance}');
+    expect(t('hi', 'category.title')).toBe('श्रेणी के अनुसार खरीदें');
+    expect(t('bho', 'orderSuccess.title')).toBe('ऑर्डर दे दिहल गइल');
+    expect(t('hi', 'addr.locationUnavailable')).toContain('GPS');
+    expect(t('bho', 'edit.invalidEmail')).toContain('ईमेल');
+    expect(t('hi', 'settings.themeLight')).toBe('लाइट');
+    expect(t('bho', 'settings.languageSuffix')).toBe('भाषा');
+    expect(t('hi', 'filters.priceHighLow')).toContain('अधिक');
+    expect(t('en', 'filters.underAmount')).toContain('{amount}');
+    expect(t('en', 'search.deliveryAvailable')).toContain('available');
+    expect(t('hi', 'search.deliveryUnavailable')).toContain('उपलब्ध');
+    expect(t('bho', 'search.deliveryChecking')).toContain('जाँचल');
+    expect(t('hi', 'search.deliveryUnknown')).toContain('पुष्टि');
+    expect(t('bho', 'search.deliverySetAddress')).toContain('पता');
+
   });
 
   it('falls back to English, never the key', () => {
     expect(t('bho', 'settings.appearance')).not.toBe('settings.appearance');
     expect(t('hi', 'missing.key')).toBe('missing.key');
+  });
+
+  it('keeps each source dictionary free of duplicate keys', () => {
+    const source = readFileSync(new URL('./account.ts', import.meta.url), 'utf8');
+    const lines = source.split('\\n');
+    const keysFor = (name: 'EN' | 'HI' | 'BHO', end: string) => {
+      const start = lines.findIndex((line) => line.startsWith(`const ${name}:`));
+      const finish = lines.findIndex((line, index) => index > start && line.startsWith(end));
+      return lines.slice(start + 1, finish).map((line) => line.match(/^\\s*['"]([^'"]+)['"]\\s*:/)?.[1]).filter(Boolean) as string[];
+    };
+    for (const [name, keys] of [
+      ['EN', keysFor('EN', 'const HI:')],
+      ['HI', keysFor('HI', 'const BHO:')],
+      ['BHO', keysFor('BHO', 'export const DICTS')],
+    ] as const) {
+      expect(new Set(keys).size, name).toBe(keys.length);
+    }
   });
 
   it('keeps every locale on the same key set', () => {

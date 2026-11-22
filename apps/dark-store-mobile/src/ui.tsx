@@ -39,31 +39,10 @@ function useReduceMotion(): boolean {
 
 const ThemeCtx = createContext<Theme | null>(null);
 
-/** Store-floor light shell. Yellow CTA + green nav — Blinkit Partners pattern, not a pixel copy. */
-const FLOOR_LIGHT = {
-  bg: '#F6F3EA',
-  bgRaised: '#EFEADF',
-  surface: '#FFFFFF',
-  surfaceLow: '#FBF9F4',
-  surfaceHigh: '#FFF8DC',
-  text: '#1A1A1A',
-  textStrong: '#111111',
-  textSecondary: '#3D3D3D',
-  textMuted: '#6B6560',
-  border: '#E4DCC8',
-  borderStrong: '#CDBF9A',
-  accent: '#0C831F',
-  accentStrong: '#0A6E1A',
-  accentDeep: '#063D10',
-  textOnAccent: '#FFFFFF',
-  focusRing: '#0C831F',
-  statusSuccess: '#0C831F',
-};
-
-export function ThemeProvider({ dark, floor, children }: { dark: boolean; floor?: boolean; children: ReactNode }) {
+/** Dark-store ops share the same semantic palette as the other Faltu apps. */
+export function ThemeProvider({ dark, children }: { dark: boolean; children: ReactNode }) {
   const theme = useFaltuTheme({ dark });
-  const value = floor && !dark ? { ...theme, colors: { ...theme.colors, ...FLOOR_LIGHT } } : theme;
-  return <ThemeCtx.Provider value={value}>{children}</ThemeCtx.Provider>;
+  return <ThemeCtx.Provider value={theme}>{children}</ThemeCtx.Provider>;
 }
 
 export function useOpsTheme(): Theme {
@@ -184,12 +163,12 @@ export function Btn({
   const theme = useOpsTheme();
   const { colors, radius } = theme;
   const bg =
-    variant === 'primary' ? '#F8CB46'
+    variant === 'primary' ? colors.accent
     : variant === 'danger' ? colors.danger
     : variant === 'soft' ? colors.statusInfoSurface
     : 'transparent';
   const fg =
-    variant === 'primary' ? '#1A1A1A'
+    variant === 'primary' ? colors.textOnAccentPrimary
     : variant === 'danger' ? colors.textOnError
     : variant === 'soft' ? colors.text
     : colors.accent;
@@ -242,7 +221,7 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
           borderWidth: 1,
           borderColor: colors.border,
           padding: space.md,
-          shadowColor: '#1A1A1A',
+          shadowColor: colors.shadow,
           shadowOpacity: 0.05,
           shadowRadius: 8,
           shadowOffset: { width: 0, height: 2 },
@@ -302,7 +281,7 @@ export function Kpi({ value, label, tone = 'neutral' }: { value: string; label: 
         borderRadius: theme.radius.lg,
         borderWidth: 0,
         padding: theme.space.sm,
-        shadowColor: '#1A1A1A',
+        shadowColor: theme.colors.shadow,
         shadowOpacity: 0.04,
         shadowRadius: 6,
         shadowOffset: { width: 0, height: 1 },

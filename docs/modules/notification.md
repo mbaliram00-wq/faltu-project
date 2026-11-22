@@ -27,11 +27,11 @@ No FCM, SMS, or email providers.
 
 | Method | Path | Auth |
 | --- | --- | --- |
-| `GET` | `/notifications` | JWT — own rows; admin/support global newest; Stage 34 `?unreadOnly=` |
-| `GET` | `/notifications/unread-count` | JWT — Stage 21 `{ unread }` for caller |
-| `POST` | `/notifications/read-all` | JWT — Stage 21 mark all caller notifs READ |
-| `GET` | `/notifications/:id` | JWT — owner or admin/support |
-| `PATCH` | `/notifications/:id/read` | JWT — owner only |
+| `GET` | `/notifications` | opaque session — own rows; admin/support global newest; Stage 34 `?unreadOnly=` |
+| `GET` | `/notifications/unread-count` | opaque session — Stage 21 `{ unread }` for caller |
+| `POST` | `/notifications/read-all` | opaque session — Stage 21 mark all caller notifs READ |
+| `GET` | `/notifications/:id` | opaque session — owner or admin/support |
+| `PATCH` | `/notifications/:id/read` | opaque session — owner only |
 
 ## Code map
 

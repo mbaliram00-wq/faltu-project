@@ -193,7 +193,7 @@ pnpm eco status
 | `curl -sS http://localhost:3000/health` | Monolith DB + Redis (+ uptime) |
 | `curl -sS http://localhost:3000/openapi.json` | OpenAPI contract reachable |
 | `pnpm eco status` | Workspace package list |
-| `pnpm eco health` | Curl monolith (and WS URL if configured) |
+| `pnpm eco health` | Check monolith and WebSocket gateway `/health`; exit non-zero if either is unavailable |
 | `pnpm check:api-contract` | Docs ↔ routes sync |
 | `pnpm verify` | typecheck → test → lint → build → api-contract |
 | `docker compose ps` | Data-store containers |
@@ -375,6 +375,6 @@ All modules run inside the monolith container. Individual service Dockerfiles ad
 | `pnpm eco status` | Show health of all workspaces |
 | `pnpm verify` | Full verification pipeline (typecheck → lint → test → build) |
 | `pnpm eco dev` | Start monolith + ws-gateway dev servers |
-| `pnpm eco health` | 0-100 health score |
+| `pnpm eco health` | Check both `/health` endpoints; exit non-zero if either is unavailable |
 | `pnpm eco db:status` | Database connection health |
 <!-- AUTO-GENERATED:END eco-commands -->

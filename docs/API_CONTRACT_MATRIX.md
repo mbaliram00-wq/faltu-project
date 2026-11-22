@@ -230,6 +230,8 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
+| `config-city-draft-create` | POST | `/config/city-launch-drafts` | `packages/modules/config/src/routes.ts` | admin | `createCityLaunchDraft` | Strict draft-only PostgreSQL record; never serviceable, no inferred city defaults |
+| `config-city-draft-get` | GET | `/config/city-launch-drafts/:slug` | `packages/modules/config/src/routes.ts` | admin | `getCityLaunchDraft` | Read-only admin view of DRAFT proposal |
 | `config-cities` | GET | `/config/cities` | `packages/modules/config/src/routes.ts` | JWT | `listCities` | Built-in + Redis overlay |
 | `config-city` | GET | `/config/cities/:slug` | `packages/modules/config/src/routes.ts` | JWT | `getCity` | One city |
 | `config-serviceability` | GET | `/config/serviceability` | `packages/modules/config/src/routes.ts` | JWT | `checkServiceability` | GeoHash candidate pre-filter + exact outlet distance/intake/city-hours; explicit `scope=store|city` |

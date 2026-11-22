@@ -3,7 +3,7 @@ import { useStore } from '../../state/store';
 import { Button } from './Button';
 import { Stepper } from './Stepper';
 
-export function AddToCartButton({ productId, storeId }: { productId: string; storeId?: string }) {
+export function AddToCartButton({ productId, storeId, canAdd = true, orderabilityLabel }: { productId: string; storeId?: string; canAdd?: boolean; orderabilityLabel?: string }) {
   const cart = useStore((s) => s.cart);
   const stores = useStore((s) => s.stores ?? []);
   const addToCart = useStore((s) => s.addToCart);
@@ -17,8 +17,10 @@ export function AddToCartButton({ productId, storeId }: { productId: string; sto
   const storeClosed =
     stores.find((s) => String(s.id) === String(storeId ?? cart?.storeId))?.openNow === false;
 
+  const addAllowed = canAdd && !storeClosed;
+
   const handleAdd = async () => {
-    if (storeClosed) return;
+    if (!addAllowed) return;
     setAdding(true);
     try {
       await addToCart?.(productId, storeId);
@@ -33,10 +35,11 @@ export function AddToCartButton({ productId, storeId }: { productId: string; sto
         value={qty}
         onChange={(newQty) => {
           if (newQty < 1) void removeItem?.(productId);
-          else if (!storeClosed) void updateQty?.(productId, newQty);
+          else if (newQty < qty || addAllowed) void updateQty?.(productId, newQty);
         }}
         min={0}
         max={99}
+        canInc={addAllowed}
       />
     );
   }
@@ -45,11 +48,11 @@ export function AddToCartButton({ productId, storeId }: { productId: string; sto
     <Button
       variant="primary"
       onClick={() => void handleAdd()}
-      disabled={adding || storeClosed}
-      title={storeClosed ? 'Store is closed' : undefined}
+      disabled={adding || !addAllowed}
+      title={!addAllowed ? (storeClosed ? 'Store is closed' : orderabilityLabel) : undefined}
       style={{ minWidth: 64, fontSize: '.8rem', padding: '.35rem .75rem', fontWeight: 700 }}
     >
-      {storeClosed ? 'Closed' : adding ? '…' : 'ADD'}
+      {!addAllowed && !storeClosed ? 'Unavailable' : storeClosed ? 'Closed' : adding ? '…' : 'ADD'}
     </Button>
   );
 }

@@ -24,6 +24,7 @@ import { useService } from '../state/ServiceContext';
 import { useLocation } from '../state/LocationContext';
 import { useCatalog } from '../state/CatalogContext';
 import { useFavorites } from '../state/FavoritesContext';
+import { useLocale } from '../i18n/LocaleProvider';
 import { loadRecentSearches } from '../state/recentSearches';
 import { ServiceSwitcher } from '../components/ServiceSwitcher';
 import { LocationBar } from '../components/LocationBar';
@@ -46,6 +47,7 @@ import { cityFee, effectiveDeliveryFeePaisa, freeDeliveryGapPaisa } from '../uti
 import { formatPaisa } from '../components/PriceText';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { buyAgainProducts, valueShelf, popularShelf, promoHeroCopy, promoChipTitle, showContextualChips } from '../utils/groceryHome';
+import { selectRecentDeliveredFoodOrders } from '../utils/foodHome';
 import { liveOrderStripLabel } from '../utils/liveOrderStrip';
 import { anchorCountdown, formatCountdown, remainingSeconds, type CountdownAnchor } from '../utils/etaCountdown';
 import { pricedSubtotalPaisa } from '../utils/cartPricing';
@@ -97,6 +99,7 @@ const TRENDING: Record<'grocery' | 'food', string[]> = {
 
 export function HomeScreen() {
   const navigation = useNavigation();
+  const { t } = useLocale();
   const {
     serviceMode, setServiceMode, loading, refreshing,
     category, setCategory, storeId, feed, recentOrders,
@@ -111,8 +114,14 @@ export function HomeScreen() {
   // Status is a transient action report ("Category Dairy"); leaving it across a
   // Food/Grocery switch shows a message about a shelf the new mode doesn't render.
   const scrollRef = useRef<{ scrollTo: (opts: { y: number; animated?: boolean }) => void } | null>(null);
+  const [restaurantsExpanded, setRestaurantsExpanded] = useState(false);
+  const [groceryStoresExpanded, setGroceryStoresExpanded] = useState(false);
   useEffect(() => {
     setStatus('');
+    setRestaurantsExpanded(false);
+    setGroceryStoresExpanded(false);
+    setReorderOpen(false);
+    setReorderTargetOrderId(null);
     // A Food/Grocery switch replaces the entire feed below. Preserving the old
     // offset opens the new mode mid-shelf with the location bar and search
     // hidden — top is where the new mode actually begins.
@@ -132,6 +141,7 @@ export function HomeScreen() {
     .map((p) => ({ code: p.code, title: promoChipTitle(p) }))
   // Reorder replaces the cart — the same confirm CartScreen asks for.
   const [reorderOpen, setReorderOpen] = useState(false);
+  const [reorderTargetOrderId, setReorderTargetOrderId] = useState<string | null>(null);
   const [compactSwitch, setCompactSwitch] = useState(false);
   const { config } = useService();
   const { token, loading: authLoading } = useSecureAuth();
@@ -146,7 +156,7 @@ export function HomeScreen() {
   // (label/citySlug/coords) exists at all — mirror LocationBar's display rule.
   const locationUnset = locationLabel == null && citySlug == null && locationLat == null;
   const catalogEmptyBody = locationUnset
-    ? 'Set a delivery location to check delivery availability.'
+    ? t('home.setLocationBody')
     : undefined;
   // Value shelf only when it narrows the catalog (see utils/groceryHome).
   const under300 = serviceMode === 'grocery' ? valueShelf(products) : [];
@@ -171,6 +181,14 @@ export function HomeScreen() {
     () => (serviceMode === 'grocery' ? stores.filter((s: any) => !s.cuisine) : []),
     [stores, serviceMode],
   );
+  // Food repeat ordering is scoped by the store's persisted cuisine marker,
+  // not the current serviceability-filtered directory. Only completed orders
+  // are offered; the order-specific reorder API and cart quote re-check stock
+  // and current outlet availability before checkout.
+  const foodReorderOrders = useMemo(
+    () => selectRecentDeliveredFoodOrders(recentOrders, stores, serviceableStoreIds),
+    [recentOrders, stores, serviceableStoreIds],
+  );
   const cuisines = useMemo(
     () => [...new Set(foodStores.map((s: any) => s.cuisine).filter(Boolean))] as string[],
     [foodStores],
@@ -189,7 +207,7 @@ export function HomeScreen() {
 
   // `source` is the conversion signal `screen.view` can't carry — it knows
   // Search opened, not that the hero CTA or a recent-query chip opened it.
-  const searchLabel = serviceMode === 'grocery' ? 'What do you need today?' : config.searchPlaceholder;
+  const searchLabel = serviceMode === 'grocery' ? t('home.searchWhatNeed') : config.searchPlaceholder;
   const popularCols = productGridColumns();
   const popularTileW = Math.floor((maxContentWidth() - 32 - 8 * (popularCols - 1)) / popularCols);
 
@@ -281,7 +299,7 @@ export function HomeScreen() {
     homeFeePaisa == null ? null : homeFeePaisa === 0 ? 'Free delivery' : `${formatPaisa(homeFeePaisa)} delivery`;
   const contextLine =
     delivery && !notServiceable && !serviceError
-      ? [`Delivering in ${delivery.cityName}`, feeCaption].filter(Boolean).join(' · ')
+      ? [t('home.deliveringIn').replace('{city}', delivery.cityName), feeCaption].filter(Boolean).join(' · ')
       : '';
 
   const etaLabel = delivery?.openNow === false || delivery?.etaMinutes == null ? undefined : `${delivery.etaMinutes} min`;
@@ -347,7 +365,7 @@ export function HomeScreen() {
             : undefined,
         countdown: cdSeconds != null && cdSeconds > 0 ? formatCountdown(cdSeconds) : null,
         overdue: liveOverdue,
-      })
+      }, t)
     : '';
   const addProps = (item: any, source: string) => ({
     product: item,
@@ -377,6 +395,22 @@ export function HomeScreen() {
       });
     },
   });
+
+  const requestFoodReorder = (orderId: string) => {
+    logEvent('cart.reorder', { source: 'home_food_history', orderId, cartCount });
+    if (cartCount > 0) {
+      setReorderTargetOrderId(orderId);
+      setReorderOpen(true);
+      return;
+    }
+    void handleReorder(orderId);
+  };
+  const confirmFoodReorder = () => {
+    const orderId = reorderTargetOrderId;
+    setReorderOpen(false);
+    setReorderTargetOrderId(null);
+    if (orderId) void handleReorder(orderId);
+  };
 
   // Hero is ~470dp of marketing; over the offline/empty/guest state it pushes
   // the state CTA under the floating TabBar (occluded tap → Cart tab), so it
@@ -432,7 +466,7 @@ export function HomeScreen() {
             onPress={() => (navigation as any).navigate('notifications')}
             testID="home-inbox"
             accessibilityRole="button"
-            accessibilityLabel={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+            accessibilityLabel={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : t('home.notifications')}
             style={styles.inboxBtn}
           >
             <Feather name="bell" size={20} color={colors.text} accessible={false} />
@@ -468,7 +502,7 @@ export function HomeScreen() {
             style={styles.rowVoiceBtn}
             onPress={openVoiceSearch}
             testID="home-voice"
-            accessibilityLabel="Voice search"
+            accessibilityLabel={t('home.voiceSearch')}
             accessibilityRole="button"
           >
             <Feather name="mic" size={20} color={config.tint} accessible={false} />
@@ -572,7 +606,7 @@ export function HomeScreen() {
             {/* Cuisines → Search (store names/categories match the query). */}
             {cuisines.length > 1 ? (
               <View testID="home-cuisine-rail">
-                <SectionHeader title="Cuisines" />
+                <SectionHeader title={t('home.cuisines')} />
                 <View style={[styles.chipRow, { gap: space.xs }]}>
                   {cuisines.map((c) => (
                     <TouchableOpacity
@@ -592,56 +626,83 @@ export function HomeScreen() {
                 </View>
               </View>
             ) : null}
-            {recentOrders.length > 0 ? (
-              <>
-                <View style={[styles.searchRow, { marginTop: space.sm }]}>
-                  <TouchableOpacity
-                    style={styles.searchRowMain}
-                    onPress={() => (navigation as any).navigate('orders')}
-                    accessibilityRole="button"
-                    accessibilityLabel="Order again"
-                  >
-                    <Feather name="rotate-cw" size={16} color={colors.accent} style={{ marginRight: 8 }} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[type.body, { color: colors.text }]}>Order again from your history</Text>
-                      <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={1}>
-                        {(() => {
-                          const last = recentOrders[0];
-                          const n = last?.items?.length ?? 0;
-                          const who = last?.store?.name ? `${last.store.name} · ` : '';
-                          return `${who}${n} ${n === 1 ? 'item' : 'items'} · ${formatPaisa(last?.totalPaisa ?? 0)}`;
-                        })()}
-                      </Text>
-                    </View>
-                    <Feather name="chevron-right" size={16} color={colors.textMuted} style={{ marginLeft: 4 }} />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    testID="home-reorder"
-                    onPress={() => {
-                      logEvent('cart.reorder', { source: 'home_order_again', cartCount });
-                      // Reorder overwrites the cart — same guard CartScreen uses.
-                      if (cartCount > 0) setReorderOpen(true);
-                      else void handleReorder();
-                    }}
-                    style={[styles.reorderBtn, { backgroundColor: colors.accent }]}
-                    accessibilityRole="button"
-                    accessibilityLabel="Reorder last order"
-                    hitSlop={8}
-                  >
-                    <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>Reorder</Text>
-                  </TouchableOpacity>
-                </View>
+            {foodReorderOrders.length > 0 ? (
+              <View testID="home-food-reorder">
+                <SectionHeader
+                  title={t('home.orderAgain')}
+                  subtitle={t('home.fromOrders').replace('{count}', String(foodReorderOrders.length))}
+                  actionLabel={t('home.seeAll')}
+                  onAction={() => (navigation as any).navigate('orders')}
+                />
+                <FlatList
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  data={foodReorderOrders}
+                  keyExtractor={(order: any) => `food-reorder-${order.id}`}
+                  initialNumToRender={3}
+                  windowSize={3}
+                  accessibilityRole="list"
+                  accessibilityLabel={t('home.orderAgain')}
+                  contentContainerStyle={{ gap: space.sm, paddingRight: space.md }}
+                  renderItem={({ item: order }: { item: any }) => {
+                    const orderId = String(order.id);
+                    const storeName = String(
+                      order.store?.name ??
+                      stores.find((store: any) => String(store.id) === String(order.storeId))?.name ??
+                      t('home.orderAgainHistory'),
+                    );
+                    const firstItemName = String(order.items?.[0]?.name ?? t('orders.items'));
+                    return (
+                      <View style={styles.foodReorderCard} testID={`home-food-reorder-card-${orderId}`}>
+                        <View style={styles.foodReorderCopy}>
+                          <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1}>
+                            {storeName}
+                          </Text>
+                          <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+                            {firstItemName}{order.items.length > 1 ? ` +${order.items.length - 1}` : ''}
+                          </Text>
+                          <Text style={[type.label, { color: colors.text }]}>
+                            {formatPaisa(order.totalPaisa ?? 0)}
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          testID={`home-reorder-${orderId}`}
+                          style={[styles.foodReorderAction, { backgroundColor: colors.accent }]}
+                          onPress={() => requestFoodReorder(orderId)}
+                          disabled={loading}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${t('home.orderAgain')} ${storeName}`}
+                        >
+                          <Feather name="rotate-cw" size={14} color={colors.textOnAccentPrimary} />
+                          <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>
+                            {t('home.orderAgain')}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    );
+                  }}
+                />
                 <DialogModal
                   visible={reorderOpen}
-                  title="Replace cart?"
-                  body="This replaces your current cart with the previous order."
-                  onClose={() => setReorderOpen(false)}
+                  title={t('cart.replaceTitle')}
+                  body={t('cart.replaceBody')}
+                  onClose={() => {
+                    setReorderOpen(false);
+                    setReorderTargetOrderId(null);
+                  }}
                   actions={[
-                    { label: 'Cancel', kind: 'secondary', onPress: () => undefined },
-                    { label: 'Replace', kind: 'destructive', onPress: () => { void handleReorder(); } },
+                    {
+                      label: t('orders.keepIt'),
+                      kind: 'secondary',
+                      onPress: () => {
+                        setReorderOpen(false);
+                        setReorderTargetOrderId(null);
+                      },
+                    },
+                    { label: t('cart.replace'), kind: 'destructive', onPress: confirmFoodReorder },
                   ]}
                 />
-              </>
+              </View>
             ) : null}
           </>
         ) : (
@@ -649,8 +710,8 @@ export function HomeScreen() {
             {categories.length > 0 ? (
               <>
                 <SectionHeader
-                  title="Shop by category"
-                  actionLabel="See all"
+                  title={t('home.shopByCategory')}
+                  actionLabel={t('home.seeAll')}
                   onAction={() => (navigation as any).navigate('categories', { storeId })}
                 />
                 <CategoryRail
@@ -681,8 +742,8 @@ export function HomeScreen() {
               <>
                 <SectionHeader
                   title={config.homeSections.primary}
-                  subtitle={`${buyAgain.length} from your orders`}
-                  actionLabel="Add all"
+                  subtitle={t('home.fromOrders').replace('{count}', String(buyAgain.length))}
+                  actionLabel={t('home.addAll')}
                   onAction={() => {
                     logEvent('cart.add_all', { count: buyAgain.length, source: 'usuals' });
                     for (const item of buyAgain) {
@@ -709,10 +770,10 @@ export function HomeScreen() {
                   (navigation as any).navigate('orders');
                 }}
                 accessibilityRole="button"
-                accessibilityLabel="Buy again"
+                accessibilityLabel={t('home.buyAgain')}
               >
                 <Feather name="rotate-cw" size={16} color={colors.accent} style={{ marginRight: 8 }} />
-                <Text style={[type.body, styles.searchPlaceholder, { color: colors.text }]}>Buy again from your history</Text>
+                <Text style={[type.body, styles.searchPlaceholder, { color: colors.text }]}>{t('home.buyAgainHistory')}</Text>
                 <Feather name="chevron-right" size={16} color={colors.textMuted} />
               </TouchableOpacity>
             ) : null}
@@ -729,14 +790,14 @@ export function HomeScreen() {
             {popular.length >= 2 ? (
               <View testID="home-popular-rail">
                 <SectionHeader
-                  title="Popular in your store"
-                  subtitle="Most bought here"
-                  actionLabel="See all"
+                  title={t('home.popularInStore')}
+                  subtitle={t('home.mostBoughtHere')}
+                  actionLabel={t('home.seeAll')}
                   onAction={() => openSearch(undefined, 'home_see_all')}
                 />
                 <View
                   accessibilityRole="list"
-                  accessibilityLabel="Popular in your store"
+                  accessibilityLabel={t('home.popularInStore')}
                   style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
                 >
                   {popular.map((item: any) => (
@@ -749,8 +810,8 @@ export function HomeScreen() {
             {under300.length >= 3 ? (
               <>
                 <SectionHeader
-                  title="Under ₹300"
-                  subtitle="Everyday value picks"
+                  title={t('home.under300')}
+                  subtitle={t('home.everydayValue')}
                   actionLabel="See all"
                   onAction={() => openSearch('under 300', 'home_see_all')}
                 />
@@ -765,14 +826,14 @@ export function HomeScreen() {
             {products.length > 0 ? (
               <>
                 <SectionHeader
-                  title={category || 'In your store'}
+                  title={category || t('home.inYourStore')}
                   subtitle={`${products.length} items`}
                   actionLabel="See all"
                   onAction={() => openSearch(undefined, 'home_see_all')}
                 />
                 <View
                   accessibilityRole="list"
-                  accessibilityLabel={category || 'In your store'}
+                  accessibilityLabel={category || t('home.inYourStore')}
                   style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
                 >
                   {products.slice(0, 10).map((item: any) => (
@@ -784,9 +845,9 @@ export function HomeScreen() {
                     style={[styles.seeAllRow, { borderColor: colors.border }]}
                     onPress={() => openSearch(undefined, 'home_see_all')}
                     accessibilityRole="button"
-                    accessibilityLabel={`See all ${products.length} products`}
+                    accessibilityLabel={t('home.showAllRestaurants').replace('{count}', String(products.length))}
                   >
-                    <Text style={[type.label, { color: colors.accent }]}>See all {products.length} products</Text>
+                    <Text style={[type.label, { color: colors.accent }]}>{t('home.seeAll')} {products.length}</Text>
                   </TouchableOpacity>
                 ) : null}
               </>
@@ -799,13 +860,14 @@ export function HomeScreen() {
             {groceryStores.length >= 1 ? (
               <>
                 <SectionHeader
-                  title="Grocery stores on Faltu"
-                  subtitle={`${groceryStores.length} listed`}
+                  title={t('home.groceryStores')}
+                  subtitle={t('home.listed').replace('{count}', String(groceryStores.length))}
                 />
-                <View accessibilityRole="list" accessibilityLabel="Grocery stores on Faltu" style={{ gap: space.sm }}>
-                  {groceryStores.map((item: any) => (
+                <View accessibilityRole="list" accessibilityLabel={t('home.groceryStores')} style={{ gap: space.sm }}>
+                  {(groceryStoresExpanded ? groceryStores : groceryStores.slice(0, 8)).map((item: any) => (
                     <RestaurantCard
                       key={`gs-${item.id}`}
+                      layout="row"
                       store={item}
                       imageUrl={item.imageUrl}
                       testID="store-card"
@@ -815,6 +877,24 @@ export function HomeScreen() {
                     />
                   ))}
                 </View>
+                {groceryStores.length > 8 ? (
+                  <TouchableOpacity
+                    style={[styles.seeAllRow, { borderColor: colors.border, marginTop: space.sm }]}
+                    onPress={() => setGroceryStoresExpanded((expanded) => !expanded)}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: groceryStoresExpanded }}
+                    accessibilityLabel={groceryStoresExpanded
+                      ? t('home.showFewerGroceryStores')
+                      : t('home.showAllGroceryStores').replace('{count}', String(groceryStores.length))}
+                    testID="home-grocery-stores-expand"
+                  >
+                    <Text style={[type.label, { color: colors.accent }]}>
+                      {groceryStoresExpanded
+                        ? t('home.showFewerGroceryStores')
+                        : t('home.showAllGroceryStores').replace('{count}', String(groceryStores.length))}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
               </>
             ) : null}
 
@@ -827,15 +907,15 @@ export function HomeScreen() {
         {!notServiceable && serviceMode === 'food' && foodStores.length > 0 ? (
           <>
             <SectionHeader
-              title={serviceableStoreIds === null ? "Restaurants on Faltu" : "Restaurants delivering here"}
+              title={serviceableStoreIds === null ? t('home.restaurantsOnFaltu') : t('home.restaurantsDelivering')}
               subtitle={
                 visibleFoodStores.length === foodStores.length
                   ? serviceableStoreIds === null
-                    ? `${foodStores.length} listed`
-                    : `${foodStores.length} available for this address`
-                  : `${visibleFoodStores.length} of ${foodStores.length} match filters`
+                    ? t('home.listed').replace('{count}', String(foodStores.length))
+                    : t('home.availableHere').replace('{count}', String(foodStores.length))
+                  : t('home.matchFilters').replace('{visible}', String(visibleFoodStores.length)).replace('{total}', String(foodStores.length))
               }
-              actionLabel={`Sort: ${FOOD_SORT_LABELS[foodFilters.sort]}`}
+              actionLabel={t('home.sortBy').replace('{sort}', FOOD_SORT_LABELS[foodFilters.sort])}
               onAction={() => {
                 const order: FoodSortKey[] = ['relevance', 'rating', 'eta'];
                 const next = order[(order.indexOf(foodFilters.sort) + 1) % order.length];
@@ -846,9 +926,9 @@ export function HomeScreen() {
             <View style={[styles.chipRow, { gap: space.xs, marginBottom: space.sm }]}>
               {(
                 [
-                  ['rating4', 'Rating 4.0+', 'minRating4'],
-                  ['fast', 'Fast delivery', 'fastDelivery'],
-                  ['free', 'Free delivery', 'freeDelivery'],
+                  ['rating4', t('home.rating4Plus'), 'minRating4'],
+                  ['fast', t('home.fastDelivery'), 'fastDelivery'],
+                  ['free', t('home.freeDelivery'), 'freeDelivery'],
                 ] as const
               ).map(([key, label, field]) => (
                 <TouchableOpacity
@@ -877,12 +957,15 @@ export function HomeScreen() {
             {visibleFoodStores.length === 0 ? (
               <Text style={[type.body, { color: colors.textMuted, textAlign: 'center', paddingVertical: space.lg }]} testID="home-filter-empty">
                 {foodStores.length === 0 && serviceableStoreIds !== null
-                  ? "No restaurants can deliver to this address right now. Try another delivery address."
-                  : "No restaurants match these filters yet."}
+                  ? t('home.noRestaurantsAddress')
+                  : t('home.noRestaurantsFilters')}
               </Text>
             ) : (
               <FlatList
-                data={visibleFoodStores}
+                data={restaurantsExpanded ? visibleFoodStores : visibleFoodStores.slice(0, 8)}
+                initialNumToRender={8}
+                maxToRenderPerBatch={8}
+                windowSize={3}
                 scrollEnabled={false}
                 keyExtractor={(s: any) => String(s.id)}
                 ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
@@ -896,6 +979,24 @@ export function HomeScreen() {
                 )}
               />
             )}
+            {visibleFoodStores.length > 8 ? (
+              <TouchableOpacity
+                style={[styles.seeAllRow, { borderColor: colors.border, marginTop: space.sm }]}
+                onPress={() => setRestaurantsExpanded((expanded) => !expanded)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: restaurantsExpanded }}
+                accessibilityLabel={restaurantsExpanded
+                  ? t('home.showFewerRestaurants')
+                  : t('home.showAllRestaurants').replace('{count}', String(visibleFoodStores.length))}
+                testID="home-restaurants-expand"
+              >
+                <Text style={[type.label, { color: colors.accent }]}>
+                  {restaurantsExpanded
+                    ? t('home.showFewerRestaurants')
+                    : t('home.showAllRestaurants').replace('{count}', String(visibleFoodStores.length))}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
           </>
         ) : null}
 
@@ -904,7 +1005,7 @@ export function HomeScreen() {
 
         {serviceMode === 'food' && feed && feed.sections?.some((s: any) => s.items?.length) ? (
           <View testID="home-feed">
-            <SectionHeader title="For you" subtitle="Picked from your activity" />
+            <SectionHeader title={t('home.forYou')} subtitle={t('home.pickedFromActivity')} />
             {(() => {
               const seen = new Set<string>();
               const shown = new Set<string>();
@@ -1151,6 +1252,28 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       justifyContent: 'center',
     },
     seeAllRow: { marginTop: 12, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 12 },
-    reorderBtn: { minHeight: 32, paddingHorizontal: 14, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+    foodReorderCard: {
+      width: 252,
+      minHeight: 142,
+      padding: 12,
+      borderRadius: 16,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    foodReorderCopy: { gap: 5 },
+    foodReorderAction: {
+      minHeight: MIN_TAP_TARGET,
+      paddingHorizontal: 12,
+      borderRadius: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      alignSelf: 'flex-start',
+    },
+    reorderBtn: { minHeight: MIN_TAP_TARGET, paddingHorizontal: 14, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   });
 }

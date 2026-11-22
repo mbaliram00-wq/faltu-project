@@ -95,7 +95,7 @@ The current support module documents buyer-owned cases, support/admin access, me
 - Payments & Ledger owns refund authorization after support-case gating, PSP calls, refund state, ledger and reconciliation. A case authorizes a support action only where the existing policy says so; it never proves that money was refunded.
 - Returns/Commerce Fulfilment owns physical return, pickup, inspection and restock. A support case is not a return record.
 - Notifications owns delivery channels and provider retry behavior. Support may request notifications through established contracts.
-- Web Frontend and Mobile UX own support UI. Do not edit web/mobile app code from this profile.
+- Web Frontend owns the support console. Mobile UX owns in-app help in the retained mobile clients. Do not edit web/mobile app code from this profile.
 - Monolith composition, cross-domain contracts, schema/migrations and shared API changes require lead approval and owner coordination. Do not create sibling-module imports.
 
 ## Reliability, safety and privacy

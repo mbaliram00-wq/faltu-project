@@ -1,6 +1,8 @@
 # Faltu Monorepo — Comprehensive Audit Report
 
 **Date:** 2026-07-22
+
+**Status: Historical — this July baseline is superseded by current source inspection and the [November 21 monorepo health report](./MONOREPO_HEALTH_REPORT_2026-11-21.md). Do not use its recommendations as a live defect list.**
 **Scope:** Full monorepo (14 packages, 2 apps, 8 modules)
 **Engine:** Node.js 24 | pnpm 10.33 | TypeScript 5.7
 **Stage:** Greenfield / Early development

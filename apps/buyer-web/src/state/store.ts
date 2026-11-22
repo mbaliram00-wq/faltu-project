@@ -9,6 +9,7 @@ type Listener = () => void;
 export type ServiceMode = 'grocery' | 'restaurants';
 export type CheckoutStep = 'address' | 'offer' | 'payment' | 'confirm';
 export type PaymentUiStatus = 'idle' | 'processing' | 'success' | 'failed';
+export type SearchOutletDeliveryState = 'available' | 'unavailable' | 'unknown' | 'checking';
 
 export interface CartTotals {
   subtotalPaisa: number;
@@ -50,6 +51,11 @@ export interface AppState {
   stores: import('@faltu/api-client').Store[];
   /** Store hits from the last cross-store search (q-scoped, cap 8). */
   searchStores: import('@faltu/api-client').Store[];
+  /** Per-outlet serviceability for the selected delivery pin (discovery hint only). */
+  searchDeliveryByStore?: Record<string, SearchOutletDeliveryState>;
+  searchDeliveryPinKey?: string;
+  /** Recheck current search outlets for the selected pin without fetching the catalogue again. */
+  retrySearchOutletAvailability?: () => void;
   recentOrders: import('@faltu/api-client').Order[];
   notifications: import('@faltu/api-client').Notification[];
   notifUnread: number;
@@ -62,6 +68,11 @@ export interface AppState {
   searchLoading: boolean;
   /** Last search request failure; kept separate from a successful zero-result query. */
   searchError?: string | null;
+  /** Exact backend total after current global-search filters. */
+  searchTotal?: number;
+  searchHasMore?: boolean;
+  searchLoadingMore?: boolean;
+  searchLoadMoreError?: string | null;
   statusMsg: string;
   token: string | null;
   checkoutStep: CheckoutStep | null;
@@ -107,6 +118,7 @@ export interface AppState {
   setPromoCode?: (code: string) => void;
   placeOrder?: () => Promise<void>;
   searchProducts?: (q: string) => Promise<void>;
+  loadMoreSearchProducts?: () => Promise<void>;
   selectStore?: (id: string) => Promise<void>;
   reorderOrder?: (orderId?: string) => Promise<void>;
   cancelOrder?: (orderId: string) => Promise<void>;
@@ -146,6 +158,8 @@ let state: Partial<AppState> = {
   sponsoredIds: [],
   stores: [],
   searchStores: [],
+  searchDeliveryByStore: {},
+  searchDeliveryPinKey: 'no-pin',
   recentOrders: [],
   notifications: [],
   notifUnread: 0,
@@ -167,6 +181,10 @@ let state: Partial<AppState> = {
   cartTotals: fallbackCartTotals,
   searchLoading: false,
   searchError: null,
+  searchTotal: 0,
+  searchHasMore: false,
+  searchLoadingMore: false,
+  searchLoadMoreError: null,
   addressBook: [],
   addressBookError: null,
   addressBookLoading: false,

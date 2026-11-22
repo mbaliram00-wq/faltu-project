@@ -140,54 +140,50 @@ function webStore(): { getItem(k: string): string | null; setItem(k: string, v: 
   }
 }
 
-export async function loadToken(): Promise<string> {
-  const web = webStore();
-  if (web) {
-    try {
-      return web.getItem(TOKEN_KEY) ?? '';
-    } catch {
-      return '';
-    }
-  }
+export const VEHICLES = ['bike', 'ev-bike', 'scooter', 'ev-scooter', 'car', 'ev-car'] as const;
+export type RiderVehicle = (typeof VEHICLES)[number];
+
+interface RiderSession { token: string; riderId?: string }
+
+/** Headless GPS uses the same credential and server-verified rider ID.
+ * Earlier builds stored a bare token, which still authenticates unchanged. */
+export async function loadRiderSession(): Promise<RiderSession> {
+  const raw = await readStored(TOKEN_KEY);
+  if (!raw || !raw.startsWith('{')) return { token: raw ?? '' };
   try {
-    return (await (await nativeStore())?.getItemAsync(TOKEN_KEY)) ?? '';
+    const parsed = JSON.parse(raw);
+    if (typeof parsed?.token === 'string' && typeof parsed.riderId === 'string') {
+      return { token: parsed.token, riderId: parsed.riderId };
+    }
   } catch {
-    return '';
+    // A torn session record cannot authenticate a rider.
   }
+  return { token: '' };
 }
 
-export async function saveToken(token: string): Promise<void> {
-  const web = webStore();
-  if (web) {
-    try {
-      web.setItem(TOKEN_KEY, token);
-    } catch {
-      /* storage unavailable — token stays in memory only */
-    }
-    return;
-  }
-  try {
-    await (await nativeStore())?.setItemAsync(TOKEN_KEY, token);
-  } catch {
-    /* keychain unavailable — token stays in memory only */
-  }
+let sessionWrite = Promise.resolve();
+export function saveToken(token: string, riderId: string): Promise<void> {
+  sessionWrite = sessionWrite.then(() => writeStored(TOKEN_KEY, JSON.stringify({ token, riderId })));
+  return sessionWrite;
 }
 
-export async function clearToken(): Promise<void> {
-  const web = webStore();
-  if (web) {
-    try {
-      web.removeItem(TOKEN_KEY);
-    } catch {
-      /* ignore */
-    }
-    return;
-  }
-  try {
-    await (await nativeStore())?.deleteItemAsync(TOKEN_KEY);
-  } catch {
-    /* ignore */
-  }
+export function clearToken(): Promise<void> {
+  sessionWrite = sessionWrite.then(() => removeStored(TOKEN_KEY));
+  return sessionWrite;
+}
+
+export async function loadVehicle(riderId?: string): Promise<RiderVehicle | undefined> {
+  if (!riderId) return undefined;
+  const raw = await readStored(`faltu_rider_vehicle.${riderId}`);
+  return VEHICLES.find((v) => v === raw);
+}
+
+// Vehicle edits only touch this rider's preference, including from another tab.
+let vehicleWrite = Promise.resolve();
+export function saveVehicle(riderId: string, vehicle?: RiderVehicle): Promise<void> {
+  const key = `faltu_rider_vehicle.${riderId}`;
+  vehicleWrite = vehicleWrite.then(() => vehicle ? writeStored(key, vehicle) : removeStored(key));
+  return vehicleWrite;
 }
 
 /** Persisted UI locale (same storage policy as the token, minus the keychain). */

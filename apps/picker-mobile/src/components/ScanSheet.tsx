@@ -21,12 +21,15 @@ export interface ScanTarget {
   /** Null = this SKU has no GTIN, so it cannot be scan-confirmed. */
   barcode: string | null;
   quantity: number;
+  /** Units already confirmed by the server before this scan session. */
+  pickedQty: number;
 }
 
 type Feedback =
   | { kind: 'idle' }
   | { kind: 'busy' }
-  | { kind: 'match'; name: string }
+  | { kind: 'saving' }
+  | { kind: 'match'; name: string; pickedQty: number; remaining: number }
   | { kind: 'wrong'; scannedName: string | null }
   | { kind: 'unknown' }
   | { kind: 'none' }
@@ -47,8 +50,8 @@ export function ScanSheet({
   theme: FaltuTheme;
   /** Barcode → catalogue product in this store (null when unknown). */
   onResolve: (barcode: string) => Promise<{ id: string; name: string } | null>;
-  /** Called only after the scan provably matches the expected product. */
-  onConfirm: (qty: number) => void;
+  /** Resolves true only after the server confirms the absolute pick quantity. */
+  onConfirm: (qty: number) => Promise<boolean>;
   onClose: () => void;
 }) {
   const [permission, requestPermission] = useCameraPermissions();
@@ -80,8 +83,25 @@ export function ScanSheet({
         }
         const verdict = scanVerdict(code, target, resolved?.id ?? null);
         if (verdict === 'MATCH') {
-          setFeedback({ kind: 'match', name: resolved?.name ?? target.name });
-          onConfirm(scannedQty(target.quantity));
+          // One scan verifies one unit. The operator must scan each physical
+          // unit; a SKU match is not evidence that the whole line was picked.
+          const nextPickedQty = scannedQty(target.quantity, target.pickedQty);
+          if (nextPickedQty <= target.pickedQty) {
+            setFeedback({ kind: 'error', message: 'All ordered units are already recorded. Close this sheet to continue.' });
+            return;
+          }
+          setFeedback({ kind: 'saving' });
+          const saved = await onConfirm(nextPickedQty);
+          if (saved) {
+            setFeedback({
+              kind: 'match',
+              name: resolved?.name ?? target.name,
+              pickedQty: nextPickedQty,
+              remaining: Math.max(0, target.quantity - nextPickedQty),
+            });
+          } else {
+            setFeedback({ kind: 'error', message: t('pickSaveFailed') });
+          }
         } else if (verdict === 'WRONG_PRODUCT') {
           setFeedback({ kind: 'wrong', scannedName: resolved?.name ?? null });
         } else if (verdict === 'NO_BARCODE') {
@@ -89,6 +109,8 @@ export function ScanSheet({
         } else {
           setFeedback({ kind: 'unknown' });
         }
+      } catch (e) {
+        setFeedback({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
       } finally {
         processingRef.current = false;
       }
@@ -115,12 +137,12 @@ export function ScanSheet({
                 {t('scanTitle')}
               </Text>
               <Text style={[styles.subtitle, { color: theme.colors.textMuted }]} numberOfLines={2}>
-                {target.name} · {target.quantity} needed
+                {target.name} · {Math.max(0, target.quantity - target.pickedQty)} remaining to scan
               </Text>
             </View>
             <TouchableOpacity
               onPress={close}
-              disabled={feedback.kind === 'busy'}
+              disabled={feedback.kind === 'busy' || feedback.kind === 'saving'}
               style={styles.closeBtn}
               accessibilityRole="button"
               accessibilityLabel={t('close')}
@@ -129,7 +151,7 @@ export function ScanSheet({
               <Feather
                 name="x"
                 size={20}
-                color={feedback.kind === 'busy' ? theme.colors.textMuted : theme.colors.textSecondary}
+                color={feedback.kind === 'busy' || feedback.kind === 'saving' ? theme.colors.textMuted : theme.colors.textSecondary}
               />
             </TouchableOpacity>
           </View>
@@ -162,6 +184,11 @@ export function ScanSheet({
                   <View style={[styles.reticle, { borderColor: theme.colors.accent }]} />
                 </View>
                 <Text style={[styles.hint, { color: theme.colors.textMuted }]}>{t('pointAtBarcode')}</Text>
+                {['wrong', 'unknown', 'error'].includes(feedback.kind) ? (
+                  <TouchableOpacity onPress={() => setFeedback({ kind: 'idle' })} accessibilityRole="button" accessibilityLabel={t('scanAgain')}>
+                    <Text style={[styles.link, { color: theme.colors.accent }]}>{t('scanAgain')}</Text>
+                  </TouchableOpacity>
+                ) : null}
                 <TouchableOpacity onPress={() => setUseCamera(false)} accessibilityRole="button" accessibilityLabel={t('typeInstead')}>
                   <Text style={[styles.link, { color: theme.colors.accent }]}>{t('typeInstead')}</Text>
                 </TouchableOpacity>
@@ -201,20 +228,20 @@ export function ScanSheet({
                   style={[
                     styles.checkBtn,
                     {
-                      backgroundColor: typed.trim() && feedback.kind !== 'busy' ? theme.colors.accent : theme.colors.surfaceHigh,
+                      backgroundColor: typed.trim() && feedback.kind !== 'busy' && feedback.kind !== 'saving' ? theme.colors.accent : theme.colors.surfaceHigh,
                       borderRadius: theme.radius.sm,
                     },
                   ]}
-                  disabled={!typed.trim() || feedback.kind === 'busy'}
+                  disabled={!typed.trim() || feedback.kind === 'busy' || feedback.kind === 'saving'}
                   onPress={() => void check(typed)}
                   accessibilityRole="button"
-                  accessibilityState={{ disabled: !typed.trim() || feedback.kind === 'busy' }}
+                  accessibilityState={{ disabled: !typed.trim() || feedback.kind === 'busy' || feedback.kind === 'saving' }}
                   accessibilityLabel={t('checkBarcode')}
                 >
                   <Text
                     style={[
                       styles.checkText,
-                      { color: typed.trim() && feedback.kind !== 'busy' ? theme.colors.textOnAccent : theme.colors.textMuted },
+                      { color: typed.trim() && feedback.kind !== 'busy' && feedback.kind !== 'saving' ? theme.colors.textOnAccent : theme.colors.textMuted },
                     ]}
                   >
                     {t('checkBarcode')}
@@ -230,6 +257,7 @@ export function ScanSheet({
 
             {/* Scan outcome: word + icon, never colour alone. */}
             {feedback.kind === 'busy' ? <Spinner theme={theme} label={t('checkingBarcode')} /> : null}
+            {feedback.kind === 'saving' ? <Spinner theme={theme} label={t('savingPick')} /> : null}
             {feedback.kind === 'match' ? (
               <View
                 style={[styles.msgRow, { backgroundColor: theme.colors.statusSuccessSurface, borderRadius: theme.radius.sm }]}
@@ -238,7 +266,22 @@ export function ScanSheet({
                 accessibilityLiveRegion="polite"
               >
                 <Feather name="check-circle" size={16} color={theme.colors.statusSuccess} />
-                <Text style={[styles.msg, { color: theme.colors.statusSuccess }]}>{t('scanMatch')}</Text>
+                <Text style={[styles.msg, { color: theme.colors.statusSuccess }]}>
+                  {feedback.name}: {feedback.pickedQty}/{target.quantity} units recorded
+                  {feedback.remaining > 0 ? '. Scan one unit at a time; scan the next unit or close and record a short pick.' : ''}
+                </Text>
+                {feedback.remaining > 0 ? (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setFeedback({ kind: 'idle' });
+                      setTyped('');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('scanAgain')}
+                  >
+                    <Text style={[styles.link, { color: theme.colors.accent }]}>{t('scanAgain')}</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
             ) : null}
             {feedback.kind === 'wrong' ? (

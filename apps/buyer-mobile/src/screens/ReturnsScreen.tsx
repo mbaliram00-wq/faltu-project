@@ -10,22 +10,24 @@ import { EmptyStateView } from '../components/EmptyStateView';
 import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
-import { statusLabel } from '../utils/statusLabel';
+import { localizedStatusLabel } from '../utils/statusLabel';
 import { RETURN_REASON_CODES } from '@faltu/api-client';
+import { useLocale } from '../i18n/LocaleProvider';
 
 const REASONS = RETURN_REASON_CODES;
-const REASON_LABEL: Record<(typeof REASONS)[number], string> = {
-  DAMAGED: 'Damaged',
-  WRONG_ITEM: 'Wrong item',
-  EXPIRED: 'Expired',
-  UNDERWEIGHT: 'Underweight',
-  MISSING: 'Missing item',
-  QUALITY: 'Quality',
-  OTHER: 'Other',
+const REASON_KEYS: Record<(typeof REASONS)[number], string> = {
+  DAMAGED: 'returns.reasons.damaged',
+  WRONG_ITEM: 'returns.reasons.wrong',
+  EXPIRED: 'returns.reasons.expired',
+  UNDERWEIGHT: 'returns.reasons.underweight',
+  MISSING: 'returns.reasons.missing',
+  QUALITY: 'returns.reasons.quality',
+  OTHER: 'returns.reasons.other',
 };
 
 export function ReturnsScreen() {
   const { colors, radius } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const route = useRoute<any>();
   const api = useBuyerApi();
@@ -78,8 +80,8 @@ export function ReturnsScreen() {
 
   const submit = async () => {
     if (submitting) return;
-    if (!orderId.trim()) { toast('info', 'Need an order id'); return; }
-    if (lines.length > 0 && picked.size === 0) { toast('info', 'Pick at least one item'); return; }
+    if (!orderId.trim()) { toast('info', t('returns.needOrderId')); return; }
+    if (lines.length > 0 && picked.size === 0) { toast('info', t('returns.selectItem')); return; }
     setSubmitting(true);
     try {
       const ids = [...picked];
@@ -87,13 +89,13 @@ export function ReturnsScreen() {
         ...(note.trim() ? { description: note.trim() } : {}),
         ...(ids.length && ids.length < lines.length ? { orderItemIds: ids } : {}),
       });
-      toast('success', ids.length && ids.length < lines.length ? 'Partial return requested' : 'Return requested');
+      toast('success', ids.length && ids.length < lines.length ? t('returns.partialRequested') : t('returns.requested'));
       setNote('');
       await load();
     } catch (e) {
       if (String((e as { code?: string })?.code ?? '') === 'CONFLICT'
         || errorMessage(e).toLowerCase().includes('already requested')) {
-        toast('info', 'Return already requested for this order');
+        toast('info', t('returns.alreadyRequestedToast'));
         await load();
       } else {
         toast('error', errorMessage(e));
@@ -106,7 +108,7 @@ export function ReturnsScreen() {
   const cancel = async (id: string) => {
     try {
       await api.raw.cancelReturnRequest(id);
-      toast('success', 'Cancelled');
+      toast('success', t('returns.cancelled'));
       await load();
     } catch (e) {
       toast('error', errorMessage(e));
@@ -115,7 +117,7 @@ export function ReturnsScreen() {
 
   return (
     <View style={styles.root}>
-      <ScreenHeader title="Returns" onBack={() => navigation.goBack()} />
+      <ScreenHeader title={t('returns.title')} onBack={() => navigation.goBack()} />
 
       {orderId ? (
         existingPending ? (
@@ -123,9 +125,9 @@ export function ReturnsScreen() {
             style={[styles.banner, { borderColor: colors.border, backgroundColor: colors.surface, borderRadius: radius.md }]}
             accessibilityRole="alert"
           >
-            <Text style={[type.bodyStrong, { color: colors.text }]}>Return already requested</Text>
+            <Text style={[type.bodyStrong, { color: colors.text }]}>{t('returns.alreadyRequested')}</Text>
             <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>
-              {statusLabel(String(existingPending.status))} · {REASON_LABEL[existingPending.reasonCode as keyof typeof REASON_LABEL] ?? existingPending.reasonCode} · see status below
+              {localizedStatusLabel(String(existingPending.status), t)} · {t(REASON_KEYS[existingPending.reasonCode as keyof typeof REASON_KEYS] ?? 'returns.reasons.other')} · see status below
             </Text>
           </View>
         ) : (
@@ -137,16 +139,16 @@ export function ReturnsScreen() {
             onPress={() => setReason(r)}
             style={[styles.chip, { borderColor: reason === r ? colors.accent : colors.border, backgroundColor: reason === r ? colors.accentPale : colors.surface, borderRadius: radius.full }]}
             accessibilityRole="button"
-            accessibilityLabel={REASON_LABEL[r]}
+            accessibilityLabel={t(REASON_KEYS[r])}
             accessibilityState={{ selected: reason === r }}
           >
-            <Text style={[type.label, { color: reason === r ? colors.accentDeep : colors.text }]}>{REASON_LABEL[r]}</Text>
+            <Text style={[type.label, { color: reason === r ? colors.accentDeep : colors.text }]}>{t(REASON_KEYS[r])}</Text>
           </TouchableOpacity>
         ))}
       </View>
       {lines.length > 0 ? (
-        <View style={{ marginTop: 12, gap: 4 }} accessibilityRole="list" accessibilityLabel="Items to return">
-          <Text style={[type.caption, { color: colors.textMuted }]}>Items to return</Text>
+        <View style={{ marginTop: 12, gap: 4 }} accessibilityRole="list" accessibilityLabel={t('returns.itemsLabel')}>
+          <Text style={[type.caption, { color: colors.textMuted }]}>{t('returns.items')}</Text>
           {lines.map((line) => {
             const on = picked.has(line.id);
             return (
@@ -165,7 +167,7 @@ export function ReturnsScreen() {
                 <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={1}>
                   {line.name} × {line.quantity}
                 </Text>
-                <Text style={[type.label, { color: on ? colors.accent : colors.textMuted }]}>{on ? 'Return' : 'Keep'}</Text>
+                <Text style={[type.label, { color: on ? colors.accent : colors.textMuted }]}>{on ? t('returns.return') : t('returns.keep')}</Text>
               </TouchableOpacity>
             );
           })}
@@ -175,12 +177,12 @@ export function ReturnsScreen() {
         style={styles.input}
         value={note}
         onChangeText={setNote}
-        placeholder="What happened? (optional)"
+        placeholder={t('returns.descriptionPlaceholder')}
         placeholderTextColor={colors.textMuted}
-        accessibilityLabel="Return description"
+        accessibilityLabel={t('returns.description')}
       />
       <View style={{ marginTop: 8 }}>
-        <AppButton title="Submit return" onPress={() => void submit()} disabled={submitting} />
+         <AppButton title={t('returns.submit')} onPress={() => void submit()} disabled={submitting} />
       </View>
         </>
         )
@@ -199,14 +201,14 @@ export function ReturnsScreen() {
             <View style={styles.card}>
               <View style={{ flex: 1 }}>
                 <Text style={[type.bodyStrong, { color: colors.text }]}>
-                  {statusLabel(String(item.status ?? ''))} · {REASON_LABEL[item.reasonCode as (typeof REASONS)[number]] ?? item.reasonCode}
+                  {localizedStatusLabel(String(item.status ?? ''), t)} · {t(REASON_KEYS[item.reasonCode as (typeof REASONS)[number]] ?? 'returns.reasons.other')}
                 </Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
                   {String(item.orderId).slice(0, 8)} · {item.resolutionType ?? '—'}
                   {item.resolutionAmountPaisa ? ` · ${formatPaisa(item.resolutionAmountPaisa)}` : ''}
                 </Text>
               </View>
-              {item.status === 'PENDING' ? <AppButton title="Cancel" variant="danger" onPress={() => void cancel(String(item.id))} /> : null}
+              {item.status === 'PENDING' ? <AppButton title={t('returns.cancel')} variant="danger" onPress={() => void cancel(String(item.id))} /> : null}
             </View>
           )}
         />

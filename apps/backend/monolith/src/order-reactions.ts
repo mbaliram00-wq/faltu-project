@@ -65,6 +65,8 @@ export interface OrderReactionDeps {
    * not import catalog).
    */
   isMenuStore?: (storeId: string) => Promise<boolean>;
+  /** Revoke short-lived rider-to-customer masked-call sessions when delivery ends. */
+  onDeliveryEnded?: (orderId: string) => Promise<void>;
 }
 
 /**
@@ -170,6 +172,13 @@ export function createOrderStatusReaction(deps: OrderReactionDeps) {
     // Parks/denies stop here: no rider re-offer PACKED would trigger, no
     // accrual, no partner no-op "status.changed" webhook.
     if (sameStatus) return;
+    if (['DELIVERED', 'RETURNED', 'CANCELLED'].includes(order.status) && deps.onDeliveryEnded) {
+      try {
+        await deps.onDeliveryEnded(order.id);
+      } catch {
+        deps.logger.warn({ orderId: order.id }, 'Masked customer-call revocation failed after delivery end');
+      }
+    }
     // Store leg: a fresh paid order alerts the kitchen owner's registered
     // devices (menu stores only — dark stores auto-accept, no partner action).
     // Transition CAS guarantees one fire per order; replayed events carry the

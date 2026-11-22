@@ -331,22 +331,20 @@ export async function syncAmountToOrderTotal(
 ): Promise<Payment | null> {
   const payment = await repo.findByOrderId(orderId);
   if (!payment) return null;
-  // CONFIRMED is NOT skipped: Stage 4 lite adds items after payment (5-min
-  // window) — the charge must track the higher order total. Only terminal
-  // money states (REFUNDED/FAILED) stay frozen.
-  if (payment.status === 'REFUNDED' || payment.status === 'FAILED') {
+  // Add-items is allowed only for an order whose payment is already confirmed.
+  // Never mutate amounts on PENDING, FAILED or REFUNDED rows; the order saga
+  // receives the status and fails closed unless this returns CONFIRMED.
+  if (payment.status !== 'CONFIRMED') {
     return payment;
   }
   if (orderTotalPaisa === payment.amountPaisa) return payment;
-  // A real PSP captured a FIXED amount: raising the internal row would claim
-  // money that was never collected (the delta needs a second charge, which
-  // Faltu cannot do yet). Refuse the raise — the order service keeps the
-  // order unchanged and the ledger keeps the captured amount. Lowering is
-  // allowed (a rollback to the captured truth).
+  // When a real PSP is configured, a CONFIRMED payment amount is capture
+  // truth. Never raise it without a second charge. Do not use gatewayTxId
+  // presence as a mock/live discriminator: a missing id on a confirmed row is
+  // inconsistent payment data and must fail closed too. Dev-only mock mode is
+  // identified by the absence of the real PSP dependency at composition time.
   const raisesCapturedAmount =
     orderTotalPaisa > payment.amountPaisa &&
-    payment.status === 'CONFIRMED' &&
-    !!payment.gatewayTxId &&
     !!deps.razorpay;
   if (raisesCapturedAmount) {
     throw conflict('Cannot raise a captured amount — the delta needs a new charge', {

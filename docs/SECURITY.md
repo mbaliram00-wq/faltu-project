@@ -134,18 +134,20 @@ Public endpoints without an interactive user session include `GET /health`, `GET
 | Cross-device sync      | Supported via iCloud Keychain, Google Password Manager, 1Password, Bitwarden                          | Stage 2 |
 | Hybrid transport       | QR code + BLE (CTAP 2.2) for desktop-to-phone passkey use (caBLE)                                     | Stage 2 |
 
-### Legacy Auth: Firebase Auth (Fallback)
+### Planned identity alternative: Firebase Auth (not used by Stage 1)
 
-| Mechanism           | Implementation                                      | Stage   |
-| ------------------- | --------------------------------------------------- | ------- |
-| Phone OTP           | Firebase Auth `signInWithPhoneNumber`               | Stage 1 |
-| Social login        | Google / Apple Sign-In via Firebase Auth            | Stage 2 |
-| Email link          | Firebase Auth email link (passwordless)             | Stage 2 |
-| Session persistence | `expo-secure-store` (hardware-backed keystore)      | Stage 1 |
-| Token refresh       | Firebase SDK auto-refresh (1h expiry)               | Stage 1 |
-| Token injection     | RTK Query middleware: `Authorization: Bearer <JWT>` | Stage 1 |
-| Account recovery    | Phone OTP re-verification or email magic link       | Stage 1 |
-| Biometric unlock    | `expo-local-authentication` (fingerprint / Face ID) | Stage 2 |
+Firebase Auth is not wired into the current monolith login path. The Stage 1 implementation uses Faltu's own phone OTP challenge and opaque Redis-backed access/refresh sessions, as described in [AUTHENTICATION.md](./AUTHENTICATION.md). Treat Firebase integration as a future architecture option, not a current authentication control.
+
+| Mechanism | Proposed implementation | Stage |
+| --- | --- | --- |
+| Phone OTP | Firebase Auth `signInWithPhoneNumber` | Planned (not live) |
+| Social login | Google / Apple Sign-In via Firebase Auth | Planned |
+| Email link | Firebase Auth email link (passwordless) | Planned |
+| Native session persistence | Faltu opaque session credential in `expo-secure-store` on supported apps | Stage 1 (not a Firebase token) |
+| Session refresh | Faltu's single-use Redis-backed opaque refresh credential | Stage 1 (not Firebase auto-refresh) |
+| Token injection | `Authorization: Bearer <opaque-session-token>` for bearer clients | Stage 1 |
+| Account recovery | Phone OTP re-verification; additional recovery controls require design | Partial |
+| Biometric unlock | `expo-local-authentication` | Planned |
 
 ### Passkey Enrollment Policy
 
@@ -1076,9 +1078,9 @@ Current claims structure: 9 roles + per-store permissions + org context estimate
 |---------|-------------------|------------|
 | **npm worm attacks** (Shai-Hulud: 180→800 packages) | High — monorepo with workspace packages and heavy npm tree | `ignore-scripts=true`, pinned lockfile, `minimumReleaseAge` (pnpm 11+) |
 | **AI coding tool credential theft** (Amazon Q CVE-2026-12957/8, Cursor, Mastra) | Medium — MCP ops-server and AI Shopping Assistant use similar patterns | Review all MCP server configs in `packages/ops-mcp-server`. No automatic execution of untrusted workspace configs. |
-| **Firebase misconfiguration cascade** (4.8% of apps affected) | High — Firestore is the real-time layer for all 9 mobile apps | Automated rules testing in CI. Quarterly audit of all collections. |
+| **Firebase misconfiguration cascade** (4.8% of apps affected) | Conditional on future Firestore adoption. The current real-time gateway uses WebSockets. | Automated rules testing in CI. Quarterly audit of all collections. |
 | **OAuth 2.1 enforcement** (Spotify 2025 cutover, PKCE mandatory) | Medium — BFF pattern handles OAuth server-side | Verify PKCE is enforced on all OAuth flows through the BFF. DPoP validation covers sender-constraining. |
-| **Retail/e-commerce credential stuffing + session hijacking** (46% of retail breaches involve customer PII) | High — 9 mobile apps, millions of users, payment + PII data | DPoP, passkey-first auth, device binding, risk scoring. Audit session revocation latency. |
+| **Retail/e-commerce credential stuffing + session hijacking** (46% of retail breaches involve customer PII) | High — buyer and staff sessions protect payment and personal data | DPoP, passkey-first auth, device binding, risk scoring. Audit session revocation latency. |
 
 ## Public image boundary
 

@@ -10,6 +10,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { elevation } from '../theme/elevation';
 import { useService, FOOD_CONFIG, GROCERY_CONFIG } from '../state/ServiceContext';
+import { useLocale } from '../i18n/LocaleProvider';
 
 export type ServiceMode = 'food' | 'grocery';
 
@@ -30,6 +31,7 @@ interface ServiceSwitcherProps {
 export function ServiceSwitcher({ compact = false, available, loading = false, bare = false }: ServiceSwitcherProps) {
   const { colors, isDark } = useTheme();
   const { mode, setMode } = useService();
+  const { t } = useLocale();
 
   return (
     <View
@@ -45,11 +47,12 @@ export function ServiceSwitcher({ compact = false, available, loading = false, b
             },
       ]}
       accessibilityRole="tablist"
-      accessibilityLabel="Service"
+      accessibilityLabel={t('service.selector')}
       accessibilityState={{ busy: loading }}
     >
       {OPTIONS.map((opt) => {
         const isActive = opt.key === mode;
+        const label = t(opt.key === 'food' ? 'service.food' : 'service.grocery');
         const enabled = !available || available.includes(opt.key);
         const optionTint = isDark ? opt.tintDark : opt.tint;
         const optionOnTint = isDark ? opt.onTintDark : opt.onTint;
@@ -71,8 +74,8 @@ export function ServiceSwitcher({ compact = false, available, loading = false, b
             onPress={() => setMode(opt.key)}
             accessibilityRole="tab"
             accessibilityState={{ selected: isActive, disabled: !enabled }}
-            accessibilityLabel={enabled ? `Switch to ${opt.label}` : `${opt.label} unavailable here`}
-            accessibilityHint={isActive ? `${opt.label} is currently active` : `Activates ${opt.label} browsing`}
+            accessibilityLabel={enabled ? `Switch to ${label}` : `${label} unavailable here`}
+            accessibilityHint={isActive ? `${label} is currently active` : `Activates ${label} browsing`}
           >
             <Feather name={opt.icon} size={16} color={iconColor} />
             <Text
@@ -80,7 +83,7 @@ export function ServiceSwitcher({ compact = false, available, loading = false, b
               maxFontSizeMultiplier={1.2}
               numberOfLines={1}
             >
-              {opt.label}
+              {label}
             </Text>
           </TouchableOpacity>
         );

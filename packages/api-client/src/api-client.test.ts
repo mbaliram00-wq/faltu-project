@@ -2,6 +2,43 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError, createApiClient } from './index.js';
 
 describe('createApiClient', () => {
+  it('uses assigned-order masked-contact routes and never accepts phone numbers from the client', async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => JSON.stringify({ enabled: true }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => JSON.stringify({
+          maskedNumber: '+914048212136',
+          expiresAt: '2026-11-19T12:10:00.000Z',
+        }),
+      });
+    const client = createApiClient({
+      baseUrl: 'https://api.example.test',
+      getToken: () => 'rider-token',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await expect(client.getRiderContactCapability()).resolves.toEqual({ enabled: true });
+    await expect(client.createRiderContactSession('order/one')).resolves.toEqual({
+      maskedNumber: '+914048212136',
+      expiresAt: '2026-11-19T12:10:00.000Z',
+    });
+
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://api.example.test/dispatch/contact-capability');
+    expect(fetchImpl.mock.calls[1]?.[0]).toBe('https://api.example.test/dispatch/orders/order%2Fone/contact-session');
+    const request = fetchImpl.mock.calls[1]?.[1] as RequestInit;
+    expect(request.method).toBe('POST');
+    expect(request.body).toBeUndefined();
+    expect((request.headers as Record<string, string>).Authorization).toBe('Bearer rider-token');
+  });
+
   it('GET /health without auth header', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: true,
@@ -21,6 +58,32 @@ describe('createApiClient', () => {
     );
     const init = fetchImpl.mock.calls[0]?.[1] as { headers: Record<string, string> };
     expect(init.headers.Authorization).toBeUndefined();
+  });
+
+  it('sends the required request-scoped key for post-checkout add-items', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify({ id: 'order-1', totalPaisa: 9000, addedPaisa: 4500 }),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await client.addOrderItems(
+      'order-1',
+      [{ productId: 'product-1', quantity: 1 }],
+      { idempotencyKey: 'add-items-test-0001' },
+    );
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'http://localhost:3000/orders/order-1/items',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    const init = fetchImpl.mock.calls[0]?.[1] as { headers: Record<string, string> };
+    expect(init.headers['Idempotency-Key']).toBe('add-items-test-0001');
   });
 
   it('serves the cached body on a 304 (revalidation) instead of failing', async () => {
@@ -703,5 +766,30 @@ describe('admin moderation queue API contract', () => {
 
     await client.listModerationQueue();
     expect(fetchImpl.mock.calls[0]?.[0]).toBe('http://localhost:3000/moderation/queue');
+  });
+
+  it('requests an authenticated store order keyset page with an opaque cursor', async () => {
+    const page = {
+      items: [{ id: 'order-1', status: 'PICKING' }],
+      nextCursor: 'order-1',
+      hasMore: true,
+    };
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify(page),
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'partner-token',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await expect(client.listStoreOrderPage({ limit: 200, cursor: 'order-1' })).resolves.toEqual(page);
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://localhost:3000/orders?pagination=cursor&limit=200&cursor=order-1');
+    expect(init.method).toBe('GET');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer partner-token');
   });
 });

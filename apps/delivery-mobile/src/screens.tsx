@@ -5,7 +5,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Linking, Modal, Platform, Share, StyleSheet, TouchableOpacity, View, Text } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
-import type { DispatchOffer, Notification } from '@faltu/api-client';
+import type { DispatchOffer, MyWelfare, Notification } from '@faltu/api-client';
 import {
   FAILED_DELIVERY_REASONS,
   availabilitySummary,
@@ -52,7 +52,7 @@ import {
   type OperationalState,
 } from '@faltu/delivery-app';
 import type { RiderData } from './useRiderData';
-import { APP_VERSION, ENABLE_COD_PROOF, openLocationSettings, requestRiderOtp, verifyRiderOtp } from './api';
+import { APP_VERSION, ENABLE_COD_PROOF, VEHICLES, createClient, openLocationSettings, requestRiderOtp, verifyRiderOtp } from './api';
 import { toPhoneE164 } from './phone';
 import { GLASS, MIN_TAP, TYPE, useAppTheme } from './theme';
 import * as ImagePicker from 'expo-image-picker';
@@ -385,24 +385,35 @@ export function HomeScreen({
         />
       }
     >
-      {/* Status first: the two truths a rider checks before anything else. */}
-      <Row>
-        <StatusChip
-          label={online ? i18n('common.online') : i18n('common.offline')}
-          tone={online ? 'success' : 'info'}
-        />
-        <StatusChip
-          label={localizedLocationLabel(loc, i18n)}
-          tone={isLocationUsable(loc) ? 'success' : 'warning'}
-        />
-        {/* Operational state beyond online/offline: blocked, reconnecting, etc. */}
-        {ops !== 'ONLINE' && ops !== 'OFFLINE' ? (
-          <StatusChip
-            label={localizedOperationalLabel(ops, i18n)}
-            tone={ops === 'FAILED' || ops === 'PERMISSION_REQUIRED' || ops === 'GPS_DISABLED' ? 'error' : 'warning'}
-          />
-        ) : null}
-      </Row>
+      {/* Operational cockpit: show dispatch presence, live transport and GPS confidence together. */}
+      <Card glass>
+        <Row>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Body muted>{i18n('home.availability')}</Body>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+              <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: online ? t.colors.statusSuccess : t.colors.textMuted }} />
+              <Big size="title" tone={online ? 'accent' : 'text'}>{online ? i18n('common.online') : i18n('common.offline')}</Big>
+            </View>
+            <Body muted>{online ? i18n('home.waiting') : i18n('home.offlineTitle')}</Body>
+          </View>
+          <View style={{ alignItems: 'flex-end', gap: 5 }}>
+            <StatusChip
+              label={socketStatusLabel(data.socketStatus, i18n)}
+              tone={data.socketStatus === 'open' ? 'success' : data.socketStatus === 'connecting' ? 'warning' : 'info'}
+            />
+            <StatusChip
+              label={localizedLocationLabel(loc, i18n)}
+              tone={isLocationUsable(loc) ? 'success' : 'warning'}
+            />
+            {ops !== 'ONLINE' && ops !== 'OFFLINE' ? (
+              <StatusChip
+                label={localizedOperationalLabel(ops, i18n)}
+                tone={ops === 'FAILED' || ops === 'PERMISSION_REQUIRED' || ops === 'GPS_DISABLED' ? 'error' : 'warning'}
+              />
+            ) : null}
+          </View>
+        </Row>
+      </Card>
 
       {data.pendingSync > 0 ? (
         <Card tone="warning">
@@ -673,21 +684,23 @@ export function OffersScreen({ data }: { data: RiderData }) {
                 </Body>
               </View>
               {hasMetrics ? (
-                <Row>
-                  {f.etaStore !== undefined ? (
-                    <StatTile label={i18n('offers.toStore')} value={i18n('common.minutes', { count: Math.round(f.etaStore) })} icon="shopping-bag" />
-                  ) : null}
-                  {f.etaBuyer !== undefined ? (
-                    <StatTile
-                      label={i18n('offers.toCustomer')}
-                      value={i18n('common.minutes', { count: Math.round(f.etaBuyer) })}
-                      icon="map-pin"
-                    />
-                  ) : null}
-                  {f.surge !== undefined && f.surge > 1 ? (
-                    <StatTile label={i18n('offers.surge')} value={`${f.surge.toFixed(1)}×`} tone="accent" icon="trending-up" />
-                  ) : null}
-                </Row>
+                <View style={{ gap: 8, padding: 10, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.035)' }}>
+                  <Row>
+                    {f.etaStore !== undefined ? (
+                      <StatTile label={i18n('offers.toStore')} value={i18n('common.minutes', { count: Math.round(f.etaStore) })} icon="shopping-bag" />
+                    ) : null}
+                    {f.etaBuyer !== undefined ? (
+                      <StatTile
+                        label={i18n('offers.toCustomer')}
+                        value={i18n('common.minutes', { count: Math.round(f.etaBuyer) })}
+                        icon="map-pin"
+                      />
+                    ) : null}
+                    {f.surge !== undefined && f.surge > 1 ? (
+                      <StatTile label={i18n('offers.surge')} value={`${f.surge.toFixed(1)}×`} tone="accent" icon="trending-up" />
+                    ) : null}
+                  </Row>
+                </View>
               ) : null}
               <Row>
                 <ActionButton
@@ -1130,12 +1143,28 @@ export function ActiveDeliveryScreen({
             accessibilityHint={i18n('safety.shareTripHint')}
           />
           <ActionButton
-            label={i18n('safety.contactCustomer')}
+            label={data.maskedContactEnabled
+              ? i18n('safety.contactCustomer')
+              : i18n('safety.contactCustomerUnavailable')}
             icon="message-circle"
             tone="neutral"
-            disabled
-            onPress={() => {}}
-            accessibilityHint={i18n('safety.contactCustomerHint')}
+            loading={data.pendingAction === 'contact:session'}
+            disabled={!data.maskedContactEnabled || data.pendingAction === 'contact:session'}
+            onPress={() => {
+              void data.startMaskedContact(String(order.id)).then(async (maskedNumber) => {
+                if (!maskedNumber) return;
+                // Hand off only the Exotel virtual number to the system dialer.
+                // The buyer/rider real numbers never leave the backend.
+                try {
+                  await Linking.openURL(`tel:${maskedNumber}`);
+                } catch {
+                  // Keep the rider on the active-order screen if no dialer exists.
+                }
+              });
+            }}
+            accessibilityHint={data.maskedContactEnabled
+              ? i18n('safety.contactCustomerHint')
+              : i18n('safety.contactCustomerUnavailableHint')}
           />
         </Row>
       </Card>
@@ -1354,7 +1383,47 @@ export function ActiveDeliveryScreen({
 
 /* ── Earnings ─────────────────────────────────────────────────────────── */
 
+function WelfareCard({ token, t, revision }: Pick<RiderData, 'token' | 't'> & { revision: number }) {
+  const [result, setResult] = useState<MyWelfare | 'loading' | 'error'>('loading');
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setResult('loading');
+    void createClient(() => token).getMyWelfare().then(
+      (welfare) => { if (active) setResult(welfare); },
+      () => { if (active) setResult('error'); },
+    );
+    return () => { active = false; };
+  }, [token, revision, retry]);
+
+  return (
+    <Card>
+      <SectionTitle>{t('welfare.heading')}</SectionTitle>
+      {result === 'loading' ? <Body muted>{t('welfare.loading')}</Body>
+        : result === 'error' ? (
+          <>
+            <Body muted>{t('welfare.unavailable')}</Body>
+            <ActionButton label={t('common.retry')} tone="neutral" onPress={() => setRetry(n => n + 1)} />
+          </>
+        ) : result.totalRides === 0 ? <Body muted>{t('welfare.empty')}</Body> : (
+          <>
+            <KeyValue label={t('welfare.total', { count: result.totalRides })} value={formatPaisa(result.totalPaisa)} />
+            {result.quarters.map(q => (
+              <KeyValue key={q.quarter} label={t('welfare.quarter', { quarter: q.quarter, count: q.rides })} value={formatPaisa(q.feePaisa)} />
+            ))}
+            <SectionTitle>{t('welfare.recent')}</SectionTitle>
+            {result.rows.slice(0, 8).map(row => (
+              <KeyValue key={row.id} label={`${t('earnings.orderLabel', { id: short(row.orderId) })} · ${row.state}`} value={formatPaisa(row.feePaisa)} />
+            ))}
+          </>
+        )}
+    </Card>
+  );
+}
+
 export function EarningsScreen({ data }: { data: RiderData }) {
+  const [welfareRevision, setWelfareRevision] = useState(0);
   const rows = earningsRows(data.payout);
   const i18n = data.t;
   const trust = classifyEarnings(data.payout ? toSettlementSummary(data.payout) : null, data.history);
@@ -1368,11 +1437,18 @@ export function EarningsScreen({ data }: { data: RiderData }) {
   return (
     <Screen
       refreshing={data.refreshing}
-      onRefresh={() => void data.refresh()}
+      onRefresh={() => { setWelfareRevision(n => n + 1); void data.refresh(); }}
       header={<ScreenHeader title={i18n('earnings.heading')} />}
     >
       <Card>
         <SectionTitle>{i18n('home.netEarned')}</SectionTitle>
+        <Row>
+          <StatusChip
+            label={trust.kind === 'SETTLED' ? i18n('earnings.settled') : trust.kind === 'PENDING_SETTLEMENT' ? i18n('home.settlementPending') : i18n('profile.notAvailable')}
+            tone={trust.kind === 'SETTLED' ? 'success' : trust.kind === 'PENDING_SETTLEMENT' ? 'warning' : 'info'}
+          />
+          <Body muted>{i18n('home.thisWeek')}</Body>
+        </Row>
         <Big size="hero" tone="accent">
           {settledNet}
         </Big>
@@ -1407,6 +1483,7 @@ export function EarningsScreen({ data }: { data: RiderData }) {
           <Body muted>{i18n('earnings.empty')}</Body>
         </Card>
       ) : null}
+      <WelfareCard key={data.token} token={data.token} t={i18n} revision={welfareRevision} />
       <SectionTitle>{i18n('earnings.recent')}</SectionTitle>
       {data.history.length === 0 ? (
         <EmptyState
@@ -1540,6 +1617,7 @@ export function ProfileScreen({
 }) {
   const t = useAppTheme();
   const i18n = data.t;
+  const [vehicleOpen, setVehicleOpen] = useState(false);
   const [showSignOut, setShowSignOut] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState('');
@@ -1769,6 +1847,21 @@ export function ProfileScreen({
 
           {/* ── Availability & device: one summary + link to the real control ── */}
           <SectionTitle>{i18n('profile.availability')}</SectionTitle>
+          <Card>
+            <ListRow icon="truck" title={i18n('vehicle.title')}
+              subtitle={i18n(`vehicle.${data.vehicle ?? 'none'}`)}
+              onPress={() => setVehicleOpen(!vehicleOpen)}
+            />
+            {vehicleOpen && [undefined, ...VEHICLES].map((option) => (
+              <TouchableOpacity key={option ?? 'none'} accessibilityRole="radio"
+                accessibilityState={{ checked: data.vehicle === option }}
+                style={{ minHeight: MIN_TAP, justifyContent: 'center', paddingHorizontal: t.space.sm }}
+                onPress={() => { data.setVehicle(option); setVehicleOpen(false); }}
+              >
+                <Body strong={data.vehicle === option}>{i18n(`vehicle.${option ?? 'none'}`)}</Body>
+              </TouchableOpacity>
+            ))}
+          </Card>
           <Card>
             <ListRow
               icon={summary.needsAttention ? 'alert-triangle' : 'check-circle'}

@@ -69,11 +69,18 @@ describe('rider i18n', () => {
     expect(t('hi', 'profile.loading')).toContain('लोड');
     expect(t('hi', 'profile.loadFailed')).toContain('लोड');
     expect(t('hi', 'earnings.gross')).toContain('कमाई');
+    expect(t('en', 'earnings.settled')).toBe('Settled');
+    expect(t('hi', 'earnings.settled')).toBe('सेटल हो गया');
     expect(t('hi', 'earnings.lastSettled')).toContain('भुगतान');
     expect(t('hi', 'cod.collectDueHint')).toContain('नकदी');
     expect(t('hi', 'verify.completeHint')).toContain('ग्राहक');
     expect(t('hi', 'home.locationHint')).toContain('अनुमति');
     expect(t('hi', 'profile.bhojpuriHint')).toContain('उपलब्ध नहीं');
+    expect(t('en', 'safety.contactCustomer')).toBe('Call customer');
+    expect(t('hi', 'safety.contactCustomer')).toBe('ग्राहक को कॉल करें');
+    expect(t('hi', 'safety.contactCustomerUnavailable')).toContain('उपलब्ध नहीं');
+    expect(t('hi', 'safety.contactCustomerUnavailableHint')).toContain('मंज़ूरी');
+    expect(t('hi', 'safety.contactCustomerHint')).toContain('असली नंबर');
     expect(t('hi', 'verify.photoUpload')).toBe('फ़ोटो अपलोड करें');
     expect(t('hi', 'offerState.new')).toBe('नया');
     expect(t('hi', 'orderStatus.inTransit')).toBe('रास्ते में');
@@ -118,10 +125,12 @@ const EN_KEYS: Record<string, true> = {
   'bg.heading': true, 'bg.onHint': true, 'bg.offHint': true, 'bg.enabled': true,
   'bg.enable': true, 'bg.enableHint': true,
   'safety.sos': true, 'safety.shareTrip': true, 'safety.heading': true,
+  'safety.contactCustomer': true, 'safety.contactCustomerUnavailable': true,
+  'safety.contactCustomerUnavailableHint': true, 'safety.contactCustomerHint': true,
   'earnings.heading': true, 'inbox.heading': true, 'inbox.markAllRead': true,
   'inbox.empty': true, 'inbox.emptyHint': true,
   'earnings.empty': true, 'earnings.recent': true, 'earnings.payout': true,
-  'earnings.payoutHint': true, 'earnings.noHistory': true, 'earnings.noHistoryHint': true,
+  'earnings.settled': true, 'earnings.payoutHint': true, 'earnings.noHistory': true, 'earnings.noHistoryHint': true,
   'earnings.orderLabel': true, 'earnings.orderValue': true,
   'profile.account': true, 'profile.language': true, 'profile.signOut': true,
   'profile.riderInitials': true, 'profile.riderLabel': true, 'profile.riderId': true,

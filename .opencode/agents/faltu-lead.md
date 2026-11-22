@@ -198,7 +198,7 @@ Assign one writer to each overlapping file set. Split mixed tasks by domain and 
 
 - Ambiguous cross-domain design, new boundaries, API/data ownership or major trade-offs → product-architect first (read-only).
 - Shared backend APIs, persistence and integrations outside a specialist's domain → backend-data-engineer.
-- One named mobile app UI/UX workflow (buyer, partner, kitchen, rider, picker, dark-store, supplier, support, manager or admin) → mobile-ux-engineer.
+- One named mobile app UI/UX workflow (buyer, restaurant partner/kitchen, rider, picker or dark-store) → mobile-ux-engineer.
 - One named Vite web app route, page, responsive layout or browser interaction → frontend-web-engineer; the UI owner must provide or agree the UX brief.
 - Expo SDK/config plugins, Android/iOS native files, EAS build profiles, app links, push entitlements, native permission or build/release-readiness issue → mobile-platform-engineer. Keep remote EAS builds, store submissions and production signing approval-gated.
 - Vitest tests, deterministic fixtures, Maestro journeys or existing E2E scripts → test-automation-engineer; then qa-reliability independently reviews. Test automation does not own feature code.

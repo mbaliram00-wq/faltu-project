@@ -10,12 +10,12 @@ The current endpoint is a detector, not a repair tool. It does not mutate stock.
 
 Do not:
 - update `StockSlot` or `StockOperation` directly in a production database;
-- retry a generic order status transition to force the inventory hook to run;
+- use a different order status transition or a generic inventory route to simulate an order-owned stock effect;
 - issue release, consume, restock or count operations without confirming the intended physical and ledger effect;
 - infer the inventory-hook attempt time from `stuckOperations[].createdAt`; it is only the latest matching terminal `OrderEvent.createdAt`, or `null` for legacy orders without a matching event;
 - treat an empty report as proof that all reservations and order lines reconcile.
 
-The order transition and inventory mutation are separate commits. The status route returns an already-committed same-status order without executing the hook again. This prevents duplicate effects but means a request retry is not a repair procedure.
+The order transition and inventory mutation are separate commits. A same-status `PATCH /orders/:id/status` retry now invokes bounded recovery for the original terminal stock-operation keys and persisted substitution reserve/release legs. Existing `StockOperation` keys make committed effects no-ops and reject changed payloads. This is a narrowly scoped recovery path, not a general repair facility: it does not recover post-checkout add-items, unkeyed legacy effects, physical counts or unexplained stock discrepancies.
 
 ## 2. Access and execution
 
@@ -25,7 +25,7 @@ The order transition and inventory mutation are separate commits. The status rou
 - partner access is checked against the database `Store.partnerId`;
 - manager/supplier access requires an active `Staff` mapping for the store, authenticated user and matching role.
 
-Use a short-lived operator token and do not paste it into tickets, logs or chat.
+Use a short-lived, role-authorized token and do not paste it into tickets, logs or chat. A same-status retry must still pass normal order ownership/store authorization; do not use another user's or store's order ID as a recovery selector.
 
 ```bash
 export API_BASE="http://localhost:3000"
@@ -43,8 +43,8 @@ Use the same command against the approved operational environment only through t
 The response contains:
 
 - `storeId`, `checkedAt`;
-- `discrepancies[]`: negative aggregate quantities plus any terminal-journal metadata mismatch that can be proven from the persisted operation snapshot;
-- `stuckOperations[]`: expected operation keys absent for selected terminal grocery orders, with the source OrderEvent time or `null` for legacy orders without that event.
+- `discrepancies[]`: negative aggregate quantities, expired/missing-expiry SOFT holds, aggregate open-order HARD shortfalls, finalized short-pick lines without a covering substitution, missing substitution reserve operations, and journal metadata/effect mismatches;
+- `stuckOperations[]`: expected operation keys absent for selected terminal grocery orders or substitution release legs. Terminal entries use the source OrderEvent time or `null`; substitution entries use `null` because the source model has no authoritative inventory-attempt timestamp.
 
 New keyed stock movements store `response.lines` (merged product/quantity effects) in the same transaction as the stock mutation and StockOperation row. The read-only check validates the expected store, operation kind, committed state, request hash against the snapshot, and snapshot quantities against the current order / selected customer-return lines. Rows with a different `storeId` are reported as `stock_operation_store_mismatch`. Older rows with only `{ ok: true }` are reported as `stock_operation_effect_snapshot_missing`; they need manual review and are not automatically accepted as valid.
 
@@ -59,7 +59,7 @@ The current terminal-hook scan covers grocery/dark-store orders in these statuse
 
 For `RETURNED`, the current implementation accepts either the release key or the restock key.
 
-**Coverage limits:** this endpoint still does not compare HARD/SOFT totals to open order demand, does not scan add-item or per-substitution operation keys, does not prove a physical count, and does not repair or replay stock. It also skips menu stores. For a stuck key, `createdAt` is the latest matching terminal `OrderEvent.createdAt` (the order-status transition time), or `null` if that legacy order has no matching event. It is not an inventory-hook attempt timestamp. A `stock_operation_effect_snapshot_missing` discrepancy means the historical journal cannot prove its own effect quantities; do not backfill or mutate stock from inference.
+**Coverage limits:** the check compares aggregate HARD quantity to current open-order demand and reports only aggregate shortfalls. It also flags finalized picklist short quantities that are not covered by a persisted substitution; this is an exception signal only, not evidence that the quantity was released or refunded. It cannot prove per-order allocation because HARD is a shared bucket and the standalone reserve endpoint can create unattributed HARD holds. It does not compare SOFT totals to cart demand because no durable cart-line relation exists; it only reports expired SOFT rows or missing expiry. It validates substitution replacement promote/reserve and old-product release journals. Post-checkout add-items now has a durable buyer/order/request mutation row; the report validates its priced lines, request-bound stock key, reserve/promote journal and compensation release journal. It scans at most the newest 500 mutation rows per store and reports that cap explicitly. It does not prove the payment ledger and order-line append against external PSP truth, and it cannot prove every historical action where an operation key was not supplied or the order row was not updated. The endpoint does not prove a physical count and does not repair or replay stock. It skips menu stores. A terminal `createdAt` is the source OrderEvent transition time, not an inventory-hook attempt timestamp. A substitution release has no recorded source-attempt time and is reported with `null`. A `stock_operation_effect_snapshot_missing` discrepancy means the historical journal cannot prove its own effect quantities; do not backfill or mutate stock from inference.
 
 ## 4. Investigation sequence
 
@@ -161,15 +161,14 @@ Capture:
 
 ## 7. Required engineering follow-up
 
-Before relying on reconciliation as a stock/order ledger, extend it with tested coverage for:
+Remaining work before treating this as a complete stock/order ledger:
 
-1. order demand versus SOFT/HARD reservation totals, with explicit handling for partial pick/substitution;
-2. add-item and multiple substitution operations using stable per-operation identities;
-3. journal row kind/status/hash and expected quantity validation;
-4. clear distinction between report time and source-operation time;
-5. actionable discrepancy age, owner and resolution audit;
-6. fault injection for state-commit success followed by inventory-effect failure;
-7. a narrowly scoped repair workflow with operator authorization and durable idempotency, or an explicit policy that all repairs remain manual and audited.
+1. Add request-scoped durable identities to post-checkout add-item mutations (#229), then reconcile every add-items operation and its compensation path.
+2. Persist durable attribution for HARD reservations if per-order allocation must be proved; the current shared HARD bucket cannot prove which order owns an excess hold.
+3. Add durable cart-line attribution only if the product needs SOFT-to-cart-demand reconciliation; current SOFT expiry checks are read-only and do not infer cart contents.
+4. Add actionable discrepancy age, owner and resolution audit.
+5. Extend PostgreSQL concurrency/fault-injection proof to add-items and substitution crash boundaries.
+6. Decide whether repairs remain manual or need a narrowly scoped, authorized, idempotent operator workflow with independent review.
 
 Keep the existing reconciliation endpoint read-only. Any repair endpoint or schema change requires Order, Fulfilment, Security, Migration Review and independent QA approval.
 

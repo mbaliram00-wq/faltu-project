@@ -48,6 +48,7 @@ vi.mock('@faltu/db', () => {
       orderEvent: { create: vi.fn().mockResolvedValue({}) },
       orderItem: { create: vi.fn(), update: vi.fn() },
       picklist: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() },
+      picklistItem: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       product: { findFirst: vi.fn(), findMany: vi.fn() },
       store: { findUnique: vi.fn().mockResolvedValue({ isOpen: true, partnerId: 'partner-1' }) },
       staff: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
@@ -72,7 +73,7 @@ const row = {
   createdAt: new Date(),
   updatedAt: new Date(),
   version: 1,
-  pickerId: null,
+  pickerId: null as string | null,
   items: [{ id: 'item-1', productId: 'product-1', quantity: 1, unitPricePaisa: 100 }],
   store: { name: 'Test Kitchen', lat: null, lng: null },
 };
@@ -95,6 +96,7 @@ describe('Mode F route-level guard', () => {
   beforeEach(() => {
     currentStatus = 'PAYMENT_CONFIRMED';
     row.status = 'PAYMENT_CONFIRMED';
+    row.pickerId = null;
     isMenuStoreFlag = true;
     actingAs = 'kitchen';
     vi.clearAllMocks();
@@ -259,6 +261,39 @@ describe('Mode F route-level guard', () => {
     isMenuStoreFlag = false;
     await patchStatus('STORE_ACCEPTED', 200, 'manager');
     await patchStatus('PICKING', 200, 'picker');
+  }, 15_000);
+
+  it('allows only the assigned picker to write a dark-store picklist', async () => {
+    isMenuStoreFlag = false;
+    currentStatus = 'PICKING';
+    row.status = 'PICKING';
+    row.pickerId = 'picker-1';
+    vi.mocked(prisma.picklist.findUnique).mockResolvedValue({
+      id: 'picklist-1',
+      orderId: 'order-1',
+      storeId: 'store-1',
+      status: 'PICKING',
+      items: [{ id: 'line-1', productId: 'product-1', quantity: 1, pickedQty: 0, picked: false, reason: null }],
+    } as never);
+
+    actingAs = 'packer';
+    let res = await fetch(`${base}/orders/order-1/picklist/item`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ productId: 'product-1', pickedQty: 1 }),
+    });
+    expect(res.status).toBe(403);
+    expect(prisma.picklist.findUnique).not.toHaveBeenCalled();
+    expect(prisma.picklistItem.updateMany).not.toHaveBeenCalled();
+
+    actingAs = 'picker';
+    res = await fetch(`${base}/orders/order-1/picklist/item`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ productId: 'product-1', pickedQty: 1 }),
+    });
+    expect(res.status).toBe(200);
+    expect(prisma.picklistItem.updateMany).toHaveBeenCalledTimes(1);
   }, 15_000);
 
   it('refuses a picker reading a menu-store picklist, empties it for kitchen', async () => {

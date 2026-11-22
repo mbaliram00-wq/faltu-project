@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import * as repo from './repository.js';
 import { canTransition } from './state-machine.js';
 import { canAccessOrder, canRequestTransition } from './access.js';
@@ -197,7 +197,7 @@ export interface OrderServiceDeps {
   onOrderTotalIncreased?: (
     orderId: string,
     totalPaisa: number,
-  ) => Promise<{ amountPaisa: number } | null>;
+  ) => Promise<{ amountPaisa: number; status: string } | null>;
   /** Stage 5 lite — add-items feature gate (missing provider must fail closed). */
   isFeatureEnabled?: (key: string) => Promise<boolean>;
   /**
@@ -764,11 +764,16 @@ export async function substituteOrderItem(
       pickerId: order.pickerId ?? null,
     });
   }
-  const item = order.items.find((i) => i.productId === fromProductId);
-  if (!item) throw notFound('Order item');
-  if (item.substituteOfProductId) {
+  // The picker submits a product ID, while an order may contain several
+  // commercial lines for that product (for example, different customizations).
+  // The repository substitution updates every matching source-product line, so
+  // stock reserve/release and the reported delta must cover the same aggregate.
+  const items = order.items.filter((item) => item.productId === fromProductId);
+  if (items.length === 0) throw notFound('Order item');
+  if (items.some((item) => item.substituteOfProductId)) {
     throw conflict('Item already substituted', { code: 'ALREADY_SUBSTITUTED' });
   }
+  const sourceQuantity = items.reduce((total, item) => total + item.quantity, 0);
   const orig = await repo.lookupProductForSubstitute(fromProductId, order.storeId);
   const sub = await repo.lookupProductForSubstitute(toProductId, order.storeId);
   if (!orig || !sub) throw notFound('Product');
@@ -789,7 +794,7 @@ export async function substituteOrderItem(
   if (deps.reserveLines) {
     const ok = await deps.reserveLines(
       order.storeId,
-      [{ productId: toProductId, quantity: item.quantity }],
+      [{ productId: toProductId, quantity: sourceQuantity }],
       order.buyerId,
       `${orderId}:SUBSTITUTE:${fromProductId}`,
     );
@@ -802,19 +807,21 @@ export async function substituteOrderItem(
   } catch (err) {
     // roll the reserved substitute stock back before surfacing
     try {
-      await deps.releaseLines?.(order.storeId, [{ productId: toProductId, quantity: item.quantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:rollback`);
+      await deps.releaseLines?.(order.storeId, [{ productId: toProductId, quantity: sourceQuantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:rollback`);
     } catch {
       // double failure — original item untouched, reserved qty leaks to re-seed
     }
     throw err;
   }
   try {
-    await deps.releaseLines?.(order.storeId, [{ productId: fromProductId, quantity: item.quantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:release`);
+    await deps.releaseLines?.(order.storeId, [{ productId: fromProductId, quantity: sourceQuantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:release`);
   } catch (err) {
     // item swapped; unreserved original stock is best-effort (reseed handles drift)
   }
-  const deltaPaisa =
-    (sub.pricePaisa - item.unitPricePaisa) * item.quantity;
+  const deltaPaisa = items.reduce(
+    (total, item) => total + (sub.pricePaisa - item.unitPricePaisa) * item.quantity,
+    0,
+  );
   try {
     await repo.recordOrderEvent(
       orderId,
@@ -832,7 +839,7 @@ export async function substituteOrderItem(
       await deps.onSubstituted(updated, {
         fromProductId,
         toProductId,
-        quantity: item.quantity,
+        quantity: sourceQuantity,
         deltaPaisa,
       });
     } catch {
@@ -925,6 +932,49 @@ export type AddItemsResult = Order & {
  * Add items to a paid order within ADD_ITEMS_WINDOW_MS of PAYMENT_CONFIRMED.
  * Reserves stock; bumps payment.amountPaisa via onOrderTotalIncreased when wired.
  */
+const ADD_ITEMS_IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
+const ADD_ITEMS_MUTATION_LEASE_MS = 120_000;
+
+function addItemsMutationResult(
+  order: Order,
+  mutation: repo.AddItemsMutationRecord,
+): AddItemsResult {
+  return {
+    ...order,
+    addItemsWindowMsRemaining: mutation.windowMsRemaining,
+    addItemsExpiresAt: mutation.expiresAt.toISOString(),
+    paymentAmountPaisa: mutation.paymentAmountPaisa,
+    addedPaisa: mutation.addTotalPaisa,
+  };
+}
+
+function addItemsMutationHash(
+  orderId: string,
+  buyerId: string,
+  lines: {
+    productId: string;
+    quantity: number;
+    customizations?: { name: string; value: string; pricePaisa?: number }[];
+  }[],
+): string {
+  const canonicalLines = lines.map((line) => ({
+    productId: line.productId,
+    quantity: line.quantity,
+    customizations: line.customizations ?? [],
+  }));
+  return createHash('sha256')
+    .update(JSON.stringify({ operation: 'ADD_ITEMS', orderId, buyerId, lines: canonicalLines }))
+    .digest('hex');
+}
+
+/**
+ * Add items to a paid order with durable request-scoped idempotency.
+ *
+ * Stock reserve, payment amount sync and order-line append are separate writes.
+ * The mutation row records progress; an order lease serializes different keys;
+ * inventory keys are request-scoped; and the final order append + COMPLETED
+ * marker commit atomically. Retry the same key after an ambiguous response.
+ */
 export async function addItemsToPaidOrder(
   orderId: string,
   lines: {
@@ -933,122 +983,446 @@ export async function addItemsToPaidOrder(
     customizations?: { name: string; value: string; pricePaisa?: number }[];
   }[],
   actorId: string,
+  idempotencyKey: string,
   deps: OrderServiceDeps = {},
   now: Date = new Date(),
 ): Promise<AddItemsResult> {
-  if (!deps.isFeatureEnabled) {
-    // This high-risk path must not run when its kill-switch provider is absent.
-    throw conflict('Feature gate unavailable: add_items_after_checkout', {
-      code: 'FEATURE_FLAG_UNAVAILABLE',
-      flag: 'add_items_after_checkout',
-    });
-  }
-  if (!(await deps.isFeatureEnabled('add_items_after_checkout'))) {
-    throw conflict('Feature disabled: add_items_after_checkout', {
-      code: 'FEATURE_DISABLED',
-      flag: 'add_items_after_checkout',
-    });
-  }
-  const order = await repo.findOrderById(orderId);
-  if (!order) throw notFound('Order');
-  // Ownership (W6 IDOR): the buyer's own order only. The route checks it too,
-  // but the service must fail closed on its own — every other buyer-scoped
-  // function here checks, and this one reserves stock and raises a payment.
-  if (order.buyerId !== actorId) throw notFound('Order');
-  // Mode Q auto-accepts paid orders instantly (advanceToPaymentConfirmed), so
-  // the buyer's add-items window must still work at STORE_ACCEPTED — the pick
-  // list is lazily built at PICKING time and will include the added lines.
-  // Anything at/after PICKING is on the floor and stays blocked.
-  if (order.status !== 'PAYMENT_CONFIRMED' && order.status !== 'STORE_ACCEPTED') {
-    throw conflict(`Can only add items when PAYMENT_CONFIRMED or STORE_ACCEPTED (got ${order.status})`, {
-      code: 'ADD_ITEMS_INVALID_STATUS',
-      status: order.status,
+  if (!ADD_ITEMS_IDEMPOTENCY_KEY_RE.test(idempotencyKey)) {
+    throw badRequest('Idempotency-Key must be 8–128 chars of [A-Za-z0-9._:-]', {
+      code: 'INVALID_IDEMPOTENCY_KEY',
     });
   }
 
-  const paidAt = await repo.findPaymentConfirmedAt(orderId);
-  const anchor = paidAt ?? new Date(order.updatedAt);
-  const elapsed = now.getTime() - anchor.getTime();
-  if (elapsed > ADD_ITEMS_WINDOW_MS) {
-    throw conflict('Add-items window expired (5 minutes after payment confirmed)', {
-      code: 'ADD_ITEMS_WINDOW_EXPIRED',
-      windowMs: ADD_ITEMS_WINDOW_MS,
+  // Feature gating controls admission of new durable mutations, not recovery.
+  // An already-created same-key saga must still complete or compensate after
+  // an operator disables the feature; otherwise a kill switch can strand stock.
+  const assertNewMutationAllowed = async () => {
+    if (!deps.isFeatureEnabled) {
+      throw conflict('Feature gate unavailable: add_items_after_checkout', {
+        code: 'FEATURE_FLAG_UNAVAILABLE',
+        flag: 'add_items_after_checkout',
+      });
+    }
+    if (!(await deps.isFeatureEnabled('add_items_after_checkout'))) {
+      throw conflict('Feature disabled: add_items_after_checkout', {
+        code: 'FEATURE_DISABLED',
+        flag: 'add_items_after_checkout',
+      });
+    }
+  };
+
+  const requestOrder = await repo.findOrderById(orderId);
+  if (!requestOrder || requestOrder.buyerId !== actorId) throw notFound('Order');
+
+  const payloadHash = addItemsMutationHash(orderId, actorId, lines);
+  const existing = await repo.findAddItemsMutation(orderId, actorId, idempotencyKey);
+  if (existing && existing.payloadHash !== payloadHash) {
+    throw conflict('Idempotency-Key reused with a different add-items payload', {
+      code: 'IDEMPOTENCY_KEY_CONFLICT',
     });
   }
-  const windowMsRemaining = Math.max(0, ADD_ITEMS_WINDOW_MS - elapsed);
-  const expiresAt = new Date(anchor.getTime() + ADD_ITEMS_WINDOW_MS).toISOString();
+  if (existing?.state === 'COMPLETED') {
+    const completedOrder = await repo.findOrderById(orderId);
+    if (!completedOrder || completedOrder.buyerId !== actorId) throw notFound('Order');
+    return addItemsMutationResult(completedOrder, existing);
+  }
+  if (existing?.state === 'FAILED') {
+    throw conflict('This add-items request was rejected and compensated; use a new key for a new attempt', {
+      code: existing.lastErrorCode ?? 'ADD_ITEMS_PREVIOUSLY_FAILED',
+      terminal: true,
+      retryWithSameIdempotencyKey: false,
+    });
+  }
 
-  const priced = await Promise.all(
-    lines.map(async (item) => {
-      const price = await repo.lookupProductPrice(item.productId, order.storeId);
-      if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
-      // Same add-on fold as create — the added lines must charge their extras.
-      const addonPaisa = (item.customizations ?? []).reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
-      return { ...item, unitPricePaisa: price + addonPaisa };
-    }),
+  const pendingBeforeLease = await repo.findPendingAddItemsMutation(orderId);
+  if (pendingBeforeLease && pendingBeforeLease.buyerId !== actorId) throw notFound('Order');
+  if (pendingBeforeLease && pendingBeforeLease.key !== idempotencyKey) {
+    throw conflict('A previous add-items request must be recovered with its original Idempotency-Key before starting another add', {
+      code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+      retryWithSameIdempotencyKey: true,
+      pendingMutationState: pendingBeforeLease.state,
+    });
+  }
+
+  // A new key may start only while the flag is enabled. Existing in-flight
+  // mutations are deliberately allowed through to their idempotent recovery.
+  if (!existing) await assertNewMutationAllowed();
+
+  const leaseToken = randomUUID();
+  const acquired = await repo.acquireOrderMutationLease(
+    orderId,
+    leaseToken,
+    now,
+    ADD_ITEMS_MUTATION_LEASE_MS,
   );
-
-  const reserveLines = priced.map((i) => ({ productId: i.productId, quantity: i.quantity }));
-  let reserved = false;
-  if (deps.reserveLines) {
-    const ok = await deps.reserveLines(order.storeId, reserveLines, order.buyerId, `${orderId}:ADD_ITEMS`);
-    if (!ok) throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK' });
-    reserved = true;
+  if (!acquired) {
+    throw conflict('Another add-items request is being processed for this order; retry with the same key', {
+      code: 'ADD_ITEMS_IN_PROGRESS',
+      retryWithSameIdempotencyKey: true,
+    });
   }
 
-  const addTotal = priced.reduce((s, i) => s + i.unitPricePaisa * i.quantity, 0);
-  // Payment BEFORE the items are committed: the money must be able to absorb
-  // the delta (a captured real-PSP payment cannot — the delta needs a second
-  // charge). If it cannot, nothing is committed: the stock is released and the
-  // order keeps its paid total.
-  const prospectiveTotalPaisa = order.totalPaisa + addTotal;
-  let paymentAmountPaisa: number | null = null;
-  if (deps.onOrderTotalIncreased) {
-    try {
-      const pay = await deps.onOrderTotalIncreased(orderId, prospectiveTotalPaisa);
-      paymentAmountPaisa = pay?.amountPaisa ?? null;
-    } catch (err) {
-      if (reserved && deps.releaseLines) {
-        try {
-          await deps.releaseLines(order.storeId, reserveLines);
-        } catch {
-          /* best-effort; surface the original error */
-        }
-      }
-      throw err;
-    }
-  }
   try {
-    const updated = await repo.appendOrderItems(orderId, priced, addTotal);
-    if (!updated) {
-      // The order vanished between the read and the append — put the payment
-      // back to the amount that was actually collected.
-      if (deps.onOrderTotalIncreased) {
-        try {
-          await deps.onOrderTotalIncreased(orderId, order.totalPaisa);
-        } catch {
-          /* best-effort rollback */
-        }
-      }
-      throw notFound('Order');
+    let mutation = await repo.findAddItemsMutation(orderId, actorId, idempotencyKey);
+    const pendingUnderLease = await repo.findPendingAddItemsMutation(orderId);
+    if (pendingUnderLease && pendingUnderLease.buyerId !== actorId) throw notFound('Order');
+    if (pendingUnderLease && pendingUnderLease.key !== idempotencyKey) {
+      throw conflict('A previous add-items request must be recovered with its original Idempotency-Key before starting another add', {
+        code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+        retryWithSameIdempotencyKey: true,
+        pendingMutationState: pendingUnderLease.state,
+      });
+    }
+    if (mutation && mutation.payloadHash !== payloadHash) {
+      throw conflict('Idempotency-Key reused with a different add-items payload', {
+        code: 'IDEMPOTENCY_KEY_CONFLICT',
+      });
+    }
+    if (mutation && mutation.state === 'COMPLETED') {
+      const completedOrder = await repo.findOrderById(orderId);
+      if (!completedOrder || completedOrder.buyerId !== actorId) throw notFound('Order');
+      return addItemsMutationResult(completedOrder, mutation);
+    }
+    if (mutation && mutation.state === 'FAILED') {
+      throw conflict('This add-items request was rejected and compensated; use a new key for a new attempt', {
+        code: mutation.lastErrorCode ?? 'ADD_ITEMS_PREVIOUSLY_FAILED',
+        terminal: true,
+        retryWithSameIdempotencyKey: false,
+      });
     }
 
-    return {
-      ...updated,
-      addItemsWindowMsRemaining: windowMsRemaining,
-      addItemsExpiresAt: expiresAt,
-      paymentAmountPaisa,
-      addedPaisa: addTotal,
-    };
-  } catch (err) {
-    if (reserved && deps.releaseLines) {
-      try {
-        await deps.releaseLines(order.storeId, reserveLines);
-      } catch {
-        /* best-effort */
+    if (!mutation) {
+      // Re-read under the per-order lease. The pre-lease snapshot can be stale
+      // if another add-items request or order transition completed meanwhile.
+      const order = await repo.findOrderById(orderId);
+      if (!order || order.buyerId !== actorId) throw notFound('Order');
+      if (order.status !== 'PAYMENT_CONFIRMED' && order.status !== 'STORE_ACCEPTED') {
+        throw conflict(`Can only add items when PAYMENT_CONFIRMED or STORE_ACCEPTED (got ${order.status})`, {
+          code: 'ADD_ITEMS_INVALID_STATUS',
+          status: order.status,
+        });
       }
+
+      const paidAt = await repo.findPaymentConfirmedAt(orderId);
+      const anchor = paidAt ?? new Date(order.updatedAt);
+      const elapsed = now.getTime() - anchor.getTime();
+      if (elapsed > ADD_ITEMS_WINDOW_MS) {
+        throw conflict('Add-items window expired (5 minutes after payment confirmed)', {
+          code: 'ADD_ITEMS_WINDOW_EXPIRED',
+          windowMs: ADD_ITEMS_WINDOW_MS,
+        });
+      }
+      const priced = await Promise.all(
+        lines.map(async (item) => {
+          const price = await repo.lookupProductPrice(item.productId, order.storeId);
+          if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
+          // Match checkout: client-supplied add-on prices are never authoritative.
+          const addonPrices = (item.customizations ?? []).length > 0
+            ? await repo.lookupAddonPrices(order.storeId, item.productId)
+            : new Map<string, number>();
+          const customizations = (item.customizations ?? []).map((choice) => ({
+            name: choice.name,
+            value: choice.value,
+            pricePaisa: addonPrices.get(choice.name) ?? 0,
+          }));
+          const addonPaisa = customizations.reduce((sum, choice) => sum + choice.pricePaisa, 0);
+          return { ...item, customizations, unitPricePaisa: price + addonPaisa };
+        }),
+      );
+      const addTotalPaisa = priced.reduce((sum, item) => sum + item.unitPricePaisa * item.quantity, 0);
+      // Reject unpersistable money before a mutation is created or stock held.
+      // This also rejects non-safe arithmetic from multiple costly lines.
+      repo.assertAddItemsMoneyWithinBounds(order.totalPaisa, addTotalPaisa);
+      // Check again immediately before committing the durable intent. A kill
+      // switch may change while this request waits for the lease or catalog.
+      await assertNewMutationAllowed();
+      mutation = await repo.createAddItemsMutation({
+        orderId,
+        leaseToken,
+        buyerId: actorId,
+        key: idempotencyKey,
+        payloadHash,
+        stockOperationKey: `${orderId}:ADD_ITEMS:${idempotencyKey}`,
+        pricedLines: priced,
+        baseTotalPaisa: order.totalPaisa,
+        addTotalPaisa,
+        windowMsRemaining: Math.max(0, ADD_ITEMS_WINDOW_MS - elapsed),
+        expiresAt: new Date(anchor.getTime() + ADD_ITEMS_WINDOW_MS),
+      });
     }
-    throw err;
+
+    // From this point onward a mutation must exist: it was either replayed or
+    // created while holding the per-order lease. Keep a non-null local record
+    // so TypeScript and the saga callbacks share the same invariant.
+    if (!mutation) {
+      throw conflict('Add-items mutation was not created; retry with the same key', {
+        code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+        retryWithSameIdempotencyKey: true,
+      });
+    }
+    let activeMutation: repo.AddItemsMutationRecord = mutation;
+
+    const renewLease = async () => {
+      const renewed = await repo.renewOrderMutationLease(
+        orderId,
+        leaseToken,
+        new Date(),
+        ADD_ITEMS_MUTATION_LEASE_MS,
+      );
+      if (!renewed) {
+        throw conflict('Add-items worker lost its order mutation lease; retry with the same key', {
+          code: 'ADD_ITEMS_LEASE_LOST',
+          retryWithSameIdempotencyKey: true,
+        });
+      }
+    };
+
+    const priced = activeMutation.pricedLines as {
+      productId: string;
+      quantity: number;
+      unitPricePaisa: number;
+      customizations?: { name: string; value: string; pricePaisa?: number }[];
+    }[];
+    const stockLines = priced.map((item) => ({ productId: item.productId, quantity: item.quantity }));
+
+    if (activeMutation.state === 'COMPENSATING') {
+      await renewLease();
+      if (!deps.releaseLines) {
+        throw conflict('Stock compensation provider is unavailable; mutation remains recoverable', {
+          code: 'ADD_ITEMS_COMPENSATION_UNAVAILABLE',
+          retryWithSameIdempotencyKey: true,
+        });
+      }
+      const rollbackOrder = await repo.findOrderById(orderId);
+      if (!rollbackOrder || rollbackOrder.buyerId !== actorId) throw notFound('Order');
+      const released = await deps.releaseLines(
+        rollbackOrder.storeId,
+        stockLines,
+        undefined,
+        `${activeMutation.stockOperationKey}:rollback`,
+      );
+      if (!released) {
+        throw conflict('Reserved stock compensation has not completed; retry with the same key', {
+          code: 'ADD_ITEMS_COMPENSATION_FAILED',
+          retryWithSameIdempotencyKey: true,
+        });
+      }
+      await repo.updateAddItemsMutationState(
+        activeMutation.id,
+        'FAILED',
+        { lastErrorCode: activeMutation.lastErrorCode ?? 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE' },
+        { orderId, leaseToken, expectedState: 'COMPENSATING' },
+      );
+      throw conflict('Payment validation failed for this add-items request; reserved stock was safely released', {
+        code: activeMutation.lastErrorCode ?? 'ADD_ITEMS_PAYMENT_REJECTED',
+        terminal: true,
+        retryWithSameIdempotencyKey: false,
+      });
+    }
+
+    const currentOrder = await repo.findOrderById(orderId);
+    if (!currentOrder || currentOrder.buyerId !== actorId) throw notFound('Order');
+    const failBeforeStockEffect = async (code: string) => {
+      if (activeMutation.state !== 'PREPARED') return;
+      const failed = await repo.failPreparedAddItemsMutation(activeMutation.id, code, { orderId, leaseToken });
+      if (!failed) {
+        // Another worker may have advanced the saga after this worker's read.
+        // Never overwrite that worker's durable progress.
+        throw conflict('Add-items mutation advanced during validation; retry with the same key', {
+          code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+          retryWithSameIdempotencyKey: true,
+        });
+      }
+    };
+    if (currentOrder.totalPaisa !== activeMutation.baseTotalPaisa) {
+      await failBeforeStockEffect('ADD_ITEMS_BASE_TOTAL_CHANGED');
+      throw conflict('Order total changed while add-items was pending; manual recovery is required', {
+        code: 'ADD_ITEMS_BASE_TOTAL_CHANGED',
+        expectedTotalPaisa: activeMutation.baseTotalPaisa,
+        actualTotalPaisa: currentOrder.totalPaisa,
+        terminal: true,
+        retryWithSameIdempotencyKey: false,
+      });
+    }
+    if (currentOrder.status !== 'PAYMENT_CONFIRMED' && currentOrder.status !== 'STORE_ACCEPTED') {
+      await failBeforeStockEffect('ADD_ITEMS_INVALID_STATUS');
+      throw conflict('Order left the add-items window while mutation was pending', {
+        code: 'ADD_ITEMS_INVALID_STATUS',
+        status: currentOrder.status,
+        terminal: true,
+        retryWithSameIdempotencyKey: false,
+      });
+    }
+
+    if (activeMutation.state === 'PREPARED') {
+      await renewLease();
+      if (!deps.reserveLines) {
+        throw conflict('Inventory reservation provider is unavailable', {
+          code: 'ADD_ITEMS_STOCK_PROVIDER_UNAVAILABLE',
+          retryWithSameIdempotencyKey: true,
+        });
+      }
+      const reserved = await deps.reserveLines(
+        currentOrder.storeId,
+        stockLines,
+        actorId,
+        activeMutation.stockOperationKey,
+      );
+      if (!reserved) {
+        // Inventory returns false only after its atomic reservation transaction
+        // and idempotency-journal replay both confirm that no reservation exists.
+        // Persist this deterministic rejection so a later retry cannot turn a
+        // previously rejected key into a new purchase after stock is replenished.
+        await failBeforeStockEffect('INSUFFICIENT_STOCK');
+        throw conflict('Insufficient stock', {
+          code: 'INSUFFICIENT_STOCK',
+          terminal: true,
+          retryWithSameIdempotencyKey: false,
+        });
+      }
+      activeMutation = await repo.updateAddItemsMutationState(
+        activeMutation.id,
+        'STOCK_RESERVED',
+        {},
+        { orderId, leaseToken, expectedState: 'PREPARED' },
+      );
+    }
+
+    if (activeMutation.state === 'STOCK_RESERVED') {
+      await renewLease();
+      let paymentAmountPaisa: number | null = null;
+
+      // COD orders are confirmed at creation and intentionally have no PSP
+      // Payment row. PREPAID orders must prove that the confirmed payment
+      // ledger now matches the new absolute order total before lines are added.
+      if (currentOrder.paymentMethod !== 'COD') {
+        const compensatePaymentRejection = async (code: string, message: string): Promise<never> => {
+          activeMutation = await repo.updateAddItemsMutationState(
+            activeMutation.id,
+            'COMPENSATING',
+            { lastErrorCode: code },
+            { orderId, leaseToken, expectedState: 'STOCK_RESERVED' },
+          );
+          await renewLease();
+          if (!deps.releaseLines) {
+            throw conflict('Stock compensation provider is unavailable; mutation remains recoverable', {
+              code: 'ADD_ITEMS_COMPENSATION_UNAVAILABLE',
+              retryWithSameIdempotencyKey: true,
+            });
+          }
+          const released = await deps.releaseLines(
+            currentOrder.storeId,
+            stockLines,
+            undefined,
+            `${activeMutation.stockOperationKey}:rollback`,
+          );
+          if (!released) {
+            throw conflict('Reserved stock compensation has not completed; retry with the same key', {
+              code: 'ADD_ITEMS_COMPENSATION_FAILED',
+              retryWithSameIdempotencyKey: true,
+            });
+          }
+          await repo.updateAddItemsMutationState(
+            activeMutation.id,
+            'FAILED',
+            { lastErrorCode: code },
+            { orderId, leaseToken, expectedState: 'COMPENSATING' },
+          );
+          throw conflict(message, {
+            code,
+            terminal: true,
+            retryWithSameIdempotencyKey: false,
+          });
+        };
+
+        const syncOrderTotal = deps.onOrderTotalIncreased;
+        if (!syncOrderTotal) {
+          return await compensatePaymentRejection(
+            'ADD_ITEMS_PAYMENT_SYNC_UNAVAILABLE',
+            'Prepaid payment synchronization is unavailable; reserved stock was safely released',
+          );
+        }
+
+        const expectedPaymentAmount = activeMutation.baseTotalPaisa + activeMutation.addTotalPaisa;
+        let payment: { amountPaisa: number; status: string } | null;
+        try {
+          payment = await syncOrderTotal(orderId, expectedPaymentAmount);
+        } catch (error) {
+          const errCode =
+            (error as { details?: { code?: string }; code?: string } | null)?.details?.code ??
+            (error as { code?: string } | null)?.code ??
+            null;
+          // A provider-confirmed business rejection is terminal and can be
+          // compensated. Other errors may have committed before a lost response;
+          // preserve the reservation and retry the same absolute target.
+          if (errCode === 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE') {
+            await compensatePaymentRejection(
+              errCode,
+              'The captured payment cannot be increased; reserved stock was safely released',
+            );
+          }
+          throw conflict('Payment sync outcome is uncertain; retry this request with the same Idempotency-Key', {
+            code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+            retryWithSameIdempotencyKey: true,
+          });
+        }
+
+        if (!payment) {
+          return await compensatePaymentRejection(
+            'ADD_ITEMS_PAYMENT_MISSING',
+            'Prepaid payment record is missing; reserved stock was safely released',
+          );
+        }
+        if (payment.status !== 'CONFIRMED') {
+          await compensatePaymentRejection(
+            'ADD_ITEMS_PAYMENT_NOT_CONFIRMED',
+            'Prepaid payment is not confirmed; reserved stock was safely released',
+          );
+        }
+        if (payment.amountPaisa !== expectedPaymentAmount) {
+          await compensatePaymentRejection(
+            'ADD_ITEMS_PAYMENT_AMOUNT_MISMATCH',
+            'Prepaid payment amount does not match the updated order total; reserved stock was safely released',
+          );
+        }
+        paymentAmountPaisa = payment.amountPaisa;
+      }
+
+      activeMutation = await repo.updateAddItemsMutationState(
+        activeMutation.id,
+        'PAYMENT_UPDATED',
+        { paymentAmountPaisa },
+        { orderId, leaseToken, expectedState: 'STOCK_RESERVED' },
+      );
+    }
+
+    if (activeMutation.state === 'PAYMENT_UPDATED') {
+      await renewLease();
+      const updated = await repo.appendOrderItemsForMutation(orderId, activeMutation.id, leaseToken);
+      if (!updated) throw notFound('Order');
+      const completed = await repo.findAddItemsMutation(orderId, actorId, idempotencyKey);
+      if (!completed || completed.state !== 'COMPLETED') {
+        throw conflict('Order lines were not durably finalized; retry with the same key', {
+          code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+          retryWithSameIdempotencyKey: true,
+        });
+      }
+      return addItemsMutationResult(updated, completed);
+    }
+
+    if (activeMutation.state === 'COMPLETED') {
+      const completedOrder = await repo.findOrderById(orderId);
+      if (!completedOrder || completedOrder.buyerId !== actorId) throw notFound('Order');
+      return addItemsMutationResult(completedOrder, activeMutation);
+    }
+
+    throw conflict('Add-items mutation requires operator recovery', {
+      code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+      state: activeMutation.state,
+      retryWithSameIdempotencyKey: true,
+    });
+  } finally {
+    await repo.releaseOrderMutationLease(orderId, leaseToken).catch(() => undefined);
   }
 }
 
@@ -1381,6 +1755,61 @@ export async function listOrdersByStores(
       };
     }),
   );
+}
+
+/**
+ * Cursor-paged store queue. The cursor is an order ID from the prior page;
+ * the anchor is resolved and checked against the caller's already-authorized
+ * store IDs before it can affect the database predicate.
+ */
+export async function listOrdersByStoresPage(
+  storeIds: string[],
+  opts: { limit?: number; cursor?: string } = {},
+  deps: OrderServiceDeps = {},
+) {
+  const pageSize = Math.min(200, Math.max(1, Math.floor(Number(opts.limit ?? 200)) || 200));
+  if (storeIds.length === 0) {
+    return { items: [], nextCursor: null, hasMore: false };
+  }
+
+  let anchor: Awaited<ReturnType<typeof repo.findStoreOrderCursorAnchor>> = null;
+  if (opts.cursor) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(opts.cursor)) {
+      throw badRequest('Order cursor must be a valid UUID');
+    }
+    anchor = await repo.findStoreOrderCursorAnchor(opts.cursor);
+    if (!anchor || !storeIds.includes(anchor.storeId)) {
+      throw badRequest('Order cursor is not valid for the selected outlets; refresh the order queue');
+    }
+  }
+
+  const rows = await repo.findOrdersByStoresAfter(storeIds, anchor, pageSize);
+  const hasMore = rows.length > pageSize;
+  const pageRows = rows.slice(0, pageSize);
+  const kv = noteStore(deps);
+  const noteMeta = new Map<string, DeliveryNoteMeta | null>();
+  await Promise.all(
+    pageRows
+      .filter((order) => !TERMINAL_NOTE_STATUSES.has(String(order.status)))
+      .map(async (order) => {
+        noteMeta.set(order.id, await readDeliveryNoteMeta(order.id, kv).catch(() => null));
+      }),
+  );
+  const items = await Promise.all(
+    pageRows.map(async (order) => {
+      const meta = noteMeta.get(order.id) ?? null;
+      return {
+        ...(await withReturnWindow(order)),
+        deliveryNote: formatDeliveryNote(meta),
+        deliveryNoteCode: meta?.code ?? null,
+      };
+    }),
+  );
+  return {
+    items,
+    nextCursor: hasMore ? String(pageRows[pageRows.length - 1]?.id ?? '') || null : null,
+    hasMore,
+  };
 }
 
 /** Outlets a partner owns — the board scope ("All Outlets"). */
@@ -2010,10 +2439,11 @@ function lineItems(order: Order) {
 }
 
 /**
- * Replays inventory effects for status transitions already committed to
- * OrderEvent. Each effect uses the same deterministic StockOperation key as
- * the original transition, so committed operations are no-ops while missing
- * operations are safely applied. The order journal remains authoritative.
+ * Replays inventory effects derived from durable order facts: terminal
+ * OrderEvents and persisted substituted OrderItems. Each effect reuses the
+ * original deterministic StockOperation key, so committed operations are
+ * no-ops while missing operations are safely applied. The order journal and
+ * current OrderItem rows remain authoritative; no stock quantity is inferred.
  */
 export async function reconcileCommittedStockEffects(
   orderId: string,
@@ -2021,6 +2451,72 @@ export async function reconcileCommittedStockEffects(
 ): Promise<Order | null> {
   const order = await repo.findOrderById(orderId);
   if (!order || order.items.length === 0) return order;
+
+  // A substitution is committed to OrderItem only after the replacement stock
+  // reservation succeeds. The old-product release is a second inventory
+  // transaction, so a process failure can leave both products HARD-reserved.
+  // Replay the original operation identities: StockOperation makes completed
+  // legs no-ops and rejects a conflicting payload instead of moving stock twice.
+  if (deps.reserveLines && deps.releaseLines) {
+    const substitutions = new Map<string, { toProductId: string; quantity: number }>();
+    for (const item of order.items) {
+      const fromProductId = item.substituteOfProductId;
+      if (!fromProductId) continue;
+      const existing = substitutions.get(fromProductId);
+      if (existing && existing.toProductId !== item.productId) {
+        throw conflict('Persisted substitution has more than one replacement target', {
+          code: 'STOCK_SUBSTITUTION_TARGET_CONFLICT',
+          orderId,
+          storeId: order.storeId,
+          fromProductId,
+          toProductIds: [existing.toProductId, item.productId],
+        });
+      }
+      substitutions.set(fromProductId, {
+        toProductId: item.productId,
+        quantity: (existing?.quantity ?? 0) + item.quantity,
+      });
+    }
+
+    // Order's substitution mutation updates all commercial lines for the source
+    // product. The original stock operation is one aggregate effect per source
+    // product, so recovery must replay one matching aggregate request too.
+    for (const [fromProductId, substitution] of substitutions) {
+      const replacementReserved = await deps.reserveLines(
+        order.storeId,
+        [{ productId: substitution.toProductId, quantity: substitution.quantity }],
+        order.buyerId,
+        `${orderId}:SUBSTITUTE:${fromProductId}`,
+      );
+      if (!replacementReserved) {
+        throw conflict('Committed substitution is missing its replacement stock reservation', {
+          code: 'STOCK_SUBSTITUTION_RESERVE_RECOVERY_FAILED',
+          orderId,
+          storeId: order.storeId,
+          fromProductId,
+          toProductId: substitution.toProductId,
+          quantity: substitution.quantity,
+        });
+      }
+
+      const originalReleased = await deps.releaseLines(
+        order.storeId,
+        [{ productId: fromProductId, quantity: substitution.quantity }],
+        undefined,
+        `${orderId}:SUBSTITUTE:${fromProductId}:release`,
+      );
+      if (!originalReleased) {
+        throw conflict('Committed substitution still has the original product reserved', {
+          code: 'STOCK_SUBSTITUTION_RELEASE_RECOVERY_FAILED',
+          orderId,
+          storeId: order.storeId,
+          fromProductId,
+          toProductId: substitution.toProductId,
+          quantity: substitution.quantity,
+        });
+      }
+    }
+  }
 
   const events = await repo.findStockAffectingOrderEvents(orderId);
   for (const event of events) {
@@ -2126,6 +2622,18 @@ export async function transitionOrder(
     // Illegal edge — the app counts it (no ids in the signal).
     void deps.onInvalidTransition?.(current.status, status);
     return null;
+  }
+
+  // Do not let fulfilment advance while a cross-domain add-items saga is
+  // between stock reservation, payment synchronization and order-line commit.
+  // The original request key must finish or compensate before order state moves.
+  const pendingAddItems = await repo.findPendingAddItemsMutation(id);
+  if (pendingAddItems) {
+    throw conflict('Order has an unfinished add-items mutation; recover it with the original Idempotency-Key before changing status', {
+      code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+      mutationState: pendingAddItems.state,
+      retryWithSameIdempotencyKey: true,
+    });
   }
 
   // ETERNAL_SPLIT: a menu store has no pick floor — no picklist row, and prep

@@ -1,0 +1,61 @@
+appId: app.faltu.buyer
+name: Address picker — denied GPS permission remains recoverable
+tags:
+  - accessibility
+  - location
+---
+# This flow intentionally denies GPS at launch. It is separate from the standard
+# suite so a permission change cannot contaminate following location journeys.
+- launchApp:
+    permissions:
+      location: deny
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "tab-profile"
+    timeout: 20000
+- tapOn:
+    id: "tab-profile"
+- runFlow:
+    when:
+      visible: "Sign in to Faltu"
+    commands:
+      - tapOn:
+          id: "auth-dev-login"
+      - extendedWaitUntil:
+          visible:
+            id: "profile-stat-addresses"
+          timeout: 20000
+- tapOn:
+    id: "profile-stat-addresses"
+- extendedWaitUntil:
+    visible:
+      id: "address-use-gps"
+    timeout: 12000
+- tapOn:
+    id: "address-use-gps"
+- runFlow:
+    when:
+      visible:
+        id: "com.android.permissioncontroller:id/permission_deny_button"
+    commands:
+      - tapOn:
+          id: "com.android.permissioncontroller:id/permission_deny_button"
+- runFlow:
+    when:
+      visible:
+        id: "com.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button"
+    commands:
+      - tapOn:
+          id: "com.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button"
+- extendedWaitUntil:
+    visible: "Location unavailable — allow GPS or choose a saved address"
+    timeout: 12000
+- assertVisible:
+    id: "address-use-gps"
+- takeScreenshot: "address-gps-denied-recovery"

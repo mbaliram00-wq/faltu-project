@@ -30,24 +30,37 @@ export interface TrackingTimeline {
   statusText: string;
 }
 
-export function trackingTimeline(currentStatus: string, etaLabel: string): TrackingTimeline {
+export function trackingTimeline(
+  currentStatus: string,
+  etaLabel: string,
+  translate?: (key: string) => string,
+): TrackingTimeline {
+  const localized = (key: string, fallback: string) => {
+    if (!translate) return fallback;
+    const value = translate(key);
+    return value === key ? fallback : value;
+  };
+  const stepLabel = (id: TrackingStepId) =>
+    id === 'OUT_FOR_DELIVERY'
+      ? localized('tracking.outForDelivery', LABELS[id])
+      : localized(`status.${id}`, LABELS[id]);
   const mapped = STATUS_MAP[currentStatus] ?? (currentStatus as TrackingStepId);
   const idx = ORDER.indexOf(mapped);
   if (idx === -1) {
     return {
-      steps: ORDER.map((id) => ({ id, label: LABELS[id], done: false, current: false })),
+      steps: ORDER.map((id) => ({ id, label: stepLabel(id), done: false, current: false })),
       currentIndex: -1,
-      statusText: 'Awaiting confirmation',
+      statusText: localized('tracking.awaitingConfirmation', 'Awaiting confirmation'),
     };
   }
   const steps = ORDER.map((id, i) => ({
     id,
-    label: LABELS[id],
+    label: stepLabel(id),
     done: i < idx,
     current: i === idx,
   }));
-  if (mapped === 'DELIVERED') return { steps, currentIndex: idx, statusText: 'Delivered' };
-  return { steps, currentIndex: idx, statusText: `${LABELS[mapped]} — ETA ${etaLabel}` };
+  if (mapped === 'DELIVERED') return { steps, currentIndex: idx, statusText: localized('status.DELIVERED', 'Delivered') };
+  return { steps, currentIndex: idx, statusText: `${steps[idx].label} — ${localized('tracking.eta', 'ETA')} ${etaLabel}` };
 }
 
 /** First event timestamp per timeline step (normalizes ASSIGNED/IN_TRANSIT/... → step ids). */

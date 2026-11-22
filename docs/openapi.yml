@@ -1264,7 +1264,13 @@ paths:
       description: 'Buyer: own orders. Admin: all orders (newest first, cap 200) or filter with ?buyerId=.
 
         Partner: every outlet they own (Swiggy partner board — "All Outlets"), narrowed
-        by ?storeIds=. Store staff (kitchen/manager): their own store only.
+        by ?storeIds=. Store staff (kitchen/manager/picker/packer): their authorized
+        store scope only. Store roles may request stable keyset pagination with
+        ?pagination=cursor&limit=200&cursor=<last-order-id>. The cursor is bound to
+        the authorized store scope and uses createdAt DESC, id DESC. Cursor mode
+        accepts only pagination, cursor, limit and partner storeIds; it does not
+        combine with offset, sort or other filters. Without pagination=cursor the
+        legacy Order[] response remains unchanged.
 
         '
       operationId: listOrders
@@ -1309,6 +1315,21 @@ paths:
           minimum: 0
           maximum: 10000
           default: 0
+      - name: pagination
+        in: query
+        required: false
+        description: Store roles only. Set to cursor for the stable keyset page envelope.
+        schema:
+          type: string
+          enum:
+          - cursor
+      - name: cursor
+        in: query
+        required: false
+        description: Store roles only. UUID of the last order in the previous page; must be in the selected authorized store scope.
+        schema:
+          type: string
+          format: uuid
       - name: sort
         in: query
         required: false
@@ -1513,13 +1534,27 @@ paths:
         description: Stage 514
       responses:
         '200':
-          description: Array of orders (may be empty)
+          description: Legacy Order[] without cursor mode; store cursor mode returns a bounded keyset page.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Order'
+                oneOf:
+                - type: array
+                  items:
+                    $ref: '#/components/schemas/Order'
+                - type: object
+                  required: [items, nextCursor, hasMore]
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Order'
+                    nextCursor:
+                      type: [string, "null"]
+                      format: uuid
+                      description: Last visible order ID when another page exists; otherwise null.
+                    hasMore:
+                      type: boolean
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1703,7 +1738,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ErrorBody'
         '429':
           $ref: '#/components/responses/RateLimited'
     get:
@@ -2275,11 +2310,25 @@ paths:
       tags:
       - Orders
       summary: Add items after payment (5-minute window)
-      description: 'Stage 4 lite — buyer may add lines while status is PAYMENT_CONFIRMED and within
+      description: 'Buyer may add lines while the order is PAYMENT_CONFIRMED or STORE_ACCEPTED and within
 
-        5 minutes of the PAYMENT_CONFIRMED event. Reserves stock, increases totalPaisa,
+        5 minutes of the PAYMENT_CONFIRMED event. Idempotency-Key is required and must be
 
-        and bumps payment.amountPaisa to match (ledger only; no PSP re-capture).
+        persisted by the client for retries. The durable saga journals request identity, stock
+
+        reservation, payment amount synchronization and order-line append. Same key + same
+
+        payload resumes/replays the original intent; same key + different payload returns
+
+        IDEMPOTENCY_KEY_CONFLICT. A deliberate second add, even with identical lines, needs
+
+        a new key. Payment amount sync is ledger-only and does not re-capture a real PSP payment.
+
+        A captured payment that cannot be increased is compensated by a journalled stock release.
+
+        An unrepresentable PostgreSQL Int32 order or COD total is rejected with
+
+        ADD_ITEMS_TOTAL_OUT_OF_RANGE before stock reservation or payment effects.
 
         '
       operationId: addOrderItems
@@ -2287,6 +2336,15 @@ paths:
       - bearerAuth: []
       parameters:
       - $ref: '#/components/parameters/OrderId'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Request identity; reuse only for retries of the same intentional add
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 128
+          pattern: '^[A-Za-z0-9._:-]+$'
       requestBody:
         required: true
         content:
@@ -2359,7 +2417,11 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Wrong status, window expired, or insufficient stock
+          description: Wrong status, expired window, insufficient stock, conflicting idempotency key, in-flight request, or recoverable saga state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
         '429':
           $ref: '#/components/responses/RateLimited'
   /orders/{id}/return:
@@ -5154,7 +5216,8 @@ paths:
                   format: uuid
       responses:
         '200':
-          description: New token scoped to that store
+          description: Active session store scope updated in place; bearer callers
+            receive the same token and cookie callers receive no token.
           content:
             application/json:
               schema:
@@ -5162,6 +5225,8 @@ paths:
                 properties:
                   token:
                     type: string
+                    description: Same opaque bearer session token; omitted for
+                      cookie-authenticated callers.
                   storeId:
                     type: string
                   storeName:
@@ -8864,6 +8929,56 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /config/city-launch-drafts:
+    post:
+      tags: [Config]
+      summary: Create inactive city launch draft (admin)
+      description: Draft records never activate a city or outlet. Validated inputs are operator supplied.
+      operationId: createCityLaunchDraft
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [slug, name]
+              properties:
+                slug: {type: string, maxLength: 48}
+                name: {type: string, maxLength: 80}
+                timezone: {type: string}
+                lat: {type: number, minimum: -90, maximum: 90}
+                lng: {type: number, minimum: -180, maximum: 180}
+                radiusKm: {type: number, exclusiveMinimum: 0, maximum: 100}
+                deliveryFeePaisa: {type: integer, minimum: 0, maximum: 2147483647}
+                freeDeliveryAbovePaisa: {type: integer, minimum: 0, maximum: 2147483647}
+                slaMinutes: {type: integer, minimum: 1, maximum: 2147483647}
+                openLocal: {type: string}
+                closeLocal: {type: string}
+      responses:
+        '201': {description: Inactive DRAFT persisted}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: Duplicate slug or draft storage unavailable}
+  /config/city-launch-drafts/{slug}:
+    get:
+      tags: [Config]
+      summary: Read inactive city launch draft (admin)
+      operationId: getCityLaunchDraft
+      security: [{bearerAuth: []}]
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema: {type: string, maxLength: 48}
+      responses:
+        '200': {description: Inactive DRAFT details}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /config/cities:
     get:
       tags:
@@ -9260,11 +9375,15 @@ paths:
               type: object
               properties:
                 deliveryFeePaisa:
-                  type: number
+                  type: integer
                   minimum: 0
+                  maximum: 2147483647
+                  description: Non-negative integer paisa within PostgreSQL Int32.
                 freeDeliveryAbovePaisa:
-                  type: number
+                  type: integer
                   minimum: 0
+                  maximum: 2147483647
+                  description: Non-negative integer paisa within PostgreSQL Int32.
                 slaMinutes:
                   type: integer
                   minimum: 1
@@ -11759,6 +11878,98 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /dispatch/contact-capability:
+    get:
+      tags:
+      - Dispatch
+      summary: Rider masked-customer-call capability
+      description: >-
+        Rider-only. Reports whether an explicitly configured and Privacy/Legal
+        approved one-way masked-call provider is available. This endpoint never
+        exposes either party's real telephone number. Response is private and
+        must not be cached.
+      operationId: getRiderContactCapability
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Masked-call capability
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              example: private, no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - enabled
+                properties:
+                  enabled:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /dispatch/orders/{orderId}/contact-session:
+    post:
+      tags:
+      - Dispatch
+      summary: Create or reuse a masked customer-call session
+      description: >-
+        Rider-only. The backend verifies the authenticated rider is the current
+        assignee of an active delivery, resolves both telephone numbers from
+        the database, and allocates a short-lived one-way Exotel virtual number.
+        The rider can call the customer through this virtual number only. The
+        request accepts no phone numbers; the response contains no real phone
+        numbers. Provider and explicit Privacy/Legal approval must be configured
+        server-side or the route returns 503.
+      operationId: createRiderContactSession
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Short-lived masked call session
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              example: private, no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - maskedNumber
+                - expiresAt
+                properties:
+                  maskedNumber:
+                    type: string
+                    description: Provider-issued virtual number only; never a rider or customer number.
+                    example: "+914048212136"
+                  expiresAt:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No active delivery assignment for this rider and order
+        '409':
+          description: Another request is currently preparing the same session
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /dispatch/my-history:

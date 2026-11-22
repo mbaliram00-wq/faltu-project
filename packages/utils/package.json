@@ -97,10 +97,20 @@
       "import": "./dist/phone.js",
       "default": "./dist/phone.js"
     },
+    "./idempotency": {
+      "types": "./dist/idempotency.d.ts",
+      "import": "./dist/idempotency.js",
+      "default": "./dist/idempotency.js"
+    },
     "./login-otp": {
       "types": "./dist/login-otp.d.ts",
       "import": "./dist/login-otp.js",
       "default": "./dist/login-otp.js"
+    },
+    "./partner-support": {
+      "types": "./dist/partner-support.d.ts",
+      "import": "./dist/partner-support.js",
+      "default": "./dist/partner-support.js"
     }
   },
   "files": [

@@ -30,13 +30,13 @@ describe('probeApiHealth', () => {
   it('reports unavailable when the API returns a non-success response', async () => {
     const fetcher = vi.fn().mockResolvedValue({ ok: false, status: 503 } as Response) as unknown as typeof fetch;
 
-    await expect(probeApiHealth(fetcher, API_BASE_URL)).resolves.toBe('offline');
+    await expect(probeApiHealth(fetcher, API_BASE_URL)).resolves.toBe('api_unreachable');
   });
 
   it('reports unavailable when the API request rejects', async () => {
     const fetcher = vi.fn().mockRejectedValue(new Error('network unreachable')) as unknown as typeof fetch;
 
-    await expect(probeApiHealth(fetcher, API_BASE_URL)).resolves.toBe('offline');
+    await expect(probeApiHealth(fetcher, API_BASE_URL)).resolves.toBe('api_unreachable');
   });
 
   it('aborts a health check that exceeds the timeout', async () => {
@@ -53,7 +53,7 @@ describe('probeApiHealth', () => {
     const pending = probeApiHealth(fetcher, API_BASE_URL, 5_000);
     await vi.advanceTimersByTimeAsync(5_000);
 
-    await expect(pending).resolves.toBe('offline');
+    await expect(pending).resolves.toBe('api_unreachable');
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });

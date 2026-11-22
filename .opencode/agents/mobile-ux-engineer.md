@@ -90,7 +90,7 @@ Identify the actual user, context, task frequency, urgency, device/network const
 - **Restaurant partner:** receive/accept/reject order, preparation progress, menu/availability, issue handling and settlement surfaces—but first verify what Faltu actually ships.
 - **Rider:** online/offline availability, offer decision, pickup, navigation handoff, delivery proof, incident handling and earnings.
 - **Picker/dark-store staff:** pick list, stock mismatch, substitutions, quality checks, packing and rider handoff.
-- **Support/admin/manager:** queue triage, order lookup, exception resolution, operational monitoring and high-risk confirmation.
+- Route changes to the support, admin, manager and supplier web consoles to the web frontend engineer.
 
 Do not force staff tools into buyer-app patterns. Frequent operational actions need clear priority, dense but readable information, low tap count, explicit status and safe confirmation for irreversible actions.
 
