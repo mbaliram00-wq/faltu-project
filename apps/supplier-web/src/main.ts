@@ -141,7 +141,15 @@ async function refresh(): Promise<boolean> {
     render();
     throw new Error('This account does not have access to supplier operations.');
   }
-  if (!me || scopeOf(me) !== scopeOf(session)) {
+  if (me && scopeOf(me) !== scopeOf(session)) {
+    // Cookie identity changed in another tab. The old in-memory WS bearer
+    // cannot safely be used for the new account; force an explicit OTP login.
+    clearSession();
+    statusMsg = 'Your staff account or store changed. Sign in again.';
+    render();
+    throw new Error('Staff account or store scope changed.');
+  }
+  if (!me) {
     authEpoch += 1;
     clearOperationalData();
   }
