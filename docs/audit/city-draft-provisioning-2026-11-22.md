@@ -30,7 +30,7 @@ Issue #228 calls for PostgreSQL-backed review/publish/disable, safe city-specifi
 
 ## Isolated DB integration coverage
 
-`apps/backend/monolith/src/city-launch.integration.test.ts` adds two PostgreSQL tests for persistence, duplicate slugs, actor provenance and the guarantee that draft-only rows remain absent from the active city registry.
+`apps/backend/monolith/src/city-launch.integration.test.ts` contains three disposable-PostgreSQL integration cases: persistence and invisibility to the active city registry; authenticated admin HTTP create/read versus unauthenticated/buyer denials and forbidden `state=PUBLISHED`; and duplicate-slug refusal with persisted creator provenance.
 
 The repository integration harness uses Prisma `db push`, **not** the hand-written migration SQL. These tests therefore **do not prove** the migration CHECK constraint. A separate disposable database must receive `prisma migrate deploy`, followed by a negative SQL update (`state='PUBLISHED'`) to confirm the CHECK is enforced. Never run that test on production.
 
