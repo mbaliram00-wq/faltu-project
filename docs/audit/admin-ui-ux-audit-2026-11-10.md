@@ -142,3 +142,14 @@ Public reference sources checked:
 - The rejection confirmation is covered in `action-safety.test.ts` source; tests have not been executed in this environment.
 - Latest CI run on the base `master` commit `414b763c76c0cb26f60a92d9f6b92fa45bd6e382` is [run 43394481260](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43394481260). Its `docker`, `integration`, and `gate (24)` jobs failed before runner execution (`runner_id: 0`, zero steps). This is not evidence of a test failure or a passing build; the cause remains unconfirmed.
 - A browser session, DOM runtime tests, full `pnpm verify`, screenshots and low-end Android checks have not been run. Do not mark this surface release-ready until those checks pass.
+
+## Local verification — 2026-11-13 (local checkout, master `0b7d9cb5`)
+
+Executed the previously outstanding local checks: app build (`tsc -b && vite build` ✓), app vitest suite (36/36 ✓), and a jsdom signed-in DOM check that drives the OTP login flow and dumps the workspace HTML. Found and fixed two defects the earlier audits missed; both were introduced by the 2026-11-12 workspace redesign:
+
+1. **P1 — signed-in workspace leaked the login form.** The redesigned render made the login card's open/close tags conditional on `!me` but left the form content unconditional; after sign-in, the "We text a code…" copy, the phone input, the Continue button and (in dev) the token textarea rendered inside the workspace between the section nav and the filter bar. Fixed by moving the whole block inside the `!me` conditional. Regression test added: `main.test.ts` signed-in test drives the OTP flow and asserts the form is gone.
+2. **P1 — malformed-but-200 `/ops/metrics` or `/ops/alerts` payloads froze the whole console.** `ops-section.render` dereferenced `metrics.velocity` and `breaches` unguarded; the throw happened inside the main render template, so the console kept its previous frame with no error, on every refresh. Fixed by degrading malformed payloads to `null` / `[]` in `load()`, with tests.
+
+Also fixed: three unescaped dynamic `title` attributes (return and inventory IDs) for escaping consistency with the rest of the renderer.
+
+Still open (unchanged from the lists above): full-rerender input loss (unapplied filter text is discarded by the 120 s poll / ws-event refresh), modal keyboard and focus handling (no Escape key, no focus trap or restore), missing `for` attributes on several filter labels, and no executed DOM tests for stale-write blocking. No browser session against a running backend, no device checks and no CI evidence were available for this verification; jsdom and static inspection only.

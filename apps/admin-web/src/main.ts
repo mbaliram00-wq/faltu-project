@@ -773,7 +773,8 @@ function render() {
       ${!me ? '<section class="card admin-login">' : ''}
       ${!me ? '<div class="admin-login-copy"><span class="admin-eyebrow">SECURE CONTROL PLANE</span><h1>Administrator sign in</h1><p class="muted">Access is limited to provisioned administrator accounts. Customer accounts cannot enter this workspace.</p></div>' : ''}
       ${!me ? '<section class="card admin-login-card">' : ''}
-        ${!me ? '<h2 style="margin:0 0 .4rem;font-size:1rem">Verify your identity</h2>' : ''}
+        ${!me ? `
+        <h2 style="margin:0 0 .4rem;font-size:1rem">Verify your identity</h2>
         <p class="muted">We text a code to a provisioned admin number. A customer phone cannot become an admin here.</p>
         ${authError ? `<p role="alert" class="badge status-error">${escapeHtml(authError)}</p>` : ''}
         ${authPhase === 'phone' ? `
@@ -803,6 +804,7 @@ function render() {
           </div>
           <p class="muted">Never paste production credentials into shared devices or save them in browser storage.</p>
         </details>
+        ` : ''}
         ` : ''}
 ${!me ? '</section>' : ''}
       ${!me ? '</section>' : ''}

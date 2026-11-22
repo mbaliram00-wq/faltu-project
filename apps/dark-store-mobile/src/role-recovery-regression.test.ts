@@ -48,7 +48,8 @@ describe('dark-store mobile store-scope refresh recovery', () => {
     expect(clearSession).toContain('setLoading(false);');
     expect(clearSession).toContain("setStoreId('')");
 
-    const switchToStore = source.slice(source.indexOf('const switchToStore'), source.indexOf('/* ── Data loading'));
+    const switchToStoreStart = source.indexOf('const switchToStore');
+    const switchToStore = source.slice(switchToStoreStart, source.indexOf('useEffect(() => {', switchToStoreStart));
     expect(switchToStore).toContain('loadRequestId.current += 1;');
     expect(switchToStore).toContain('setLoading(true);');
     expect(switchToStore).toContain('setOrders([]);');

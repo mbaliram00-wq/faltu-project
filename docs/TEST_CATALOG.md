@@ -31,8 +31,8 @@
 | `apps/admin-web/src/fleet-map.test.ts` | admin-web | 5 tests |
 | `apps/admin-web/src/lib/action-safety.test.ts` | admin-web | 7 tests |
 | `apps/admin-web/src/lib/cookie-session-fetch.test.ts` | admin-web | 3 tests |
-| `apps/admin-web/src/main.test.ts` | admin-web | 10 tests |
-| `apps/admin-web/src/sections/ops-section.test.ts` | admin-web | 18 tests |
+| `apps/admin-web/src/main.test.ts` | admin-web | 11 tests |
+| `apps/admin-web/src/sections/ops-section.test.ts` | admin-web | 20 tests |
 | `apps/backend/monolith/src/account-delete.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/ai-costs.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/ai-routes.test.ts` | monolith | 8 tests |
@@ -310,6 +310,7 @@
 | `packages/modules/images/src/routes.test.ts` | images | 10 tests |
 | `packages/modules/inventory/src/access.test.ts` | inventory | 7 tests |
 | `packages/modules/inventory/src/inventory.test.ts` | inventory | 45 tests |
+| `packages/modules/inventory/src/route-order.test.ts` | inventory | 2 tests |
 | `packages/modules/inventory/src/routes-idempotent.test.ts` | inventory | 5 tests |
 | `packages/modules/map-match/src/map-match.test.ts` | map-match | 10 tests |
 | `packages/modules/map-match/src/routes.auth.test.ts` | map-match | 3 tests |

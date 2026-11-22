@@ -96,6 +96,26 @@ describe('ops-section', () => {
     expect(html).toContain('none 🎉');
   });
 
+  it('malformed-but-200 metrics degrade to unavailable instead of crashing render', async () => {
+    const s = createOpsSection({
+      fetchMetrics: async () => ({}) as unknown as OpsMetrics,
+      fetchAlerts: async () => ({ slaBreaches: [] }),
+    });
+    await s.load();
+    const html = s.render(new Set());
+    expect(html).toContain('metrics unavailable');
+    expect(html).toContain('Monolith API unreachable'); // health unknown → incident, no crash
+  });
+
+  it('alerts payload without slaBreaches degrades to empty instead of crashing render', async () => {
+    const s = createOpsSection({
+      fetchMetrics: async () => metricsFixture(),
+      fetchAlerts: async () => ({}) as unknown as { slaBreaches: SlaBreach[] },
+    });
+    await s.load();
+    expect(s.render(new Set())).toContain('none 🎉');
+  });
+
   it('empty breaches shows the none line; >10 breaches renders 10 rows + overflow', async () => {
     const empty = createOpsSection({
       fetchMetrics: async () => metricsFixture(),
