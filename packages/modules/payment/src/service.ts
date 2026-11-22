@@ -105,8 +105,6 @@ export interface CheckoutResult {
   payment: Payment;
   /** true when the caller's Idempotency-Key replayed an existing payment (route → 200). */
   replayed: boolean;
-  /** Razorpay checkout handle — present only when a live PSP is configured. */
-  razorpay?: { orderId: string; keyId: string };
   /** Hosted checkout for sandbox-only YouPI experiments. */
   youpi?: YoupiCheckout;
 }
@@ -137,83 +135,12 @@ function assertReplayMatches(
 }
 
 
-async function recoverRazorpayOrderByReceipt(
-  payment: Payment,
-  amountPaisa: number,
-  rz: NonNullable<PaymentServiceDeps['razorpay']>,
-): Promise<string | null> {
-  let orders: Awaited<ReturnType<typeof rz.fetchOrdersByReceipt>>;
-  try {
-    orders = await rz.fetchOrdersByReceipt(payment.id);
-  } catch {
-    return null;
-  }
-  const match = orders.find((o) => {
-    if (o.amount !== amountPaisa) return false;
-    if (o.currency !== 'INR') return false;
-    const notes = o.notes ?? {};
-    const pid = notes['paymentId'] ?? notes['faltuPaymentId'];
-    const oid = notes['orderId'] ?? notes['faltuOrderId'];
-    if (pid !== undefined && pid !== payment.id) return false;
-    if (oid !== undefined && oid !== payment.orderId) return false;
-    return true;
-  });
-  return match?.id ?? null;
-}
-
-async function ensureRazorpayCheckout(
-  payment: Payment,
-  amountPaisa: number,
-  deps: PaymentServiceDeps,
-): Promise<{ orderId: string; keyId: string }> {
-  const rz = deps.razorpay!;
-  if (payment.razorpayOrderId) {
-    return { orderId: payment.razorpayOrderId, keyId: rz.keyId };
-  }
-
-  // Recovery before creation: an earlier ambiguous timeout may have created
-  // a provider order whose response never reached us.
-  const recovered = await recoverRazorpayOrderByReceipt(payment, amountPaisa, rz);
-  if (recovered) {
-    const claimed = await repo.claimRazorpayOrderId(payment.id, recovered);
-    const finalId = claimed?.razorpayOrderId ?? recovered;
-    if (finalId !== recovered && claimed?.razorpayOrderId) {
-      // Another worker claimed a different order; trust the durable row.
-      return { orderId: claimed.razorpayOrderId, keyId: rz.keyId };
-    }
-    return { orderId: finalId, keyId: rz.keyId };
-  }
-
-  // Create with a deterministic receipt (the internal payment id) so retries
-  // can recover the same provider order instead of creating a second one.
-  let rzOrder;
-  try {
-    rzOrder = await rz.createOrder(
-      amountPaisa,
-      payment.id,
-      { paymentId: payment.id, orderId: payment.orderId },
-    );
-  } catch (err) {
-    // Ambiguous failure: try to recover by receipt before propagating.
-    const retryRecovered = await recoverRazorpayOrderByReceipt(payment, amountPaisa, rz);
-    if (retryRecovered) {
-      const claimed = await repo.claimRazorpayOrderId(payment.id, retryRecovered);
-      return { orderId: claimed?.razorpayOrderId ?? retryRecovered, keyId: rz.keyId };
-    }
-    throw err;
-  }
-
-  const claimed = await repo.claimRazorpayOrderId(payment.id, rzOrder.id);
-  const finalId = claimed?.razorpayOrderId ?? rzOrder.id;
-  return { orderId: finalId, keyId: rz.keyId };
-}
-
 export async function createCheckout(
   input: CheckoutBody,
   deps: PaymentServiceDeps = {},
 ): Promise<CheckoutResult> {
   let amountPaisa = input.amountPaisa;
-  // No new Razorpay or mock-prepaid orders. Production prepaid is disabled
+  // YouPI is the sole new online provider. Production prepaid is disabled
   // until an independently reconciled YouPI settlement/refund workflow exists.
   const provider = input.provider?.trim() || 'youpi';
   if (provider !== 'youpi') {
@@ -274,14 +201,10 @@ export async function createCheckout(
     const existing = await repo.findByIdempotencyKey(input.idempotencyKey);
     if (existing) {
       assertReplayMatches(existing, expected);
-      let razorpay: { orderId: string; keyId: string } | undefined;
-      if (deps.razorpay && existing.provider === 'razorpay') {
-        razorpay = await ensureRazorpayCheckout(existing, amountPaisa, deps);
-      }
       const youpi = deps.youpi && existing.provider === 'youpi' && existing.status === 'PENDING'
         ? await deps.youpi.createPayment({ paymentId: existing.id, orderId: existing.orderId, amountPaisa })
         : undefined;
-      return { payment: existing, replayed: true, razorpay, youpi };
+      return { payment: existing, replayed: true, youpi };
     }
   }
 
@@ -306,14 +229,10 @@ export async function createCheckout(
       const winner = await repo.findByIdempotencyKey(input.idempotencyKey);
       if (winner) {
         assertReplayMatches(winner, expected);
-        let razorpay: { orderId: string; keyId: string } | undefined;
-        if (deps.razorpay && winner.provider === 'razorpay') {
-          razorpay = await ensureRazorpayCheckout(winner, amountPaisa, deps);
-        }
         const youpi = deps.youpi && winner.provider === 'youpi' && winner.status === 'PENDING'
           ? await deps.youpi.createPayment({ paymentId: winner.id, orderId: winner.orderId, amountPaisa })
           : undefined;
-        return { payment: winner, replayed: true, razorpay, youpi };
+        return { payment: winner, replayed: true, youpi };
       }
     }
     const p2002 = (err as { code?: string })?.code === 'P2002';
@@ -331,18 +250,12 @@ export async function createCheckout(
     await deps.onCardUse(full.cardFingerprint, payment.orderId).catch(() => undefined);
   }
 
-  // Real PSP: create the Razorpay order server-side (amount in paise, taken
-  // from the order total — never from the client). Failures here propagate and
-  // leave the internal payment PENDING; retry recovers via ensureRazorpayCheckout.
-  let razorpay: { orderId: string; keyId: string } | undefined;
-  if (deps.razorpay && payment.provider === 'razorpay') {
-    razorpay = await ensureRazorpayCheckout(payment, amountPaisa, deps);
-  }
-  const youpi = deps.youpi && payment.provider === 'youpi'
-    ? await deps.youpi.createPayment({ paymentId: payment.id, orderId: payment.orderId, amountPaisa })
-    : undefined;
-
-  return { payment, replayed: false, razorpay, youpi };
+  // Only YouPI creates new provider sessions. Historical Razorpay payment
+  // rows remain readable for dispute and refund reconciliation.
+  const youpi = await deps.youpi.createPayment({
+    paymentId: payment.id, orderId: payment.orderId, amountPaisa,
+  });
+  return { payment, replayed: false, youpi };
 }
 
 export async function getPayment(id: string): Promise<Payment | null> {
