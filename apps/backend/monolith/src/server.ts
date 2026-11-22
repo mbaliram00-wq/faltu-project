@@ -3341,6 +3341,26 @@ const cartDeps = {
   /** Best-effort SOFT → AVAILABLE on cart remove/abandon (own holder only). */
   releaseSoftStock: async (storeId: string, lines: { productId: string; quantity: number }[], holderKey?: string) =>
     releaseSoftLines(storeId, lines, holderKey),
+  assertStoreCityMatches: async (storeId: string, requestedCitySlug: string) => {
+    const store = await prisma.store.findUnique({
+      where: { id: storeId },
+      select: { citySlug: true },
+    });
+    if (!store) {
+      throw conflict('Store is not configured for checkout', { code: 'STORE_CITY_MISMATCH' });
+    }
+    const cities = await listCities({ kv: configKv });
+    const actualCity = store.citySlug
+      ? cities.find((city) => city.slug === store.citySlug)
+      : cities.find((city) => city.defaultStoreId === storeId);
+    if (!actualCity || actualCity.slug !== requestedCitySlug.toLowerCase()) {
+      throw conflict('Selected city does not match the cart store', {
+        code: 'STORE_CITY_MISMATCH',
+        storeId,
+        requestedCitySlug,
+      });
+    }
+  },
   getCityDeliveryFees: async (citySlug: string) => {
     try {
       const city = await getCity(citySlug, { kv: configKv });
