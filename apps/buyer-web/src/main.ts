@@ -1439,6 +1439,37 @@ async function placeAndPay(productId: string) {
       try { clearQuickBuyKey(localStorage, buyerId, storeId, productId); }
       catch { keyClearFailed = true; }
     };
+    // The same order may be replayed after an ambiguous network/payment
+    // response. Check its durable payment before initiating any new PSP flow.
+    let existingPayment: Awaited<ReturnType<typeof api.getPaymentByOrder>> | null = null;
+    try {
+      existingPayment = await api.getPaymentByOrder(order.id);
+    } catch (error) {
+      if ((error as { status?: number } | null)?.status !== 404) throw error;
+    }
+    if (existingPayment) {
+      if (!Number.isSafeInteger(existingPayment.amountPaisa) ||
+          existingPayment.amountPaisa !== order.totalPaisa) {
+        throw new Error('Existing payment amount differs from the server order. Check Orders.');
+      }
+      if (existingPayment.status === 'PENDING') {
+        setStatus('Previous payment is still pending. Check Orders before paying again.');
+        await loadOrders();
+        return;
+      }
+      if (existingPayment.status === 'CONFIRMED') {
+        let cleared = true;
+        try { clearQuickBuyKey(localStorage, buyerId, storeId, productId); }
+        catch { cleared = false; }
+        lastOrder = await api.getOrder(order.id);
+        await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
+        setStatus(cleared
+          ? `Payment confirmed · order ${statusLabel(lastOrder.status)}`
+          : 'Payment confirmed. Check Orders before buying this item again.');
+        return;
+      }
+      throw new Error('Previous payment requires review. Check Orders before retrying.');
+    }
     const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: `checkout_${order.id}` });
     const rz = (payment as { razorpay?: { orderId: string; keyId: string } }).razorpay;
     if (rz?.orderId && rz?.keyId) {
