@@ -149,7 +149,7 @@ The system is organised into three domains. **Stage 1 (MVP)** ships a modular mo
 
 ```mermaid
 graph TB
-    subgraph Client_Layer["Client roles (illustrative; 20 app workspaces in source inventory)"]
+    subgraph Client_Layer["Client roles (illustrative; 13 app workspaces in current source inventory)"]
         BA[Buyer App]
         RA[Partner App]
         PA[Picker-Packer App]

@@ -125,4 +125,4 @@ picking, and is unrelated to this app.
   `compileSdkVersion is not specified`. `apps/dark-store-mobile` (SDK 54) builds
   fine. This is an SDK-52 + pnpm autolinking gap, not a picker-app defect.
 
-Web twin: `apps/picker-web`.
+The standalone picker web client was retired in the 2026-11-21 app-portfolio consolidation. For picking and packing, use this mobile client; store-wide operations remain in `apps/dark-store-web`. See [`docs/APP_PORTFOLIO.md`](../../docs/APP_PORTFOLIO.md).

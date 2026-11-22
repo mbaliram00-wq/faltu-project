@@ -83,7 +83,7 @@ _Focus: Real-time efficiency, multi-store operations, and regulatory compliance.
 - [x] **Image Optimization Pipeline**: Automated WebP conversion and Cloudflare CDN caching for all product images.
 - [x] **Compliance Service (:3034 → monolith `/compliance`)** — Welfare fee accrual per delivered ride by vehicle
       class (Karnataka act: ₹0.50/2W, ₹0.75/3W, ₹1.00/4W) + quarterly filing records + admin dashboard + rider-facing
-      `GET /compliance/welfare/me` transparency (own accruals + per-quarter breakdown, rider-web card). Shram Suvidha
+      `GET /compliance/welfare/me` transparency (own accruals + per-quarter breakdown, delivery-mobile earnings screen). Shram Suvidha
       portal sync and other-state rates deferred to portal API availability. See
       [GIG_WORKER_COMPLIANCE.md](GIG_WORKER_COMPLIANCE.md). **Pulled forward from Phase 5 — regulatory deadlines are
       immediate.**

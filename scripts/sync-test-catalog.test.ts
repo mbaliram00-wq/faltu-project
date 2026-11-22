@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countTestDeclarations } from './sync-test-catalog.mjs';
+import { countTestDeclarations, render } from './sync-test-catalog.mjs';
 
 describe('countTestDeclarations', () => {
   it('counts direct and .each test declarations', () => {
@@ -25,6 +25,19 @@ describe('countTestDeclarations', () => {
     expect(countTestDeclarations(source)).toBe(4);
   });
 
+  it('counts conditional Vitest declarations without counting modifier configuration calls', () => {
+    const source = [
+      "it.skipIf(process.platform === 'win32')('windows-specific case', () => {});",
+      "test.runIf(!!process.env.CI)('CI-only test', () => {});",
+      "it.only('focused test', () => {});",
+      "test.skip('disabled test', () => {});",
+      "test.todo('pending coverage');",
+      "test.fails('known regression', () => {});",
+      "test.each([1, 2])('parameterized', () => {});",
+      "const notATest = it.skipIf(false);",
+    ].join('\n');
+    expect(countTestDeclarations(source)).toBe(7);
+  });
   it('does not count matcher and regular-expression methods', () => {
     const source = `
       const pattern = /it\\(/;
@@ -45,5 +58,16 @@ describe('countTestDeclarations', () => {
     `;
 
     expect(countTestDeclarations(source)).toBe(0);
+  });
+});
+
+describe('live repository test catalog discovery', () => {
+  it('includes Vitest tooling suites but excludes separately executed agent-skill tests', () => {
+    const catalog = render();
+    expect(catalog).toContain('| `docs/scripts/app-portfolio.test.mjs` | repo-checks | 3 tests |');
+    expect(catalog).toContain('| `docs/scripts/check-repo-hygiene.test.mjs` | repo-checks | 4 tests |');
+    expect(catalog).toContain('| `scripts/db-deploy.test.ts` | repo-tooling | 65 tests |');
+    expect(catalog).toContain('| `scripts/db-deploy.integration.test.ts` | repo-tooling | 16 tests |');
+    expect(catalog).not.toContain('.agents/skills/archify/test/');
   });
 });

@@ -15,6 +15,22 @@
 
 # Implementation Status vs Architecture
 
+## Application portfolio consolidation — 2026-11-21
+
+The draft consolidation retains **seven web workspaces and five Android apps**. It removes six standalone clients but preserves supplier-web: this is currently the only retained client entry point inspected with replenishment creation and receipt processing. No backend modules, routes, database tables, supplier domain capability or user roles were deleted by this change.
+
+**Retained web:** buyer, admin, dark-store, manager, restaurant-partner, supplier-receiving and support.
+
+**Retained mobile:** buyer, delivery/rider, restaurant-partner, dark-store and picker.
+
+**Removed client workspaces:** admin-mobile, manager-mobile, support-mobile, supplier-mobile, picker-web and rider-web. Admin, manager and support retain web consoles; picker and rider retain mobile clients. Supplier receiving retains its web client and backend APIs; replacing it is gated on role authorization, inventory receipts and reconciliation checks.
+
+This is a Faltu scope decision informed by publicly observable Swiggy patterns, not a claim about Swiggy's internal warehouse, picker, admin or support software. The buyer app is the customer entry point for both restaurant delivery and grocery/quick commerce. The restaurant partner and rider roles retain dedicated operational clients. See [APP_PORTFOLIO.md](APP_PORTFOLIO.md).
+
+The change does not establish release readiness. Exact-head CI, clean frozen install, native APK builds, automated tests and device acceptance remain separate gates.
+
+---
+
 **Last Updated:** 2026-11-15
 **Status: Partial** — honest map. Code wins over this file; this file wins over ROADMAP/ARCHITECTURE.
 > AI Phase A/B rows audited 2026-08-16 against code — claims now name real symbols only.
@@ -48,7 +64,7 @@ Faltu remains not production-ready until the dated report's CI, security, idempo
 | Monolith imports | **22** distinct `@faltu/modules/*` namespaces in `apps/backend/monolith/src/server.ts` | Import does not mean the package owns a route mount or that every function is operationally verified. |
 | Module router mounts | 19 imported domain packages have router mounts; `eta`, `event-bus` and `risk-engine` are imported as capabilities/libraries without standalone routers. Catalog is mounted at the router root with `/stores` and `/catalog/search`; other module mounts include `/orders`, `/payments`, `/inventory`, `/notifications`, `/compliance`, `/payouts`, `/dispatch`, `/darkstore`, `/supplier`, `/ads`, `/returns`, `/support`, `/map-match`, `/images`, `/config`, `/webhooks`, `/moderation`, `/cart` and `/favorites`. | Exact method/path/auth rows remain in `API_CONTRACT_MATRIX.md` and `openapi.yml`; mount presence is not runtime acceptance. |
 | Not imported by monolith | `rider-onboarding`, `web-tokens` | `rider-onboarding` is a policy-neutral state-machine scaffold, not an implemented onboarding API or dispatch/KYC eligibility gate. `web-tokens` is a frontend design-token package. |
-| App workspaces | **20** direct `apps/*` package manifests: 9 web, 9 mobile, 2 TypeScript domain shells (`buyer-app`, `delivery-app`) | Workspace presence does not establish screen completeness, production operation or device acceptance. |
+| App workspaces | **14** direct `apps/*` package manifests: 7 web, 5 mobile, 2 TypeScript domain libraries (`buyer-app`, `delivery-app`) | Workspace presence does not establish screen completeness, production operation or device acceptance. |
 | Product scope | Restaurant delivery and grocery / quick commerce | Other Swiggy verticals remain out of scope. |
 
 The 22 monolith imports are: `ads`, `cart`, `catalog`, `compliance`, `config`, `darkstore`, `dispatch`, `eta`, `event-bus`, `images`, `inventory`, `map-match`, `moderation`, `notification`, `order`, `payment`, `payout-settlement`, `returns`, `risk-engine`, `supplier`, `support` and `webhooks`.

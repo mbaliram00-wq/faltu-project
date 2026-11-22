@@ -107,6 +107,23 @@ function main() {
   }
 
   console.log('');
+  console.log('▸ Checking referenced example file paths in historical source inventory...');
+  const begin = envMd.indexOf('<!-- AUTO-GENERATED:BEGIN env-vars -->');
+  const end = envMd.indexOf('<!-- AUTO-GENERATED:END env-vars -->');
+  if (begin < 0 || end <= begin) {
+    fail('ENV.md historical inventory markers are missing or out of order');
+  } else {
+    const inventory = envMd.slice(begin, end);
+    const paths = new Set(
+      [...inventory.matchAll(/(?:apps|packages)\/[a-zA-Z0-9_./-]+\/\.env\.example/g)].map((m) => m[0]),
+    );
+    for (const relativePath of paths) {
+      if (existsSync(join(ROOT, relativePath))) pass(`Environment source exists: ${relativePath}`);
+      else fail(`ENV.md references deleted environment source: ${relativePath}`);
+    }
+  }
+
+  console.log('');
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   console.log(`  Results:  FAIL=${failures}`);
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');

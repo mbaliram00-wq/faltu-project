@@ -1,7 +1,7 @@
 # Delivery App
 
 **Last Updated:** 2026-07-25
-**Status: Partial** — TS shell + Stage 1 API (`createApp`); Vite UI in `apps/rider-web`; Expo shell in `apps/delivery-mobile`.
+**Status:** Partial — headless delivery-domain helpers in `apps/delivery-app`; the supported rider client is `apps/delivery-mobile` (Expo). The former `apps/rider-web` has been retired in the draft app-portfolio consolidation.
 
 > **Reality (2026-10-24):** the rider UI that ships is `apps/delivery-mobile` (Expo, four tabs plus pushed delivery/inbox/support overlays, EN/HI); `apps/delivery-app` is a headless domain library it consumes. The stack table below is the original target spec and still lists choices that were not adopted (Firestore, TanStack Query, 13 locales). Verified state and gaps: [../audit/rider-mobile-audit-2026-10-24.md](../audit/rider-mobile-audit-2026-10-24.md).
 

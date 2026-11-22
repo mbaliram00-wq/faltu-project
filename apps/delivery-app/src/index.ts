@@ -1,6 +1,6 @@
 /**
  * `@faltu/delivery-app` — headless rider domain helpers consumed by
- * delivery-mobile and rider-web. UI-agnostic: pure functions + view models.
+ * delivery-mobile. UI-agnostic: pure functions + view models.
  */
 
 /** B1.3 default ping cadence — 15s (server allows 1/5s per rider). */

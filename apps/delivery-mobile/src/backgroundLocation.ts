@@ -13,7 +13,7 @@
  */
 import { Platform } from 'react-native';
 import * as TaskManager from 'expo-task-manager';
-import { API_BASE, logGps } from './api';
+import { API_BASE, loadRiderSession, loadVehicle, logGps } from './api';
 
 export const RIDER_LOCATION_TASK = 'faltu-rider-location';
 
@@ -85,19 +85,9 @@ export function shouldTrackInBackground(s: {
   return s.backgroundPermission === 'granted';
 }
 
-/** Read the token from the keychain (native) or localStorage (web). */
-async function readToken(): Promise<string> {
-  try {
-    const store = await import('expo-secure-store');
-    return (await store.getItemAsync('faltu_rider_token')) ?? '';
-  } catch {
-    return '';
-  }
-}
-
 /** Post one fix to the real ingest endpoint without retaining a location backlog. */
 async function postFix(fix: BackgroundFixSample): Promise<boolean> {
-  const token = await readToken();
+  const { token, riderId } = await loadRiderSession();
   if (!token) {
     logGps('background_no_token');
     return false;
@@ -106,6 +96,8 @@ async function postFix(fix: BackgroundFixSample): Promise<boolean> {
     lat: fix.latitude,
     lng: fix.longitude,
   };
+  const vehicle = await loadVehicle(riderId);
+  if (vehicle) body['vehicleType'] = vehicle;
   if (fix.accuracy !== undefined) body['accuracy'] = fix.accuracy;
   if (typeof fix.timestamp === 'number' && Number.isFinite(fix.timestamp)) {
     const capturedAt = new Date(fix.timestamp);

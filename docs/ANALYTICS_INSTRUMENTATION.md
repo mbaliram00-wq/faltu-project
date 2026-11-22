@@ -6,7 +6,7 @@
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
-Cross-cutting analytics layer spanning all 9 mobile apps and 25 backend services. Defines SDK choice, event taxonomy,
+The planned analytics rollout covers the retained mobile apps and backend. This design defines SDK choice, event taxonomy,
 funnel definitions, and dashboard requirements.
 
 ---

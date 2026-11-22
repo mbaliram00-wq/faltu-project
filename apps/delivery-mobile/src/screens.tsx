@@ -5,7 +5,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Linking, Modal, Platform, Share, StyleSheet, TouchableOpacity, View, Text } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
-import type { DispatchOffer, Notification } from '@faltu/api-client';
+import type { DispatchOffer, MyWelfare, Notification } from '@faltu/api-client';
 import {
   FAILED_DELIVERY_REASONS,
   availabilitySummary,
@@ -52,7 +52,7 @@ import {
   type OperationalState,
 } from '@faltu/delivery-app';
 import type { RiderData } from './useRiderData';
-import { APP_VERSION, ENABLE_COD_PROOF, openLocationSettings, requestRiderOtp, verifyRiderOtp } from './api';
+import { APP_VERSION, ENABLE_COD_PROOF, VEHICLES, createClient, openLocationSettings, requestRiderOtp, verifyRiderOtp } from './api';
 import { toPhoneE164 } from './phone';
 import { GLASS, MIN_TAP, TYPE, useAppTheme } from './theme';
 import * as ImagePicker from 'expo-image-picker';
@@ -1383,7 +1383,47 @@ export function ActiveDeliveryScreen({
 
 /* ── Earnings ─────────────────────────────────────────────────────────── */
 
+function WelfareCard({ token, t, revision }: Pick<RiderData, 'token' | 't'> & { revision: number }) {
+  const [result, setResult] = useState<MyWelfare | 'loading' | 'error'>('loading');
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setResult('loading');
+    void createClient(() => token).getMyWelfare().then(
+      (welfare) => { if (active) setResult(welfare); },
+      () => { if (active) setResult('error'); },
+    );
+    return () => { active = false; };
+  }, [token, revision, retry]);
+
+  return (
+    <Card>
+      <SectionTitle>{t('welfare.heading')}</SectionTitle>
+      {result === 'loading' ? <Body muted>{t('welfare.loading')}</Body>
+        : result === 'error' ? (
+          <>
+            <Body muted>{t('welfare.unavailable')}</Body>
+            <ActionButton label={t('common.retry')} tone="neutral" onPress={() => setRetry(n => n + 1)} />
+          </>
+        ) : result.totalRides === 0 ? <Body muted>{t('welfare.empty')}</Body> : (
+          <>
+            <KeyValue label={t('welfare.total', { count: result.totalRides })} value={formatPaisa(result.totalPaisa)} />
+            {result.quarters.map(q => (
+              <KeyValue key={q.quarter} label={t('welfare.quarter', { quarter: q.quarter, count: q.rides })} value={formatPaisa(q.feePaisa)} />
+            ))}
+            <SectionTitle>{t('welfare.recent')}</SectionTitle>
+            {result.rows.slice(0, 8).map(row => (
+              <KeyValue key={row.id} label={`${t('earnings.orderLabel', { id: short(row.orderId) })} · ${row.state}`} value={formatPaisa(row.feePaisa)} />
+            ))}
+          </>
+        )}
+    </Card>
+  );
+}
+
 export function EarningsScreen({ data }: { data: RiderData }) {
+  const [welfareRevision, setWelfareRevision] = useState(0);
   const rows = earningsRows(data.payout);
   const i18n = data.t;
   const trust = classifyEarnings(data.payout ? toSettlementSummary(data.payout) : null, data.history);
@@ -1397,7 +1437,7 @@ export function EarningsScreen({ data }: { data: RiderData }) {
   return (
     <Screen
       refreshing={data.refreshing}
-      onRefresh={() => void data.refresh()}
+      onRefresh={() => { setWelfareRevision(n => n + 1); void data.refresh(); }}
       header={<ScreenHeader title={i18n('earnings.heading')} />}
     >
       <Card>
@@ -1443,6 +1483,7 @@ export function EarningsScreen({ data }: { data: RiderData }) {
           <Body muted>{i18n('earnings.empty')}</Body>
         </Card>
       ) : null}
+      <WelfareCard key={data.token} token={data.token} t={i18n} revision={welfareRevision} />
       <SectionTitle>{i18n('earnings.recent')}</SectionTitle>
       {data.history.length === 0 ? (
         <EmptyState
@@ -1576,6 +1617,7 @@ export function ProfileScreen({
 }) {
   const t = useAppTheme();
   const i18n = data.t;
+  const [vehicleOpen, setVehicleOpen] = useState(false);
   const [showSignOut, setShowSignOut] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState('');
@@ -1805,6 +1847,21 @@ export function ProfileScreen({
 
           {/* ── Availability & device: one summary + link to the real control ── */}
           <SectionTitle>{i18n('profile.availability')}</SectionTitle>
+          <Card>
+            <ListRow icon="truck" title={i18n('vehicle.title')}
+              subtitle={i18n(`vehicle.${data.vehicle ?? 'none'}`)}
+              onPress={() => setVehicleOpen(!vehicleOpen)}
+            />
+            {vehicleOpen && [undefined, ...VEHICLES].map((option) => (
+              <TouchableOpacity key={option ?? 'none'} accessibilityRole="radio"
+                accessibilityState={{ checked: data.vehicle === option }}
+                style={{ minHeight: MIN_TAP, justifyContent: 'center', paddingHorizontal: t.space.sm }}
+                onPress={() => { data.setVehicle(option); setVehicleOpen(false); }}
+              >
+                <Body strong={data.vehicle === option}>{i18n(`vehicle.${option ?? 'none'}`)}</Body>
+              </TouchableOpacity>
+            ))}
+          </Card>
           <Card>
             <ListRow
               icon={summary.needsAttention ? 'alert-triangle' : 'check-circle'}

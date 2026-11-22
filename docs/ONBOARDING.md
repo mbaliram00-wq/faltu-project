@@ -18,7 +18,7 @@ Faltu's product scope is restaurant food delivery and grocery / quick commerce. 
 | PostgreSQL | `localhost:5434` | Durable application data |
 | Redis | `localhost:6379` | Sessions, rate limits and ephemeral state |
 
-There are 24 module package directories and 22 imported package namespaces; 19 packages provide HTTP routers. Other imports are shared capabilities. The app workspace inventory contains 9 web, 9 mobile and 2 TypeScript domain-shell workspaces. These counts describe source structure, not feature completion or release status. Read [modules/README.md](./modules/README.md) and [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) before assuming a workflow is implemented.
+There are 24 module package directories and 22 imported package namespaces; 19 packages provide HTTP routers. Other imports are shared capabilities. The app workspace inventory contains 7 web, 5 mobile and 2 TypeScript domain-shell workspaces. These counts describe source structure, not feature completion or release status. Read [modules/README.md](./modules/README.md) and [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) before assuming a workflow is implemented.
 
 ## 2. Prerequisites
 

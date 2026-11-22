@@ -7,7 +7,7 @@ import { light, dark } from './rn-tokens.js';
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const tokensCss = join(repo, 'packages/modules/web-tokens/tokens.css');
 const componentsCss = join(repo, 'packages/modules/web-tokens/components.css');
-const webApps = ['admin-web', 'buyer-web', 'manager-web', 'dark-store-web', 'picker-web', 'rider-web', 'supplier-web', 'support-web'];
+const webApps = ['admin-web', 'buyer-web', 'manager-web', 'dark-store-web', 'restaurant-web', 'supplier-web', 'support-web'];
 
 const VARS = [
   '--color-bg',

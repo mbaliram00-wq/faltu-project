@@ -18,6 +18,9 @@ on:
     branches: [master]
     paths:
       - 'apps/*-mobile/**'
+      - 'apps/buyer-app/**'
+      - 'apps/delivery-app/**'
+      - 'package.json'
       - 'packages/**'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -39,7 +42,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        app: [buyer-mobile, delivery-mobile, restaurant-mobile, dark-store-mobile, picker-mobile, admin-mobile, support-mobile, manager-mobile, supplier-mobile]
+        app: [buyer-mobile, delivery-mobile, restaurant-mobile, dark-store-mobile, picker-mobile]
     steps:
       - name: Checkout source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -63,14 +66,21 @@ jobs:
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
           packages: platform-tools
+      - name: Install Android 37 toolchain
+        run: |
+          set -euo pipefail
+          sdkmanager --channel=3 --install "platforms;android-37.0" "build-tools;37.0.0"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?ANDROID_HOME must be set}}"
+          platform_root="$sdk_root/platforms"
+          test -d "$platform_root/android-37.0"
+          if [[ ! -e "$platform_root/android-37" ]]; then
+            ln -s android-37.0 "$platform_root/android-37"
+          fi
+          test -d "$platform_root/android-37"
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
       - name: Build required workspace dependencies
         run: pnpm --filter "@faltu/${{ matrix.app }}^..." build
-      - name: Generate Android project for managed Expo apps
-        if: matrix.app == 'manager-mobile' || matrix.app == 'supplier-mobile'
-        working-directory: apps/${{ matrix.app }}
-        run: pnpm exec expo prebuild --platform android --no-install
       - name: Verify Android project exists
         run: test -f "apps/${{ matrix.app }}/android/gradlew"
       - name: Assemble installable debug APK

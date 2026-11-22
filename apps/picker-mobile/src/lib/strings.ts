@@ -77,6 +77,7 @@ type Key =
   | 'noSearchResultsSub'
   | 'noAlerts'
   | 'noAlertsSub'
+  | 'markRead'
   | 'markAllRead'
   | 'storeLabel'
   | 'role'
@@ -205,7 +206,8 @@ const en: Record<Key, string> = {
   noSearchResultsSub: 'Try a different name or category.',
   noAlerts: 'No alerts',
   noAlertsSub: 'Order and stock alerts appear here.',
-  markAllRead: 'Mark all read',
+  markRead: 'Mark as read',
+  markAllRead: 'Mark all alerts as read',
   storeLabel: 'Store',
   role: 'Role',
   storeId: 'Store id',

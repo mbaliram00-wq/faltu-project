@@ -1,7 +1,7 @@
 # Web Frontend Architecture
 
-**Last Updated:** 2026-08-14
-**Status: Partial** — 9 Vite role UIs live (`apps/*-web`, :5173–:5181). **buyer-web** is a real React UI (vanilla `main.ts` = actions). Other role UIs remain thin. This doc is still the target-stack reference for planned depth.
+**Last Updated:** 2026-11-21
+**Status: Partial** — the draft application consolidation retains seven web workspaces. This document distinguishes target frontend technologies from the actual mix of React and existing Vite entry points; code and accepted build evidence remain authoritative.
 
 > **Related:** [apps/APP_ARCHITECTURE.md](./apps/APP_ARCHITECTURE.md) · [UI_UX_SYSTEM.md](./UI_UX_SYSTEM.md) · [AUTHENTICATION.md](./AUTHENTICATION.md) · [API.md](./API.md)
 
@@ -20,7 +20,7 @@
 
 ## 2. Apps
 
-Live: `apps/*-web` (9) — buyer, admin, partner, support, picker, rider, kitchen, manager, supplier. Planned depth for the remaining role surfaces (admin/manager/support/kitchen) — see `docs/apps/*`.
+Proposed retained web clients (7): `buyer-web`, `admin-web`, `restaurant-web`, `dark-store-web`, `manager-web`, `support-web`, `supplier-web`. Picker and rider execution remain mobile-first in `picker-mobile` and `delivery-mobile`; restaurant and dark-store also retain mobile clients. The six removed web/mobile clients remain proposed under draft PR #295 until [role parity](audit/APP_PORTFOLIO_PARITY_2026-11-21.md) and physical/browser acceptance pass. See [Swiggy/Faltu workflow review](audit/SWIGGY_FALTU_ECOSYSTEM_REFINEMENT_2026-11-21.md).
 
 ## 3. BFF boundary
 

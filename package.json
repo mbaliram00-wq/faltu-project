@@ -26,13 +26,14 @@
     "check:hook-order": "node docs/scripts/check-hook-order.mjs",
     "check:env-docs": "node docs/scripts/check-env-docs.mjs",
     "check:workspace": "node docs/scripts/check-workspace.mjs",
+    "check:repo-hygiene": "node docs/scripts/check-repo-hygiene.mjs",
     "check:docs": "bash docs/scripts/check-docs.sh && pnpm check:agent-instructions",
     "check:migration-chains": "node docs/scripts/check-migration-chains.mjs",
-    "check:monorepo": "pnpm check:workspace && pnpm check:api-contract && pnpm check:env-docs && pnpm check:hook-order && pnpm check:docs && pnpm check:migration-chains && pnpm check:agents",
+    "check:monorepo": "pnpm check:repo-hygiene && pnpm check:workspace && pnpm check:api-contract && pnpm check:env-docs && pnpm check:hook-order && pnpm check:docs && pnpm check:migration-chains && pnpm check:agents",
     "openapi:json": "python3 -c \"import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.dump(d, open('docs/openapi.json','w'), indent=2); open('docs/openapi.json','a').write('\\n')\"",
     "db:seed": "pnpm --filter @faltu/db db:seed",
     "gate": "pnpm verify",
-    "verify": "pnpm build:packages && pnpm typecheck && pnpm test --coverage && pnpm --filter @faltu/buyer-mobile test:tsx && pnpm check:app-coverage && pnpm lint && pnpm build && pnpm check:workspace && pnpm check:env-docs && pnpm check:api-contract && pnpm check:hook-order && pnpm check:migration-chains && pnpm check:docs && pnpm check:agents",
+    "verify": "pnpm build:packages && pnpm typecheck && pnpm test --coverage && pnpm --filter @faltu/buyer-mobile test:tsx && pnpm check:app-coverage && pnpm check:repo-hygiene && pnpm lint && pnpm build && pnpm check:workspace && pnpm check:env-docs && pnpm check:api-contract && pnpm check:hook-order && pnpm check:migration-chains && pnpm check:docs && pnpm check:agents",
     "prepare": "husky",
     "lint-staged": "lint-staged",
     "db:init": "node scripts/init-database.mjs",
@@ -66,15 +67,7 @@
       "@faltu/dark-store-mobile>react": "19.3.0",
       "@faltu/dark-store-mobile>react-dom": "19.3.0",
       "@faltu/restaurant-mobile>react": "19.3.0",
-      "@faltu/restaurant-mobile>react-dom": "19.3.0",
-      "@faltu/support-mobile>react": "19.3.0",
-      "@faltu/support-mobile>react-dom": "19.3.0",
-      "@faltu/admin-mobile>react": "19.3.0",
-      "@faltu/admin-mobile>react-dom": "19.3.0",
-      "@faltu/manager-mobile>react": "19.3.0",
-      "@faltu/manager-mobile>react-dom": "19.3.0",
-      "@faltu/supplier-mobile>react": "19.3.0",
-      "@faltu/supplier-mobile>react-dom": "19.3.0"
+      "@faltu/restaurant-mobile>react-dom": "19.3.0"
     }
   },
   "devDependencies": {

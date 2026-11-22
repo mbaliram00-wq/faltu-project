@@ -1078,9 +1078,9 @@ Current claims structure: 9 roles + per-store permissions + org context estimate
 |---------|-------------------|------------|
 | **npm worm attacks** (Shai-Hulud: 180→800 packages) | High — monorepo with workspace packages and heavy npm tree | `ignore-scripts=true`, pinned lockfile, `minimumReleaseAge` (pnpm 11+) |
 | **AI coding tool credential theft** (Amazon Q CVE-2026-12957/8, Cursor, Mastra) | Medium — MCP ops-server and AI Shopping Assistant use similar patterns | Review all MCP server configs in `packages/ops-mcp-server`. No automatic execution of untrusted workspace configs. |
-| **Firebase misconfiguration cascade** (4.8% of apps affected) | High — Firestore is the real-time layer for all 9 mobile apps | Automated rules testing in CI. Quarterly audit of all collections. |
+| **Firebase misconfiguration cascade** (4.8% of apps affected) | Conditional on future Firestore adoption. The current real-time gateway uses WebSockets. | Automated rules testing in CI. Quarterly audit of all collections. |
 | **OAuth 2.1 enforcement** (Spotify 2025 cutover, PKCE mandatory) | Medium — BFF pattern handles OAuth server-side | Verify PKCE is enforced on all OAuth flows through the BFF. DPoP validation covers sender-constraining. |
-| **Retail/e-commerce credential stuffing + session hijacking** (46% of retail breaches involve customer PII) | High — 9 mobile apps, millions of users, payment + PII data | DPoP, passkey-first auth, device binding, risk scoring. Audit session revocation latency. |
+| **Retail/e-commerce credential stuffing + session hijacking** (46% of retail breaches involve customer PII) | High — buyer and staff sessions protect payment and personal data | DPoP, passkey-first auth, device binding, risk scoring. Audit session revocation latency. |
 
 ## Public image boundary
 
