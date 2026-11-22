@@ -1640,7 +1640,7 @@
           "Orders"
         ],
         "summary": "Create order",
-        "description": "Creates a legacy direct order for an authenticated buyer or administrator. Prefer POST /cart/quote and POST /cart/checkout. Server-side store-city pricing resolves the delivery fee, threshold, and bounded surge, and refuses missing/unavailable pricing instead of silently granting free delivery. Customer-provided add-on prices are ignored; unknown/inactive add-ons are rejected with 400 ADDON_NOT_AVAILABLE. Free-text kitchen notes use cookingInstructions. Product prices and stock remain server-owned. Direct orders now also enforce the shared cart serviceability and require_pin policies for the supplied delivery coordinates when those flags are enabled.",
+        "description": "Creates a legacy direct order for an authenticated buyer or administrator. Prefer POST /cart/quote and POST /cart/checkout. Server-side store-city pricing resolves the delivery fee, threshold, and bounded surge, and refuses missing/unavailable pricing instead of silently granting free delivery. Customer-provided add-on prices are ignored; unknown/inactive add-ons are rejected with 400 ADDON_NOT_AVAILABLE. Free-text kitchen notes use cookingInstructions. Product prices and stock remain server-owned. Direct orders now also enforce the shared cart serviceability and require_pin policies for the supplied delivery coordinates when those flags are enabled. In production, POST /orders rejects requests without a complete drop-off pin (400 PIN_REQUIRED) or an Idempotency-Key (400 IDEMPOTENCY_KEY_REQUIRED), regardless of serviceability rollout flags. Duplicate active add-on names or corrupt catalog pricing fail with 409 ADDON_CONFIGURATION_INVALID.",
         "operationId": "createOrder",
         "security": [
           {
@@ -1652,7 +1652,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "Optional idempotency key (8–128 chars of [A-Za-z0-9._:-]). A retry with the same key and same buyer returns the already-created order (200) instead of creating a duplicate. Key → orderId mapping held in Redis for 24h. Legacy alias `X-Idempotency-Key` accepted with identical semantics. ",
+            "description": "Required in production; optional in development (8–128 chars of [A-Za-z0-9._:-]). Same buyer, same key and same payload replays the existing order with 200; reused key with different payload returns 409. Durable PostgreSQL OrderCreationIdempotency is authoritative. X-Idempotency-Key is the legacy alias.",
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9._:-]{8,128}$"
