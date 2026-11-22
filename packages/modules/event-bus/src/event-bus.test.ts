@@ -71,7 +71,7 @@ describe('createBusConsumer', () => {
       ['localhost:19092'],
       'g1',
       BUS_TOPIC,
-      (v) => got.push(v),
+      (v) => { got.push(v); },
       memConsumer(() => {}),
     );
     await new Promise((r) => setTimeout(r, 10));

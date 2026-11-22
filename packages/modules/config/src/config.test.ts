@@ -568,7 +568,7 @@ describe('serviceability', () => {
       ['', '23:00'],
       ['07:00', '99:00'],
       ['07:00', ''],
-    ]) {
+    ] as [string, string][]) {
       expect(isOpenAt(open, close, now, 'Asia/Kolkata')).toBe(false);
     }
     expect(isOpenAt('07:00', '23:00', now, 'Invalid/Timezone')).toBe(false);

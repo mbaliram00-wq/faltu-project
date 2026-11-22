@@ -365,8 +365,8 @@ describe('parsePrismaSchema + parseMigrationObjects + attributeMigrationObjects 
   const ownerOf = (rows: readonly (readonly string[])[], name: string) =>
     rows.find((r) => r[r.length - 1] === name)?.[0];
 
-  it('parses the real schema: 49 models incl. Order/Payment/DeliveryProof and critical columns', () => {
-    expect(schema.tables.length).toBe(49);
+  it('parses the real schema: 52 models incl. Order/Payment/DeliveryProof and critical columns', () => {
+    expect(schema.tables.length).toBe(52);
     for (const t of ['Order', 'Payment', 'DeliveryProof']) expect(schema.tables).toContain(t);
     expect(schema.columns).toContainEqual(['Order', 'totalPaisa']);
     expect(schema.columns).toContainEqual(['Payment', 'status']);

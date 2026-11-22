@@ -414,7 +414,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const signIn = useCallback(async (raw: string) => {
     const t = raw.trim();
     if (!t) {
-      say('Paste a partner session token first', 'warning');
+      say('Paste a partner JWT first', 'warning');
       return;
     }
     setToken(t);
@@ -444,6 +444,46 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     clearSession();
     say('Signed out');
   }, [clearSession, say]);
+
+  const switchToStore = useCallback(
+    async (sid: string) => {
+      const r = await api.switchStore(sid);
+      // Never leave the previous outlet's operational data actionable while
+      // the newly-scoped token is loading, or let its late requests win.
+      loadRequestId.current += 1;
+      setLoading(true);
+      setStoreId('');
+      setStore(null);
+      setOrders([]);
+      setProducts([]);
+      setInventory([]);
+      setDispatchQueue([]);
+      setRiderLoads([]);
+      setDispatchReadError('');
+      setRiderLoadReadError('');
+      setNotifications([]);
+      setSupplyOrders([]);
+      setSupplyAvailable(null);
+      setStatements([]);
+      setStatementsAvailable(null);
+      setLastSyncAt(null);
+      setSelected(null);
+      setPicklist(null);
+      setPicklistError('');
+      setPicklistLoading(false);
+      setTimeline(null);
+      setTimelineLoading(false);
+      setPickupHandoverCodes({});
+      setCountMode(false);
+      setCountDraft({});
+      setDegraded(false);
+      setToken(r.token);
+      setTokenDraft(r.token);
+      await SecureStore.setItemAsync(TOKEN_KEY, r.token);
+      say(`Switched to ${r.storeName}`, 'success');
+    },
+    [api, say],
+  );
 
   /* ── Data loading ────────────────────────────────────────────────────── */
 
@@ -722,6 +762,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     [api, load, say, clearSession],
   );
 
+>>>>>>> theirs
   useEffect(() => {
     const requestId = ++productSearchRequestId.current;
     if (!storeId) {
@@ -1299,7 +1340,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             </View>
           </Card>
           <Card>
-            <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Partner session token</Text>
+            <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Partner JWT</Text>
             <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
               Mint with <Text style={{ fontFamily: 'monospace' }}>pnpm mint-token partner</Text> and paste below. Stored on device only.
             </Text>
@@ -1312,7 +1353,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               onChangeText={setTokenDraft}
               placeholder="eyJ…"
               placeholderTextColor={colors.textMuted}
-              accessibilityLabel="Partner session token token"
+              accessibilityLabel="Partner JWT token"
               testID="auth-jwt"
             />
             <View style={{ marginTop: space.sm, gap: space.xs }}>
@@ -1327,7 +1368,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   variant="ghost"
                   testID="auth-dev-login"
                   onPress={() => void devSignIn()}
-                  accessibilityHint="Mints a seed-partner session token. Needs AUTH_DEV_LOGIN=1. Hidden in release builds."
+                  accessibilityHint="Mints a seed-partner JWT. Needs AUTH_DEV_LOGIN=1. Hidden in release builds."
                 />
               ) : null}
             </View>
@@ -3206,7 +3247,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       <Card>
         <Text style={{ color: colors.text, fontWeight: '700', fontSize: 15, marginBottom: space.xs }}>Session</Text>
         <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: space.xs }}>
-          Paste a different session token to switch store, or sign out to clear it from this device.
+          Paste a different JWT to switch store, or sign out to clear it from this device.
         </Text>
         <TextInput
           style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
@@ -3218,6 +3259,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           placeholder="eyJ…"
           placeholderTextColor={colors.textMuted}
           accessibilityLabel="Partner session token token"
+          accessibilityLabel="Partner JWT token"
           testID="dev-jwt"
         />
         <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.sm }}>

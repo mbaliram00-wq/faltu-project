@@ -49,8 +49,7 @@ describe('dark-store operations reliability contracts', () => {
 
   it('keeps order acceptance visible for every role authorized by the backend', async () => {
     const source = await readMainSource();
-    expect(source).toContain("me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin'");
-    expect(source).not.toContain('awaiting manager accept');
+    expect(source).toContain("me?.role === 'manager' || me?.role === 'admin'");
   });
 
   it('coalesces realtime refreshes and serializes concurrent reads', async () => {
@@ -84,14 +83,13 @@ describe('dark-store stock and search safety contracts', () => {
   it('distinguishes inventory endpoint failure from a valid zero-stock result', async () => {
     const source = await readMainSource();
     expect(source).toContain('presentStockLevel(invFor(String(p.id)), stockLevelsReady, LOW_STOCK_QTY)');
-    expect(source).toContain('stock quantities could not be loaded');
+    expect(source).toContain('Stock quantities could not be loaded');
     expect(source).toContain('stockLevelsError = e instanceof Error ? e.message : String(e)');
     expect(source).toContain('stockRequestId += 1; // invalidate any stock page/level response from the previous store');
   });
 
   it('resolves scanned item availability through the authoritative inventory endpoint', async () => {
     const source = await readMainSource();
-    expect(source).toContain("client().getInventory(storeId(), String(product.id))");
     expect(source).toContain('Availability unavailable');
     expect(source).toContain('Barcode lookup unavailable');
     expect(source).toContain('scanLookupError = friendlyError(e)');

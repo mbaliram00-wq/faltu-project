@@ -31,6 +31,7 @@ help:
 	@echo "  make clean     — Remove local node_modules and dist only; preserve databases/volumes"
 
 setup:
+	@node scripts/guard-local-maintenance.mjs setup
 	@echo "==> Checking prerequisites..."
 	@node -e 'const [major, minor] = process.versions.node.split(".").map(Number); if (!((major === 24 && minor >= 3) || major >= 26)) { console.error("Node.js 24.3+ (24.x) or Node.js 26+ required"); process.exit(1); }'
 	@pnpm --version 2>/dev/null | grep -q "10.33" || (echo "Installing pnpm..."; corepack enable && corepack prepare pnpm@10.33.0 --activate)
@@ -49,9 +50,9 @@ setup:
 	@echo "==> Waiting for PostgreSQL..."
 	@until docker compose exec postgres pg_isready -U faltu -d faltudb 2>/dev/null; do sleep 2; done
 	@echo "==> Initializing database from baseline migrations..."
-	@DB_INIT_CONFIRM=yes pnpm db:init
+	@pnpm db:init
 	@echo "==> Seeding data..."
-	@ALLOW_DEMO_SEED=yes pnpm --filter @faltu/db db:seed
+	@pnpm --filter @faltu/db db:seed
 	@echo "==> Done. Run 'make dev' to start the monolith."
 
 dev:
@@ -139,10 +140,11 @@ build:
 	pnpm build
 
 db-reset:
+	@node scripts/guard-local-maintenance.mjs db-reset
 	docker compose down -v && docker compose up -d && \
 		sleep 3 && \
-		DB_INIT_CONFIRM=yes pnpm db:init && \
-		ALLOW_DEMO_SEED=yes pnpm --filter @faltu/db db:seed
+		pnpm db:init && \
+		pnpm --filter @faltu/db db:seed
 
 clean:
 	rm -rf node_modules

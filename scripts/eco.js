@@ -123,3 +123,34 @@ const builtin = [
 if (cmd && commands[cmd]) commands[cmd]()
 else if (cmd && !builtin.includes(cmd)) execSync(`pnpm ${cmd} ${args.join(' ')}`, { stdio: 'inherit', shell: true })
 else commands.help()
+
+/**
+ * Fetch-based health probe used by unit tests. The CLI's `health` command
+ * uses curl for fail-closed process behaviour; this helper mirrors it for
+ * deterministic test injection.
+ */
+export async function runHealthCheck(
+  urls,
+  { fetchImpl = globalThis.fetch, logger = console, timeoutMs = 5000 } = {},
+) {
+  let healthy = true
+  for (const url of urls) {
+    try {
+      const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) })
+      if (!response.ok) {
+        logger.error(`FAIL: ${url} (HTTP ${response.status})`)
+        healthy = false
+        continue
+      }
+      const body = await response.text()
+      if (body) logger.log(body)
+      logger.log(` OK: ${url}`)
+    } catch (error) {
+      const detail = error instanceof Error ? ` (${error.message})` : ''
+      logger.error(`FAIL: ${url}${detail}`)
+      healthy = false
+    }
+  }
+  if (!healthy) process.exitCode = 1
+  return healthy
+}

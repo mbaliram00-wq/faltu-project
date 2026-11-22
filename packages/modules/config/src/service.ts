@@ -1516,7 +1516,7 @@ export function isOpenAt(
   openLocal: string,
   closeLocal: string,
   now: Date,
-  timeZone: string,
+  timeZone: string | undefined,
 ): boolean {
   // Bad city hours or timezone cannot authorize order intake.
   // Explicit 00:00–00:00 remains a documented 24-hour schedule.

@@ -16,9 +16,9 @@ jobs:
       matrix:
         node-version: [24]
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # pinned
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pinned
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # pinned
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # pinned
         with:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
@@ -30,7 +30,7 @@ jobs:
         if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'chore/expo-sdk58-upgrade-')
         run: |
           set -euo pipefail
-          for app in buyer-mobile delivery-mobile picker-mobile dark-store-mobile restaurant-mobile support-mobile admin-mobile manager-mobile supplier-mobile; do
+          for app in buyer-mobile delivery-mobile picker-mobile dark-store-mobile restaurant-mobile; do
             (
               cd "apps/$app"
               pnpm dlx expo-doctor
@@ -44,7 +44,7 @@ jobs:
         run: pnpm verify
       - name: Upload test artifacts
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # pinned
         with:
           name: gate-artifacts
           path: |
@@ -60,12 +60,12 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        app: [buyer-mobile, delivery-mobile, picker-mobile, dark-store-mobile, restaurant-mobile, support-mobile, admin-mobile, manager-mobile, supplier-mobile]
+        app: [buyer-mobile, delivery-mobile, picker-mobile, dark-store-mobile, restaurant-mobile]
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # pinned
         with:
           ref: ${{ github.event.pull_request.head.ref }}
-      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # pinned
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # pinned
         with:
           distribution: temurin
           java-version: '21'
@@ -74,15 +74,11 @@ jobs:
           # The action's default "tools" package was removed from current SDK repositories.
           packages: platform-tools
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pinned
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # pinned
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # pinned
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Generate Android project for managed apps
-        if: matrix.app == 'manager-mobile' || matrix.app == 'supplier-mobile'
-        working-directory: apps/${{ matrix.app }}
-        run: pnpm exec expo prebuild --platform android --no-install
       - name: Install Android 37 toolchain
         run: |
           set -euo pipefail
@@ -130,9 +126,9 @@ jobs:
           --health-timeout 3s
           --health-retries 5
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # pinned
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pinned
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # pinned
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # pinned
         with:
           node-version: 24
           cache: pnpm
@@ -183,7 +179,7 @@ jobs:
       - name: Integration coverage report (monolith over HTTP)
         run: node scripts/integration-coverage.mjs
       - name: Upload integration coverage
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # pinned
         with:
           name: integration-coverage
           path: coverage/integration
@@ -220,7 +216,7 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # pinned
       - run: docker build -t monolith -f apps/backend/monolith/Dockerfile .
       - run: docker build -t ws-gateway -f apps/backend/ws-gateway/Dockerfile .
 

@@ -39,7 +39,7 @@ describe('dark-store mobile visual theme contract', () => {
     expect(app).toContain('accessibilityLabel="Scan barcode"');
     expect(app).toContain('item.location ? `Shelf ${item.location}`');
     expect(app).toContain('item.barcode ? `Barcode ${item.barcode}`');
-    expect(app).toContain('disabled={countMode}');
+    expect(app).toContain('disabled={countMode ||');
     expect(app).toContain('isDark ? colors.accentDeep : colors.accentPale');
   });
 

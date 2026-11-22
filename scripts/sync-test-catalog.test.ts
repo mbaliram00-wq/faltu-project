@@ -64,7 +64,7 @@ describe('countTestDeclarations', () => {
 describe('live repository test catalog discovery', () => {
   it('includes Vitest tooling suites but excludes separately executed agent-skill tests', () => {
     const catalog = render();
-    expect(catalog).toContain('| `docs/scripts/app-portfolio.test.mjs` | repo-checks | 3 tests |');
+    expect(catalog).toContain('| `docs/scripts/app-portfolio.test.mjs` | repo-checks | 4 tests |');
     expect(catalog).toContain('| `docs/scripts/check-repo-hygiene.test.mjs` | repo-checks | 4 tests |');
     expect(catalog).toContain('| `scripts/db-deploy.test.ts` | repo-tooling | 65 tests |');
     expect(catalog).toContain('| `scripts/db-deploy.integration.test.ts` | repo-tooling | 16 tests |');

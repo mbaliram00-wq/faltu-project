@@ -24,14 +24,8 @@ import '@faltu/web-tokens/components.css';
 import { escapeHtml, short, bindEvent, paisa, paisaShort, captureFocus, restoreFocus } from '@faltu/utils/ui';
 import { LoginOtpError, clearLegacyAuthStorage, readCsrfHeader, restoreBrowserSession, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { relativeTime } from '@faltu/utils/time';
-import { createIdempotencyKeyStore, runIdempotentMutation } from '@faltu/utils/idempotency';
 import { statusTone, summarizeOrders, stockAlerts, OPEN_ORDER_STATUSES, statusLabel, sortOrdersForOps, pendingAcceptance, surfaceFor, showsOpsMutations, slaUrgency, stockRank, orderGlance } from '@faltu/utils/ops';
 import './style.css';
-import { createRefreshScheduler } from './refresh-scheduler';
-import { presentStockLevel } from './stock-presentation';
-import { matchesOrderSearch } from './order-search';
-import { todayOrdersQuery } from './today-orders-query';
-import { canMutateScannedProduct, canMutateStock } from './inventory-actions';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 const root = document.querySelector('#app');
@@ -41,13 +35,8 @@ let token = '';
 clearLegacyAuthStorage();
 let me: AuthUser | null = null;
 let orders: Order[] = [];
-let ordersCapped = false;
-let attentionOrders: Order[] = [];
-let attentionOrdersCapped = false;
-let acceptanceQueueUnavailable = false;
 let buyerFilter = '';
 let statusFilter = '';
-let orderSearch = '';
 let returnsById = new Map<string, ReturnRequest>();
 let products: StoreProduct[] = [];
 let inventory: InventoryLevel[] = [];
@@ -58,13 +47,7 @@ let stockOffset = 0;
 let stockHasMore = false;
 let stockLoading = false;
 let stockError = '';
-let stockLevelsError = '';
-let stockLevelsSyncedAt: string | null = null;
 let stockRequestId = 0;
-let scanRequestId = 0;
-let scanInventoryLevel: InventoryLevel | null = null;
-let scanInventoryError = '';
-let scanLookupError = '';
 let stockDebounce: ReturnType<typeof setTimeout> | null = null;
 let stockSummary: { totalProducts: number; outCount: number; lowCount: number } | null = null;
 let dispatchQueue: DispatchQueueItem[] = [];
@@ -75,10 +58,8 @@ let authCode = '';
 let authPhase: 'phone' | 'otp' = 'phone';
 let authError = '';
 const LOW_STOCK_QTY = 5;
-const stockMutationAttempts = createIdempotencyKeyStore();
 let activeTab = 'orders';
 let todayOrders: Order[] = [];
-let todayOrdersCapped = false;
 let sessionOpen = false;
 const CANCELLABLE = ['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED'];
 let supplyOrders: { id: string; supplierId: string; storeId: string; status: string; grossPaisa: number; commissionPaisa: number; netPaisa: number; createdAt: string }[] = [];
@@ -89,13 +70,9 @@ let myStores: Array<{ id: string; name: string }> = [];
 let loading = false;
 let loadFailed = false;
 let refreshIssues: string[] = [];
-let refreshPending = false;
-let refreshWaiter: Promise<void> | null = null;
-let releaseRefreshWaiter: (() => void) | null = null;
-const realtimeRefresh = createRefreshScheduler(() => {
-  if (token) void refresh({ quiet: true }).catch(() => undefined);
-}, 180);
 let refreshInFlightCount = 0;
+let liveRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let liveRefreshQueued = false;
 
 let refreshedStoreId: string | null = null;
 let supplyAvailable = true;
@@ -149,9 +126,11 @@ function client() {
 /** 401 while a bearer token was sent (or explicit sign-out) → clear session, drop to login state. */
 function handleUnauthorized(msg = 'Session expired — sign in again') {
   if (!token && msg !== 'Signed out') return;
+  if (liveRefreshTimer) clearTimeout(liveRefreshTimer);
+  liveRefreshTimer = null;
+  liveRefreshQueued = false;
   token = '';
   tokenDraft = '';
-  stockMutationAttempts.clear();
   opsSocket?.close();
   opsSocket = null;
   wsLive = false;
@@ -200,7 +179,9 @@ function evidenceThumb(r: ReturnRequest | undefined): string {
 function refreshActionsBlocked(): boolean {
   if (refreshInFlightCount > 0) return true;
 
-  const informationalReads = new Set(['Notifications', 'Supplier statements']);
+  const informationalReads = new Set(['Notifications', 'Supplier statements', 'Supply orders']);
+  // Supply orders/statements have no mounted backend routes yet (404); they stay
+  // read-only informational so one missing tab cannot block store mutations.
   return refreshIssues.some((issue) => {
     if (informationalReads.has(issue)) return false;
     // Store-list access is optional for a single-store manager JWT, but it is
@@ -220,11 +201,8 @@ async function loadStock(reset: boolean): Promise<void> {
   if (reset) {
     stockOffset = 0;
     stockProducts = [];
-    inventory = [];
     stockHasMore = false;
     stockError = '';
-    stockLevelsError = '';
-    stockLevelsSyncedAt = null;
   }
   const reqId = ++stockRequestId;
   stockLoading = true;
@@ -237,44 +215,29 @@ async function loadStock(reset: boolean): Promise<void> {
       sort: 'name',
     });
     if (reqId !== stockRequestId) return; // stale
-    // Do not call the unfiltered inventory endpoint for an empty search page.
-    if (page.length === 0) {
+    // Fetch inventory levels only for this page's products (bounded).
+    try {
+      const levels = await client().listStoreInventory(sid, { productIds: page.map((p) => p.id) });
       if (reqId === stockRequestId) {
-        if (reset) inventory = [];
-        stockLevelsError = '';
-        stockLevelsSyncedAt = new Date().toISOString();
-      }
-    } else {
-      // Fetch inventory levels only for this page's products (bounded).
-      try {
-        const levels = await client().listStoreInventory(sid, { productIds: page.map((p) => p.id) });
-        if (reqId === stockRequestId) {
-          const merged = reset ? [] : [...inventory];
-          for (const p of page) {
-            const lvl = levels.find((l) => String(l.productId) === String(p.id));
-            const idx = merged.findIndex((x) => String(x.productId) === String(p.id));
-            if (lvl) {
-              if (idx >= 0) merged[idx] = lvl; else merged.push(lvl);
-            } else if (idx < 0) {
-              merged.push({ storeId: sid, productId: String(p.id), available: 0, reserved: 0, consumed: 0 } as InventoryLevel);
-            }
+        const merged = reset ? [] : [...inventory];
+        for (const p of page) {
+          const lvl = levels.find((l) => String(l.productId) === String(p.id));
+          const idx = merged.findIndex((x) => String(x.productId) === String(p.id));
+          if (lvl) {
+            if (idx >= 0) merged[idx] = lvl; else merged.push(lvl);
+          } else if (idx < 0) {
+            merged.push({ storeId: sid, productId: String(p.id), available: 0, reserved: 0, consumed: 0 } as InventoryLevel);
           }
-          inventory = merged;
-          stockLevelsError = '';
-          stockLevelsSyncedAt = new Date().toISOString();
         }
-      } catch (e) {
-        if (reqId === stockRequestId) {
-          stockLevelsError = e instanceof Error ? e.message : String(e);
-          stockLevelsSyncedAt = null;
-        }
+        inventory = merged;
       }
-    }
+    } catch { /* keep prior levels; do not fabricate */ }
     if (reqId !== stockRequestId) return;
     stockProducts = reset ? page : stockProducts.concat(page);
     stockOffset = stockProducts.length;
     stockHasMore = page.length === 50;
     stockError = '';
+    lastSyncAt = new Date().toISOString();
   } catch (e) {
     if (reqId !== stockRequestId) return;
     stockError = e instanceof Error ? e.message : String(e);
@@ -295,15 +258,7 @@ function scheduleStockSearch(): void {
 }
 
 async function refresh(opts: { quiet?: boolean } = {}) {
-  if (refreshPending) {
-    realtimeRefresh.schedule();
-    if (refreshWaiter) await refreshWaiter;
-    return;
-  }
   const api = client();
-  refreshPending = true;
-  realtimeRefresh.start();
-  refreshWaiter = new Promise((resolve) => { releaseRefreshWaiter = resolve; });
   if (!opts.quiet) loading = true;
   refreshInFlightCount += 1;
 
@@ -317,12 +272,7 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   if (sid !== refreshedStoreId) {
     // Store-scoped snapshots must never survive a JWT/store switch.
     orders = [];
-    ordersCapped = false;
-    attentionOrders = [];
-    attentionOrdersCapped = false;
-    acceptanceQueueUnavailable = false;
     todayOrders = [];
-    todayOrdersCapped = false;
     returnsById = new Map();
     expandedOrder = null;
     timelineById.clear();
@@ -334,26 +284,7 @@ async function refresh(opts: { quiet?: boolean } = {}) {
     stockSummary = null;
     stockOffset = 0;
     stockHasMore = false;
-    stockRequestId += 1; // invalidate any stock page/level response from the previous store
-    if (stockDebounce) clearTimeout(stockDebounce);
-    stockDebounce = null;
-    stockLoading = false;
     stockError = '';
-    stockLevelsError = '';
-    stockLevelsSyncedAt = null;
-    stockQuery = '';
-    orderSearch = '';
-    buyerFilter = '';
-    countDraft.clear();
-    countMode = false;
-    scanRequestId += 1;
-    invScanHit = null;
-    scanInventoryLevel = null;
-    scanInventoryError = '';
-    scanLookupError = '';
-    invScanResult = '';
-    invScanBarcode = '';
-    invScanCount = '';
     store = null;
     dispatchQueue = [];
     riderLoads = [];
@@ -370,25 +301,7 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   if (statusFilter) q.status = statusFilter;
   // Urgency first: acceptance/picking queues before transit/terminal, FIFO inside.
   orders = sortOrdersForOps(await api.listOrders(Object.keys(q).length ? q : undefined));
-  ordersCapped = orders.length >= 200;
-  acceptanceQueueUnavailable = false;
-  try {
-    // Dashboard acceptance work must not inherit the Orders screen's buyer/status filters.
-    attentionOrders = await api.listOrders({ status: 'PAYMENT_CONFIRMED', limit: 50, sort: 'created_asc' });
-    attentionOrdersCapped = attentionOrders.length >= 50;
-  } catch {
-    attentionOrders = [];
-    attentionOrdersCapped = false;
-    acceptanceQueueUnavailable = true;
-  }
-  try {
-    todayOrders = await api.listOrders(todayOrdersQuery(todayRange()));
-    // listOrders is capped at 200; exactly 200 rows is ambiguous and cannot safely be treated as a complete day.
-    todayOrdersCapped = todayOrders.length >= 200;
-  } catch {
-    todayOrdersCapped = false;
-    refreshIssues.push('Today orders');
-  }
+  try { todayOrders = await api.listOrders({ ...q, ...todayRange(), limit: 200 }); } catch { refreshIssues.push('Today orders'); }
   if (me && ['admin', 'support'].includes(me.role)) {
     try {
       const returns = await api.listReturnRequests({ limit: 200 });
@@ -397,33 +310,8 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   }
   if (!sid) {
     // No store claim on the JWT → refuse store-scoped reads rather than guess.
-    ordersCapped = false;
-    attentionOrders = [];
-    attentionOrdersCapped = false;
-    acceptanceQueueUnavailable = false;
     products = [];
     inventory = [];
-    stockRequestId += 1;
-    if (stockDebounce) clearTimeout(stockDebounce);
-    stockDebounce = null;
-    stockLoading = false;
-    stockProducts = [];
-    stockError = '';
-    stockLevelsError = '';
-    stockLevelsSyncedAt = null;
-    scanRequestId += 1;
-    invScanHit = null;
-    scanInventoryLevel = null;
-    scanInventoryError = '';
-    scanLookupError = '';
-    invScanResult = '';
-    invScanBarcode = '';
-    invScanCount = '';
-    countDraft.clear();
-    countMode = false;
-    stockQuery = '';
-    orderSearch = '';
-    buyerFilter = '';
     store = null;
     dispatchQueue = [];
     riderLoads = [];
@@ -467,62 +355,28 @@ async function refresh(opts: { quiet?: boolean } = {}) {
   } finally {
     if (!opts.quiet) loading = false;
     refreshInFlightCount = Math.max(0, refreshInFlightCount - 1);
-    refreshPending = false;
-    realtimeRefresh.finish();
-    const release = releaseRefreshWaiter;
-    releaseRefreshWaiter = null;
-    refreshWaiter = null;
-    release?.();
     render();
+    if (liveRefreshQueued) {
+      liveRefreshQueued = false;
+      scheduleLiveRefresh();
+    }
   }
 }
 
-async function resolveStockBarcode(barcode: string): Promise<void> {
-  const requestId = ++scanRequestId;
-  invScanHit = null;
-  scanInventoryLevel = null;
-  scanInventoryError = '';
-  scanLookupError = '';
-  invScanResult = 'Looking up barcode…';
-  const sid = storeId();
-  if (!sid) {
-    scanLookupError = 'Select a store before looking up inventory';
-    invScanResult = 'Store unavailable';
-    render();
-    return;
-  }
-  render();
-  try {
-    const product = await client().scanStoreBarcode(sid, barcode);
-    if (requestId !== scanRequestId) return;
-    invScanHit = { id: String(product.id), name: product.name };
-    invScanCount = '';
-    invScanResult = `${product.name} · ${product.location ?? 'shelf unknown'}`;
-    render();
-    try {
-      const level = await client().getInventory(sid, String(product.id));
-      if (requestId !== scanRequestId) return;
-      scanInventoryLevel = level;
-    } catch (e) {
-      if (requestId === scanRequestId) scanInventoryError = e instanceof Error ? e.message : String(e);
+/** Coalesce event bursts and serialize live refreshes behind active reads. */
+function scheduleLiveRefresh(): void {
+  if (!token || liveRefreshTimer || liveRefreshQueued) return;
+  liveRefreshTimer = setTimeout(() => {
+    liveRefreshTimer = null;
+    if (!token) return;
+    if (refreshInFlightCount > 0) {
+      liveRefreshQueued = true;
+      return;
     }
-  } catch (e) {
-    if (requestId !== scanRequestId) return;
-    invScanHit = null;
-    scanInventoryLevel = null;
-    scanInventoryError = '';
-    const status = (e as { status?: unknown } | null)?.status;
-    if (status === 404) {
-      scanLookupError = '';
-      invScanResult = 'Barcode not found in this store — check the GTIN or try again';
-    } else {
-      scanLookupError = friendlyError(e);
-      invScanResult = 'Barcode lookup unavailable';
-    }
-  } finally {
-    if (requestId === scanRequestId) render();
-  }
+    void refresh({ quiet: true }).catch(() => undefined);
+  }, 160);
 }
+
 function invFor(productId: string): InventoryLevel | undefined {
   return inventory.find((i) => i.productId === productId);
 }
@@ -585,14 +439,63 @@ function openNotification(n: Notification | undefined): void {
   if (oid) document.getElementById(`tl-${short(oid)}`)?.scrollIntoView({ block: 'center' });
 }
 
-function renderTodayKpis(summary: ReturnType<typeof summarizeOrders>, deliveredToday: number, cancelledToday: number): string {
-  if (refreshIssues.includes('Today orders')) {
-    return '<p class="data-unavailable" role="alert">Today metrics could not be refreshed. Counts and sales are hidden rather than presented as zero. Retry to reload.</p>';
-  }
-  if (todayOrdersCapped) {
-    return '<p class="data-unavailable" role="status">At least 200 orders matched today. This screen is capped at 200 records, so daily totals are hidden rather than presented as complete. Review the Orders view; use a server-side aggregate before relying on these KPIs.</p>';
-  }
+function renderDashboard(): string {
+  const summary = summarizeOrders(todayOrders);
+  const deliveredToday = todayOrders.filter((o) => o.status === 'DELIVERED').length;
+  const cancelledToday = todayOrders.filter((o) => o.status === 'CANCELLED').length;
+  const surface = surfaceFor(me?.role);
+  const ops = showsOpsMutations(surface);
+  const waiting = pendingAcceptance(orders);
+  const recent = [...orders].sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''))).slice(0, 6);
+  const stock = stockSummary
+    ? {
+        outCount: stockSummary.outCount,
+        lowCount: stockSummary.lowCount,
+        tone: stockSummary.outCount ? 'status-error' : stockSummary.lowCount ? 'status-warning' : 'status-success',
+        label: stockSummary.outCount ? `${stockSummary.outCount} out of stock` : stockSummary.lowCount ? `${stockSummary.lowCount} low stock` : 'stock healthy',
+        unavailable: false,
+      }
+    : { outCount: 0, lowCount: 0, tone: 'status-warning', label: 'stock status unavailable', unavailable: true };
+
+  const unread = notifications.filter((n) => !n.read).length;
+  const queue = dispatchQueue.length;
+  const freeRiders = riderLoads.filter((r) => r.active === 0).length;
+  const attentionRows = ops ? waiting.slice(0, 8) : [];
   return `
+    <section class="card" aria-busy="${loading}">
+      <h2 style="margin:0 0 .6rem;font-size:1rem">${ops ? 'Needs attention' : 'Floor work'}${attentionRows.length ? ` · ${attentionRows.length}` : ''}</h2>
+      ${ops ? '' : '<p class="muted" style="margin:0 0 .5rem">Picking, substitutions, picked quantities and packing are handled in the dedicated Faltu Picker app. This console is read-only for floor work.</p>'}
+      ${attentionRows.length === 0
+        ? `<p class="muted" style="margin:0">${ops ? 'Nothing waiting for accept.' : 'Open the Faltu Picker app to view assigned floor work.'}</p>`
+        : `<ul class="attn" style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.4rem">
+            ${attentionRows.map((o) => `
+              <li class="row" style="justify-content:space-between;gap:.5rem;align-items:center">
+                <span><strong>${escapeHtml(orderGlance(o.items, (id) => products.find((p) => p.id === id)?.name ?? undefined) || short(String(o.id)))}</strong> <code title="${o.id}">${short(String(o.id))}</code> <span class="badge ${statusTone(String(o.status)) ? `status-${statusTone(String(o.status))}` : ''}">${escapeHtml(statusLabel(String(o.status)))}</span> <span class="muted">${escapeHtml(paisa(o.totalPaisa ?? 0))}</span></span>
+                ${ops && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}"${lock()}>Accept</button>` : ops && o.status === 'PAYMENT_CONFIRMED' ? '<span class="muted" style="font-size:.75rem">awaiting manager accept</span>' : ''}
+
+              </li>`).join('')}
+          </ul>`}
+      <div class="row" style="gap:.4rem;flex-wrap:wrap;margin-top:.6rem">
+        <span class="badge ${stock.tone}">${stock.label}</span>
+        ${ops && summary.readyToDispatch ? `<span class="badge status-warning">${summary.readyToDispatch} packed, not assigned</span>` : ''}
+        ${(() => {
+          const pickingDelayed = orders.filter((o) => o.status === 'PICKING' && o.createdAt && (Date.now() - Date.parse(String(o.createdAt))) > 15 * 60_000).length;
+          return pickingDelayed ? `<span class="badge status-error">${pickingDelayed} picking delayed</span>` : '';
+        })()}
+        ${(() => {
+          const handoffDelayed = dispatchQueue.filter((q) => (q as { createdAt?: string }).createdAt && (Date.now() - Date.parse(String((q as { createdAt?: string }).createdAt))) > 10 * 60_000).length;
+          return handoffDelayed ? `<span class="badge status-error">${handoffDelayed} handoff delayed</span>` : '';
+        })()}
+        ${(() => {
+          const exc = (reconcileReport?.discrepancies.length ?? 0) + (reconcileReport?.stuckOperations.length ?? 0);
+          return exc ? `<span class="badge status-error">${exc} unresolved exception${exc > 1 ? 's' : ''}</span>` : '';
+        })()}
+        ${unread ? `<span class="badge status-error">${unread} unread</span>` : ''}
+      </div>
+    </section>
+    ${ops ? `
+    <section class="card" aria-busy="${loading}">
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Today</h2>
       <div class="kpi-strip" role="group" aria-label="Store summary">
         <div class="kpi"><span class="kpi-value">${summary.total}</span><span class="kpi-label">Orders</span></div>
         <div class="kpi"><span class="kpi-value">${escapeHtml(paisaShort(summary.revenuePaisa))}</span><span class="kpi-label">Revenue</span></div>
@@ -604,85 +507,13 @@ function renderTodayKpis(summary: ReturnType<typeof summarizeOrders>, deliveredT
         <div class="kpi"><span class="kpi-value">${deliveredToday}</span><span class="kpi-label">Delivered</span></div>
         <div class="kpi"><span class="kpi-value">${cancelledToday}</span><span class="kpi-label">Cancelled</span></div>
       </div>
-  `;
-}
-function renderDashboard(): string {
-  const summary = summarizeOrders(todayOrders);
-  const deliveredToday = todayOrders.filter((o) => o.status === 'DELIVERED').length;
-  const cancelledToday = todayOrders.filter((o) => o.status === 'CANCELLED').length;
-  const surface = surfaceFor(me?.role);
-  const ops = showsOpsMutations(surface);
-  const waiting = pendingAcceptance(attentionOrders);
-  const recent = [...orders].sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''))).slice(0, 6);
-  const stock = stockSummary
-    ? {
-        outCount: stockSummary.outCount,
-        lowCount: stockSummary.lowCount,
-        tone: stockSummary.outCount ? 'status-error' : stockSummary.lowCount ? 'status-warning' : 'status-success',
-        label: stockSummary.outCount ? `${stockSummary.outCount} out of stock` : stockSummary.lowCount ? `${stockSummary.lowCount} low stock` : 'stock healthy',
-        unavailable: refreshIssues.includes('Stock summary'),
-      }
-    : { outCount: 0, lowCount: 0, tone: 'status-warning', label: 'stock status unavailable', unavailable: true };
-
-  const unread = notifications.filter((n) => !n.read).length;
-  const queue = dispatchQueue.length;
-  const freeRiders = riderLoads.filter((r) => r.active === 0).length;
-  const attentionRows = ops ? waiting.slice(0, 5) : [];
-  return `
-    <section class="card" aria-busy="${loading}">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">${ops ? 'Needs attention' : 'Floor work'}${waiting.length ? ` · ${waiting.length}${attentionOrdersCapped ? '+' : ''}` : ''}</h2>
-      ${ops ? '' : '<p class="muted" style="margin:0 0 .5rem">Picking, substitutions, picked quantities and packing are handled in the dedicated Faltu Picker app. This console is read-only for floor work.</p>'}
-      ${ops && acceptanceQueueUnavailable
-        ? '<p class="data-unavailable" role="alert">Acceptance queue unavailable. Retry before relying on this dashboard.</p>'
-        : attentionOrdersCapped
-          ? '<p class="data-unavailable" role="status">Showing the oldest 50 orders waiting for acceptance. More may be waiting; open Orders to review the full queue.</p>'
-          : attentionRows.length === 0
-            ? `<p class="muted" style="margin:0">${ops ? 'Nothing waiting for accept.' : 'Open the Faltu Picker app to view assigned floor work.'}</p>`
-        : `<ul class="attn" style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.4rem">
-            ${attentionRows.map((o) => `
-              <li class="row" style="justify-content:space-between;gap:.5rem;align-items:center">
-                <span><strong>${escapeHtml(orderGlance(o.items, (id) => products.find((p) => p.id === id)?.name ?? undefined) || short(String(o.id)))}</strong> <code title="${o.id}">${short(String(o.id))}</code> <span class="badge ${statusTone(String(o.status)) ? `status-${statusTone(String(o.status))}` : ''}">${escapeHtml(statusLabel(String(o.status)))}</span> <span class="muted">${escapeHtml(paisa(o.totalPaisa ?? 0))}</span></span>
-                ${ops && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}"${lock()}>Accept</button>` : ops && o.status === 'PAYMENT_CONFIRMED' ? '<span class="muted" style="font-size:.75rem">Awaiting authorized acceptance</span>' : ''}
-
-              </li>`).join('')}
-          </ul>`}
-      <div class="row" style="gap:.4rem;flex-wrap:wrap;margin-top:.6rem">
-        <span class="badge ${stock.unavailable ? 'status-warning' : stock.tone}">${stock.unavailable && stock.label !== 'stock status unavailable' ? 'Last confirmed · ' : ''}${stock.label}</span>
-        ${ops && summary.readyToDispatch ? `<span class="badge status-warning">${summary.readyToDispatch} packed, not assigned</span>` : ''}
-        ${(() => {
-          const pickingDelayed = orders.filter((o) => o.status === 'PICKING' && o.createdAt && (Date.now() - Date.parse(String(o.createdAt))) > 15 * 60_000).length;
-          return pickingDelayed ? `<span class="badge status-error">${pickingDelayed} picking delayed</span>` : '';
-        })()}
-        ${(() => {
-          if (refreshIssues.includes('Dispatch queue')) return '<span class="badge status-warning">Handoff data unavailable</span>';
-          const handoffDelayed = dispatchQueue.filter((q) => (q as { createdAt?: string }).createdAt && (Date.now() - Date.parse(String((q as { createdAt?: string }).createdAt))) > 10 * 60_000).length;
-          return handoffDelayed ? `<span class="badge status-error">${handoffDelayed} handoff delayed</span>` : '';
-        })()}
-        ${(() => {
-          if (refreshIssues.includes('Stock reconciliation')) return '<span class="badge status-warning">Reconciliation unavailable</span>';
-          const exc = (reconcileReport?.discrepancies.length ?? 0) + (reconcileReport?.stuckOperations.length ?? 0);
-          return exc ? `<span class="badge status-error">${exc} unresolved exception${exc > 1 ? 's' : ''}</span>` : '';
-        })()}
-        ${unread ? `<span class="badge status-error">${unread} unread</span>` : ''}
-      </div>
-    </section>
-    ${ops ? `
-    <section class="card" aria-busy="${loading}">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Today</h2>
-${renderTodayKpis(summary, deliveredToday, cancelledToday)}
       <div class="row" style="gap:.4rem;flex-wrap:wrap">
-${acceptanceQueueUnavailable || attentionOrdersCapped
-          ? '<span class="badge status-warning">Acceptance actions unavailable: queue is unavailable or capped. Review the full Orders queue.</span>'
-          : refreshIssues.includes('Today orders') || todayOrdersCapped
-            ? '<span class="badge status-warning">Today quick actions unavailable: daily order set is incomplete</span>'
-            : `
-        <button type="button" id="dash-accept" class="ghost"${waiting.length === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Review ${waiting.length} to accept</button>
-        <button type="button" id="dash-accept-all"${waiting.length === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''} aria-label="Accept all ${waiting.length} orders waiting for acceptance">Accept all ${waiting.length}</button>
-        `}
-        <button type="button" id="auto-assign" class="ghost"${refreshIssues.includes('Dispatch queue') || summary.readyToDispatch === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Auto-assign ${summary.readyToDispatch}</button>
-        <span class="badge ${stock.unavailable ? 'status-warning' : stock.tone}">${stock.unavailable && stock.label !== 'stock status unavailable' ? 'Last confirmed · ' : ''}${stock.label}</span>
-        <span class="badge">${refreshIssues.includes('Dispatch queue') ? 'Dispatch queue unavailable' : `${queue} in dispatch queue`}</span>
-        <span class="badge">${refreshIssues.includes('Rider availability') ? 'Rider availability unavailable' : `${freeRiders}/${riderLoads.length} riders idle`}</span>
+        <button type="button" id="dash-accept" class="ghost"${summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Review ${summary.unaccepted} to accept</button>
+        <button type="button" id="dash-accept-all"${summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''} aria-label="Accept all ${summary.unaccepted} orders waiting for acceptance">Accept all ${summary.unaccepted}</button>
+        <button type="button" id="auto-assign" class="ghost"${summary.readyToDispatch === 0 || loading || loadFailed || refreshActionsBlocked() ? ' disabled' : ''}>Auto-assign ${summary.readyToDispatch}</button>
+        <span class="badge ${stock.tone}">${stock.label}</span>
+        <span class="badge">${queue} in dispatch queue</span>
+        <span class="badge">${freeRiders}/${riderLoads.length} riders idle</span>
         ${unread ? `<span class="badge status-error">${unread} unread notification${unread > 1 ? 's' : ''}</span>` : ''}
       </div>
     </section>
@@ -729,9 +560,7 @@ function render() {
   root!.innerHTML = `
     <a class="skip-link" href="#partner-main">Skip to content</a>
     <main class="wrap" id="partner-main" tabindex="-1" aria-busy="${loading}">
-      <header class="ops-header">
-        <div class="ops-brand"><span class="ops-mark" aria-hidden="true">F</span><div><h1>Faltu Dark Store</h1><p class="ops-subtitle">Grocery operations console</p></div></div>
-      </header>
+      <h1>Faltu Dark Store</h1>
       ${myStores.length > 1 ? `<label class="field" style="margin-bottom:.25rem">Store
         <select id="storeSwitch" data-focus-key="storeSwitch">
           ${myStores.map((s) => `<option value="${escapeHtml(s.id)}"${s.id === storeId() ? ' selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
@@ -740,7 +569,7 @@ function render() {
       ${loadFailed ? '<p role="alert" class="badge status-error">Refresh failed. Reload before changing orders or stock.</p>' : ''}
       ${refreshIssues.length ? `<p role="alert" class="badge status-warning">Some data could not be refreshed: ${escapeHtml(refreshIssues.join(', '))}. Last confirmed values are retained; retry before treating these sections as empty.</p>` : ''}
       ${me && !storeId() ? '<p role="alert" class="badge status-error">No store is assigned to this account. Ask an admin before changing stock or orders.</p>' : ''}
-      <div class="muted store-command">${store?.name ? escapeHtml(store.name) : 'Store ops'}${store?.intakeMode && store.intakeMode !== 'OPEN' ? ` · ${escapeHtml(store.intakeMode.toLowerCase())}` : store?.isOpen === false ? ' · Closed' : store?.openNow === false ? ' · Closed for hours' : store?.openNow === true ? ' · Open' : ''}${me ? ` · ${escapeHtml(me.role)}` : ''}${refreshIssues.includes('Store details') ? ' · Last confirmed' : ''}
+      <p class="muted">${store?.name ? escapeHtml(store.name) : 'Store ops'}${store?.intakeMode && store.intakeMode !== 'OPEN' ? ` · ${escapeHtml(store.intakeMode.toLowerCase())}` : store?.isOpen === false ? ' · Closed' : store?.openNow === false ? ' · Closed for hours' : store?.openNow === true ? ' · Open' : ''}${me ? ` · ${escapeHtml(me.role)}` : ''}
         ${ops && storeId() ? `<button type="button" id="toggle-open"${lock()}>${store?.isOpen === false ? 'Reopen store' : 'Close store'}</button>
         <label class="field" style="display:inline-flex">Intake
           <select id="intakeMode"${lock()}>
@@ -750,7 +579,7 @@ function render() {
         <span class="badge" id="live" role="status">${wsLive ? 'LIVE' : 'SYNCING'}</span>
         ${lastSyncAt ? `<span class="muted" style="font-size:.75rem">synced ${escapeHtml(relativeTime(lastSyncAt) || 'just now')}</span>` : ''}
         <button type="button" class="ghost" id="themeToggle">${document.documentElement.classList.contains('dark') ? 'Light mode' : 'Dark mode'}</button>
-      </div>
+      </p>
 
       <section class="card">
         ${
@@ -796,7 +625,7 @@ function render() {
         }
       </section>
 
-      <nav class="ops-nav" aria-label="Sections">
+      <nav class="row" style="gap:.25rem;margin-bottom:.8rem;flex-wrap:wrap" aria-label="Sections">
         ${tabs.map((t) => `<button type="button" id="tab-${t.id}" class="ghost tab-btn${activeTab === t.id ? ' active' : ''}" data-tab="${t.id}" aria-current="${activeTab === t.id ? 'page' : 'false'}">${t.label}</button>`).join('')}
       </nav>
 
@@ -826,19 +655,6 @@ function render() {
   if (stockQueryInput) {
     stockQueryInput.addEventListener('input', () => {
       stockQuery = stockQueryInput.value;
-      // Old rows belong to the previous query. Remove their count/restock affordances
-      // immediately while the debounced server search is pending.
-      stockRequestId += 1;
-      stockProducts = [];
-      inventory = [];
-      stockOffset = 0;
-      stockHasMore = false;
-      stockLevelsSyncedAt = null;
-      stockLevelsError = '';
-      stockError = '';
-      countDraft.clear();
-      countMode = false;
-      stockLoading = true;
       render();
       const next = document.querySelector('#stockQuery') as HTMLInputElement | null;
       if (next) { next.focus(); next.setSelectionRange(next.value.length, next.value.length); }
@@ -848,52 +664,30 @@ function render() {
   bindEvent(document.querySelector('#invScanBtn'), 'click', () => {
     const b = invScanBarcode.trim();
     if (!b) return;
-    void resolveStockBarcode(b);
+    loading = true;
+    void client().scanStoreBarcode(storeId(), b).then((p) => {
+      invScanHit = { id: String(p.id), name: p.name };
+      invScanCount = '';
+      invScanResult = `${p.name} · ${p.location ?? 'shelf blank'}`;
+    }).catch(() => {
+      invScanHit = null;
+      invScanResult = 'Unknown barcode — type it or scan again';
+    }).finally(() => { loading = false; render(); });
   });
   bindEvent(document.querySelector('#scanCountQty'), 'input', () => {
     invScanCount = (document.querySelector('#scanCountQty') as HTMLInputElement).value.replace(/\D/g, '');
   });
   bindEvent(document.querySelector('#scanRestock10'), 'click', () => {
-    const sid = storeId();
-    const hit = invScanHit;
-    if (!sid || !hit || !scanInventoryLevel) return;
-    const scope = JSON.stringify(['restock', sid, hit.id, 10]);
+    if (!invScanHit) return;
     loading = true;
-    render();
-    void runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
-      client().restockInventory(sid, hit.id, 10, { idempotencyKey }),
-    ).then((result) => {
-      if (!result) { setStatus('This stock update is already being submitted'); return; }
-      return refresh().then(
-        () => setStatus(`Restocked +10 ${hit.name}`),
-        () => setStatus(`Restocked +10 ${hit.name} · stock refresh failed; retry refresh to confirm the latest level`),
-      );
-    }).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
+    void client().restockInventory(storeId(), invScanHit.id, 10).then(() => refresh()).then(() => setStatus(`Restocked +10 ${invScanHit?.name ?? ''}`)).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
   });
   bindEvent(document.querySelector('#scanCountPost'), 'click', () => {
     if (!invScanHit || invScanCount === '') return;
-    if (!canMutateScannedProduct(scanInventoryLevel, scanInventoryError)) {
-      setStatus('Confirm this item’s current stock before posting a count');
-      return;
-    }
     const hit = invScanHit;
-    const sid = storeId();
     const qty = Number(invScanCount);
-    if (!sid || !Number.isSafeInteger(qty) || qty < 0) { setStatus('Enter a valid whole-number count'); return; }
-    const lines = [{ productId: hit.id, countedQty: qty }];
-    const scope = JSON.stringify(['count', sid, lines]);
     loading = true;
-    render();
-    void runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
-      client().postInventoryCount(sid, lines, { idempotencyKey }),
-    ).then((result) => {
-      if (!result) { setStatus('This count is already being submitted'); return; }
-      invScanCount = '';
-      return refresh().then(
-        () => setStatus(`Count posted · ${hit.name}`),
-        () => setStatus(`Count saved · stock refresh failed; retry refresh to confirm the latest level`),
-      );
-    }).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
+    void client().postInventoryCount(storeId(), [{ productId: hit.id, countedQty: qty }]).then(() => refresh()).then(() => { invScanCount = ''; setStatus(`Count posted · ${hit.name}`); }).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
   });
   bindEvent(document.querySelector('#storeSwitch'), 'change', () => {
     const sel = document.querySelector('#storeSwitch') as HTMLSelectElement;
@@ -932,10 +726,6 @@ function render() {
   bindEvent(document.querySelector('#buyerFilter'), 'change', () => {
     buyerFilter = buyerFilter.trim();
     applyFilters();
-  });
-  bindEvent(document.querySelector('#orderSearch'), 'input', () => {
-    orderSearch = (document.querySelector('#orderSearch') as HTMLInputElement).value;
-    render();
   });
   bindEvent(document.querySelector('#statusFilter'), 'change', () => {
     statusFilter = (document.querySelector('#statusFilter') as HTMLSelectElement).value;
@@ -991,10 +781,6 @@ function render() {
   bindEvent(document.querySelector('#stockRetry'), 'click', () => { void loadStock(true); });
   document.querySelectorAll('[data-accept]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      if (!me || !['partner', 'manager', 'admin'].includes(me.role)) {
-        setStatus('This role cannot accept grocery orders');
-        return;
-      }
       const id = (btn as HTMLElement).dataset['accept']!;
       loading = true;
       void client().transitionOrderStatus(id, 'STORE_ACCEPTED').then(() => refresh()).then(() => setStatus(`Accepted ${short(id)}`)).catch((e) => {
@@ -1030,42 +816,20 @@ function render() {
   // "Assign" action that walked PICKING→PACKED→assign from the Orders tab.
   document.querySelectorAll('[data-restock]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const sid = storeId();
       const productId = (btn as HTMLElement).dataset['restock']!;
       const name = products.find((p) => p.id === productId)?.name ?? short(productId);
-      if (!sid || !window.confirm(`Add 10 units of ${name}?`)) return;
-      const scope = JSON.stringify(['restock', sid, productId, 10]);
+      if (!window.confirm(`Add 10 units of ${name}?`)) return;
       loading = true;
-      render();
-      void runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
-        client().restockInventory(sid, productId, 10, { idempotencyKey }),
-      ).then((result) => {
-        if (!result) { setStatus('This stock update is already being submitted'); return; }
-        return refresh().then(
-          () => setStatus(`Restocked +10 ${short(productId)}`),
-          () => setStatus(`Restocked +10 ${short(productId)} · stock refresh failed; retry refresh to confirm the latest level`),
-        );
-      }).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
+      void client().restockInventory(storeId(), productId, 10).then(() => refresh()).then(() => setStatus(`Restocked +10 ${short(productId)}`)).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
     });
   });
   document.querySelectorAll('[data-restock50]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const sid = storeId();
       const productId = (btn as HTMLElement).dataset['restock50']!;
       const name = products.find((p) => p.id === productId)?.name ?? short(productId);
-      if (!sid || !window.confirm(`Add 50 units of ${name}?`)) return;
-      const scope = JSON.stringify(['restock', sid, productId, 50]);
+      if (!window.confirm(`Add 50 units of ${name}?`)) return;
       loading = true;
-      render();
-      void runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
-        client().restockInventory(sid, productId, 50, { idempotencyKey }),
-      ).then((result) => {
-        if (!result) { setStatus('This stock update is already being submitted'); return; }
-        return refresh().then(
-          () => setStatus(`Restocked +50 ${short(productId)}`),
-          () => setStatus(`Restocked +50 ${short(productId)} · stock refresh failed; retry refresh to confirm the latest level`),
-        );
-      }).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
+      void client().restockInventory(storeId(), productId, 50).then(() => refresh()).then(() => setStatus(`Restocked +50 ${short(productId)}`)).catch((e) => setStatus(friendlyError(e))).finally(() => { loading = false; render(); });
     });
   });
   bindEvent(document.querySelector('#countToggle'), 'click', () => {
@@ -1082,42 +846,16 @@ function render() {
     });
   });
   bindEvent(document.querySelector('#countPost'), 'click', () => {
-    if (!canMutateStock(stockLevelsSyncedAt !== null, Boolean(storeId()), stockLevelsError)) {
-      setStatus('Stock levels are not confirmed for this store. Retry before posting counts');
-      return;
-    }
-    const allLines = [...countDraft.entries()]
+    const lines = [...countDraft.entries()]
       .filter(([, v]) => v !== '')
-      .map(([productId, v]) => ({ productId, countedQty: Number(v) }))
-      .sort((a, b) => a.productId.localeCompare(b.productId));
-    if (allLines.length === 0) { setStatus('Type a counted qty first — blank lines stay unchanged'); return; }
-    const lines = allLines.slice(0, 50);
-    const remainingCount = allLines.length - lines.length;
-    if (lines.some((line) => !Number.isSafeInteger(line.countedQty) || line.countedQty < 0)) {
-      setStatus('Every count must be a whole number at or above zero');
-      return;
-    }
-    if (!window.confirm(`Post ${lines.length} count line(s)? ${remainingCount ? `${remainingCount} additional line(s) will remain in this draft.` : 'Uncounted lines stay as they are.'}`)) return;
-    const sid = storeId();
-    if (!sid) { setStatus('Select a store before posting counts'); return; }
-    const scope = JSON.stringify(['count', sid, lines]);
+      .map(([productId, v]) => ({ productId, countedQty: Number(v) }));
+    if (lines.length === 0) { setStatus('Type a counted qty first — blank lines stay unchanged'); return; }
+    if (!window.confirm(`Post count for ${lines.length} line(s)? Uncounted lines stay as they are.`)) return;
     loading = true;
-    render();
-    void runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
-      client().postInventoryCount(sid, lines, { idempotencyKey }),
-    ).then((result) => {
-      if (!result) { setStatus('This count is already being submitted'); return; }
-      for (const line of lines) countDraft.delete(line.productId);
-      if (remainingCount === 0) {
-        countDraft.clear();
-        countMode = false;
-      }
-      return refresh().then(
-        () => setStatus(`Count posted for ${result.counted} line(s)${remainingCount ? `; ${remainingCount} line(s) remain in the draft` : ''}`),
-        () => setStatus(`Count saved for ${result.counted} line(s)${remainingCount ? `; ${remainingCount} line(s) remain in the draft` : ''} · stock refresh failed; retry refresh to confirm the latest level`),
-      );
-    }).catch((e) => setStatus(friendlyError(e)))
-      .finally(() => { loading = false; render(); });
+    void client().postInventoryCount(storeId(), lines)
+      .then((r) => refresh().then(() => setStatus(`Count posted for ${r.counted} line(s)`)))
+      .catch((e) => setStatus(friendlyError(e)))
+      .finally(() => { loading = false; countDraft.clear(); countMode = false; render(); });
   });
   bindEvent(document.querySelector('#invCamBtn'), 'click', () => {
     // Native BarcodeDetector only — no JS scanner lib. Unsupported browser says so.
@@ -1150,7 +888,17 @@ function render() {
             close();
             invScanBarcode = hit;
             loading = true;
-            void resolveStockBarcode(hit).finally(() => { loading = false; render(); });
+            void client().scanStoreBarcode(storeId(), hit)
+              .then((p) => {
+                invScanHit = { id: String(p.id), name: p.name };
+                invScanCount = '';
+                invScanResult = `${p.name} · ${p.location ?? 'shelf blank'}`;
+              })
+              .catch(() => {
+                invScanHit = null;
+                invScanResult = 'Unknown barcode — type it or scan again';
+              })
+              .finally(() => { loading = false; render(); });
             return;
           }
           requestAnimationFrame(tick);
@@ -1162,7 +910,6 @@ function render() {
   bindEvent(document.querySelector('#clearFilters'), 'click', () => {
     buyerFilter = '';
     statusFilter = '';
-    orderSearch = '';
     void refresh().then(() => setStatus('Filters cleared')).catch((e) => setStatus(friendlyError(e)));
   });
   bindEvent(document.querySelector('#dash-accept'), 'click', () => {
@@ -1171,15 +918,7 @@ function render() {
     void refresh().then(() => setStatus('Showing orders waiting to be accepted')).catch((e) => setStatus(friendlyError(e)));
   });
   bindEvent(document.querySelector('#dash-accept-all'), 'click', () => {
-    if (!me || !['partner', 'manager', 'admin'].includes(me.role)) {
-      setStatus('This role cannot accept grocery orders');
-      return;
-    }
-    if (acceptanceQueueUnavailable || attentionOrdersCapped) {
-      setStatus('Acceptance queue is unavailable or capped. Review Orders before using bulk acceptance.');
-      return;
-    }
-    const ids = pendingAcceptance(attentionOrders).map((o) => String(o.id));
+    const ids = pendingAcceptance(orders).map((o) => String(o.id));
     if (!ids.length) return;
     if (!window.confirm(`Accept all ${ids.length} orders waiting for acceptance?`)) return;
     loading = true;
@@ -1297,30 +1036,11 @@ function render() {
 
 function renderOrders(): string {
   const statusChoices = ['', ...OPEN_ORDER_STATUSES, 'DELIVERED', 'CANCELLED', 'RETURN_REQUESTED'];
-  const filtered = sortOrdersForOps(orders).filter((o) => matchesOrderSearch(orderSearch, [
-    o.id,
-    o.buyerId,
-    (o as Order & { userId?: string }).userId,
-    ...(o.items ?? []).flatMap((item) => [
-      item.productId,
-      item.name,
-      products.find((p) => p.id === item.productId)?.name,
-      products.find((p) => p.id === item.productId)?.brand,
-      products.find((p) => p.id === item.productId)?.barcode,
-      products.find((p) => p.id === item.productId)?.category,
-      products.find((p) => p.id === item.productId)?.variantLabel,
-      products.find((p) => p.id === item.productId)?.packSize,
-    ]),
-  ]));
-  const shown = filtered.slice(0, 50);
+  const shown = sortOrdersForOps(orders).slice(0, 50);
   return `
     <section class="card" aria-busy="${loading}">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${filtered.length})${buyerFilter ? ` · buyer <code>${short(buyerFilter)}</code>` : ''}${statusFilter ? ` · ${escapeHtml(statusLabel(statusFilter))}` : ''}</h2>
-      ${ordersCapped ? '<p class="data-unavailable" role="status">This result reached the 200-order limit. Older matching orders may be omitted; narrow the status or buyer filter before assuming an order is missing.</p>' : ''}
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${orders.length})${buyerFilter ? ` · buyer <code>${short(buyerFilter)}</code>` : ''}${statusFilter ? ` · ${escapeHtml(statusLabel(statusFilter))}` : ''}</h2>
       <div class="row" style="gap:.35rem;align-items:end;flex-wrap:wrap">
-        <label class="field">Search orders
-          <input id="orderSearch" data-focus-key="orderSearch" value="${escapeHtml(orderSearch)}" placeholder="Order ID, buyer, product or barcode" autocomplete="off" />
-        </label>
         <label class="field">Status
           <select id="statusFilter" data-focus-key="statusFilter">
             ${statusChoices.map((s) => `<option value="${s}"${s === statusFilter ? ' selected' : ''}>${s ? statusLabel(s) : 'All'}</option>`).join('')}
@@ -1329,7 +1049,7 @@ function renderOrders(): string {
         <label class="field">Buyer id
           <input id="buyerFilter" data-focus-key="buyerFilter" value="${escapeHtml(buyerFilter)}" placeholder="empty = all" style="min-width:14rem" />
         </label>
-        ${(buyerFilter || statusFilter || orderSearch.trim()) ? '<button type="button" class="ghost" id="clearFilters">Clear</button>' : ''}
+        ${(buyerFilter || statusFilter) ? '<button type="button" class="ghost" id="clearFilters">Clear</button>' : ''}
       </div>
       <div class="table-scroll">
       <table aria-label="Store orders">
@@ -1359,7 +1079,7 @@ function renderOrders(): string {
               <td class="nowrap">${escapeHtml(paisa(o.totalPaisa ?? 0))}</td>
               <td class="muted nowrap">${escapeHtml(relativeTime(o.createdAt) || '—')}</td>
               <td class="row">
-                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'partner' || me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}" aria-label="Accept order ${short(oid)}"${lock()}>Accept</button>` : ''}
+                ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PAYMENT_CONFIRMED' && (me?.role === 'manager' || me?.role === 'admin') ? `<button type="button" data-accept="${o.id}" aria-label="Accept order ${short(oid)}"${lock()}>Accept</button>` : ''}
 
                 ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'STORE_ACCEPTED' ? '<span class="badge status-info">Waiting for picker</span>' : ''}
                 ${showsOpsMutations(surfaceFor(me?.role)) && o.status === 'PICKING' ? '<span class="badge status-info">Picking in progress</span>' : ''}
@@ -1395,23 +1115,23 @@ function renderOrders(): string {
           }).join('') : loading
             ? skeletonRows(5, 6)
             : (buyerFilter || statusFilter)
-              ? `<tr><td colspan="6" class="muted">${orderSearch.trim() ? 'No orders match this search' : 'No orders match — clear filters'}</td></tr>`
+              ? '<tr><td colspan="6" class="muted">No orders match — clear filters</td></tr>'
               : '<tr><td colspan="6" class="muted">No store orders yet</td></tr>'}
         </tbody>
       </table>
       </div>
-      ${filtered.length > 50 ? `<p class="muted" style="margin:.5rem 0 0;font-size:.85rem">Showing 50 of ${filtered.length} matches — refine search or status</p>` : ''}
+      ${orders.length > 50 ? `<p class="muted" style="margin:.5rem 0 0;font-size:.85rem">Showing 50 of ${orders.length} — filters narrow this</p>` : ''}
     </section>`;
 }
 
 function renderDispatch(): string {
   return `
     <section class="card" aria-busy="${loading}">
-      <h2 style="margin:0 0 .5rem;font-size:1rem">Rider loads${refreshIssues.includes('Rider availability') ? ' · unavailable' : ` (${riderLoads.length})`}</h2>
+      <h2 style="margin:0 0 .5rem;font-size:1rem">Rider loads (${riderLoads.length})</h2>
       <table aria-label="Rider loads">
         <thead><tr><th scope="col">Rider</th><th scope="col">Active</th><th scope="col">km</th><th scope="col">Vehicle</th></tr></thead>
         <tbody>
-          ${refreshIssues.includes('Rider availability') ? '<tr><td colspan="4" class="muted">Rider availability is unavailable. Retry refresh before assigning deliveries.</td></tr>' : riderLoads.length ? riderLoads.map((r) => `
+          ${riderLoads.length ? riderLoads.map((r) => `
             <tr>
               <td><code>${short(r.riderId)}</code></td>
               <td><span class="badge${r.active > 0 ? ' status-info' : ''}">${r.active}</span></td>
@@ -1423,13 +1143,13 @@ function renderDispatch(): string {
     </section>
     <section class="card" aria-busy="${loading}">
       <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
-        <h2 style="margin:0;font-size:1rem">Dispatch queue${refreshIssues.includes('Dispatch queue') ? ' · unavailable' : ` (${dispatchQueue.length})`}</h2>
+        <h2 style="margin:0;font-size:1rem">Dispatch queue (${dispatchQueue.length})</h2>
         <button type="button" id="auto-assign" class="ghost"${lock()}>Auto-assign</button>
       </div>
       <table aria-label="Dispatch queue">
         <thead><tr><th scope="col">Order</th><th scope="col">Status</th><th scope="col">Rider</th><th scope="col">Actions</th></tr></thead>
         <tbody>
-          ${refreshIssues.includes('Dispatch queue') ? '<tr><td colspan="4" class="muted">Dispatch queue unavailable. Retry refresh before assigning deliveries.</td></tr>' : dispatchQueue.length ? dispatchQueue.map((q) => {
+          ${dispatchQueue.length ? dispatchQueue.map((q) => {
             const rider = q.assignment?.riderId ? short(String(q.assignment.riderId)) : '—';
             const canAssign = String(q.status) === 'PACKED';
             const tone = statusTone(String(q.status));
@@ -1449,7 +1169,6 @@ function renderDispatch(): string {
 }
 
 function renderInventory(): string {
-  const stockLevelsReady = canMutateStock(stockLevelsSyncedAt !== null, Boolean(storeId()), stockLevelsError);
   return `
     <section class="card" aria-busy="${loading}">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Stock</h2>
@@ -1465,37 +1184,39 @@ function renderInventory(): string {
         </label>
         <button type="button" id="invScanBtn"${lock()}>Find</button>
         <button type="button" id="invCamBtn" class="ghost"${lock()}>Camera</button>
-        ${invScanResult ? `<span class="badge">${escapeHtml(invScanResult)}</span>` : ''}${scanLookupError ? `<span role="alert" class="muted">${escapeHtml(scanLookupError)}</span>` : ''}
-        ${invScanHit ? `<span class="badge">${scanInventoryLevel ? `${scanInventoryLevel.available} avail` : scanInventoryError ? 'Availability unavailable' : 'Loading availability…'}</span>${scanInventoryError ? `<span role="status" class="muted">${escapeHtml(scanInventoryError)}</span>` : ''}<button type="button" id="scanRestock10"${lock() || !scanInventoryLevel ? ' disabled' : ''}>+10</button><input id="scanCountQty" value="${escapeHtml(invScanCount)}" placeholder="count" inputmode="numeric" style="width:5rem" /><button type="button" id="scanCountPost"${lock() || !scanInventoryLevel || !!scanInventoryError ? ' disabled' : ''}>Post count</button>` : ''}
-        <button type="button" id="countToggle" class="${countMode ? '' : 'ghost'}"${lock() || !stockLevelsReady ? ' disabled' : ''}>${countMode ? 'Count mode: on' : 'Count mode'}</button>
-        ${countMode ? `<button type="button" id="countPost"${lock() || !stockLevelsReady ? ' disabled' : ''}>Post count (${[...countDraft.values()].filter((v) => v !== '').length} lines)</button>` : ''}
+        ${invScanResult ? `<span class="badge">${escapeHtml(invScanResult)}</span>` : ''}
+        ${invScanHit ? `<span class="badge">${invFor(String(invScanHit.id))?.available ?? 0} avail</span><button type="button" id="scanRestock10"${lock()}>+10</button><input id="scanCountQty" value="${escapeHtml(invScanCount)}" placeholder="count" inputmode="numeric" style="width:5rem" /><button type="button" id="scanCountPost"${lock()}>Post count</button>` : ''}
+        <button type="button" id="countToggle" class="${countMode ? '' : 'ghost'}"${lock()}>${countMode ? 'Count mode: on' : 'Count mode'}</button>
+        ${countMode ? `<button type="button" id="countPost"${lock()}>Post count (${[...countDraft.values()].filter((v) => v !== '').length} lines)</button>` : ''}
       </div>
-      ${stockLevelsError ? `<p class="data-unavailable" role="alert">Stock quantities could not be loaded: ${escapeHtml(stockLevelsError)}. Quantities and stock adjustments are disabled until you retry.</p><button type="button" class="ghost" id="stockRetry"${stockLoading ? ' disabled' : ''}>Retry stock levels</button>` : ''}
       <table aria-label="Store inventory">
         <thead><tr><th scope="col">Product</th><th scope="col">On hand</th><th scope="col">Avail</th><th scope="col">Reserved</th><th scope="col">Consumed</th><th scope="col">Actions</th></tr></thead>
         <tbody>
           ${stockLoading && stockProducts.length === 0 ? skeletonRows(4, 6) : stockError ? `<tr><td colspan="6" class="muted">Failed to load stock — ${escapeHtml(stockError)} <button type="button" class="ghost" id="stockRetry">Retry</button></td></tr>` : stockProducts.length ? [...stockProducts].map((p) => {
-            const level = presentStockLevel(invFor(String(p.id)), stockLevelsReady, LOW_STOCK_QTY);
-            const actionLock = lock() || !stockLevelsReady || level.state !== 'ready' ? ' disabled' : '';
+            const inv = invFor(String(p.id));
+            const avail = inv?.available ?? 0;
+            const reserved = inv?.reserved ?? 0;
+            const consumed = inv?.consumed ?? 0;
+            const onHand = avail + reserved;
             return `
             <tr>
               <td>${escapeHtml(p.name)}<br/><span class="muted">${escapeHtml([p.brand, p.packSize, p.pricePaisa != null ? paisa(p.pricePaisa) : '', p.location, p.barcode ? `scan:${p.barcode}` : ''].filter(Boolean).join(' · ') || 'No pack or price on file')}</span></td>
-              <td>${level.state === 'ready' ? level.onHand : '—'}</td>
-              <td>${level.state === 'ready' ? `<span class="badge ${level.tone === 'error' ? 'status-error' : level.tone === 'warning' ? 'status-warning' : 'status-success'}">${level.available} ${level.label}</span>` : '<span class="badge status-warning">Unavailable</span>'}</td>
-              <td>${level.state === 'ready' ? level.reserved : '—'}</td>
-              <td class="muted">${level.state === 'ready' ? level.consumed : '—'}</td>
+              <td>${onHand}</td>
+              <td><span class="badge${avail <= 0 ? ' status-error' : avail <= LOW_STOCK_QTY ? ' status-warning' : ''}">${avail}${avail <= 0 ? ' out' : avail <= LOW_STOCK_QTY ? ' low' : ''}</span></td>
+              <td>${reserved}</td>
+              <td class="muted">${consumed}</td>
               <td>${
                 countMode
-                  ? `<input type="number" min="0" step="1" inputmode="numeric" data-count="${p.id}" data-focus-key="count-${p.id}" value="${escapeHtml(countDraft.get(String(p.id)) ?? '')}" placeholder="counted" aria-label="Counted quantity for ${escapeHtml(p.name)}"${actionLock}/>`
-                  : `<button type="button" data-restock="${p.id}" aria-label="+10, restock 10 units of ${escapeHtml(p.name)}"${actionLock}>+10</button>
-                <button type="button" class="ghost" data-restock50="${p.id}" aria-label="+50, restock 50 units of ${escapeHtml(p.name)}"${actionLock}>+50</button>`
+                  ? `<input type="number" min="0" step="1" inputmode="numeric" data-count="${p.id}" data-focus-key="count-${p.id}" value="${escapeHtml(countDraft.get(String(p.id)) ?? '')}" placeholder="counted" aria-label="Counted quantity for ${escapeHtml(p.name)}"${lock()}/>`
+                  : `<button type="button" data-restock="${p.id}" aria-label="+10, restock 10 units of ${escapeHtml(p.name)}"${lock()}>+10</button>
+                <button type="button" class="ghost" data-restock50="${p.id}" aria-label="+50, restock 50 units of ${escapeHtml(p.name)}"${lock()}>+50</button>`
               }</td>
             </tr>`;
           }).join('') : stockLoading ? '' : stockQuery.trim() ? '<tr><td colspan="6" class="muted">No products match — clear search</td></tr>' : '<tr><td colspan="6" class="muted">No products</td></tr>'}
         </tbody>
       </table>
       ${stockHasMore ? `<div class="row" style="margin-top:.5rem"><button type="button" id="stockMore"${lock() || stockLoading ? ' disabled' : ''}>Load more</button>${stockLoading ? '<span class="muted">Loading…</span>' : ''}</div>` : ''}
-      ${stockProducts.length ? `<p class="muted" style="margin:.4rem 0 0;font-size:.75rem">Showing ${stockProducts.length} · stock levels ${stockLevelsSyncedAt && !stockLevelsError ? `updated ${escapeHtml(relativeTime(stockLevelsSyncedAt) || 'just now')}` : 'not confirmed'}</p>` : ''}
+      ${stockProducts.length ? `<p class="muted" style="margin:.4rem 0 0;font-size:.75rem">Showing ${stockProducts.length} · last sync ${lastSyncAt ? escapeHtml(relativeTime(lastSyncAt) || 'just now') : 'unknown'}</p>` : ''}
     </section>`;
 }
 
@@ -1507,7 +1228,7 @@ function renderStore(): string {
         lowCount: stockSummary.lowCount,
         tone: stockSummary.outCount ? 'status-error' : stockSummary.lowCount ? 'status-warning' : 'status-success',
         label: stockSummary.outCount ? `${stockSummary.outCount} out of stock` : stockSummary.lowCount ? `${stockSummary.lowCount} low stock` : 'stock healthy',
-        unavailable: refreshIssues.includes('Stock summary'),
+        unavailable: false,
       }
     : { outCount: 0, lowCount: 0, tone: 'status-warning', label: 'stock status unavailable', unavailable: true };
 
@@ -1520,9 +1241,9 @@ function renderStore(): string {
               <div><dt class="muted" style="font-size:.75rem">Store</dt><dd style="margin:.1rem 0 0">${store?.name ? escapeHtml(store.name) : `<code title="${escapeHtml(String(me.storeId))}">${short(String(me.storeId))}</code>`}${store?.openNow === true ? ' · Open' : store?.openNow === false ? ' · Closed' : ''}</dd></div>
               <div><dt class="muted" style="font-size:.75rem">Role</dt><dd style="margin:.1rem 0 0"><span class="badge">${escapeHtml(me.role)}</span></dd></div>
               <div><dt class="muted" style="font-size:.75rem">Catalog</dt><dd style="margin:.1rem 0 0">${products.length} product(s)</dd></div>
-              <div><dt class="muted" style="font-size:.75rem">Inventory</dt><dd style="margin:.1rem 0 0">${stock.unavailable ? '<span class="badge status-warning">unavailable</span>' : `${inventory.length} tracked${stock.outCount ? ` · <span class="badge status-error">${stock.outCount} out</span>` : stock.lowCount ? ` · <span class="badge status-warning">${stock.lowCount} low</span>` : ' · <span class="badge status-success">healthy</span>'}`}</dd></div>
+              <div><dt class="muted" style="font-size:.75rem">Inventory</dt><dd style="margin:.1rem 0 0">${inventory.length} tracked${stock.unavailable ? ' · <span class="badge status-warning">unavailable</span>' : stock.outCount ? ` · <span class="badge status-error">${stock.outCount} out</span>` : stock.lowCount ? ` · <span class="badge status-warning">${stock.lowCount} low</span>` : ' · <span class="badge status-success">healthy</span>'}</dd></div>
               <div><dt class="muted" style="font-size:.75rem">Orders</dt><dd style="margin:.1rem 0 0">${summary.total} total · ${summary.unaccepted} to accept</dd></div>
-              <div><dt class="muted" style="font-size:.75rem">Dispatch</dt><dd style="margin:.1rem 0 0">${refreshIssues.includes('Dispatch queue') ? 'Queue unavailable' : `${dispatchQueue.length} queued`} · ${refreshIssues.includes('Rider availability') ? 'rider data unavailable' : `${riderLoads.length} riders`}</dd></div>
+              <div><dt class="muted" style="font-size:.75rem">Dispatch</dt><dd style="margin:.1rem 0 0">${dispatchQueue.length} queued · ${riderLoads.length} riders</dd></div>
             </dl>`
           : '<p class="muted">Token has no storeId — mint a store-scoped partner token</p>'
       }
@@ -1534,8 +1255,8 @@ function renderSupply(): string {
   if (!supplyAvailable) {
     return `
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Supply orders · unavailable</h2>
-        <p class="data-unavailable" role="status">Supply data could not be loaded in this session. This may be an unavailable endpoint or a temporary request failure; retry before treating the queue as empty.</p>
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Supply orders</h2>
+        <p class="muted">Supply-chain endpoints are not mounted on this backend version. This tab is read-only placeholder — no data was lost.</p>
       </section>`;
   }
   return `
@@ -1567,8 +1288,8 @@ function renderStatements(): string {
   if (!statementsAvailable) {
     return `
       <section class="card">
-        <h2 style="margin:0 0 .6rem;font-size:1rem">Supplier statements · unavailable</h2>
-        <p class="data-unavailable" role="status">Settlement data could not be loaded in this session. This may be an unavailable endpoint or a temporary request failure; retry before assuming there are no statements.</p>
+        <h2 style="margin:0 0 .6rem;font-size:1rem">Statements</h2>
+        <p class="muted">Settlement statements are not mounted on this backend version. Use the payout-settlement admin surface for live cycles.</p>
       </section>`;
   }
   return `
@@ -1600,19 +1321,19 @@ function renderAudit(): string {
     <section class="card" aria-busy="${loading}">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Reconciliation (read-only)</h2>
       <p class="muted" style="margin:0 0 .5rem">Never mutates stock. Stale data? Last sync ${lastSyncAt ? escapeHtml(relativeTime(lastSyncAt) || 'just now') : 'unknown'}.</p>
-      ${reconcileReport && !refreshIssues.includes('Stock reconciliation') ? `<p class="muted" style="margin:0 0 .5rem;font-size:.8rem">Checked ${escapeHtml(relativeTime(reconcileReport.checkedAt) || reconcileReport.checkedAt)}</p>` : ''}${refreshIssues.includes('Stock reconciliation') ? '<p class="data-unavailable" role="alert">Reconciliation could not be refreshed. Existing values are not treated as current.</p>' : ''}
-      <h3 style="margin:.4rem 0 .3rem;font-size:.9rem">Discrepancies${refreshIssues.includes('Stock reconciliation') ? ' (unavailable)' : ` (${disc.length})`}</h3>
-      ${refreshIssues.includes('Stock reconciliation') ? '<p class="muted">Discrepancies unavailable</p>' : disc.length ? `<ul style="margin:0;padding-left:1.2rem">${disc.map((d) => `<li><span class="badge status-error">${escapeHtml(d.kind)}</span> ${escapeHtml(d.detail)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No discrepancies detected.</p>'}
-      <h3 style="margin:.6rem 0 .3rem;font-size:.9rem">Stuck operations${refreshIssues.includes('Stock reconciliation') ? ' (unavailable)' : ` (${stuck.length})`}</h3>
-      ${refreshIssues.includes('Stock reconciliation') ? '<p class="muted">Stuck operations unavailable</p>' : stuck.length ? `<ul style="margin:0;padding-left:1.2rem">${stuck.map((s) => `<li><code>${escapeHtml(s.operationKey)}</code> · ${escapeHtml(s.kind)} · ${s.createdAt === null ? 'no source event (legacy)' : escapeHtml(relativeTime(s.createdAt) || s.createdAt)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No stuck operations.</p>'}
+      ${reconcileReport ? `<p class="muted" style="margin:0 0 .5rem;font-size:.8rem">Checked ${escapeHtml(relativeTime(reconcileReport.checkedAt) || reconcileReport.checkedAt)}</p>` : ''}
+      <h3 style="margin:.4rem 0 .3rem;font-size:.9rem">Discrepancies (${disc.length})</h3>
+      ${disc.length ? `<ul style="margin:0;padding-left:1.2rem">${disc.map((d) => `<li><span class="badge status-error">${escapeHtml(d.kind)}</span> ${escapeHtml(d.detail)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No discrepancies detected.</p>'}
+      <h3 style="margin:.6rem 0 .3rem;font-size:.9rem">Stuck operations (${stuck.length})</h3>
+      ${stuck.length ? `<ul style="margin:0;padding-left:1.2rem">${stuck.map((s) => `<li><code>${escapeHtml(s.operationKey)}</code> · ${escapeHtml(s.kind)} · ${s.createdAt === null ? 'no source event (legacy)' : escapeHtml(relativeTime(s.createdAt) || s.createdAt)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No stuck operations.</p>'}
       <p class="muted" style="margin:.6rem 0 0;font-size:.8rem">Recovery is manual — the UI never silently overwrites inventory to hide a discrepancy.</p>
     </section>
     <section class="card" aria-busy="${loading}">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Adjustment audit${refreshIssues.includes('Inventory audit') ? ' (unavailable)' : ` (${adjustments.length})`}</h2>
+      <h2 style="margin:0 0 .6rem;font-size:1rem">Adjustment audit (${adjustments.length})</h2>
       <table aria-label="Inventory adjustments">
         <thead><tr><th scope="col">When</th><th scope="col">Product</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Delta</th></tr></thead>
         <tbody>
-          ${refreshIssues.includes('Inventory audit') ? '<tr><td colspan="5" class="muted">Inventory adjustment history is unavailable. Retry refresh before treating this as empty.</td></tr>' : adjustments.length ? adjustments.map((a) => `
+          ${adjustments.length ? adjustments.map((a) => `
             <tr>
               <td class="muted">${escapeHtml(relativeTime(a.createdAt) || a.createdAt)}</td>
               <td><code title="${a.productId}">${escapeHtml(short(a.productId))}</code></td>
@@ -1630,10 +1351,9 @@ function renderNotifications(): string {
   return `
     <section class="card" aria-busy="${loading}">
       <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .6rem">
-        <h2 style="margin:0;font-size:1rem">Notifications${refreshIssues.includes('Notifications') ? ` · last confirmed ${notifications.length}` : ` (${notifications.length}${unread.length ? ` · ${unread.length} unread` : ''})`}</h2>
+        <h2 style="margin:0;font-size:1rem">Notifications (${notifications.length}${unread.length ? ` · ${unread.length} unread` : ''})</h2>
         ${unread.length ? `<button type="button" id="markall"${lock()}>Mark all read</button>` : ''}
       </div>
-      ${refreshIssues.includes('Notifications') ? '<p class="data-unavailable" role="alert">Notifications could not be refreshed. Previously loaded items are retained; this is not an empty inbox.</p>' : ''}
       <table aria-label="Notifications">
         <thead><tr><th scope="col">When</th><th scope="col">Title</th><th scope="col">Body</th><th scope="col">Actions</th></tr></thead>
         <tbody>
@@ -1651,7 +1371,7 @@ function renderNotifications(): string {
                 ${oid ? `<button type="button" class="ghost" data-open-notif="${n.id}" aria-label="Open, order ${short(oid)}"${lock()}>Open</button>` : ''}
               </td>
             </tr>`;
-          }).join('') : refreshIssues.includes('Notifications') ? '<tr><td colspan="4" class="muted">Notification contents unavailable</td></tr>' : '<tr><td colspan="4" class="muted">No notifications yet</td></tr>'}
+          }).join('') : '<tr><td colspan="4" class="muted">No notifications yet</td></tr>'}
         </tbody>
       </table>
     </section>`;
@@ -1667,7 +1387,9 @@ function restartOpsSocket(): void {
   opsSocket = connectOpsSocket({
     url: WS_URL,
     getToken: () => token || null,
-    onEvent: () => realtimeRefresh.schedule(),
+    onEvent: () => {
+      scheduleLiveRefresh();
+    },
     onStatus: (state) => {
       wsLive = state === 'open';
       const badge = document.querySelector('#live');
@@ -1685,5 +1407,5 @@ void restoreBrowserSession(API_BASE).then((restored) => {
   }
 });
 setInterval(() => {
-  if (token) void refresh({ quiet: true }).catch(() => undefined);
+  scheduleLiveRefresh();
 }, 120_000);

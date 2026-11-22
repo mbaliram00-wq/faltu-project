@@ -51,7 +51,7 @@ describe('remaining buyer screen localization', () => {
 
   it('localizes the shared filter sheet and shared back control', () => {
     expect(filters).toContain("t('filters.sortBy')");
-    expect(filters).toContain("t('filters.priceLowHigh')");
+    expect(filters).toContain("'filters.priceLowHigh'");
     expect(filters).toContain("t('filters.apply')");
     expect(screenHeader).toContain("t('detail.back')");
   });

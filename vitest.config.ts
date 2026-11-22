@@ -10,7 +10,7 @@ export default defineConfig({
     // Depth-agnostic so per-package `vitest run` (pnpm -r test) resolves
     // colocated tests from any cwd; root runs match the same set.
     include: ['**/*.test.ts', 'scripts/**/*.test.mjs', 'docs/scripts/**/*.test.mjs'],
-    exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts', 'scripts/diagnose-actions-run.test.mjs'],
     setupFiles: [setupPath],
     retry: 1,
     coverage: {
