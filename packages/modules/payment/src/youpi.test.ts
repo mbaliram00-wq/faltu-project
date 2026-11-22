@@ -147,6 +147,52 @@ describe('YouPI experimental adapter', () => {
     expect(() => gateway().verifyWebhook(expired, signedExpired)).toThrow('Expired');
   });
 
+  it('verifies timestamp-bound V2 HMAC and rejects header/body drift or downgrade', () => {
+    const timestamp = String(Date.now());
+    const deliveryId = '2ab36bf4-f24b-4e66-a4a2-555ce5930403';
+    const event = {
+      event: 'OBSERVED_SUCCESS',
+      orderId: 'internal-payment-1',
+      paymentId: 'external-session-1',
+      amountPaise: 9000,
+      currency: 'INR',
+      method: 'UPI',
+      deliveryId,
+      timestamp: Number(timestamp),
+    };
+    const raw = JSON.stringify(event);
+    const v1 = 'sha256=' + createHmac('sha256', 'sandbox-signed-secret').update(raw).digest('hex');
+    const v2 = 'sha256=' + createHmac('sha256', 'sandbox-signed-secret')
+      .update(timestamp + '.' + raw).digest('hex');
+    const headers = { signatureV2: v2, timestamp, deliveryId, event: 'OBSERVED_SUCCESS' };
+    expect(gateway().verifyWebhook(raw, v1, headers)).toMatchObject(event);
+    expect(() => gateway().verifyWebhook(raw, v1, { ...headers, signatureV2: 'sha256=' + '0'.repeat(64) }))
+      .toThrow('V2 webhook signature');
+    expect(() => gateway().verifyWebhook(raw, v1, { ...headers, signatureV2: undefined }))
+      .toThrow('V2 webhook headers');
+    expect(() => gateway().verifyWebhook(raw, v1, { ...headers, deliveryId: 'different' }))
+      .toThrow('delivery ID header/body mismatch');
+    expect(() => gateway().verifyWebhook(raw, v1, { ...headers, event: 'RECONCILED' }))
+      .toThrow('event header/body mismatch');
+    const lateTimestamp = String(Date.now() - 3 * 60 * 60 * 1000);
+    const lateV2 = 'sha256=' + createHmac('sha256', 'sandbox-signed-secret')
+      .update(lateTimestamp + '.' + raw).digest('hex');
+    expect(() => gateway().verifyWebhook(raw, v1, {
+      ...headers, timestamp: lateTimestamp, signatureV2: lateV2,
+    })).toThrow('Expired YouPI webhook timestamp');
+  });
+
+  it('rejects non-integer and non-positive webhook paise', () => {
+    for (const amountPaise of [0, -1, null, 10.5, true, '1e3', '']) {
+      const raw = JSON.stringify({
+        event: 'OBSERVED_SUCCESS', orderId: 'internal-payment-1',
+        paymentId: 'external-session-1', amountPaise, currency: 'INR',
+      });
+      const v1 = 'sha256=' + createHmac('sha256', 'sandbox-signed-secret').update(raw).digest('hex');
+      expect(() => gateway().verifyWebhook(raw, v1)).toThrow('webhook event fields');
+    }
+  });
+
   it('refuses insecure non-loopback gateway URLs', () => {
     expect(() => createYoupiProvider({
       apiBase: 'http://example.com',
