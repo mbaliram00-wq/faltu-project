@@ -1512,11 +1512,21 @@ export function isOpenAt(
   now: Date,
   timeZone: string,
 ): boolean {
+  // Bad city hours or timezone cannot authorize order intake.
+  // Explicit 00:00–00:00 remains a documented 24-hour schedule.
+  if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(openLocal) ||
+      !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(closeLocal) ||
+      !Number.isFinite(now.getTime())) return false;
   const openM = hmToMinutes(openLocal);
   const closeM = hmToMinutes(closeLocal);
-  if (openM == null || closeM == null) return true;
-  const nowM = hmToMinutes(localTimeHm(now, timeZone));
-  if (nowM == null) return true;
+  if (openM == null || closeM == null) return false;
+  let nowM: number | null;
+  try {
+    nowM = hmToMinutes(localTimeHm(now, timeZone));
+  } catch {
+    return false;
+  }
+  if (nowM == null) return false;
   if (openM === closeM) return true; // 24h
   if (closeM > openM) return nowM >= openM && nowM < closeM;
   // overnight e.g. 22:00–06:00
