@@ -8,6 +8,7 @@
 ## New, deliberately inactive capability
 
 - Additive Prisma model/table `CityLaunchDraft`, unique `slug`, `state='DRAFT'`, `proposedConfig` JSON and server-verified `createdBy`/timestamps.
+- Migration is in the **configured active** `packages/db/prisma/migrations-baseline/20261122120000_city_launch_drafts/` directory. `packages/db/prisma/migrations/` is an historical archive and must not contain forward migrations; `pnpm check:migration-chains` enforces this separation.
 - Database CHECK constraint prevents storing a published or approved state. The only write path is `POST /config/city-launch-drafts`, requiring the existing admin session and rejecting caller-supplied approval/state/actor fields.
 - `GET /config/city-launch-drafts/:slug` reads an individual draft, also admin only.
 - Accepts partial but **explicit** launch input. Validates city slug/name, paired coordinates and hours, valid IANA timezone, finite radius/SLA and integer-paisa fees. Existing code-defined Gurgaon/Bengaluru slugs cannot be submitted as proposals.
