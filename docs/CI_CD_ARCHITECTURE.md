@@ -29,6 +29,25 @@ flowchart TB
 | E2E Buyer Smoke | `.github/workflows/e2e-mobile.yml` | Manual `workflow_dispatch` only |
 | Deploy | Not present | No automated deploy or GHCR publish workflow exists |
 
+## Read-only Actions run diagnosis (runner allocation blocker #54)
+
+Use the source-backed diagnostic when an Actions run fails, rather than assuming TypeScript or tests failed:
+
+```bash
+# Use a GitHub token with Actions read permission on this private repository.
+# Do not commit, paste or print the token.
+GH_TOKEN="$(gh auth token)" node scripts/diagnose-actions-run.mjs <numeric-run-id>
+
+# Offline classifier unit tests (Node built-in runner; no pnpm or database needed)
+node --test scripts/diagnose-actions-run.test.mjs
+```
+
+The script reads run/job metadata only. `PRE_RUNNER_FAILURE` means at least one failed job has neither a reported runner assignment nor steps; it does **not** identify the underlying GitHub infrastructure/account cause or prove application tests failed. `EXECUTED_JOB_FAILURE` means a failed job has recorded steps, which must be examined individually. `MIXED_PRE_RUNNER_AND_EXECUTED_FAILURE` means both types are present. A run with no recorded failures is **not** proof that required jobs completed: check the run conclusion, exact head SHA and required-check list.
+
+The repository owner must still inspect **Settings → Actions → General**, hosted-runner entitlement, Actions billing/spending caps and failure annotations in the GitHub UI. The script cannot change those settings, enable runners, bypass branch controls or repair jobs. Keep manual merge holds until required exact-head checks **actually execute**.
+
+---
+
 ## 2. CI — gate job
 
 Runs on `ubuntu-latest`, Node **24**, with pnpm provisioned by `pnpm/action-setup@v4`:
