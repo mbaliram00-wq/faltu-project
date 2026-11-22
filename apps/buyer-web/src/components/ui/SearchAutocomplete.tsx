@@ -138,6 +138,8 @@ export function SearchAutocomplete({ value, onChange, onSearch, placeholder, aut
       <div className="search-field">
         <input
           ref={inputRef}
+          id="search-autocomplete"
+          name="search"
           className="search-field__input"
           type="search"
           value={value}
