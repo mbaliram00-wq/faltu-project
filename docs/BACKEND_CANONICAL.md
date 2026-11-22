@@ -1,6 +1,6 @@
 # Canonical Backend Layout
 
-**Last Updated:** 2026-11-13
+**Last Updated:** 2026-11-22
 **Status: Partial** — source-backed backend layout; tests, CI, staging and production readiness must be verified separately.
 
 > **Authority:** This document describes the **live** Stage 1 backend tree. Target multi-service extraction remains in [ARCHITECTURE.md](./ARCHITECTURE.md) and [adr/043-single-language-mvp.md](./adr/043-single-language-mvp.md).
@@ -78,6 +78,16 @@ Source: `apps/backend/monolith/src/server.ts`. The API matrix and OpenAPI define
 Per-route roles and ownership vary. Do not infer that a mount is wholly public or protected by one identical role rule. Use [API_CONTRACT_MATRIX.md](./API_CONTRACT_MATRIX.md) and [openapi.yml](./openapi.yml) for exact HTTP contracts.
 
 There is **no** `/v1` prefix and no separate REST API-gateway process in the current monolith composition. The WebSocket gateway is a separate process on `:3001`.
+
+### Enforced architecture dependency direction
+
+The **running API is still one Express modular monolith**. Domain packages under `packages/modules/*` may depend on shared `@faltu/db`, `@faltu/types` and `@faltu/utils/*`, but must not import or re-export **another domain package**, even for type-only references. Cross-domain requests, payment or stock side effects must remain in the monolith composition root with explicit, testable injected interfaces. Neither another process nor a new database is required to enforce that boundary.
+
+`pnpm check:workspace` checks each package manifest **and** calls `pnpm check:module-boundaries`. The latter runs disposable Node fixture tests, then a read-only TypeScript-AST scan of `packages/modules/*/src/**/*.{ts,tsx,mts,cts}`. It checks static imports/re-exports, type-only imports, literal dynamic imports, literal `require` and `require.resolve`, and relative traversal into sibling modules. Violations show a file and line number, then fail the existing verification gate. Test fixtures include approved same-package/shared-library references and negative cross-domain cases.
+
+This check protects declared and statically resolved source edges, **not** runtime ownership, Prisma table access or calculated dynamic import strings; contract tests, reviewers and data-access audits remain necessary. It does not make a module independently deployable. See `docs/audit/architecture-boundaries-2026-11-22.md` for scope and verification limits.
+
+---
 
 ## 6. Module inventory
 
