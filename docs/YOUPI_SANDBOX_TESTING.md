@@ -1,5 +1,7 @@
 # YouPI-PG sandbox test runbook
 
+**Status:** Partial — runbook only; no live sandbox execution verified
+
 **Scope:** Local or isolated staging only. Do not use production customer money, bank
 accounts, real merchant credentials, or real orders. This is not a live payment
 acceptance approval.
