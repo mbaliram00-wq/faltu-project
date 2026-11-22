@@ -336,18 +336,27 @@ describe('createCheckout amount optional', () => {
       userId: 'user-1',
       amountPaisa: 4500,
       status: 'PENDING',
-      provider: 'razorpay',
+      provider: 'youpi',
       gatewayTxId: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     } as never);
 
+    const youpi = {
+      createPayment: vi.fn().mockResolvedValue({
+        paymentId: 'gateway-session-2', checkoutUrl: 'http://127.0.0.1:7000/checkout/gateway-session-2',
+      }),
+      verifyWebhook: vi.fn(),
+    } as any;
     const { payment } = await createCheckoutAgain(
       { orderId: 'ord-1', userId: 'user-1' },
-      { getOrder },
+      { getOrder, youpi },
     );
     expect(payment.amountPaisa).toBe(4500);
-    expect(payment.provider).toBe('razorpay');
+    expect(payment.provider).toBe('youpi');
+    expect(youpi.createPayment).toHaveBeenCalledWith({
+      paymentId: 'pay-2', orderId: 'ord-1', amountPaisa: 4500,
+    });
   });
 });
 
@@ -1259,69 +1268,40 @@ describe('adviseRefund', () => {
   });
 });
 
-describe('mock PSP card fingerprint (card velocity seam)', () => {
+describe('retired card checkout (YouPI UPI-only)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     refundDbMocks.refundLedger.clear();
   });
 
-  function pendingRow() {
-    return {
-      id: 'pay-2',
-      orderId: 'ord-2',
-      userId: 'user-1',
-      amountPaisa: 9000,
-      status: 'PENDING',
-      provider: 'card',
-      gatewayTxId: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-  }
-
-  it('derives a deterministic mock fingerprint and fires onCardUse', async () => {
-    vi.mocked(prisma.payment.create).mockImplementation((async (args: unknown) =>
-      ({ ...pendingRow(), cardFingerprint: (args as { data: { cardFingerprint?: string } }).data.cardFingerprint })) as never);
-    const onCardUse = vi.fn(async () => {});
-    const { payment } = await createCheckout(
-      { orderId: 'ord-2', userId: 'user-1', amountPaisa: 9000, provider: 'card', cardToken: 'tok_visa_123' },
-      { onCardUse },
-    );
-    const args = vi.mocked(prisma.payment.create).mock.calls[0]![0] as {
-      data: { cardFingerprint?: string };
-    };
-    expect(args.data.cardFingerprint).toMatch(/^[0-9a-f]{16}$/);
-    expect(payment.cardFingerprint).toBe(args.data.cardFingerprint);
-    expect(onCardUse).toHaveBeenCalledWith(args.data.cardFingerprint, 'ord-2');
-    // deterministic: same token → same fingerprint
+  it('retains deterministic legacy mock-card fingerprints for historical investigations', () => {
     expect(mockCardFingerprint('tok_visa_123')).toBe(mockCardFingerprint('tok_visa_123'));
     expect(mockCardFingerprint('tok_other')).not.toBe(mockCardFingerprint('tok_visa_123'));
   });
 
-  it('an injected cardFingerprint dep wins over the mock; no token → no hook', async () => {
-    vi.mocked(prisma.payment.create).mockClear();
-    vi.mocked(prisma.payment.create).mockResolvedValue(pendingRow() as never);
-    const cardFingerprint = vi.fn(() => 'psp_fp_1');
-    const onCardUse = vi.fn(async () => {});
-    await createCheckout(
-      { orderId: 'ord-3', userId: 'user-1', amountPaisa: 9000, provider: 'card', cardToken: 'tok' },
-      { cardFingerprint, onCardUse },
-    );
-    expect(cardFingerprint).toHaveBeenCalledWith('tok');
-    const withTok = vi.mocked(prisma.payment.create).mock.calls[0]![0] as {
-      data: { cardFingerprint?: string };
-    };
-    expect(withTok.data.cardFingerprint).toBe('psp_fp_1');
+  it('rejects card tokens on a YouPI checkout without creating a payment or calling the token hook', async () => {
+    const onCardUse = vi.fn();
+    const cardFingerprint = vi.fn();
+    const youpi = { createPayment: vi.fn(), verifyWebhook: vi.fn() } as any;
+    await expect(createCheckout(
+      { orderId: 'ord-2', userId: 'user-1', amountPaisa: 9000, provider: 'youpi', cardToken: 'tok_visa_123' },
+      { youpi, onCardUse, cardFingerprint },
+    )).rejects.toThrow('Card tokens are not accepted');
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(onCardUse).not.toHaveBeenCalled();
+    expect(cardFingerprint).not.toHaveBeenCalled();
+    expect(youpi.createPayment).not.toHaveBeenCalled();
+  });
 
-    vi.mocked(prisma.payment.create).mockClear();
-    await createCheckout(
-      { orderId: 'ord-4', userId: 'user-1', amountPaisa: 9000, provider: 'razorpay' },
-      { cardFingerprint, onCardUse },
-    );
-    const withoutTok = vi.mocked(prisma.payment.create).mock.calls[0]![0] as {
-      data: Record<string, unknown>;
-    };
-    expect(withoutTok.data.cardFingerprint).toBeUndefined();
-    expect(onCardUse).toHaveBeenCalledTimes(1); // only the card checkout fired it
+  it('rejects deprecated card provider before any money or inventory side effect', async () => {
+    const onCardUse = vi.fn();
+    const youpi = { createPayment: vi.fn(), verifyWebhook: vi.fn() } as any;
+    await expect(createCheckout(
+      { orderId: 'ord-2', userId: 'user-1', amountPaisa: 9000, provider: 'card', cardToken: 'token-1' },
+      { youpi, onCardUse },
+    )).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(onCardUse).not.toHaveBeenCalled();
+    expect(youpi.createPayment).not.toHaveBeenCalled();
   });
 });
