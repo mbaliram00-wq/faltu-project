@@ -1,6 +1,6 @@
 # YouPI-PG sandbox test runbook
 
-**Status:** Partial — runbook only; no live sandbox execution verified
+**Status:** Partial — YouPI sandbox adapter and advisory inbox committed; migrations, local tests, live checkout and device acceptance not yet verified
 
 **Scope:** Local or isolated staging only. Do not use production customer money, bank
 accounts, real merchant credentials, or real orders. This is not a live payment
@@ -43,9 +43,18 @@ From the repository root, after installing dependencies with the pinned pnpm
 version, run:
 
 ```sh
+pnpm --filter @faltu/db postinstall # regenerate Prisma client for new inbox table
 pnpm --filter @faltu/modules/payment test
 pnpm --filter @faltu/modules/payment build
+pnpm check:migration-chains
+pnpm check:api-contract
+pnpm check:monorepo
 ```
+
+Apply the additive migration through the guarded `pnpm db:deploy` process
+**only against an authorized disposable test database** before calling the
+signed webhook. Do not manually run deployment commands against shared or
+production databases and do not bypass the repository database guards.
 
 Also run the repository's documented backend, buyer-web and CI validation
 commands. The commands above are instructions, **not evidence of passing tests**.
