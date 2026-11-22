@@ -71,6 +71,8 @@ export function createYoupiProvider(config: YoupiConfig) {
       const amount = paisaToInr(input.amountPaisa);
       const response = await fetch(new URL('/api/v1/payments', apiUrl).toString(), {
         method: 'POST',
+        // Never follow gateway-controlled redirects while transmitting merchant keys.
+        redirect: 'error',
         headers: {
           'Content-Type': 'application/json',
           'X-Merchant-Id': config.merchantId,
@@ -96,14 +98,23 @@ export function createYoupiProvider(config: YoupiConfig) {
       if (
         typeof data['paymentId'] !== 'string' || !data['paymentId'] ||
         data['orderId'] !== input.paymentId ||
-        String(data['amountPaise']) !== String(input.amountPaisa) ||
-        data['currency'] !== 'INR' ||
+        // YouPI's published REST guide returns "amount", while its OpenAPI
+        // also documents "amountPaise". Require at least one and validate both
+        // if present; do not coerce floats or round any payment amount.
+        (data['amountPaise'] === undefined && data['amount'] === undefined) ||
+        (data['amountPaise'] !== undefined && String(data['amountPaise']) !== String(input.amountPaisa)) ||
+        (data['amount'] !== undefined && data['amount'] !== amount) ||
+        data['currency'] !== undefined && data['currency'] !== 'INR' ||
+        (data['status'] !== undefined && !['INITIATED', 'ACTIVE', 'QUEUED', 'PROCESSING'].includes(String(data['status']))) ||
         typeof data['checkoutUrl'] !== 'string'
       ) {
         throw new Error('YouPI checkout response does not match Faltu payment');
       }
       const url = validateUrl(data['checkoutUrl'], allowLocal);
       if (url.origin !== portalOrigin) throw new Error('YouPI checkout URL origin mismatch');
+      if (!/^\/checkout\/[^/]+\/?$/.test(url.pathname) || url.search) {
+        throw new Error('YouPI checkout URL must be a direct hosted checkout session');
+      }
       return { paymentId: data['paymentId'], checkoutUrl: url.toString() };
     },
     verifyWebhook(rawBody: string, signature: string | undefined): YoupiWebhookEvent {
