@@ -313,7 +313,7 @@
 | `packages/modules/order/src/cod-ledger.test.ts` | order | 3 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
-| `packages/modules/order/src/order.test.ts` | order | 174 tests |
+| `packages/modules/order/src/order.test.ts` | order | 175 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 28 tests |
 | `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
@@ -385,7 +385,7 @@
 | `packages/modules/inventory/src/inventory-http.integration.test.ts` | inventory | 3 tests |
 | `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 4 tests |
 | `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 20 tests |
-| `packages/modules/order/src/order-mutation.integration.test.ts` | order | 6 tests |
+| `packages/modules/order/src/order-mutation.integration.test.ts` | order | 7 tests |
 | `packages/modules/notification/src/device-token-ownership.integration.test.ts` | notification | 1 tests |
 | `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 4 tests |
 | `packages/modules/payout-settlement/src/payout-settlement.integration.test.ts` | payout-settlement | 3 tests |
