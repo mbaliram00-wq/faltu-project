@@ -3777,8 +3777,8 @@ paths:
     post:
       tags:
       - Payments
-      summary: Experimental signed YouPI event inbox (non-production only)
-      description: 'Non-production advisory only. Requires exact raw-body HMAC x-gateway-signature. When V2 headers are provided, requires valid timestamp-bound x-gateway-signature-v2, x-gateway-timestamp and x-gateway-delivery-id. Never updates payment, order, inventory, settlement or refund state.'
+      summary: Durable signed YouPI advisory webhook inbox (non-production only)
+      description: 'Non-production advisory only. Requires exact raw-body HMAC x-gateway-signature. When V2 headers are provided, verifies timestamp-bound x-gateway-signature-v2, x-gateway-timestamp, and stable x-gateway-delivery-id. Persists a minimal signed-body SHA-256 receipt in PostgreSQL before HTTP 202; duplicate signed deliveries are acknowledged without a second insert. A reused delivery ID with conflicting signed payload returns 409. Signed callbacks never update payment, order, inventory, settlement or refund state.'
       operationId: youpiPaymentWebhook
       parameters:
       - name: x-gateway-signature
@@ -3827,6 +3827,8 @@ paths:
                 currency: { type: string, enum: [INR] }
                 method: { type: string }
                 settlementState: { type: string }
+                deliveryId: { type: string, description: Signed stable webhook delivery ID, if supplied }
+                timestamp: { type: integer, format: int64, description: Millisecond timestamp, if supplied }
       responses:
         '202':
           description: Authenticated advisory event; payment remains pending
@@ -3836,6 +3838,7 @@ paths:
                 type: object
                 properties:
                   received: { type: boolean }
+                  duplicate: { type: boolean, description: True only for an exact previously stored signed delivery }
                   confirmed: { type: boolean, enum: [false] }
                   paymentStatus: { type: string }
                   requiresBankReview: { type: boolean }
@@ -3845,6 +3848,14 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Delivery identifier collision with a different authenticated payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '413':
+          description: YouPI request body exceeds the 16 KB parser limit
         '429':
           $ref: '#/components/responses/RateLimited'
   /payments/webhook:
