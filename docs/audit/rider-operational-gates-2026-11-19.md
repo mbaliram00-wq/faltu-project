@@ -31,6 +31,7 @@ No private Swiggy internals are assumed. The competitive reference is limited to
 
 - `GET /dispatch/contact-capability` is rider-only and reports only whether a fully configured session creator is available. It is `private, no-store`.
 - `POST /dispatch/orders/:orderId/contact-session` is rider-only. The server verifies the rider is the current assignment owner and the order is in `ASSIGNED`, `PICKED_UP` or `IN_TRANSIT`.
+- `FAILED_DELIVERY` and `RE_ATTEMPT` are excluded from masked-contact eligibility until Operations and Privacy explicitly approve post-failure contact. The eligibility helper is rechecked before returning a cached number, before allocation and after allocation. A unit test covers permitted and denied states; it has not run on a CI runner.
 - Neither phone number is accepted from the client. The server loads the rider and buyer numbers from the database and requires valid, distinct Indian mobile numbers.
 - The adapter requests a one-way Exotel Lead Assist allocation: the rider initiates; the customer does not get a reverse dial capability through this allocation.
 - The client receives only the provider's virtual number and expiry. Neither real number is returned to the app, logged or stored in Redis.
