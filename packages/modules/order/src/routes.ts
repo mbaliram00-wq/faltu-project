@@ -46,6 +46,8 @@ import type { DeliveryOtpNotice } from './proof.js';
 import { collectCod, failCod, getCod, getCodCollectionAttempt } from './cod.js';
 import type { OrderServiceDeps } from './service.js';
 export type OrderRouteDeps = OrderServiceDeps & {
+  /** Prepaid order creation is allowed only with an explicitly configured online PSP. */
+  prepaidCheckoutEnabled?: boolean;
   /** ROADMAP 150: per-actor policy enforcer (role matrix); nil → legacy access only. */
   enforce?: (user: AuthPayload) => (resource: string, action: string) => boolean;
   /**
@@ -656,6 +658,13 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
   orderRoutes.post('/', requireAuth, validate(createOrderSchema), asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const input = { ...req.body, buyerId: user.sub };
+    // Direct POST /orders also creates stock reservations. Default prepaid
+    // cannot silently bypass the cart/payment gateway availability gate.
+    if ((input.paymentMethod ?? 'PREPAID') === 'PREPAID' && deps.prepaidCheckoutEnabled !== true) {
+      throw conflict('Online payments are temporarily unavailable; choose Cash on Delivery', {
+        code: 'ONLINE_PAYMENT_UNAVAILABLE',
+      });
+    }
     // Durable order-creation idempotency (P0): the (buyerId, key) unique
     // index in Postgres is the authority; Redis is no longer on this path.
     // X-Idempotency-Key accepted as legacy alias (architecture §12.1).
