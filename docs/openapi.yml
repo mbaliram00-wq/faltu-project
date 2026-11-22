@@ -3778,7 +3778,7 @@ paths:
       tags:
       - Payments
       summary: Durable signed YouPI advisory webhook inbox (non-production only)
-      description: 'Non-production advisory only. Requires exact raw-body HMAC x-gateway-signature. When V2 headers are provided, verifies timestamp-bound x-gateway-signature-v2, x-gateway-timestamp, and stable x-gateway-delivery-id. Persists a minimal signed-body SHA-256 receipt in PostgreSQL before HTTP 202; duplicate signed deliveries are acknowledged without a second insert. A reused delivery ID with conflicting signed payload returns 409. Signed callbacks never update payment, order, inventory, settlement or refund state.'
+      description: 'Non-production advisory only. Requires signed raw-body HMAC and optional V2 timestamp-bound signatures. The signed orderId is Faltu Payment.id and the signed paymentId MUST equal the persisted Payment.youpiPaymentId. A webhook before the session is linked gets retryable 503; mismatched sessions or reused delivery IDs with conflicting signed bodies get 409. Persists only a minimal signed-body hash receipt before HTTP 202. Never updates financial, fulfillment, inventory or refund state.'
       operationId: youpiPaymentWebhook
       parameters:
       - name: x-gateway-signature
@@ -3849,13 +3849,19 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Delivery identifier collision with a different authenticated payload
+          description: Delivery identifier collision or signed gateway session mismatches the stored YouPI session
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorBody'
         '413':
           description: YouPI request body exceeds the 16 KB parser limit
+        '503':
+          description: Checkout session correlation not yet persisted (retry callback later)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
         '429':
           $ref: '#/components/responses/RateLimited'
   /payments/webhook:
@@ -16240,7 +16246,20 @@ components:
           type: string
         gatewayTxId:
           type: string
-          description: Present after confirmation
+          description: Present after independently authorized confirmation
+        youpiPaymentId:
+          type: string
+          nullable: true
+          description: Durable YouPI gateway hosted-session ID bound to this payment; not settlement evidence
+        youpi:
+          type: object
+          description: Non-production hosted checkout handle, present only when YouPI sandbox initiation succeeds
+          properties:
+            paymentId:
+              type: string
+            checkoutUrl:
+              type: string
+              format: uri
         createdAt:
           type: string
           format: date-time
