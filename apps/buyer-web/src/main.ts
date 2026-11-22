@@ -1648,7 +1648,8 @@ async function checkoutCartAndPay() {
     if (checkoutOptions.paymentMethod === 'COD') {
       lastOrder = await api.getOrder(order.id);
       await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
-      setSharedState({ paymentStatus: 'success' });
+      // Order placement succeeded; no online money was collected.
+      setSharedState({ paymentStatus: 'idle' });
       setStatus('Order placed · pay Cash on Delivery', 'success');
       checkoutStep = null;
       if (reactShell) navigate('/orders/' + order.id);
