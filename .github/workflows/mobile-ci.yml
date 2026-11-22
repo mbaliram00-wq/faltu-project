@@ -36,9 +36,9 @@ jobs:
       matrix:
         app: [admin-mobile, buyer-mobile, dark-store-mobile, delivery-mobile, manager-mobile, picker-mobile, restaurant-mobile, supplier-mobile, support-mobile]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # pinned
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # pinned
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # pinned
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pinned
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # pinned
         with:
           node-version: 24
           cache: pnpm
@@ -64,13 +64,13 @@ jobs:
       matrix:
         app: [admin-mobile, buyer-mobile, dark-store-mobile, delivery-mobile, picker-mobile, restaurant-mobile, support-mobile]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # pinned
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # pinned
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # pinned
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pinned
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # pinned
         with:
           node-version: 24
           cache: pnpm
-      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # pinned
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # pinned
         with:
           distribution: temurin
           java-version: '17'
@@ -79,7 +79,7 @@ jobs:
         run: cd apps/${{ matrix.app }}/android && ./gradlew assembleDebug --no-daemon
       - name: Upload APK
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # pinned
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
         with:
           name: ${{ matrix.app }}-debug-apk
           path: apps/${{ matrix.app }}/android/app/build/outputs/apk/debug/*.apk
@@ -96,9 +96,9 @@ jobs:
       matrix:
         app: [manager-mobile, supplier-mobile]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # pinned
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # pinned
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # pinned
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pinned
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # pinned
         with:
           node-version: 24
           cache: pnpm
