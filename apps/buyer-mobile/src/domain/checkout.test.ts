@@ -118,7 +118,8 @@ describe('runBuy', () => {
       getOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED', totalPaisa: ORDER_TOTAL }),
     };
     const result = await runBuy(api as any, 'store_1', 'prod_1', 'quick-buy-test-0001');
-    expect(result.id).toBe('order_1');
+    expect(result.order.id).toBe('order_1');
+    expect(result.paymentPending).toBe(false);
     expect(api.createOrder).toHaveBeenCalledWith(
       { storeId: 'store_1', items: [{ productId: 'prod_1', quantity: 1 }] },
       { idempotencyKey: 'quick-buy-test-0001' },
@@ -154,8 +155,66 @@ describe('runBuy', () => {
       getOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED', totalPaisa: ORDER_TOTAL }),
     };
     const result = await runBuy(api as any, 'store_1', 'prod_1', 'quick-buy-test-0001');
-    expect(result.id).toBe('order_1');
+    expect(result.order.id).toBe('order_1');
+    expect(result.paymentPending).toBe(false);
     expect(api.createOrder).toHaveBeenCalledTimes(2);
+  });
+
+  it('routes real one-tap payments through native Razorpay without mock confirmation', async () => {
+    const api = {
+      createOrder: vi.fn().mockResolvedValue(mockOrder),
+      createPaymentCheckout: vi.fn().mockResolvedValue({
+        ...mockPayment,
+        razorpay: { orderId: 'rz_order_1', keyId: 'rz_test' },
+      }),
+      confirmPayment: vi.fn(),
+      openRazorpay: vi.fn().mockResolvedValue({
+        razorpay_payment_id: 'rz_pay_1',
+        razorpay_order_id: 'rz_order_1',
+        razorpay_signature: 'signed-by-psp',
+      }),
+      getOrder: vi.fn().mockResolvedValue({ ...mockOrder, status: 'PENDING_PAYMENT' }),
+    };
+    const result = await runBuy(api as any, 'store_1', 'prod_1', 'quick-buy-razorpay-001', {
+      lat: 25.61, lng: 85.13,
+    });
+    expect(api.openRazorpay).toHaveBeenCalledWith({
+      key: 'rz_test', amount: ORDER_TOTAL, currency: 'INR', order_id: 'rz_order_1', name: 'Faltu',
+    });
+    expect(api.confirmPayment).not.toHaveBeenCalled();
+    expect(result.paymentPending).toBe(true);
+  });
+
+  it('fails closed if real Razorpay is unavailable without calling mock confirm', async () => {
+    const api = {
+      createOrder: vi.fn().mockResolvedValue(mockOrder),
+      createPaymentCheckout: vi.fn().mockResolvedValue({
+        ...mockPayment,
+        razorpay: { orderId: 'rz_order_1', keyId: 'rz_test' },
+      }),
+      confirmPayment: vi.fn(),
+      getOrder: vi.fn(),
+    };
+    await expect(runBuy(api as any, 'store_1', 'prod_1', 'quick-buy-razorpay-002'))
+      .rejects.toThrow('Razorpay checkout is unavailable');
+    expect(api.confirmPayment).not.toHaveBeenCalled();
+  });
+
+  it('treats a lost status read after provider callback as unconfirmed, not paid', async () => {
+    const api = {
+      createOrder: vi.fn().mockResolvedValue(mockOrder),
+      createPaymentCheckout: vi.fn().mockResolvedValue({
+        ...mockPayment,
+        razorpay: { orderId: 'rz_order_1', keyId: 'rz_test' },
+      }),
+      openRazorpay: vi.fn().mockResolvedValue({}),
+      confirmPayment: vi.fn(),
+      getOrder: vi.fn().mockRejectedValue(new Error('network offline')),
+    };
+    const result = await runBuy(api as any, 'store_1', 'prod_1', 'quick-buy-razorpay-003');
+    expect(result.paymentPending).toBe(true);
+    expect(result.order.id).toBe('order_1');
+    expect(api.confirmPayment).not.toHaveBeenCalled();
   });
 
   it('runBuy refuses to confirm when payment amount mismatches the order', async () => {
