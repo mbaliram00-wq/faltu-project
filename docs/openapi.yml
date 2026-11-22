@@ -3778,8 +3778,7 @@ paths:
       tags:
       - Payments
       summary: Experimental signed YouPI event inbox (non-production only)
-      description: 'Raw-body HMAC x-gateway-signature; advisory only. This endpoint
-        never updates payment, order, inventory, settlement or refund state.'
+      description: 'Non-production advisory only. Requires exact raw-body HMAC x-gateway-signature. When V2 headers are provided, requires valid timestamp-bound x-gateway-signature-v2, x-gateway-timestamp and x-gateway-delivery-id. Never updates payment, order, inventory, settlement or refund state.'
       operationId: youpiPaymentWebhook
       parameters:
       - name: x-gateway-signature
@@ -3788,6 +3787,28 @@ paths:
         schema:
           type: string
           pattern: '^sha256=[a-fA-F0-9]{64}$'
+      - name: x-gateway-signature-v2
+        in: header
+        required: false
+        description: Required alongside timestamp and delivery ID when any V2 header is sent.
+        schema:
+          type: string
+          pattern: '^sha256=[a-fA-F0-9]{64}$'
+      - name: x-gateway-timestamp
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-gateway-delivery-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-gateway-event
+        in: header
+        required: false
+        schema:
+          type: string
       requestBody:
         required: true
         content:
@@ -3830,18 +3851,9 @@ paths:
     post:
       tags:
       - Payments
-      summary: Payment webhook (Stage 1 sim)
-      description: 'Confirms a payment without JWT. Auth: header `x-webhook-secret` **or** `x-razorpay-signature` (HMAC-SHA256
-        of raw body) using PAYMENT_WEBHOOK_SECRET.
-
-        Advances order to PAYMENT_CONFIRMED (same side effects as confirm). Idempotent for already-CONFIRMED payments.
-
-        '
+      summary: Retired legacy PSP webhook (disabled in deployed monolith)
+      description: 'Disabled by disableLegacyWebhook=true in the monolith; returns 404 and cannot confirm payments or process refunds. Historical route implementation remains for migration compatibility only.'
       operationId: paymentWebhook
-      description: 'Accepts sim webhook bodies: flat {paymentId, gatewayTxId} or a
-        Razorpay-like {payload.payment.entity} envelope (entity.id = gatewayTxId,
-        entity.notes.paymentId). Auth: either x-webhook-secret (shared secret) or
-        x-razorpay-signature (HMAC of raw body) — at least one required.'
       parameters:
       - name: x-webhook-secret
         in: header
@@ -4122,16 +4134,8 @@ paths:
     post:
       tags:
       - Payments
-      summary: Confirm payment
-      description: 'Marks payment CONFIRMED with gatewayTxId (idempotent if already seen).
-
-        Owner, admin, or support only. Advances order CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED via monolith inject.
-
-        Returns 403 FORBIDDEN when client-side confirm is disabled (real PSP provider configured — confirmation arrives via the verified webhook only).
-
-        Invalid body → 400 VALIDATION_ERROR.
-
-        '
+      summary: Direct payment confirmation (disabled in deployed monolith)
+      description: 'Always returns 403 in deployed monolith. Only explicit non-production mock payments can be confirmed by this seam in isolated tests. Production gateway payments must be reconciled independently.'
       operationId: confirmPayment
       security:
       - bearerAuth: []
