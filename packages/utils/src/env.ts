@@ -59,7 +59,7 @@ const envSchema = z.object({
   CORS_ORIGINS: z
     .string()
     .default(
-      [5173, 5174, 5175, 5176, 5177, 5178, 5179, 5180, 5181]
+      [5173, 5174, 5175, 5176, 5177, 5178, 5179, 5180, 5181, 5182]
         .flatMap((p) => [`http://localhost:${p}`, `http://127.0.0.1:${p}`])
         .join(','),
     ),
