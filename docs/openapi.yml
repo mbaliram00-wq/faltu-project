@@ -2291,6 +2291,10 @@ paths:
 
         A captured payment that cannot be increased is compensated by a journalled stock release.
 
+        An unrepresentable PostgreSQL Int32 order or COD total is rejected with
+
+        ADD_ITEMS_TOTAL_OUT_OF_RANGE before stock reservation or payment effects.
+
         '
       operationId: addOrderItems
       security:
