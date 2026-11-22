@@ -1,2 +1,2 @@
 { "extends": "../../../tsconfig.json", "compilerOptions": { "rootDir": "src",
-    "composite": true, "outDir": "dist" }, "include": ["src"] }
+    "composite": true, "outDir": "dist" }, "include": ["src"], "exclude": ["src/*.integration.test.ts"] }
