@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '@faltu/utils/auth';
-import { asyncHandler, badRequest } from '@faltu/utils/error';
+import { asyncHandler, badRequest, forbidden } from '@faltu/utils/error';
 import * as service from './service.js';
 import type { ConfigServiceDeps } from './service.js';
+import { parseCityLaunchDraft, createCityLaunchDraft, getCityLaunchDraft } from './city-launch.js';
 import type { PromoKind, UpdateCityInput, UpdateFlagInput, UpdatePromoInput } from './types.js';
 
 export type ConfigRouteDeps = ConfigServiceDeps;
@@ -203,6 +204,30 @@ function parsePromoPatch(body: unknown): UpdatePromoInput {
 export function createConfigRoutes(deps: ConfigRouteDeps = {}): ReturnType<typeof Router> {
   // Name must stay `configRoutes.*` for docs/scripts/check-api-contract.mjs markers.
   const configRoutes: ReturnType<typeof Router> = Router();
+
+  // Draft intake only. These endpoints never publish a city or change
+  // checkout, store discovery, fees, serviceability, or dispatch eligibility.
+  configRoutes.post(
+    '/city-launch-drafts',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const actorId = (req as unknown as { user?: { sub?: string } }).user?.sub;
+      if (!actorId) throw forbidden('Authenticated admin identity required');
+      const input = parseCityLaunchDraft(req.body);
+      const draft = await createCityLaunchDraft(input, actorId, deps.prisma);
+      res.status(201).json(draft);
+    }),
+  );
+
+  configRoutes.get(
+    '/city-launch-drafts/:slug',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      res.json(await getCityLaunchDraft(req.params['slug'] as string, deps.prisma));
+    }),
+  );
 
   configRoutes.get(
     '/cities',
