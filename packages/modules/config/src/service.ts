@@ -78,7 +78,7 @@ function cloneFlagDefaults(): FeatureFlag[] {
 }
 
 // Redis is a hot overlay, never authority for city identity, coordinates,
- // currency, timezone or the associated default store.
+// currency, timezone or the associated default store.
 function validatedCityOverlay(raw: unknown): UpdateCityInput {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw badRequest('Invalid city overlay');
@@ -112,7 +112,7 @@ function validatedCityOverlay(raw: unknown): UpdateCityInput {
   for (const key of ['openLocal', 'closeLocal'] as const) {
     if (key in input) {
       const hour = input[key];
-      if (typeof hour !== 'string' || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(hour)) {
+      if (typeof hour !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(hour)) {
         throw badRequest(`${key} must be HH:MM (24h)`);
       }
       patch[key] = hour;
