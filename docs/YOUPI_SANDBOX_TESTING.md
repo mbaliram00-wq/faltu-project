@@ -73,6 +73,16 @@ Use a test buyer and a test-only order:
    Confirm COD buyer-web does not create a Payment row.
 8. Verify `NODE_ENV=production` plus `YOUPI_SANDBOX_ENABLED=1` refuses
    startup. Never bypass this guard for testing.
+9. With a disposable PostgreSQL database and active migrations applied, submit
+   a signed YouPI event twice with the same delivery ID: first response 202 with
+   `duplicate: false`, replay 202 with `duplicate: true`. Restart backend and
+   repeat; deduplication must survive. Reusing the ID with a different *signed*
+   body must return 409 and never overwrite the stored hash.
+10. Simulate PostgreSQL failure during receipt insertion: the webhook must
+    return a non-2xx response. Verify no payment, refund, order or stock
+    mutation occurs on any callback, even RECONCILED.
+11. Verify callback bodies over 16 KB are rejected at the route-specific JSON
+    parser, before the application's general 7 MB parser.
 
 ## New checkout gateway replacement boundary
 
@@ -86,7 +96,8 @@ deleting them would orphan historical financial obligations.
 
 This is **not** full production migration. The production flag still disables
 YouPI because the repo has no independently authenticated bank settlement,
-approved refund execution, durable event inbox, or verified gateway license.
+approved refund execution, end-to-end verified durable inbox deployment, or
+verified gateway license.
 A successful YouPI checkout or signed notification does not authorize
 order fulfillment. COD is the only currently permitted production tender.
 Do not remove the production guard or set a customer-facing live UPI flag.
@@ -108,10 +119,14 @@ payment service. Pin the actual YouPI commit SHA in test evidence.
   `X-Gateway-Timestamp` and `X-Gateway-Delivery-Id` and compare signed
   event/timestamp/delivery ID to the corresponding headers. An invalid V2
   signature must not fall back to legacy verification.
-- The 2-hour signature-freshness allowance accommodates the upstream's
-  documented retry period; this is not durable replay prevention. Delivery
-  IDs are **not yet persisted or deduplicated** in a dedicated inbox. Never
-  grant payment authority based solely on these notifications.
+- The 2-hour signature-freshness allowance accommodates upstream retries.
+  Signed callbacks are persisted to the additive `YoupiWebhookDelivery` table
+  in PostgreSQL before HTTP 202 is returned. Valid V2 deliveries dedupe by
+  their stable signed delivery ID; legacy V1 events without IDs dedupe by the
+  SHA-256 hash of the exact signed body. A reused ID with a different body
+  returns 409. Only the hash and minimal correlation are stored, never raw
+  banking or UTR data. Failed DB writes are not acknowledged, so the gateway
+  can retry. No event from this inbox grants payment authority.
 - Historical Razorpay refunds must not be marked PROCESSED while its live
   refund executor is disconnected. Use an authorized manual reconciliation
   workflow outside this sandbox; no automatic customer refund is available.
