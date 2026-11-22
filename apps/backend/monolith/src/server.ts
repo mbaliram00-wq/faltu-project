@@ -110,9 +110,7 @@ import {
   assertSupportRefundCaseAllowed,
   type SupportRefundGate,
   mockCardFingerprint,
-  createRazorpayProvider,
   createYoupiProvider,
-  assertLivePspInProduction,
   type RazorpayProvider,
   type YoupiProvider,
 } from '@faltu/modules/payment';
@@ -1638,22 +1636,11 @@ if (env.YOUPI_SANDBOX_ENABLED === '1') {
   });
   logger.warn('Experimental YouPI checkout enabled: no automatic payment confirmation or refunds');
 }
-let razorpayProvider: RazorpayProvider | undefined;
-if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
-  razorpayProvider = createRazorpayProvider({
-    keyId: env.RAZORPAY_KEY_ID,
-    keySecret: env.RAZORPAY_KEY_SECRET,
-    apiBase: env.RAZORPAY_API_BASE ?? 'https://api.razorpay.com/v1',
-    webhookSecret: env.RAZORPAY_WEBHOOK_SECRET ?? env.PAYMENT_WEBHOOK_SECRET,
-  });
-  logger.info('Razorpay provider initialized');
-} else {
-  assertLivePspInProduction(false, env.NODE_ENV);
-  if (youpiProvider) {
-    logger.warn('Razorpay not configured — experimental YouPI sandbox checkout only');
-  } else {
-    logger.info('Razorpay not configured — using mock PSP (dev only)');
-  }
+// Razorpay is no longer initialized for new orders. Preserve the historical
+// provider schema and refund records for reconciliation; never delete ledger data.
+const razorpayProvider: RazorpayProvider | undefined = undefined;
+if (!youpiProvider) {
+  logger.warn('Online checkout disabled: COD only until YouPI settlement/refunds are approved');
 }
 
 app.use(
