@@ -213,12 +213,16 @@ export async function createCheckout(
   deps: PaymentServiceDeps = {},
 ): Promise<CheckoutResult> {
   let amountPaisa = input.amountPaisa;
-  const provider = input.provider?.trim() || (deps.youpi ? 'youpi' : 'razorpay');
-  if (provider === 'youpi' && !deps.youpi) {
-    throw badRequest('YouPI checkout is not enabled');
+  // No new Razorpay or mock-prepaid orders. Production prepaid is disabled
+  // until an independently reconciled YouPI settlement/refund workflow exists.
+  const provider = input.provider?.trim() || 'youpi';
+  if (provider !== 'youpi') {
+    throw badRequest('Razorpay and mock prepaid checkout are retired; only YouPI sandbox is permitted');
   }
-  if (deps.youpi && provider !== 'youpi') {
-    throw badRequest('Sandbox payment provider does not match the active gateway');
+  if (!deps.youpi) {
+    throw conflict('Online payments are temporarily unavailable; choose Cash on Delivery', {
+      code: 'ONLINE_PAYMENT_UNAVAILABLE',
+    });
   }
 
   if (deps.getOrder) {
