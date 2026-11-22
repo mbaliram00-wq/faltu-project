@@ -222,12 +222,13 @@
 | `apps/restaurant-web/src/ticket-print.test.ts` | restaurant-web | 3 tests |
 | `apps/supplier-web/src/main.test.ts` | supplier-web | 4 tests |
 | `apps/supplier-web/src/replenishment-guards.test.ts` | supplier-web | 4 tests |
+| `apps/supplier-web/src/session-recovery.test.ts` | supplier-web | 4 tests |
 | `apps/support-web/src/lib/action-safety.test.ts` | support-web | 7 tests |
 | `apps/support-web/src/lib/case-timeline.test.ts` | support-web | 6 tests |
 | `apps/support-web/src/lib/refund-case.test.ts` | support-web | 8 tests |
 | `apps/support-web/src/main.test.ts` | support-web | 1 tests |
 | `docs/scripts/app-coverage-policy.test.ts` | repo-checks | 5 tests |
-| `docs/scripts/app-portfolio.test.mjs` | repo-checks | 3 tests |
+| `docs/scripts/app-portfolio.test.mjs` | repo-checks | 4 tests |
 | `docs/scripts/check-agents.test.mjs` | repo-checks | 14 tests |
 | `docs/scripts/check-repo-hygiene.test.mjs` | repo-checks | 4 tests |
 | `packages/ai-gateway/src/degraded.test.ts` | ai-gateway | 1 tests |
