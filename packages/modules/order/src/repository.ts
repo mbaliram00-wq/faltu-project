@@ -951,6 +951,25 @@ export async function releaseOrderMutationLease(orderId: string, leaseToken: str
   });
 }
 
+/**
+ * PostgreSQL Int32 is authoritative for Order.totalPaisa, COD due, and
+ * OrderMutationIdempotency money fields. Validate before reserving stock,
+ * updating a payment ledger, or appending order lines.
+ */
+export const MAX_PERSISTED_ORDER_PAISA = 2_147_483_647;
+
+export function assertAddItemsMoneyWithinBounds(basePaisa: number, addedPaisa: number): void {
+  if (!Number.isSafeInteger(basePaisa) || basePaisa < 0 ||
+      !Number.isSafeInteger(addedPaisa) || addedPaisa < 0 ||
+      basePaisa > MAX_PERSISTED_ORDER_PAISA ||
+      addedPaisa > MAX_PERSISTED_ORDER_PAISA ||
+      basePaisa + addedPaisa > MAX_PERSISTED_ORDER_PAISA) {
+    throw conflict('Add-items amount exceeds persistable order limit', {
+      code: 'ADD_ITEMS_TOTAL_OUT_OF_RANGE',
+    });
+  }
+}
+
 export async function createAddItemsMutation(input: {
   orderId: string;
   leaseToken: string;
@@ -969,6 +988,7 @@ export async function createAddItemsMutation(input: {
   windowMsRemaining: number;
   expiresAt: Date;
 }): Promise<AddItemsMutationRecord> {
+  assertAddItemsMoneyWithinBounds(input.baseTotalPaisa, input.addTotalPaisa);
   return prisma.$transaction(async (tx) => {
     const { leaseToken, ...mutationInput } = input;
     // Lock the same durable order row as updateOrderStatus. Whichever
@@ -1220,6 +1240,14 @@ export async function appendOrderItemsForMutation(
         code: 'ADD_ITEMS_INVALID_STATUS',
         status: current.status,
       });
+    }
+
+    // Keep both order total and COD due inside schema integer-paisa bounds.
+    // A previously persisted mutation must not force an unrepresentable final
+    // update after stock or payment effects have occurred.
+    assertAddItemsMoneyWithinBounds(current.totalPaisa, mutation.addTotalPaisa);
+    if (current.paymentMethod === 'COD') {
+      assertAddItemsMoneyWithinBounds(current.codDuePaisa, mutation.addTotalPaisa);
     }
 
     const pricedLines = mutation.pricedLines as {
