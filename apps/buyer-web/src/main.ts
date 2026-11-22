@@ -1458,14 +1458,15 @@ async function placeAndPay(productId: string) {
         return;
       }
       if (existingPayment.status === 'CONFIRMED') {
-        let cleared = true;
-        try { clearQuickBuyKey(localStorage, buyerId, storeId, productId); }
-        catch { cleared = false; }
         lastOrder = await api.getOrder(order.id);
+        const orderPending = ['CREATED', 'PENDING_PAYMENT'].includes(lastOrder.status);
+        if (!orderPending) clearCompletedKey();
         await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
-        setStatus(cleared
-          ? `Payment confirmed · order ${statusLabel(lastOrder.status)}`
-          : 'Payment confirmed. Check Orders before buying this item again.');
+        setStatus(keyClearFailed
+          ? 'Payment confirmed. Check Orders before buying this item again.'
+          : orderPending
+            ? 'Payment captured; order confirmation is still pending. Check Orders.'
+            : `Payment confirmed · order ${statusLabel(lastOrder.status)}`);
         return;
       }
       throw new Error('Previous payment requires review. Check Orders before retrying.');
@@ -1475,24 +1476,28 @@ async function placeAndPay(productId: string) {
     if (rz?.orderId && rz?.keyId) {
       await openRazorpayWebCheckout({ key: rz.keyId, amount: payment.amountPaisa, order_id: rz.orderId, name: 'Faltu' });
       const { confirmed } = await waitForServerPaymentConfirmation(api, payment.id, order.id);
-      if (confirmed) clearCompletedKey();
       lastOrder = await api.getOrder(order.id);
+      const orderConfirmed = confirmed && !['CREATED', 'PENDING_PAYMENT'].includes(lastOrder.status);
+      if (orderConfirmed) clearCompletedKey();
       await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
       loadReturns();
       setStatus(keyClearFailed
         ? 'Order paid. Check Orders before buying this item again.'
-        : confirmed
+        : orderConfirmed
           ? `Paid ${fmtPaisa(payment.amountPaisa)} · order ${statusLabel(lastOrder.status)}`
-          : `Payment submitted · awaiting confirmation · order ${statusLabel(lastOrder.status)}`);
+          : `Payment submitted · awaiting order confirmation · order ${statusLabel(lastOrder.status)}`);
     } else {
       const confirmed = await api.confirmPayment(payment.id, `confirm_${order.id}`);
-      clearCompletedKey();
       lastOrder = await api.getOrder(order.id);
+      const orderConfirmed = !['CREATED', 'PENDING_PAYMENT'].includes(lastOrder.status);
+      if (orderConfirmed) clearCompletedKey();
       await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
       loadReturns();
       setStatus(keyClearFailed
         ? 'Order paid. Check Orders before buying this item again.'
-        : `Paid ${fmtPaisa(confirmed.amountPaisa)} · order ${statusLabel(lastOrder.status)}`);
+        : orderConfirmed
+          ? `Paid ${fmtPaisa(confirmed.amountPaisa)} · order ${statusLabel(lastOrder.status)}`
+          : 'Payment accepted; order confirmation pending. Check Orders.');
     }
   } catch (e) {
     setStatus(friendlyError(e));
