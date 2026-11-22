@@ -47,7 +47,7 @@ import { collectCod, failCod, getCod, getCodCollectionAttempt } from './cod.js';
 import type { OrderServiceDeps } from './service.js';
 export type OrderRouteDeps = OrderServiceDeps & {
   /** Prepaid order creation is allowed only with an explicitly configured online PSP. */
-  prepaidCheckoutEnabled?: boolean;
+  prepaidCheckoutEnabled?: () => boolean;
   /** ROADMAP 150: per-actor policy enforcer (role matrix); nil → legacy access only. */
   enforce?: (user: AuthPayload) => (resource: string, action: string) => boolean;
   /**
@@ -660,7 +660,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     const input = { ...req.body, buyerId: user.sub };
     // Direct POST /orders also creates stock reservations. Default prepaid
     // cannot silently bypass the cart/payment gateway availability gate.
-    if ((input.paymentMethod ?? 'PREPAID') === 'PREPAID' && deps.prepaidCheckoutEnabled !== true) {
+    if ((input.paymentMethod ?? 'PREPAID') === 'PREPAID' && deps.prepaidCheckoutEnabled?.() !== true) {
       throw conflict('Online payments are temporarily unavailable; choose Cash on Delivery', {
         code: 'ONLINE_PAYMENT_UNAVAILABLE',
       });
