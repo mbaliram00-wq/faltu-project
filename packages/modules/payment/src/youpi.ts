@@ -20,6 +20,13 @@ export interface YoupiCheckout {
   checkoutUrl: string;
 }
 
+export interface YoupiWebhookHeaders {
+  signatureV2?: string;
+  timestamp?: string;
+  deliveryId?: string;
+  event?: string;
+}
+
 export interface YoupiWebhookEvent {
   event: string;
   orderId: string;
@@ -117,7 +124,11 @@ export function createYoupiProvider(config: YoupiConfig) {
       }
       return { paymentId: data['paymentId'], checkoutUrl: url.toString() };
     },
-    verifyWebhook(rawBody: string, signature: string | undefined): YoupiWebhookEvent {
+    verifyWebhook(
+      rawBody: string,
+      signature: string | undefined,
+      headers: YoupiWebhookHeaders = {},
+    ): YoupiWebhookEvent {
       if (!rawBody || !signature || !/^sha256=[a-f0-9]{64}$/i.test(signature)) {
         throw new Error('Invalid YouPI webhook signature');
       }
@@ -125,6 +136,31 @@ export function createYoupiProvider(config: YoupiConfig) {
       const supplied = Buffer.from(signature.slice(7), 'hex');
       if (supplied.length !== expected.length || !timingSafeEqual(expected, supplied)) {
         throw new Error('Invalid YouPI webhook signature');
+      }
+      // Upstream sends both a legacy HMAC(rawBody) and a timestamp-bound V2
+      // HMAC(timestamp + '.' + rawBody). Verify both when V2 is supplied:
+      // silently falling back to V1 after a malformed V2 is a downgrade.
+      const hasV2Headers = headers.signatureV2 !== undefined ||
+        headers.timestamp !== undefined || headers.deliveryId !== undefined;
+      if (hasV2Headers) {
+        if (!headers.signatureV2 || !headers.timestamp || !headers.deliveryId ||
+            !/^sha256=[a-f0-9]{64}$/i.test(headers.signatureV2) ||
+            !/^\\d{13}$/.test(headers.timestamp)) {
+          throw new Error('Invalid YouPI V2 webhook headers');
+        }
+        const deliveryTime = Number(headers.timestamp);
+        // Upstream retries signed deliveries for up to one hour. Keep a
+        // two-hour window to allow clock skew and retry backoff.
+        if (!Number.isSafeInteger(deliveryTime) ||
+            Math.abs(Date.now() - deliveryTime) > 2 * 60 * 60 * 1000) {
+          throw new Error('Expired YouPI webhook timestamp');
+        }
+        const v2Expected = createHmac('sha256', config.webhookSecret)
+          .update(headers.timestamp + '.' + rawBody).digest();
+        const v2Supplied = Buffer.from(headers.signatureV2.slice(7), 'hex');
+        if (v2Expected.length !== v2Supplied.length || !timingSafeEqual(v2Expected, v2Supplied)) {
+          throw new Error('Invalid YouPI V2 webhook signature');
+        }
       }
       const parsed: unknown = JSON.parse(rawBody);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -142,9 +178,18 @@ export function createYoupiProvider(config: YoupiConfig) {
       }
       if (event['timestamp'] !== undefined) {
         const timestamp = Number(event['timestamp']);
-        if (!Number.isFinite(timestamp) || Math.abs(Date.now() - timestamp) > 2 * 60 * 60 * 1000) {
+        if (!Number.isSafeInteger(timestamp) || Math.abs(Date.now() - timestamp) > 2 * 60 * 60 * 1000) {
           throw new Error('Expired YouPI webhook timestamp');
         }
+      }
+      if (headers.timestamp && String(event['timestamp']) !== headers.timestamp) {
+        throw new Error('YouPI webhook timestamp header/body mismatch');
+      }
+      if (headers.deliveryId && event['deliveryId'] !== headers.deliveryId) {
+        throw new Error('YouPI webhook delivery ID header/body mismatch');
+      }
+      if (headers.event && event['event'] !== headers.event) {
+        throw new Error('YouPI webhook event header/body mismatch');
       }
       return event as unknown as YoupiWebhookEvent;
     },
