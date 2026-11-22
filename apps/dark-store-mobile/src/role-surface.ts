@@ -18,3 +18,8 @@ export function floorActionsFor(role: string | null | undefined): 'picker' | 'pa
   if (role === 'packer') return 'packer';
   return 'none';
 }
+
+/** Store roles whose backend transition matrix permits accepting a paid grocery order. */
+export function canAcceptStoreOrder(role: string | null | undefined): boolean {
+  return role === 'partner' || role === 'manager' || role === 'admin';
+}

@@ -1,6 +1,6 @@
 # Faltu Dark Store (Expo)
 
-**Status: Partial** — Expo SDK 54 dark-store ops console using `@faltu/api-client`.
+**Status: Partial** — Expo SDK 58 dark-store ops console using `@faltu/api-client`.
 
 ## Run
 
@@ -26,4 +26,16 @@ LAN alternative: `EXPO_PUBLIC_API_URL=http://<lan-ip>:3000 EXPO_PUBLIC_WS_URL=ws
 - Alerts: unread filter, mark one/all; Supply & Settlements status surfaced in Profile (backend-dependent)
 - Live updates via ws-gateway (+ 60s reconciliation poll, foreground wake); dark/light theme toggle; a11y labels/roles
 
-Web twin: `apps/dark-store-web` (shares `@faltu/utils/ops`). Full product UX: later phases.
+Web twin: `apps/dark-store-web` (shares `@faltu/utils/ops`).
+
+## Role boundary
+
+- Partner and manager operate store intake, order acceptance, inventory and permitted dispatch actions.
+- Picker claims grocery work and records server-backed picked quantities in `apps/picker-mobile`.
+- Packer seals eligible picker-claimed work in the dedicated floor workflow.
+- This console never starts picking, edits picklist quantities or marks an order packed.
+- Failed reads must remain visibly unavailable/stale; do not render them as valid empty states.
+
+## UI verification
+
+Run `pnpm --filter @faltu/dark-store-mobile test` and `pnpm --filter @faltu/dark-store-mobile build`. Then verify dark/light mode, narrow Android viewport, TalkBack, camera permission denial, offline/reconnect, and role-specific order actions on a physical Android device.

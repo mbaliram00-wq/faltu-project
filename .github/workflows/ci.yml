@@ -4,7 +4,9 @@ on:
   push:
     branches: [master, rebuild]
   pull_request:
-    branches: [master, fix/payment-webhook-event-routing-2026-10-30, fix/baseline-ci-20261102]
+    # Include the temporary auth-session base used by stacked PR #278; once #277 lands,
+    # the dark-store UI PR is retargeted to master and uses the normal required gate.
+    branches: [master, fix/payment-webhook-event-routing-2026-10-30, fix/baseline-ci-20261102, fix/auth-switch-store-session-scope-2026-11-17]
 
 permissions:
   contents: read

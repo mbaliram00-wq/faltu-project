@@ -1757,6 +1757,61 @@ export async function listOrdersByStores(
   );
 }
 
+/**
+ * Cursor-paged store queue. The cursor is an order ID from the prior page;
+ * the anchor is resolved and checked against the caller's already-authorized
+ * store IDs before it can affect the database predicate.
+ */
+export async function listOrdersByStoresPage(
+  storeIds: string[],
+  opts: { limit?: number; cursor?: string } = {},
+  deps: OrderServiceDeps = {},
+) {
+  const pageSize = Math.min(200, Math.max(1, Math.floor(Number(opts.limit ?? 200)) || 200));
+  if (storeIds.length === 0) {
+    return { items: [], nextCursor: null, hasMore: false };
+  }
+
+  let anchor: Awaited<ReturnType<typeof repo.findStoreOrderCursorAnchor>> = null;
+  if (opts.cursor) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(opts.cursor)) {
+      throw badRequest('Order cursor must be a valid UUID');
+    }
+    anchor = await repo.findStoreOrderCursorAnchor(opts.cursor);
+    if (!anchor || !storeIds.includes(anchor.storeId)) {
+      throw badRequest('Order cursor is not valid for the selected outlets; refresh the order queue');
+    }
+  }
+
+  const rows = await repo.findOrdersByStoresAfter(storeIds, anchor, pageSize);
+  const hasMore = rows.length > pageSize;
+  const pageRows = rows.slice(0, pageSize);
+  const kv = noteStore(deps);
+  const noteMeta = new Map<string, DeliveryNoteMeta | null>();
+  await Promise.all(
+    pageRows
+      .filter((order) => !TERMINAL_NOTE_STATUSES.has(String(order.status)))
+      .map(async (order) => {
+        noteMeta.set(order.id, await readDeliveryNoteMeta(order.id, kv).catch(() => null));
+      }),
+  );
+  const items = await Promise.all(
+    pageRows.map(async (order) => {
+      const meta = noteMeta.get(order.id) ?? null;
+      return {
+        ...(await withReturnWindow(order)),
+        deliveryNote: formatDeliveryNote(meta),
+        deliveryNoteCode: meta?.code ?? null,
+      };
+    }),
+  );
+  return {
+    items,
+    nextCursor: hasMore ? String(pageRows[pageRows.length - 1]?.id ?? '') || null : null,
+    hasMore,
+  };
+}
+
 /** Outlets a partner owns — the board scope ("All Outlets"). */
 export async function listPartnerStoreIds(partnerId: string): Promise<string[]> {
   return repo.findPartnerStoreIds(partnerId);

@@ -149,13 +149,9 @@ export interface PickSummary {
   blocked: ResolvedLine[];
   shortfallUnits: number;
   substitutedLines: number;
-  /**
-   * Lines the picker physically confirmed with FEWER units than ordered. The
-   * catalogue said the stock existed, so this is a shelf-vs-system mismatch,
-   * not a catalogue shortfall — and it must be resolved before the bag closes.
-   */
+  /** Explicit short-pick lines not already represented by catalogue-short lines. */
   shortPickedLines: number;
-  /** Units missing because of those short picks. */
+  /** Additional units missing beyond the catalogue-predicted shortfall. */
   shortPickedUnits: number;
   /**
    * Whether the order may be packed without an explicit override. False while
@@ -174,7 +170,23 @@ export function summarisePick(
   progress?: ProgressMap,
 ): PickSummary {
   const items = order.items ?? [];
-  const lines = items.map((it) => resolveLine(it, availableOf));
+  // Inventory availability is SKU-level, not line-level. If the same SKU
+  // appears on multiple order lines, allocate its available units across the
+  // lines instead of showing the full shelf quantity against every line.
+  const remainingByProduct = new Map<string, number>();
+  const lines = items.map((it) => {
+    const productId = String(it.productId);
+    const available = remainingByProduct.has(productId)
+      ? remainingByProduct.get(productId) ?? 0
+      : Math.max(0, Number(availableOf(productId)) || 0);
+    const line = resolveLine(it, () => available);
+    // A substituted line is already resolved by a replacement choice. Do not
+    // consume the original SKU's shelf availability a second time.
+    if (!line.substituted) {
+      remainingByProduct.set(productId, Math.max(0, available - line.fulfilable));
+    }
+    return line;
+  });
   const blocked = lines.filter((l) => l.issue === 'OUT_OF_STOCK' || l.issue === 'SHORT');
   const totalUnits = lines.reduce((n, l) => n + l.quantity, 0);
   const fulfilableUnits = lines.reduce((n, l) => n + l.fulfilable, 0);
@@ -185,9 +197,15 @@ export function summarisePick(
     const record = progress?.[lineKey(line.productId, i)];
     if (!record) return;
     const missing = line.quantity - record.pickedQty;
-    if (missing > 0) {
-      shortPickedLines += 1;
-      shortPickedUnits += missing;
+    // Picklist rows are created with pickedQty=0. Only a reason proves that
+    // the picker has finished this line short; otherwise it is still pending.
+    if (missing > 0 && record.reason != null) {
+      const catalogueShortfall = line.quantity - line.fulfilable;
+      // Do not count the same missing units twice when the catalogue already
+      // predicted a shortage. Only the additional shelf-vs-system deficit is
+      // added to the catalogue shortfall.
+      shortPickedUnits += Math.max(0, missing - catalogueShortfall);
+      if (line.issue !== 'SHORT' && line.issue !== 'OUT_OF_STOCK') shortPickedLines += 1;
     }
   });
 
@@ -198,10 +216,11 @@ export function summarisePick(
       `${blocked.length} line${blocked.length === 1 ? '' : 's'} cannot be fulfilled (${units} unit${units === 1 ? '' : 's'} short)`,
     );
   }
-  if (shortPickedLines > 0) {
-    reasons.push(
-      `${shortPickedLines} line${shortPickedLines === 1 ? '' : 's'} picked short (${shortPickedUnits} unit${shortPickedUnits === 1 ? '' : 's'} missing from the shelf)`,
-    );
+  if (shortPickedLines > 0 || shortPickedUnits > 0) {
+    const label = shortPickedLines > 0
+      ? `${shortPickedLines} additional line${shortPickedLines === 1 ? '' : 's'} picked short`
+      : 'Picker-confirmed additional shelf shortfall';
+    reasons.push(`${label} (${shortPickedUnits} additional unit${shortPickedUnits === 1 ? '' : 's'} missing)`);
   }
 
   return {
@@ -231,6 +250,11 @@ export function summarisePick(
 /** Stable key for a line within an order. */
 export function lineKey(productId: string, index: number): string {
   return `${productId}#${index}`;
+}
+
+/** Stable identity for an in-flight write or error on one order line. */
+export function pickLineMutationKey(orderId: string, productId: string): string {
+  return JSON.stringify([String(orderId), String(productId)]);
 }
 
 export interface LineProgress {
@@ -299,8 +323,11 @@ export type LineState = 'PENDING' | 'DONE' | 'SHORT' | 'EXCESS';
 export function lineStateOf(need: number, progress: LineProgress | undefined): LineState {
   if (!progress) return 'PENDING';
   if (progress.pickedQty > need) return 'EXCESS';
-  if (progress.pickedQty < need) return 'SHORT';
-  return 'DONE';
+  if (progress.pickedQty === need) return 'DONE';
+  // A picklist row exists before work starts. A partial/zero quantity is not a
+  // short-pick decision until the picker records an explicit reason.
+  if (progress.reason != null) return 'SHORT';
+  return 'PENDING';
 }
 
 export interface ProgressSummary {
@@ -358,6 +385,11 @@ export function progressSummary(
 /** Keys for an order's lines, in display order. */
 export function keysFor(lines: { productId: string }[]): string[] {
   return lines.map((l, i) => lineKey(l.productId, i));
+}
+
+/** True only when the server supplied a record for every order line. */
+export function hasCompletePickProgress(lines: { productId: string }[], progress: ProgressMap): boolean {
+  return keysFor(lines).every((key) => Object.prototype.hasOwnProperty.call(progress, key));
 }
 
 /**
@@ -422,11 +454,15 @@ export function scanVerdict(
 }
 
 /**
- * Quantity a confirming scan should write for this line: everything requested.
- * A short pick is a deliberate action afterwards, never a side effect of a scan.
+ * A barcode scan proves one physical unit matches the expected SKU; it does
+ * not prove that the whole ordered quantity was picked. Return the next
+ * absolute line count, preserving prior server-confirmed units and capping at
+ * the order quantity. Short quantities remain an explicit picker decision.
  */
-export function scannedQty(need: number): number {
-  return Math.max(0, Math.floor(need));
+export function scannedQty(need: number, alreadyPicked = 0): number {
+  const max = Number.isFinite(need) ? Math.max(0, Math.floor(need)) : 0;
+  const current = Number.isFinite(alreadyPicked) ? Math.max(0, Math.floor(alreadyPicked)) : 0;
+  return Math.min(max, current + 1);
 }
 
 // ── Work queue ──────────────────────────────────────────────────────────────

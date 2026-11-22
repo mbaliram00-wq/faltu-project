@@ -47,14 +47,19 @@ import {
   type StoreProduct,
   type DispatchQueueItem,
   type RiderLoad,
+  type StoreReport,
 } from '@faltu/api-client';
 import { connectOpsSocket } from '@faltu/utils/ws';
 import { statusTone, summarizeOrders, statusLabel, sortOrdersForOps, slaUrgency, stockRank, orderGlance } from '@faltu/utils/ops';
 import { relativeTime } from '@faltu/utils/time';
+import { createIdempotencyKeyStore, runIdempotentMutation } from '@faltu/utils/idempotency';
 import { paisa } from '@faltu/utils/ui';
 import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { t, LOCALES, type Locale } from './src/copy';
-import { showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
+import { canAcceptStoreOrder, showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
+import { matchesOrderFilter } from './src/order-filter';
+import { confirmedAvailableForProduct, confirmedReservedForProduct, hasConfirmedInventoryShortage, summarizeInventoryStock } from './src/inventory-exception';
+import { settleRead } from './src/read-state';
 import {
   Btn,
   Card,
@@ -84,6 +89,7 @@ const LOCALE_KEY = 'faltu_partner_locale';
 const APP_NAME = 'Faltu Dark Store';
 const LOW_STOCK_QTY = 5;
 const PRODUCT_PAGE = 40;
+const stockMutationAttempts = createIdempotencyKeyStore();
 /** Store may decline/cancel only up to PACKED (pre-dispatch). */
 const DECLINABLE_STATUSES = [
   'CREATED',
@@ -96,6 +102,8 @@ const DECLINABLE_STATUSES = [
 
 type Tab = 'dashboard' | 'orders' | 'inventory' | 'catalog' | 'statements' | 'more';
 type OrderView = '' | 'action' | 'active' | 'ready' | 'history';
+type ReadAvailability = 'unknown' | 'loading' | 'available' | 'unavailable';
+type MutationReadScope = 'orders' | 'inventory' | 'store' | 'dispatch' | 'none';
 type MoreView =
   | 'dispatch'
   | 'supply'
@@ -160,7 +168,7 @@ export default function App() {
   }, []);
   return (
     <SafeAreaProvider>
-      <ThemeProvider dark={dark} floor>
+      <ThemeProvider dark={dark}>
         <PartnerShell dark={dark} themeMode={themeMode} setThemeMode={setThemeModePersist} />
       </ThemeProvider>
     </SafeAreaProvider>
@@ -186,20 +194,29 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [live, setLive] = useState(false);
   const [toast, setToast] = useState<{ msg: string; tone: Tone }>({ msg: '', tone: 'neutral' });
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Prevent an older store/session refresh from overwriting the latest one.
-  const loadRequestId = useRef(0);
 
   const [me, setMe] = useState<AuthUser | null>(null);
   const [storeId, setStoreId] = useState('');
   const [myStores, setMyStores] = useState<{ id: string; name: string }[]>([]);
   const [store, setStore] = useState<Store | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [ordersCapped, setOrdersCapped] = useState(false);
+  const [ordersNextCursor, setOrdersNextCursor] = useState<string | null>(null);
+  const [ordersLoadingMore, setOrdersLoadingMore] = useState(false);
+  const ordersLoadMoreInFlight = useRef(false);
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [inventory, setInventory] = useState<InventoryLevel[]>([]);
   const [dispatchQueue, setDispatchQueue] = useState<DispatchQueueItem[]>([]);
   const [riderLoads, setRiderLoads] = useState<RiderLoad[]>([]);
-  const [dispatchReadError, setDispatchReadError] = useState('');
-  const [riderLoadReadError, setRiderLoadReadError] = useState('');
+  const [opsReadAvailability, setOpsReadAvailability] = useState<{ store: ReadAvailability; dispatchQueue: ReadAvailability; riderLoads: ReadAvailability }>({ store: 'unknown', dispatchQueue: 'unknown', riderLoads: 'unknown' });
+  const [ordersReadAvailability, setOrdersReadAvailability] = useState<ReadAvailability>('unknown');
+  const [inventoryReadAvailability, setInventoryReadAvailability] = useState<ReadAvailability>('unknown');
+  const [inventoryReadError, setInventoryReadError] = useState('');
+  const [inventoryLastSyncAt, setInventoryLastSyncAt] = useState<Date | null>(null);
+  const [reportReadAvailability, setReportReadAvailability] = useState<ReadAvailability>('unknown');
+  const [reportReadError, setReportReadError] = useState('');
+  const [todayOpsSummary, setTodayOpsSummary] = useState<StoreReport['todayOps'] | null>(null);
+  const [reportLastSyncAt, setReportLastSyncAt] = useState<Date | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [supplyAvailable, setSupplyAvailable] = useState<boolean | null>(null);
   const [statementsAvailable, setStatementsAvailable] = useState<boolean | null>(null);
@@ -221,6 +238,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [catalogSelected, setCatalogSelected] = useState<StoreProduct | null>(null);
   const productSearchRequestId = useRef(0);
   const catalogSearchRequestId = useRef(0);
+  const loadRequestId = useRef(0);
+  const scanRequestId = useRef(0);
   const [lastSyncAt, setLastSyncAt] = useState<Date | null>(null);
   const [scanBarcode, setScanBarcode] = useState('');
   const [scanResult, setScanResult] = useState('');
@@ -267,33 +286,34 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   }, []);
 
   const clearSession = useCallback(() => {
-    loadRequestId.current += 1;
-    setLoading(false);
-    setRefreshing(false);
     void SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
     setToken('');
     setTokenDraft('');
     setMe(null);
-    setStoreId('');
-    setStore(null);
+    loadRequestId.current += 1;
+    scanRequestId.current += 1;
+    stockMutationAttempts.clear();
     setOrders([]);
+    setOrdersCapped(false);
+    setOrdersNextCursor(null);
+    setOrdersLoadingMore(false);
+    ordersLoadMoreInFlight.current = false;
     setProducts([]);
     setInventory([]);
+    setOrdersReadAvailability('unknown');
+    setInventoryReadAvailability('unknown');
+    setInventoryReadError('');
+    setInventoryLastSyncAt(null);
+    setReportReadAvailability('unknown');
+    setReportReadError('');
+    setTodayOpsSummary(null);
+    setReportLastSyncAt(null);
     setDispatchQueue([]);
     setRiderLoads([]);
-    setDispatchReadError('');
-    setRiderLoadReadError('');
-    setSupplyAvailable(null);
-    setStatementsAvailable(null);
-    setLastSyncAt(null);
+    setOpsReadAvailability({ store: 'unknown', dispatchQueue: 'unknown', riderLoads: 'unknown' });
     setNotifications([]);
     setSupplyOrders([]);
     setStatements([]);
-    setPicklist(null);
-    setPicklistError('');
-    setPicklistLoading(false);
-    setTimeline(null);
-    setTimelineLoading(false);
     setSelected(null);
     setPickupHandoverCodes({});
     setPickupHandoverEnabled(false);
@@ -428,145 +448,278 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   /* ── Data loading ────────────────────────────────────────────────────── */
 
   const load = useCallback(
-    async (opts: { quiet?: boolean } = {}) => {
-      if (!opts.quiet) setLoading(true);
+    async (opts: { quiet?: boolean; api?: FaltuApiClient } = {}) => {
+      const activeApi = opts.api ?? api;
       const requestId = ++loadRequestId.current;
-      const isCurrent = () => loadRequestId.current === requestId;
+      if (!opts.quiet) setLoading(true);
+      setOrdersReadAvailability('loading');
+      setOrdersLoadingMore(false);
+      ordersLoadMoreInFlight.current = false;
+      setInventoryReadAvailability('loading');
+      setInventoryReadError('');
+      setReportReadAvailability('loading');
+      setReportReadError('');
       try {
-        const u = await api.me();
-        if (!isCurrent()) return;
+        const u = await activeApi.me();
+        if (requestId !== loadRequestId.current) return;
         setMe(u);
+        setDegraded(false);
         const sid = (u.storeId as string | undefined) || '';
         setStoreId(sid);
         try {
-          const mine = await api.listMyStores();
-          if (!isCurrent()) return;
-          setMyStores(mine.stores);
+          const mine = await activeApi.listMyStores();
+          if (requestId === loadRequestId.current) setMyStores(mine.stores);
         } catch {
-          if (!isCurrent()) return;
-          setMyStores([]);
+          if (requestId === loadRequestId.current) setMyStores([]);
         }
+        if (requestId !== loadRequestId.current) return;
         if (!sid) {
           setProducts([]);
           setInventory([]);
-          setDispatchQueue([]);
-          setRiderLoads([]);
-          setDispatchReadError('');
-          setRiderLoadReadError('');
+          setOrdersReadAvailability('unavailable');
+          setInventoryReadAvailability('unavailable');
+          setInventoryReadError('This session has no store claim. Select a store-scoped session.');
+          setInventoryLastSyncAt(null);
+          setReportReadAvailability('unavailable');
+          setReportReadError('This session has no store claim.');
+          setTodayOpsSummary(null);
+          setReportLastSyncAt(null);
+          setOrdersCapped(false);
+          setOrdersNextCursor(null);
+          setOpsReadAvailability({ store: 'unavailable', dispatchQueue: 'unavailable', riderLoads: 'unavailable' });
           setDegraded(false);
           say('Token has no storeId — mint a store-scoped partner token', 'warning');
           return;
         }
-        const [o, inv, q, loads, st] = await Promise.all([
-          api.listOrders(),
-          api.listStoreInventory(sid),
-          api.listDispatchQueue().then((value) => ({ value })).catch((error: unknown) => ({ error })),
-          api.listDispatchLoads().then((value) => ({ value })).catch((error: unknown) => ({ error })),
-          api.getStore(sid).catch(() => null),
+        const [ordersResult, inventoryResult, reportResult, qResult, loadsResult, storeResult] = await Promise.all([
+          settleRead(() => activeApi.listStoreOrderPage({ limit: 200 })),
+          settleRead(() => activeApi.listStoreInventory(sid)),
+          settleRead(() => activeApi.getStoreReport(sid, 7)),
+          activeApi.listDispatchQueue()
+            .then((data) => ({ data, status: 'available' as const }))
+            .catch(() => ({ data: [] as DispatchQueueItem[], status: 'unavailable' as const })),
+          activeApi.listDispatchLoads()
+            .then((data) => ({ data, status: 'available' as const }))
+            .catch(() => ({ data: [] as RiderLoad[], status: 'unavailable' as const })),
+          activeApi.getStore(sid)
+            .then((data) => ({ data, status: 'available' as const }))
+            .catch(() => ({ data: null, status: 'unavailable' as const })),
         ]);
-        if (!isCurrent()) return;
-        setOrders(o);
-        const assignedIds = new Set(o.filter((order) => String(order.status) === 'ASSIGNED').map((order) => String(order.id)));
-        setPickupHandoverCodes((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => assignedIds.has(id))));
-        setInventory(inv);
-        if ('value' in q) {
-          setDispatchQueue(q.value);
-          setDispatchReadError('');
+        if (requestId !== loadRequestId.current) return;
+
+        if (ordersResult.status === 'available') {
+          const nextPage = ordersResult.data;
+          const nextOrders = nextPage.items;
+          setOrders(nextOrders);
+          setOrdersCapped(nextPage.hasMore);
+          setOrdersNextCursor(nextPage.nextCursor);
+          setOrdersReadAvailability('available');
+          const assignedIds = new Set(nextOrders.filter((order) => String(order.status) === 'ASSIGNED').map((order) => String(order.id)));
+          setPickupHandoverCodes((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => assignedIds.has(id))));
+          setLastSyncAt(new Date());
         } else {
-          setDispatchReadError(friendlyError(q.error));
+          setOrdersReadAvailability('unavailable');
+          say(`Orders unavailable — ${friendlyError(ordersResult.error)}`, 'warning');
         }
-        if ('value' in loads) {
-          setRiderLoads(loads.value);
-          setRiderLoadReadError('');
+
+        if (inventoryResult.status === 'available') {
+          setInventory(inventoryResult.data);
+          setInventoryReadAvailability('available');
+          setInventoryReadError('');
+          setInventoryLastSyncAt(new Date());
         } else {
-          setRiderLoadReadError(friendlyError(loads.error));
+          setInventoryReadAvailability('unavailable');
+          setInventoryReadError(friendlyError(inventoryResult.error));
         }
-        setStore(st);
+
+        if (reportResult.status === 'available' && reportResult.data.todayOps) {
+          setTodayOpsSummary(reportResult.data.todayOps);
+          setReportReadAvailability('available');
+          setReportReadError('');
+          setReportLastSyncAt(new Date());
+        } else {
+          setTodayOpsSummary(null);
+          setReportReadAvailability('unavailable');
+          setReportReadError(reportResult.status === 'unavailable'
+            ? friendlyError(reportResult.error)
+            : 'The server did not return a daily operations summary');
+        }
+
+        setDispatchQueue(qResult.data);
+        setRiderLoads(loadsResult.data);
+        setStore(storeResult.data);
+        setOpsReadAvailability({
+          store: storeResult.status,
+          dispatchQueue: qResult.status,
+          riderLoads: loadsResult.status,
+        });
         setDegraded(false);
-        setLastSyncAt(new Date());
         try {
-          const nextSupplyOrders = await api.listSupplyOrders();
-          if (!isCurrent()) return;
+          const nextSupplyOrders = await activeApi.listSupplyOrders();
+          if (requestId !== loadRequestId.current) return;
           setSupplyOrders(nextSupplyOrders);
           setSupplyAvailable(true);
         } catch {
-          if (!isCurrent()) return;
+          if (requestId !== loadRequestId.current) return;
           setSupplyAvailable(false);
           setSupplyOrders([]);
         }
         try {
-          const nextStatements = await api.listSupplierStatements();
-          if (!isCurrent()) return;
+          const nextStatements = await activeApi.listSupplierStatements();
+          if (requestId !== loadRequestId.current) return;
           setStatements(nextStatements);
           setStatementsAvailable(true);
         } catch {
-          if (!isCurrent()) return;
+          if (requestId !== loadRequestId.current) return;
           setStatementsAvailable(false);
           setStatements([]);
         }
         try {
-          const nextNotifications = await api.listNotifications({ limit: 40 });
-          if (!isCurrent()) return;
+          const nextNotifications = await activeApi.listNotifications({ limit: 40 });
+          if (requestId !== loadRequestId.current) return;
           setNotifications(nextNotifications);
         } catch {
-          if (!isCurrent()) return;
+          if (requestId !== loadRequestId.current) return;
           /* alerts are best-effort */
         }
       } catch (e) {
-        if (isCurrent()) {
+        if (requestId === loadRequestId.current) {
           setDegraded(true);
+          setOrdersReadAvailability('unavailable');
+          setInventoryReadAvailability('unavailable');
+          setInventoryReadError(friendlyError(e));
+          setReportReadAvailability('unavailable');
+          setReportReadError(friendlyError(e));
+          setTodayOpsSummary(null);
           say(friendlyError(e), 'error');
         }
       } finally {
-        if (isCurrent()) setLoading(false);
+        if (requestId === loadRequestId.current) setLoading(false);
       }
     },
     [api, say],
   );
 
+  const loadMoreOrders = useCallback(async () => {
+    const cursor = ordersNextCursor;
+    const generation = loadRequestId.current;
+    if (
+      ordersLoadMoreInFlight.current ||
+      !ordersCapped ||
+      !cursor ||
+      ordersReadAvailability !== 'available' ||
+      degraded
+    ) return;
+
+    ordersLoadMoreInFlight.current = true;
+    setOrdersLoadingMore(true);
+    try {
+      const page = await api.listStoreOrderPage({ limit: 200, cursor });
+      if (generation !== loadRequestId.current) return;
+      setOrders((current) => {
+        const seen = new Set(current.map((order) => String(order.id)));
+        return [...current, ...page.items.filter((order) => !seen.has(String(order.id)))];
+      });
+      setOrdersNextCursor(page.nextCursor);
+      setOrdersCapped(page.hasMore);
+      setLastSyncAt(new Date());
+    } catch (error) {
+      if (generation === loadRequestId.current) {
+        say(`Couldn't load older orders — ${friendlyError(error)}`, 'warning');
+      }
+    } finally {
+      if (generation === loadRequestId.current) {
+        ordersLoadMoreInFlight.current = false;
+        setOrdersLoadingMore(false);
+      }
+    }
+  }, [api, ordersNextCursor, ordersCapped, ordersReadAvailability, degraded, say]);
+
   const switchToStore = useCallback(
     async (sid: string) => {
       const r = await api.switchStore(sid);
-      // Never leave the previous outlet's operational data actionable while
-      // the newly-scoped token is loading, or let its late requests win.
+      // Only invalidate the old snapshot after the server confirms the switch.
+      // This prevents a failed switch request from leaving the old screen stuck
+      // in a permanent loading state.
       loadRequestId.current += 1;
+      scanRequestId.current += 1;
+      productSearchRequestId.current += 1;
+      catalogSearchRequestId.current += 1;
       setLoading(true);
+      setDegraded(true);
       setStoreId('');
       setStore(null);
       setOrders([]);
+      setOrdersCapped(false);
+      setOrdersNextCursor(null);
+      setOrdersLoadingMore(false);
+      ordersLoadMoreInFlight.current = false;
       setProducts([]);
       setInventory([]);
+      setOrdersReadAvailability('unknown');
+      setInventoryReadAvailability('unknown');
+      setInventoryReadError('');
+      setInventoryLastSyncAt(null);
+      setReportReadAvailability('unknown');
+      setReportReadError('');
+      setTodayOpsSummary(null);
+      setReportLastSyncAt(null);
       setDispatchQueue([]);
       setRiderLoads([]);
-      setDispatchReadError('');
-      setRiderLoadReadError('');
+      setOpsReadAvailability({ store: 'unknown', dispatchQueue: 'unknown', riderLoads: 'unknown' });
       setNotifications([]);
       setSupplyOrders([]);
-      setSupplyAvailable(null);
       setStatements([]);
+      setSupplyAvailable(null);
       setStatementsAvailable(null);
-      setLastSyncAt(null);
       setSelected(null);
-      setPicklist(null);
-      setPicklistError('');
-      setPicklistLoading(false);
       setTimeline(null);
-      setTimelineLoading(false);
+      setPicklist(null);
       setPickupHandoverCodes({});
-      setCountMode(false);
       setCountDraft({});
-      setDegraded(false);
+      setCountMode(false);
+      setAdjustTarget(null);
+      setAdjustQty('');
+      setScanBarcode('');
+      setScanResult('');
+      setScanHit(null);
+      setScanCount('');
+      setCameraOn(false);
+      setProductQuery('');
+      setStockFilter('all');
+      setCatalogProducts([]);
+      setCatalogSelected(null);
+      setCatalogQuery('');
+      setCatalogCategory('');
+      setStatusFilter('');
+      setOrderView('');
+      setSearch('');
       // Bearer clients get the same token back; cookie clients keep their
       // HttpOnly cookie. The active store scope is always re-read from /me.
+      let nextApi = api;
       if (r.token) {
-        setToken(r.token);
-        setTokenDraft(r.token);
-        await SecureStore.setItemAsync(TOKEN_KEY, r.token);
+        const nextToken = r.token;
+        setToken(nextToken);
+        setTokenDraft(nextToken);
+        // The current callback still closes over the previous token. Hydrate the
+        // new outlet with a client bound to the server-issued token immediately;
+        // do not wait for React to render a new api/load closure.
+        nextApi = createApiClient({
+          baseUrl: API_BASE,
+          getToken: () => nextToken,
+          onUnauthorized: () => {
+            clearSession();
+            say('Session expired — sign in again', 'error');
+          },
+        });
+        await SecureStore.setItemAsync(TOKEN_KEY, nextToken).catch(() => {
+          say('Store changed, but the session could not be saved securely on this device', 'warning');
+        });
       }
-      await load({ quiet: true });
+      await load({ quiet: true, api: nextApi });
       say(`Switched to ${r.storeName}`, 'success');
     },
-    [api, load, say],
+    [api, load, say, clearSession],
   );
 
   useEffect(() => {
@@ -709,9 +862,26 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   /* ── Actions ─────────────────────────────────────────────────────────── */
 
   const run = useCallback(
-    async (key: string, fn: () => Promise<string>) => {
+    async (key: string, fn: () => Promise<string>, scope: MutationReadScope = 'orders') => {
       if (degraded) {
-        say('Refresh failed — pull to retry before changing orders or stock', 'warning');
+        say('Session data is unavailable — refresh or sign in again before changing operations', 'warning');
+        return;
+      }
+      const requiredRead: ReadAvailability | null =
+        scope === 'orders' ? ordersReadAvailability
+        : scope === 'inventory' ? inventoryReadAvailability
+        : scope === 'store' ? opsReadAvailability.store
+        : scope === 'dispatch'
+          ? (ordersReadAvailability !== 'available' ? ordersReadAvailability : opsReadAvailability.dispatchQueue)
+        : null;
+      if (requiredRead !== null && requiredRead !== 'available') {
+        const label = scope === 'orders' ? 'Orders'
+          : scope === 'inventory' ? 'Stock levels'
+          : scope === 'store' ? 'Store status'
+          : (ordersReadAvailability !== 'available' ? 'Orders' : 'Dispatch queue');
+        say(requiredRead === 'loading'
+          ? `${label} are still syncing — retry after refresh`
+          : `${label} are not confirmed — refresh before continuing`, 'warning');
         return;
       }
       setBusy(key);
@@ -723,15 +893,20 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         setBusy('');
       }
     },
-    [say, degraded],
+    [say, degraded, ordersReadAvailability, inventoryReadAvailability, opsReadAvailability],
   );
 
-  const accept = (id: string) =>
-    run(`accept:${id}`, async () => {
+  const accept = (id: string) => {
+    if (!canAcceptStoreOrder(me?.role)) {
+      say('This role cannot accept grocery orders', 'warning');
+      return;
+    }
+    return run(`accept:${id}`, async () => {
       await api.transitionOrderStatus(id, 'STORE_ACCEPTED');
       await load({ quiet: true });
       return `Accepted ${short(id)}`;
     });
+  };
 
   const decline = (id: string) =>
     run(`decline:${id}`, async () => {
@@ -767,14 +942,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       const a = await api.assignDispatch(id);
       await load({ quiet: true });
       return `Dispatched ${short(id)} · rider ${short(String(a.riderId ?? '—'))}`;
-    });
+    }, 'dispatch');
 
   const offerOrder = (id: string) =>
     run(`offer:${id}`, async () => {
       const r = await api.createDispatchOffers(id);
       await load({ quiet: true });
       return `Offered ${short(id)} to ${r.count} rider(s)`;
-    });
+    }, 'dispatch');
 
   /** Issue a single-use, ten-minute pickup code for an assigned grocery order. */
   const issuePickupHandover = (id: string) =>
@@ -833,69 +1008,84 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       const r = await api.autoAssignDispatch();
       await load({ quiet: true });
       return `Auto-assigned ${r.count} order(s)`;
-    });
+    }, 'dispatch');
 
   const resolveScan = (code: string) => {
     const b = code.trim();
-    if (!b || !storeId) return;
-    void api.scanStoreBarcode(storeId, b).then((p) => {
+    const sid = storeId;
+    if (!b || !sid) return;
+    const requestId = ++scanRequestId.current;
+    setScanHit(null);
+    setScanResult('Looking up barcode…');
+    void api.scanStoreBarcode(sid, b).then((p) => {
+      if (requestId !== scanRequestId.current) return;
       setScanHit(p);
       setScanCount('');
       setScanResult(`${p.name} @ ${paisa(p.pricePaisa)}`);
       setProductQuery(p.name);
-    }).catch(() => {
+    }).catch((e) => {
+      if (requestId !== scanRequestId.current) return;
       setScanHit(null);
-      setScanResult('Unknown barcode — type it or scan again');
+      const reason = friendlyError(e);
+      setScanResult(/404|not found/i.test(reason)
+        ? 'Barcode not found — verify the code or search by product name'
+        : `Barcode lookup unavailable — ${reason}`);
     });
   };
 
-  const restock = (productId: string, qty: number) =>
-    run(`restock:${productId}:${qty}`, async () => {
-      await api.restockInventory(storeId, productId, qty);
-      setInventory(await api.listStoreInventory(storeId));
-      return `Restocked +${qty} · ${short(productId)}`;
-    });
+  const restock = (productId: string, qty: number) => {
+    const sid = storeId;
+    const requestGeneration = loadRequestId.current;
+    if (!sid) { say('Select a store before restocking', 'warning'); return; }
+    if (inventoryReadAvailability !== 'available') { say('Stock levels are not confirmed — refresh inventory before restocking', 'warning'); return; }
+    return run(`restock:${productId}:${qty}`, async () => {
+      if (requestGeneration !== loadRequestId.current) return 'Store changed — reopen inventory before restocking';
+      const scope = JSON.stringify(['restock', sid, productId, qty]);
+      const result = await runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
+        api.restockInventory(sid, productId, qty, { idempotencyKey }),
+      );
+      if (!result) return 'This stock update is already being submitted';
+      if (requestGeneration !== loadRequestId.current) {
+        return 'Restock saved for the previous store · refresh the current store before continuing';
+      }
+      try {
+        const nextInventory = await api.listStoreInventory(sid);
+        if (requestGeneration !== loadRequestId.current) {
+          return 'Restock saved for the previous store · refresh the current store before continuing';
+        }
+        setInventory(nextInventory);
+        setInventoryReadAvailability('available');
+        setInventoryReadError('');
+        setInventoryLastSyncAt(new Date());
+        return `Restocked +${qty} · ${short(productId)}`;
+      } catch {
+        if (requestGeneration === loadRequestId.current) {
+          setInventoryReadAvailability('unavailable');
+          setInventoryReadError('Stock changed, but the latest quantity could not be refreshed.');
+          void load({ quiet: true });
+        }
+        return `Restock saved · refresh stock to confirm ${short(productId)}`;
+      }
+    }, 'inventory');
+  };
 
   const markRead = (id: string) =>
     run(`read:${id}`, async () => {
       await api.markNotificationRead(id);
       setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
       return 'Marked read';
-    });
+    }, 'none');
 
   const markAllRead = () =>
     run('read:all', async () => {
       const r = await api.markAllNotificationsRead();
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
       return `Marked ${r.updated} read`;
-    });
+    }, 'none');
 
   /* ── Derived ─────────────────────────────────────────────────────────── */
 
   const summary = useMemo(() => summarizeOrders(orders), [orders]);
-  const todayStart = useMemo(() => {
-    try {
-      const tz = store?.timezone || undefined;
-      const nowD = new Date();
-      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(nowD);
-      const y = Number(parts.find((x) => x.type === 'year')?.value);
-      const m = Number(parts.find((x) => x.type === 'month')?.value);
-      const d = Number(parts.find((x) => x.type === 'day')?.value);
-      let start = Date.UTC(y, m - 1, d);
-      const hhmm = new Intl.DateTimeFormat('en-CA', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(start));
-      const [hh, mm] = hhmm.split(':').map(Number);
-      start -= (hh * 3600 + mm * 60) * 1000;
-      return start;
-    } catch {
-      const d = new Date();
-      d.setHours(0, 0, 0, 0);
-      return d.getTime();
-    }
-  }, [store?.timezone]);
-  const todaySummary = useMemo(
-    () => summarizeOrders(orders.filter((o) => Date.parse(String(o.createdAt ?? '')) >= todayStart)),
-    [orders, todayStart],
-  );
   const recentOrders = useMemo(
     () =>
       [...orders]
@@ -903,28 +1093,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         .slice(0, 5),
     [orders],
   );
-  const inDeliveryToday = useMemo(
-    () => orders.filter((o) => ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(String(o.status))).length,
-    [orders],
+  const stock = useMemo(
+    () => summarizeInventoryStock(inventoryReadAvailability === 'available', inventory, LOW_STOCK_QTY),
+    [inventory, inventoryReadAvailability],
   );
-  const deliveredToday = useMemo(
-    () => orders.filter((o) => String(o.status) === 'DELIVERED' && Date.parse(String(o.createdAt ?? '')) >= todayStart).length,
-    [orders, todayStart],
-  );
-  const cancelledToday = useMemo(
-    () => orders.filter((o) => String(o.status) === 'CANCELLED' && Date.parse(String(o.createdAt ?? '')) >= todayStart).length,
-    [orders, todayStart],
-  );
-  const stock = useMemo(() => {
-    let lowCount = 0;
-    let outCount = 0;
-    for (const row of inventory) {
-      const avail = row.available ?? 0;
-      if (avail <= 0) outCount++;
-      else if (avail <= LOW_STOCK_QTY) lowCount++;
-    }
-    return { lowCount, outCount };
-  }, [inventory]);
 
   const unread = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
   // ponytail: no per-order due field server-side — age vs store SLA (fallback 30m).
@@ -948,7 +1120,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const priorityOrder = useMemo(() => {
     const needsSub = orders.find(
-      (o) => String(o.status) === 'PICKING' && (o.items ?? []).some((it) => !it.substituteOfProductId && (invFor(String(it.productId))?.available ?? 0) <= 0),
+      (o) => String(o.status) === 'PICKING' && hasConfirmedInventoryShortage(inventoryReadAvailability === 'available', (o.items ?? []).map((it) => ({ productId: String(it.productId), substituteOfProductId: it.substituteOfProductId })), inventory),
     );
     if (needsSub) return needsSub;
     const overSla = orders.find((o) => {
@@ -959,7 +1131,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     if (overSla) return overSla;
     if (toAccept[0]) return toAccept[0];
     return orders.find((o) => String(o.status) === 'STORE_ACCEPTED') ?? null;
-  }, [orders, invFor, slaMinutes, now, toAccept]);
+  }, [orders, inventory, inventoryReadAvailability, slaMinutes, now, toAccept]);
 
 
   const filteredOrders = useMemo(() => {
@@ -974,45 +1146,60 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       orders.filter((o) => {
         const st = String(o.status);
         if (orderView && !VIEW_TO_STATUSES[orderView].includes(st)) return false;
-        if (statusFilter === 'DELAYED') {
-          if (st !== 'PAYMENT_CONFIRMED' || !o.createdAt || !(slaMinutes > 0)) return false;
-          const ageMin = Math.max(0, Math.round((now - Date.parse(String(o.createdAt))) / 60_000));
-          return slaUrgency(ageMin, slaMinutes).kind === 'over';
-        }
-        if (statusFilter === 'EXCEPTIONS') {
-          return (
-            st === 'PICKING' &&
-            (o.items ?? []).some((it) => !it.substituteOfProductId && (invFor(String(it.productId))?.available ?? 0) <= 0)
-          );
-        }
-        if (statusFilter === 'IN_DELIVERY') {
-          return ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(st);
-        }
-        if (statusFilter && st !== statusFilter) return false;
-        if (search) {
-          const q = search.toLowerCase();
-          return String(o.id).toLowerCase().includes(q) || String(o.userId ?? '').toLowerCase().includes(q);
-        }
-        return true;
+        const ageMin = o.createdAt
+          ? Math.max(0, Math.round((now - Date.parse(String(o.createdAt))) / 60_000))
+          : 0;
+        const delayed = st === 'PAYMENT_CONFIRMED' && slaMinutes > 0 && slaUrgency(ageMin, slaMinutes).kind === 'over';
+        const exception = st === 'PICKING' &&
+          hasConfirmedInventoryShortage(inventoryReadAvailability === 'available', (o.items ?? []).map((it) => ({ productId: String(it.productId), substituteOfProductId: it.substituteOfProductId })), inventory);
+        return matchesOrderFilter(
+          statusFilter,
+          st,
+          { delayed, exception },
+          search,
+          [
+            o.id,
+            o.userId,
+            (o as Order & { buyerId?: string }).buyerId,
+            ...(o.items ?? []).flatMap((item) => {
+              const product = products.find((candidate) => String(candidate.id) === String(item.productId));
+              return [
+                item.productId,
+                item.name,
+                product?.name,
+                product?.brand,
+                product?.barcode,
+                product?.category,
+                product?.variantLabel,
+                product?.packSize,
+              ];
+            }),
+          ],
+        );
       }),
     );
-  }, [orders, orderView, statusFilter, search, invFor, slaMinutes, now]);
+  }, [orders, products, inventory, inventoryReadAvailability, orderView, statusFilter, search, slaMinutes, now]);
 
   const filteredProducts = useMemo(
     () =>
       products
         .filter((p) => {
-          const avail = inventory.find((i) => String(i.productId) === String(p.id))?.available ?? 0;
-          if (stockFilter === 'out') return avail <= 0;
-          if (stockFilter === 'low') return avail > 0 && avail <= LOW_STOCK_QTY;
+          if (inventoryReadAvailability !== 'available') return true;
+          const avail = confirmedAvailableForProduct(true, String(p.id), inventory);
+          if (stockFilter === 'out') return avail !== null && avail <= 0;
+          if (stockFilter === 'low') return avail !== null && avail > 0 && avail <= LOW_STOCK_QTY;
           return true;
         })
         .sort((a, b) => {
-          const aa = inventory.find((i) => String(i.productId) === String(a.id))?.available ?? 0;
-          const bb = inventory.find((i) => String(i.productId) === String(b.id))?.available ?? 0;
+          if (inventoryReadAvailability !== 'available') return String(a.name).localeCompare(String(b.name));
+          const aa = confirmedAvailableForProduct(true, String(a.id), inventory);
+          const bb = confirmedAvailableForProduct(true, String(b.id), inventory);
+          if (aa === null && bb === null) return String(a.name).localeCompare(String(b.name));
+          if (aa === null) return 1;
+          if (bb === null) return -1;
           return stockRank(aa, LOW_STOCK_QTY) - stockRank(bb, LOW_STOCK_QTY);
         }),
-    [products, stockFilter, inventory],
+    [products, stockFilter, inventory, inventoryReadAvailability],
   );
 
   const catalogCategories = useMemo(
@@ -1125,7 +1312,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               onChangeText={setTokenDraft}
               placeholder="eyJ…"
               placeholderTextColor={colors.textMuted}
-              accessibilityLabel="Partner session token"
+              accessibilityLabel="Partner session token token"
               testID="auth-jwt"
             />
             <View style={{ marginTop: space.sm, gap: space.xs }}>
@@ -1165,7 +1352,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     const aging = urgency.kind === 'aging';
     // State-aware CTA — never show Accept for every order.
     const cta: { title: string; onPress: () => void; loadingKey: string; variant?: 'primary' | 'soft' | 'ghost' | 'danger' } | null =
-      st === 'PAYMENT_CONFIRMED' && opsMutations && (me?.role === 'manager' || me?.role === 'admin')
+      st === 'PAYMENT_CONFIRMED' && opsMutations && canAcceptStoreOrder(me?.role)
 
         ? { title: t(locale, 'accept'), onPress: () => void accept(String(o.id)), loadingKey: `accept:${o.id}` }
         : st === 'PACKED' && opsMutations
@@ -1219,7 +1406,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               title={cta.title}
               variant={cta.variant ?? 'soft'}
               compact
-              disabled={degraded}
+              disabled={degraded || ordersReadAvailability !== 'available'}
               loading={cta.loadingKey ? busy === cta.loadingKey : false}
               onPress={cta.onPress}
               accessibilityLabel={`${cta.title} for ${glance || short(String(o.id))}`}
@@ -1236,6 +1423,35 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       : String(o.status) === 'PICKING' || String(o.status) === 'PACKING',
   );
 
+  const inventoryReadNotice = inventoryReadAvailability === 'available' ? null : (
+    <Card style={{ borderColor: colors.statusWarning }}>
+      <Text accessibilityRole="alert" style={{ color: colors.statusWarning, fontWeight: '700', fontSize: 12 }}>
+        {inventoryReadAvailability === 'loading' ? 'Stock syncing' : 'Stock levels unavailable'}
+      </Text>
+      <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 3 }}>
+        {inventory.length > 0 && inventoryLastSyncAt
+          ? inventoryReadAvailability === 'loading'
+            ? `Refreshing stock. Showing last confirmed data from ${relativeTime(inventoryLastSyncAt.toISOString(), now)}.`
+            : 'Latest refresh failed: ' + (inventoryReadError || 'temporarily unavailable') + '. Showing last confirmed stock from ' + relativeTime(inventoryLastSyncAt.toISOString(), now) + '. Stock changes and counts are disabled until refresh succeeds.'
+          : inventoryReadError || 'Stock levels have not been confirmed for this store. Refresh before making stock decisions.'}
+      </Text>
+      <Btn title="Retry stock refresh" variant="soft" compact onPress={onRefresh} accessibilityLabel="Retry inventory refresh" />
+    </Card>
+  );
+
+  const staleDataNotice = degraded ? (
+    <Card style={{ borderColor: colors.statusWarning }}>
+      <Text accessibilityRole="alert" style={{ color: colors.statusWarning, fontWeight: '700', fontSize: 12 }}>
+        Last confirmed data
+      </Text>
+      <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 3 }}>
+        {lastSyncAt
+          ? `Showing data last confirmed ${relativeTime(lastSyncAt.toISOString(), now)}. Mutations are disabled until refresh succeeds.`
+          : 'Store data is unavailable. Refresh before changing orders, dispatch or stock.'}
+      </Text>
+    </Card>
+  ) : null;
+
   const renderDashboard = () => {
   const delayedCount = orders.filter((o) => {
     if (String(o.status) !== 'PAYMENT_CONFIRMED' || !o.createdAt || !(slaMinutes > 0)) return false;
@@ -1243,7 +1459,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     return slaUrgency(ageMin, slaMinutes).kind === 'over';
   }).length;
   const statusExplain = store === null
-    ? 'Loading store status…'
+    ? opsReadAvailability.store === 'unavailable'
+      ? 'Store status unavailable — refresh to retry'
+      : 'Loading store status…'
     : storeStatus === 'Open'
     ? 'Accepting grocery orders'
     : storeStatus === 'Scheduled'
@@ -1256,7 +1474,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const exceptionCount = orders.filter(
     (o) =>
       String(o.status) === 'PICKING' &&
-      (o.items ?? []).some((it) => !it.substituteOfProductId && (invFor(String(it.productId))?.available ?? 0) <= 0),
+      hasConfirmedInventoryShortage(
+        inventoryReadAvailability === 'available',
+        (o.items ?? []).map((it) => ({
+          productId: String(it.productId),
+          substituteOfProductId: it.substituteOfProductId,
+        })),
+        inventory,
+      ),
   ).length;
   type AttentionItem = { key: string; count: number; label: string; tone: 'error' | 'warning'; onPress: () => void; testID?: string };
   const attentionItems: AttentionItem[] = [];
@@ -1266,8 +1491,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   if (delayedCount > 0) attentionItems.push({ key: 'late', count: delayedCount, label: delayedCount === 1 ? 'delayed' : 'delayed', tone: 'error', onPress: () => { setStatusFilter('DELAYED'); setTab('orders'); } });
   if (opsMutations && toAccept.length > 0) attentionItems.push({ key: 'wait', count: toAccept.length, label: toAccept.length === 1 ? 'new order' : 'new orders', tone: 'warning', onPress: () => { setStatusFilter('PAYMENT_CONFIRMED'); setTab('orders'); } });
   if (exceptionCount > 0) attentionItems.push({ key: 'exc', count: exceptionCount, label: exceptionCount === 1 ? 'substitution' : 'substitutions', tone: 'warning', onPress: () => { setStatusFilter('EXCEPTIONS'); setTab('orders'); } });
-  if (stock.outCount > 0) attentionItems.push({ key: 'out', count: stock.outCount, label: 'out of stock', tone: 'error', onPress: () => { setStockFilter('out'); setTab('inventory'); }, testID: 'attention-out' });
-  if (stock.lowCount > 0) attentionItems.push({ key: 'low', count: stock.lowCount, label: 'low stock', tone: 'warning', onPress: () => { setStockFilter('low'); setTab('inventory'); } });
+  if (stock.known && stock.outCount > 0) attentionItems.push({ key: 'out', count: stock.outCount, label: 'out of stock', tone: 'error', onPress: () => { setStockFilter('out'); setTab('inventory'); }, testID: 'attention-out' });
+  if (stock.known && stock.lowCount > 0) attentionItems.push({ key: 'low', count: stock.lowCount, label: 'low stock', tone: 'warning', onPress: () => { setStockFilter('low'); setTab('inventory'); } });
+  if (stock.known && stock.unknownCount > 0) attentionItems.push({ key: 'stock-unknown', count: stock.unknownCount, label: 'stock values unavailable', tone: 'warning', onPress: () => { setStockFilter('all'); setTab('inventory'); } });
   return (
     <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }}>
       <Card style={{ marginTop: space.sm, borderColor: store === null || storeStatus === 'Open' ? colors.border : colors.statusWarning }}>
@@ -1276,7 +1502,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}
           accessibilityLabel={`Store status, ${storeStatus}, ${statusExplain}`}
         >
-          <Text style={{ color: storeStatus === 'Open' ? '#0C831F' : storeStatus === 'Closed' ? colors.statusError : '#C77700', fontSize: 16 }}>●</Text>
+          <Text style={{ color: storeStatus === 'Open' ? colors.statusSuccess : storeStatus === 'Closed' ? colors.statusError : colors.statusWarning, fontSize: 16 }}>●</Text>
           <Text style={{ color: colors.text, fontSize: 20, fontWeight: '800' }}>{storeStatus}</Text>
         </View>
         <Text style={{ color: colors.textSecondary, fontSize: 13, marginTop: 4 }}>{statusExplain}</Text>
@@ -1289,20 +1515,21 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 title={storeStatus === 'Open' ? t(locale, 'closeStore') : storeStatus === 'Closed' ? t(locale, 'reopenStore') : 'Open'}
                 variant={storeStatus === 'Open' ? 'ghost' : 'soft'}
                 compact
-                disabled={degraded}
-                onPress={storeStatus === 'Busy' || storeStatus === 'Paused' ? () => void run('store-pause', async () => { const u = await api.setStoreIntake(storeId, 'OPEN'); setStore(u); return 'Intake open'; }) : confirmStoreOpen}
+                disabled={degraded || opsReadAvailability.store !== 'available'}
+                onPress={storeStatus === 'Busy' || storeStatus === 'Paused' ? () => void run('store-pause', async () => { const u = await api.setStoreIntake(storeId, 'OPEN'); setStore(u); return 'Intake open'; }, 'store') : confirmStoreOpen}
               />
               <Btn
                 title="Manage intake"
                 variant="ghost"
                 compact
-                disabled={degraded}
+                disabled={degraded || opsReadAvailability.store !== 'available'}
                 onPress={openIntake}
               />
             </View>
           </View>
         ) : null}
       </Card>
+      {staleDataNotice}
       {surface !== 'ops' ? (
         <>
           <SectionTitle>
@@ -1320,6 +1547,13 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             floorQueue.slice(0, 3).map((o) => <View key={String(o.id)}>{orderCard(o)}</View>)
           )}
         </>
+      ) : null}
+      {ordersCapped ? (
+        <Card>
+          <Text style={{ color: colors.statusWarning, fontSize: 12 }}>
+            Showing {orders.length} loaded orders. Attention counts may be incomplete until older pages are loaded in Orders.
+          </Text>
+        </Card>
       ) : null}
       <SectionTitle>Needs attention</SectionTitle>
       {loading && orders.length === 0 ? (
@@ -1421,20 +1655,24 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         <Btn title="Scan" icon="camera" compact onPress={() => setTab('inventory')} accessibilityHint="Opens stock to scan a barcode" />
       </View>
       <SectionTitle>Created today</SectionTitle>
-      {loading && orders.length === 0 ? (
-        <SkeletonList rows={3} />
+      {reportReadAvailability === 'loading' ? (
+        <SkeletonList rows={1} />
+      ) : reportReadAvailability !== 'available' || !todayOpsSummary ? (
+        <Text style={{ color: colors.statusWarning, fontSize: 12, marginTop: space.xs }}>
+          Daily summary unavailable{reportReadError ? ` — ${reportReadError}` : ''}. Refresh to retry.
+        </Text>
       ) : (
         <>
           <View style={styles.kpiGrid}>
-            <Kpi value={todaySummary.total ? paisa(todaySummary.revenuePaisa) : '—'} label="Sales" />
-            <Kpi value={String(todaySummary.total)} label="Orders" />
-            <Kpi value={todaySummary.total ? paisa(todaySummary.avgOrderPaisa) : '—'} label="AOV" />
+            <Kpi value={todayOpsSummary.total ? paisa(todayOpsSummary.revenuePaisa) : '—'} label="Sales" />
+            <Kpi value={String(todayOpsSummary.total)} label="Orders" />
+            <Kpi value={todayOpsSummary.total ? paisa(todayOpsSummary.avgOrderPaisa) : '—'} label="AOV" />
           </View>
           <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: space.xs }}>
-            {todaySummary.total === 0
-              ? `No orders created since midnight${toAccept.length > 0 ? ` · ${toAccept.length} still waiting from earlier` : ''}.`
-              : `${deliveredToday} delivered · ${cancelledToday} cancelled · ${inDeliveryToday} in delivery`}{' '}
-            · {lastSyncAt ? `updated ${relativeTime(lastSyncAt.toISOString(), now)}` : 'not synced yet'}
+            {todayOpsSummary.total === 0
+              ? 'No orders created today.'
+              : `${todayOpsSummary.delivered} delivered · ${todayOpsSummary.cancelled} cancelled · ${todayOpsSummary.inDelivery} in delivery`}{' '}
+            · {reportLastSyncAt ? `updated ${relativeTime(reportLastSyncAt.toISOString(), now)}` : 'not synced yet'}
           </Text>
         </>
       )}
@@ -1461,7 +1699,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       history: ['DELIVERED', 'CANCELLED', 'RETURNED', 'REFUNDED'],
     };
     const secondaryStatuses = ['PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED', 'ASSIGNED', 'DELIVERED', 'DELAYED', 'EXCEPTIONS', 'CANCELLED'];
-    const inView = orderView === '' ? orders : orders.filter((o) => viewToStatuses[orderView].includes(String(o.status)));
     return (
       <View style={styles.flex}>
         <View style={{ paddingHorizontal: space.md, paddingTop: space.sm, gap: space.xs }}>
@@ -1469,14 +1706,20 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             Orders
           </Text>
           <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-            {storeLabel} · {inView.length} order{inView.length === 1 ? '' : 's'}
+            {storeLabel} · {filteredOrders.length} order{filteredOrders.length === 1 ? '' : 's'} shown
           </Text>
+          {ordersCapped ? (
+            <Text style={{ color: colors.statusWarning, fontSize: 12 }}>
+              Showing {orders.length} loaded orders. Older pages are available below.
+            </Text>
+          ) : null}
+          {staleDataNotice}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
             <TextInput
               style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
               value={search}
               onChangeText={setSearch}
-              placeholder="Search order id or buyer id"
+              placeholder="Order, buyer, product, brand or barcode"
               placeholderTextColor={colors.textMuted}
               autoCapitalize="none"
               accessibilityLabel="Search orders"
@@ -1504,7 +1747,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   justifyContent: 'center',
                 }}
               >
-                <Text style={{ color: orderView === v ? colors.textOnAccent : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                <Text style={{ color: orderView === v ? colors.textOnAccentPrimary : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
                   {VIEW_LABELS[v]}
                 </Text>
               </Press>
@@ -1517,7 +1760,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               return (
                 <Press
                   key={s}
-                  onPress={() => setStatusFilter(selectedChip ? '' : s)}
+                  onPress={() => { setStatusFilter(selectedChip ? '' : s); setOrderView(''); }}
                   accessibilityLabel={`Filter ${label}`}
                   accessibilityState={{ selected: selectedChip }}
                   style={{
@@ -1529,7 +1772,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     paddingVertical: 5,
                   }}
                 >
-                  <Text style={{ color: selectedChip ? (isDark ? colors.accentDeep : colors.textOnAccent) : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                  <Text style={{ color: selectedChip ? (isDark ? colors.accentDeep : colors.textOnAccentPrimary) : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
                     {label}
                   </Text>
                 </Press>
@@ -1546,6 +1789,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           ListEmptyComponent={
             loading ? (
               <SkeletonList rows={5} />
+            ) : ordersReadAvailability === 'unavailable' ? (
+              <Empty icon="package" title="Orders unavailable" sub="Retry when the connection is restored" />
+            ) : ordersReadAvailability === 'loading' && orders.length === 0 ? (
+              <SkeletonList rows={5} />
             ) : degraded ? (
               <Empty icon="package" title="Couldn't load orders" sub="Pull to refresh when you're back online" />
             ) : search.trim() ? (
@@ -1556,6 +1803,27 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <Empty icon="package" title="No orders" sub="Pull to refresh" />
             )
           }
+          ListFooterComponent={ordersCapped ? (
+            <View style={{ paddingVertical: space.md, gap: space.xs }}>
+              {ordersNextCursor ? (
+                <Btn
+                  title={ordersLoadingMore ? 'Loading older orders…' : 'Load older orders'}
+                  loading={ordersLoadingMore}
+                  disabled={ordersLoadingMore || degraded || ordersReadAvailability !== 'available'}
+                  variant="soft"
+                  onPress={() => void loadMoreOrders()}
+                  accessibilityHint="Loads the next page of older store orders"
+                />
+              ) : (
+                <Text style={{ color: colors.statusWarning, fontSize: 12, textAlign: 'center' }}>
+                  More orders are reported by the server but no cursor was returned. Refresh the queue before continuing.
+                </Text>
+              )}
+              <Text style={{ color: colors.textMuted, fontSize: 11, textAlign: 'center' }}>
+                Search and counts apply only to pages loaded so far.
+              </Text>
+            </View>
+          ) : null}
           renderItem={({ item }) => orderCard(item)}
         />
       </View>
@@ -1626,9 +1894,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <Text style={{ color: colors.text, flex: 1, textAlign: 'right' }}>{String(o.deliveryNote)}</Text>
             </View>
           ) : null}
-          {opsMutations && (me?.role === 'partner' || me?.role === 'admin') && st === 'PAYMENT_CONFIRMED' ? (
+          {opsMutations && canAcceptStoreOrder(me?.role) && st === 'PAYMENT_CONFIRMED' ? (
             <View style={{ marginTop: space.sm }}>
-              <Btn title={t(locale, 'acceptOrder')} disabled={degraded} loading={busy === `accept:${o.id}`} onPress={() => void accept(String(o.id))} />
+              <Btn title={t(locale, 'acceptOrder')} disabled={degraded || ordersReadAvailability !== 'available'} loading={busy === `accept:${o.id}`} onPress={() => void accept(String(o.id))} />
             </View>
           ) : null}
           {opsMutations && ['STORE_ACCEPTED', 'PICKING', 'PACKING'].includes(st) ? (
@@ -1698,6 +1966,15 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         {(o.items ?? []).map((it, idx) => {
           const p = products.find((x) => String(x.id) === String(it.productId));
           const inv = invFor(String(it.productId));
+          const currentAvailable = confirmedAvailableForProduct(inventoryReadAvailability === 'available', String(it.productId), inventory);
+          const lastConfirmedAvailable = typeof inv?.available === 'number' && Number.isFinite(inv.available) ? inv.available : null;
+          const stockText = currentAvailable !== null
+            ? String(currentAvailable)
+            : inventoryReadAvailability === 'available'
+              ? 'unavailable'
+              : lastConfirmedAvailable !== null
+                ? `last confirmed ${lastConfirmedAvailable}`
+                : 'unavailable';
           return (
             <Card key={idx} style={{ marginBottom: space.xs }}>
               <View style={styles.rowBetween}>
@@ -1706,7 +1983,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>
                     × {it.quantity}
                     {p?.packSize ? ` · ${p.packSize}` : ''}
-                    {it.substituteOfProductId ? ' · substitute' : ''} · stock {inv?.available ?? 0}
+                    {it.substituteOfProductId ? ' · substitute' : ''} · stock {stockText}
                   </Text>
                 </View>
                 {st === 'PICKING' && !it.substituteOfProductId ? (
@@ -1794,13 +2071,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const renderDispatch = () => (
     <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingBottom: space.xl }}>
-      <SectionTitle>Rider loads {riderLoadReadError ? '(unavailable)' : `(${riderLoads.length})`}</SectionTitle>
-      {riderLoadReadError ? (
-        <Card style={{ marginBottom: space.xs }}>
-          <Text style={{ color: colors.text, fontWeight: '700' }}>Rider availability unavailable</Text>
-          <Text style={{ color: colors.textMuted, fontSize: 12 }}>The rider list could not be refreshed. {riderLoadReadError}</Text>
-          <Btn title="Retry" variant="soft" compact onPress={() => void load({ quiet: true })} />
-        </Card>
+      {staleDataNotice}
+      <SectionTitle>{opsReadAvailability.riderLoads === 'unavailable' ? 'Rider loads · unavailable' : `Rider loads (${riderLoads.length})`}</SectionTitle>
+      {opsReadAvailability.riderLoads === 'unavailable' ? (
+        <Empty icon="alert-circle" title="Rider availability unavailable" sub="Refresh to retry. No online/offline conclusion can be made from this failed read." />
       ) : riderLoads.length === 0 ? (
         <Empty icon="truck" title="No riders online" sub="Riders appear when they ping location" />
       ) : (
@@ -1817,13 +2091,13 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         ))
       )}
       <View style={styles.rowBetween}>
-        <SectionTitle>Dispatch queue {dispatchReadError ? '(unavailable)' : `(${dispatchQueue.length})`}</SectionTitle>
+        <SectionTitle>{opsReadAvailability.dispatchQueue === 'unavailable' ? 'Dispatch queue · unavailable' : `Dispatch queue (${dispatchQueue.length})`}</SectionTitle>
         <Btn
           title="Auto-assign"
           variant="soft"
           compact
           loading={busy === 'auto-assign'}
-          disabled={Boolean(dispatchReadError) || dispatchQueue.length === 0}
+          disabled={dispatchQueue.length === 0 || opsReadAvailability.dispatchQueue !== 'available' || degraded}
           onPress={() =>
             Alert.alert('Auto-assign?', 'Assigns packed orders in the queue to riders.', [
               { text: 'Cancel', style: 'cancel' },
@@ -1832,12 +2106,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           }
         />
       </View>
-      {dispatchReadError ? (
-        <Card style={{ marginBottom: space.xs }}>
-          <Text style={{ color: colors.text, fontWeight: '700' }}>Dispatch queue unavailable</Text>
-          <Text style={{ color: colors.textMuted, fontSize: 12 }}>The queue could not be refreshed. No dispatch action is available until it is current. {dispatchReadError}</Text>
-          <Btn title="Retry" variant="soft" compact onPress={() => void load({ quiet: true })} />
-        </Card>
+      {opsReadAvailability.dispatchQueue === 'unavailable' ? (
+        <Empty icon="alert-circle" title="Dispatch queue unavailable" sub="Refresh to retry. Do not treat this as an empty dispatch queue." />
       ) : dispatchQueue.length === 0 ? (
         <Empty icon="truck" title="Empty queue" sub="Pack orders first, then dispatch" />
       ) : (
@@ -1950,6 +2220,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         <Text style={{ color: colors.textMuted, fontSize: 12 }}>
           {storeLabel}{store?.location ? ` · ${store.location}` : ''} · {invCount} product{invCount === 1 ? '' : 's'}
         </Text>
+        {staleDataNotice}
+        {inventoryReadNotice}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
           <TextInput
             style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
@@ -1964,7 +2236,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           {productQuery ? (
             <Btn title="Clear" variant="ghost" compact onPress={() => setProductQuery('')} accessibilityLabel="Clear inventory search" />
           ) : null}
-          <Press
+          <Btn
+            title="Scan"
+            compact
+            variant="soft"
+            icon="camera"
             onPress={() => {
               if (camPermission?.granted) { setCameraOn(true); return; }
               void requestCamPermission().then((granted) => {
@@ -1972,21 +2248,17 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 else setScanResult('Camera permission denied — type the barcode instead');
               });
             }}
-            accessibilityRole="button"
             accessibilityLabel="Scan barcode"
             accessibilityHint="Opens the camera to scan a GS1 barcode"
             testID="inv-camera"
-            style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
-          >
-            <Feather name="camera" size={18} color={colors.accent} />
-          </Press>
+          />
         </View>
         {scanBarcode || scanResult || scanHit ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <TextInput
               style={[styles.input, { flex: 1, minWidth: 100, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
               value={scanBarcode}
-              onChangeText={(v) => { setScanBarcode(v); setScanResult(''); setScanHit(null); }}
+              onChangeText={(v) => { scanRequestId.current += 1; setScanBarcode(v); setScanResult(''); setScanHit(null); }}
               placeholder="Barcode"
               placeholderTextColor={colors.textMuted}
               accessibilityLabel="Barcode lookup"
@@ -2000,8 +2272,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 title="Adjust"
                 compact
                 variant="soft"
+                disabled={inventoryReadAvailability !== 'available'}
                 onPress={() => setAdjustTarget(scanHit)}
-                accessibilityLabel={`Adjust stock for ${scanHit.name}`}
+                accessibilityLabel={inventoryReadAvailability === 'available' ? `Adjust stock for ${scanHit.name}` : `Stock adjustment unavailable for ${scanHit.name} until stock is confirmed`}
               />
             ) : null}
           </View>
@@ -2011,21 +2284,22 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             <Press
               key={f}
               onPress={() => setStockFilter(f)}
+              disabled={f !== 'all' && inventoryReadAvailability !== 'available'}
               accessibilityRole="button"
-              accessibilityState={{ selected: stockFilter === f }}
+              accessibilityState={{ selected: (inventoryReadAvailability === 'available' ? stockFilter : 'all') === f, disabled: f !== 'all' && inventoryReadAvailability !== 'available' }}
               accessibilityLabel={stockFilterLabel(f)}
               style={{
                 borderRadius: radius.full,
                 borderWidth: 1,
-                borderColor: stockFilter === f ? colors.accent : colors.border,
-                backgroundColor: stockFilter === f ? colors.accent : colors.surface,
+                borderColor: (inventoryReadAvailability === 'available' ? stockFilter : 'all') === f ? colors.accent : colors.border,
+                backgroundColor: (inventoryReadAvailability === 'available' ? stockFilter : 'all') === f ? colors.accent : colors.surface,
                 paddingHorizontal: 12,
                 paddingVertical: 6,
                 minHeight: 36,
                 justifyContent: 'center',
               }}
             >
-              <Text style={{ color: stockFilter === f ? colors.textOnAccent : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
+              <Text style={{ color: (inventoryReadAvailability === 'available' ? stockFilter : 'all') === f ? colors.textOnAccentPrimary : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
                 {stockFilterLabel(f)}
               </Text>
             </Press>
@@ -2035,32 +2309,61 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             title={countMode ? 'Stock count · on' : 'Stock count'}
             variant={countMode ? 'primary' : 'soft'}
             compact
+            disabled={inventoryReadAvailability !== 'available' || degraded}
             onPress={() => { setCountMode(!countMode); if (countMode) setCountDraft({}); }}
             accessibilityHint="Type shelf counts; blank lines stay unchanged when posted"
           />
         </View>
         {countMode ? (
           <Btn
-            title={`Post count (${Object.values(countDraft).filter((v) => v !== '').length})`}
+            title={(() => {
+              const total = Object.values(countDraft).filter((v) => v !== '').length;
+              return total > 50 ? `Post next 50 of ${total}` : `Post count (${total})`;
+            })()}
             variant="soft"
             compact
             loading={busy === 'count-post'}
+            disabled={inventoryReadAvailability !== 'available' || degraded || busy !== ''}
             onPress={() => {
-              const lines = Object.entries(countDraft)
+              const sid = storeId;
+              const requestGeneration = loadRequestId.current;
+              const allLines = Object.entries(countDraft)
                 .filter(([, v]) => v !== '')
-                .map(([productId, v]) => ({ productId, countedQty: Number(v) }));
-              if (!lines.length) { say('Type a counted qty first — blank lines stay unchanged', 'warning'); return; }
-              Alert.alert('Post count?', `Updates ${lines.length} line(s). Uncounted lines stay as they are.`, [
+                .map(([productId, v]) => ({ productId, countedQty: Number(v) }))
+                .sort((a, b) => a.productId.localeCompare(b.productId));
+              if (!allLines.length) { say('Type a counted qty first — blank lines stay unchanged', 'warning'); return; }
+              const lines = allLines.slice(0, 50);
+              const remainingCount = allLines.length - lines.length;
+              if (lines.some((line) => !Number.isSafeInteger(line.countedQty) || line.countedQty < 0)) {
+                say('Every count must be a whole number at or above zero', 'warning');
+                return;
+              }
+              Alert.alert('Post count?', `Posts ${lines.length} line(s). ${remainingCount ? `${remainingCount} additional line(s) will remain in this draft.` : 'Uncounted lines stay as they are.'}`, [
                 { text: 'Cancel', style: 'cancel' },
                 {
                   text: 'Post',
                   onPress: () => void run('count-post', async () => {
-                    const r = await api.postInventoryCount(storeId, lines);
-                    setCountDraft({});
-                    setCountMode(false);
+                    if (requestGeneration !== loadRequestId.current) {
+                      return 'Store changed — reopen stock count before posting';
+                    }
+                    const scope = JSON.stringify(['count', sid, lines]);
+                    const r = await runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
+                      api.postInventoryCount(sid, lines, { idempotencyKey }),
+                    );
+                    if (!r) return 'This stock count is already being submitted';
+                    if (requestGeneration !== loadRequestId.current) {
+                      return 'Stock count saved for the previous store · refresh the current store before continuing';
+                    }
+                    const postedIds = new Set(lines.map((line) => line.productId));
+                    if (remainingCount === 0) {
+                      setCountDraft({});
+                      setCountMode(false);
+                    } else {
+                      setCountDraft((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !postedIds.has(id))));
+                    }
                     void load({ quiet: true });
-                    return `Count posted for ${r.counted} line(s)`;
-                  }),
+                    return `Count posted for ${r.counted} line(s)${remainingCount ? `; ${remainingCount} line(s) remain in the draft` : ''}`;
+                  }, 'inventory'),
                 },
               ]);
             }}
@@ -2076,30 +2379,39 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         ListEmptyComponent={
           loading ? (
             <SkeletonList rows={4} />
+          ) : inventoryReadAvailability !== 'available' ? (
+            <Empty icon="list" title="Stock levels unavailable" sub="Product names may still be shown, but stock cannot be confirmed. Retry refresh." />
           ) : degraded ? (
             <Empty icon="list" title="Couldn't load inventory" sub="Pull to refresh when you're back online" />
           ) : productQuery.trim() ? (
             <Empty icon="search" title="No products found" sub={`No matches for "${productQuery.trim()}".`} />
           ) : stockFilter === 'low' ? (
-            <Empty icon="check-circle" title="No low-stock products" sub="Nothing currently matches this filter." />
+            <Empty icon="check-circle" title="No confirmed low-stock products" sub="Products with unknown stock are not included in this filter." />
           ) : stockFilter === 'out' ? (
-            <Empty icon="check-circle" title="All listed products are in stock" sub="Nothing is out of stock right now." />
+            <Empty icon="check-circle" title="No confirmed out-of-stock products" sub="Products with unknown stock are not included in this filter." />
           ) : (
             <Empty icon="list" title="No inventory available" sub="Pull to refresh" />
           )
         }
         renderItem={({ item }) => {
           const inv = invFor(String(item.id));
-          const avail = inv?.available ?? 0;
-          const reserved = inv?.reserved ?? 0;
-          const stockLabel = avail <= 0 ? 'Out of stock' : avail <= LOW_STOCK_QTY ? 'Low stock' : 'In stock';
-          const tone: Tone = avail <= 0 ? 'error' : avail <= LOW_STOCK_QTY ? 'warning' : 'neutral';
+          const snapshotAvailable = inventoryReadAvailability === 'available';
+          const avail = confirmedAvailableForProduct(snapshotAvailable, String(item.id), inventory);
+          const stockConfirmed = snapshotAvailable && avail !== null;
+          const reserved = typeof inv?.reserved === 'number' && Number.isFinite(inv.reserved) ? inv.reserved : null;
+          const stockLabel = stockConfirmed ? (avail <= 0 ? 'Out of stock' : avail <= LOW_STOCK_QTY ? 'Low stock' : 'In stock') : snapshotAvailable ? 'Stock data unavailable' : inv ? 'Last confirmed' : 'Unavailable';
+          const tone: Tone = stockConfirmed ? (avail <= 0 ? 'error' : avail <= LOW_STOCK_QTY ? 'warning' : 'neutral') : 'warning';
           return (
             <Press
-              onPress={() => setAdjustTarget(item)}
-              accessibilityRole="button"
-              accessibilityLabel={`${item.name}, ${item.brand ?? ''} ${item.packSize ?? ''}, stock ${avail} units, ${stockLabel}`}
-              accessibilityHint="Opens stock adjustment"
+              onPress={() => { if (!countMode && stockConfirmed) setAdjustTarget(item); }}
+              disabled={countMode || !stockConfirmed || degraded}
+              accessibilityRole={countMode || !stockConfirmed ? 'none' : 'button'}
+              accessibilityLabel={countMode
+                ? `${item.name}, ${stockLabel}, enter physical count below`
+                : stockConfirmed
+                  ? `${item.name}, ${item.brand ?? ''} ${item.packSize ?? ''}, stock ${avail} units, ${stockLabel}`
+                  : `${item.name}, ${stockLabel}${inv ? `, last confirmed ${avail} units` : ''}`}
+              accessibilityHint={countMode ? 'Enter the observed shelf quantity in the count field' : stockConfirmed ? 'Opens stock adjustment' : 'Refresh inventory before stock adjustment'}
               testID={`inv-row-${item.id}`}
               style={{
                 paddingVertical: 10,
@@ -2117,12 +2429,17 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 <Text style={{ color: colors.textMuted, fontSize: 12 }} numberOfLines={1}>
                   {[item.brand, item.packSize].filter(Boolean).join(' · ')}
                 </Text>
+                {item.location || item.barcode ? (
+                  <Text style={{ color: colors.textMuted, fontSize: 11 }} numberOfLines={1}>
+                    {[item.location ? `Shelf ${item.location}` : '', item.barcode ? `Barcode ${item.barcode}` : ''].filter(Boolean).join(' · ')}
+                  </Text>
+                ) : null}
                 <Text style={{ color: colors.textMuted, fontSize: 12 }}>
                   {item.pricePaisa != null ? paisa(item.pricePaisa) : '—'}
                 </Text>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>
                   <Text style={{ color: colors.text, fontWeight: '600', fontSize: 13 }}>
-                    {avail} units{reserved > 0 ? ` · ${reserved} reserved` : ''}
+                    {stockConfirmed ? `${avail} units${reserved !== null && reserved > 0 ? ` · ${reserved} reserved` : ''}` : inv && typeof inv.available === 'number' && Number.isFinite(inv.available) ? `Last confirmed ${inv.available} units` : snapshotAvailable ? 'Stock data unavailable' : inv ? 'Last confirmed stock unavailable' : 'Stock unavailable'}
                   </Text>
                   <Pill label={stockLabel} tone={tone} />
                 </View>
@@ -2153,7 +2470,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <>
                 <Text style={{ color: colors.text, fontWeight: '800', fontSize: 16 }}>{adjustTarget.name}</Text>
                 <Text style={{ color: colors.textMuted, fontSize: 13, marginTop: 2 }}>
-                  Current: {invFor(String(adjustTarget.id))?.available ?? 0} units
+                  Current: {confirmedAvailableForProduct(true, String(adjustTarget.id), inventory) === null ? 'Unavailable' : `${confirmedAvailableForProduct(true, String(adjustTarget.id), inventory)} units`}
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 6, marginTop: space.sm }}>
                   {(['add', 'remove', 'set'] as const).map((m) => (
@@ -2174,7 +2491,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                         justifyContent: 'center',
                       }}
                     >
-                      <Text style={{ color: adjustMode === m ? colors.textOnAccent : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
+                      <Text style={{ color: adjustMode === m ? colors.textOnAccentPrimary : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
                         {m === 'add' ? 'Add' : m === 'remove' ? 'Remove' : 'Set'}
                       </Text>
                     </Press>
@@ -2190,6 +2507,38 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   accessibilityLabel={`Quantity to ${adjustMode}`}
                   testID="adjust-qty"
                 />
+                {adjustMode === 'add' ? (
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: space.xs }}>
+                    <View style={{ flex: 1 }}>
+                      <Btn
+                        title="+10"
+                        variant="soft"
+                        compact
+                        loading={busy === `restock:${String(adjustTarget.id)}:10`}
+                        disabled={degraded || inventoryReadAvailability !== 'available' || busy !== ''}
+                        onPress={() => Alert.alert('Restock +10 units?', `Add 10 units of ${adjustTarget.name} to this store?`, [
+                          { text: 'Cancel', style: 'cancel' },
+                          { text: 'Restock +10', onPress: () => void restock(String(adjustTarget.id), 10) },
+                        ])}
+                        accessibilityLabel={`Restock 10 units of ${adjustTarget.name}`}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Btn
+                        title="+50"
+                        variant="soft"
+                        compact
+                        loading={busy === `restock:${String(adjustTarget.id)}:50`}
+                        disabled={degraded || inventoryReadAvailability !== 'available' || busy !== ''}
+                        onPress={() => Alert.alert('Restock +50 units?', `Add 50 units of ${adjustTarget.name} to this store?`, [
+                          { text: 'Cancel', style: 'cancel' },
+                          { text: 'Restock +50', onPress: () => void restock(String(adjustTarget.id), 50) },
+                        ])}
+                        accessibilityLabel={`Restock 50 units of ${adjustTarget.name}`}
+                      />
+                    </View>
+                  </View>
+                ) : null}
                 <View style={{ flexDirection: 'row', gap: 8, marginTop: space.sm }}>
                   <View style={{ flex: 1 }}>
                     <Btn title="Cancel" variant="ghost" onPress={() => { setAdjustTarget(null); setAdjustQty(''); }} />
@@ -2198,21 +2547,33 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     <Btn
                       title="Save"
                       loading={busy === 'adjust-stock'}
-                      disabled={adjustQty === ''}
+                      disabled={degraded || inventoryReadAvailability !== 'available' || confirmedAvailableForProduct(true, String(adjustTarget.id), inventory) === null || confirmedReservedForProduct(true, String(adjustTarget.id), inventory) === null || busy !== '' || adjustQty === ''}
                       onPress={() => {
                         const qty = Number(adjustQty);
-                        if (!qty && adjustMode !== 'set') { say('Enter a quantity', 'warning'); return; }
-                        const cur = invFor(String(adjustTarget.id))?.available ?? 0;
-                        const reserved = invFor(String(adjustTarget.id))?.reserved ?? 0;
+                        if (!Number.isSafeInteger(qty) || qty < 0 || (!qty && adjustMode !== 'set')) { say('Enter a valid whole-number quantity', 'warning'); return; }
+                        const cur = confirmedAvailableForProduct(true, String(adjustTarget.id), inventory);
+                        if (cur === null) { say('Current stock is unavailable — refresh before adjusting', 'warning'); return; }
+                        const reserved = confirmedReservedForProduct(true, String(adjustTarget.id), inventory);
+                        if (reserved === null) { say('Reserved stock is unavailable — refresh before adjusting', 'warning'); return; }
                         const nextQty = adjustMode === 'add' ? cur + qty : adjustMode === 'remove' ? Math.max(0, cur - qty) : qty;
                         void run('adjust-stock', async () => {
+                          const sid = storeId;
+                          const requestGeneration = loadRequestId.current;
+                          const lines = [{ productId: String(adjustTarget.id), countedQty: nextQty + reserved }];
+                          const scope = JSON.stringify(['count', sid, lines]);
                           // countLines treats countedQty as physical on-hand and subtracts reserved.
-                          await api.postInventoryCount(storeId, [{ productId: String(adjustTarget.id), countedQty: nextQty + reserved }]);
-                          setInventory(await api.listStoreInventory(storeId));
+                          const result = await runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
+                            api.postInventoryCount(sid, lines, { idempotencyKey }),
+                          );
+                          if (!result) return 'This stock count is already being submitted';
+                          if (requestGeneration !== loadRequestId.current) {
+                            return 'Stock update saved for the previous store · refresh the current store before continuing';
+                          }
                           setAdjustTarget(null);
                           setAdjustQty('');
+                          void load({ quiet: true });
                           return `Stock updated · ${adjustTarget.name} → ${nextQty} units`;
-                        });
+                        }, 'inventory');
                       }}
                     />
                   </View>
@@ -2292,7 +2653,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 justifyContent: 'center',
               }}
             >
-              <Text style={{ color: catalogCategory === c ? colors.textOnAccent : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
+              <Text style={{ color: catalogCategory === c ? colors.textOnAccentPrimary : colors.textSecondary, fontWeight: '600', fontSize: 12 }}>
                 {c || 'All'}
               </Text>
             </Press>
@@ -2856,7 +3217,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           onChangeText={setTokenDraft}
           placeholder="eyJ…"
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Partner session token"
+          accessibilityLabel="Partner session token token"
           testID="dev-jwt"
         />
         <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.sm }}>
@@ -3020,7 +3381,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   };
 
   const storeStatus = store === null
-    ? '…'
+    ? opsReadAvailability.store === 'unavailable' ? 'Unknown' : '…'
     : store.intakeMode === 'SCHEDULED'
       ? ((store.intakeResumeAt && Date.parse(String(store.intakeResumeAt)) > now) ? 'Scheduled' : 'Open')
     : store.intakeMode && store.intakeMode !== 'OPEN'
@@ -3029,14 +3390,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         ? 'Closed'
         : 'Open';
   const openIntake = () => {
-    if (!storeId || degraded) return;
+    if (!storeId || degraded || opsReadAvailability.store !== 'available') return;
     const pick = (mode: 'OPEN' | 'BUSY' | 'PAUSED', label: string) => ({
       text: label,
       onPress: () => void run('store-pause', async () => {
         const updated = await api.setStoreIntake(storeId, mode);
         setStore(updated);
         return `Intake ${mode.toLowerCase()}`;
-      }),
+      }, 'store'),
     });
     Alert.alert('Intake mode', 'Busy and paused both stop new orders.', [
       { text: 'Cancel', style: 'cancel' },
@@ -3047,11 +3408,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         const updated = await api.setStoreIntake(storeId, 'SCHEDULED', new Date(Date.now() + 30 * 60_000).toISOString());
         setStore(updated);
         return 'Intake scheduled';
-      }) },
+      }, 'store') },
     ]);
   };
   const confirmStoreOpen = () => {
-    if (!storeId || degraded) return;
+    if (!storeId || degraded || opsReadAvailability.store !== 'available') return;
     const next = store?.isOpen === false;
     Alert.alert(
       next ? t(locale, 'reopenStore') : t(locale, 'closeStore'),
@@ -3065,7 +3426,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             const updated = await api.setStoreOpen(storeId, next);
             setStore(updated);
             return next ? 'Store open' : 'Store closed';
-          }),
+          }, 'store'),
         },
       ],
     );
@@ -3073,7 +3434,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const badges: Partial<Record<Tab, number>> = {
     orders: summary.unaccepted || 0,
-    inventory: stock.lowCount + stock.outCount || 0,
+    inventory: stock.known ? (stock.lowCount + stock.outCount + stock.unknownCount || 0) : 0,
     more: unread || 0,
   };
 
@@ -3111,6 +3472,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         </View>
       </View>
 
+      {!degraded && ordersReadAvailability === 'unavailable' ? (
+        <View accessibilityRole="alert" style={{ marginHorizontal: space.md, marginTop: space.xs, padding: space.xs, borderRadius: radius.md, backgroundColor: colors.statusWarningSurface }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={{ flex: 1, color: colors.statusWarning, fontWeight: '600' }}>{lastSyncAt ? `Orders unavailable. Showing last confirmed data from ${relativeTime(lastSyncAt.toISOString(), now)}.` : 'Orders unavailable. No confirmed order list is loaded.'}</Text>
+            <Btn title="Retry" variant="soft" compact onPress={onRefresh} accessibilityLabel="Retry orders refresh" />
+          </View>
+        </View>
+      ) : null}
       {degraded ? (
         <View accessibilityRole="alert" style={{ marginHorizontal: space.md, marginTop: space.xs, padding: space.xs, borderRadius: radius.md, backgroundColor: colors.statusWarningSurface }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -3156,7 +3525,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   alignSelf: 'stretch',
                   flex: 1,
                   borderRadius: 14,
-                  backgroundColor: active ? '#E7F6EA' : 'transparent',
+                  backgroundColor: active ? (isDark ? colors.accentDeep : colors.accentPale) : 'transparent',
                   marginHorizontal: 4,
                   paddingVertical: 4,
                 }}
@@ -3209,5 +3578,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 3,
   },
-  badgeText: { color: '#fff', fontSize: 9, fontWeight: '700' },
+  badgeText: { fontSize: 9, fontWeight: '700' },
 });

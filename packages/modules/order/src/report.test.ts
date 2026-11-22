@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildStoreReport } from './report.js';
+import { buildStoreReport, buildTodayOpsSummary, startOfLocalDay } from './report.js';
 
 function todayStartOf(nowMs: number): number {
   const d = new Date(nowMs);
@@ -89,5 +89,77 @@ describe('buildStoreReport', () => {
     const r = buildStoreReport([{ status: 'DELIVERED', totalPaisa: 100, createdAt: 'nope' }], NOW, 0);
     expect(r.windowDays).toBe(7);
     expect(r.window.orders).toBe(0);
+  });
+});
+
+
+describe('today operational aggregate', () => {
+  it('summarizes every order status independently of the capped order-card list', () => {
+    const result = buildTodayOpsSummary([
+      { status: 'PAYMENT_CONFIRMED', count: 2, totalPaisa: 2_000 },
+      { status: 'STORE_ACCEPTED', count: 1, totalPaisa: 1_500 },
+      { status: 'PICKING', count: 3, totalPaisa: 4_500 },
+      { status: 'PACKED', count: 1, totalPaisa: 1_000 },
+      { status: 'ASSIGNED', count: 1, totalPaisa: 1_000 },
+      { status: 'DELIVERED', count: 4, totalPaisa: 8_000 },
+      { status: 'CANCELLED', count: 2, totalPaisa: 2_000 },
+      { status: 'REFUNDED', count: 1, totalPaisa: 1_000 },
+    ]);
+
+    expect(result).toEqual({
+      total: 15,
+      open: 8,
+      unaccepted: 2,
+      preparing: 4,
+      readyToDispatch: 1,
+      inDelivery: 1,
+      delivered: 4,
+      cancelled: 2,
+      revenuePaisa: 18_000,
+      avgOrderPaisa: 1_500,
+    });
+  });
+
+  it('calculates local midnight using the outlet IANA timezone across UTC offsets and DST', () => {
+    const instant = new Date('2026-11-18T04:30:00.000Z').getTime();
+    expect(startOfLocalDay(instant, 'Asia/Kolkata').toISOString()).toBe('2026-11-17T18:30:00.000Z');
+    expect(startOfLocalDay(instant, 'UTC').toISOString()).toBe('2026-11-18T00:00:00.000Z');
+
+    // New York changes its UTC offset in 2026; local midnight must still be
+    // the first instant of each local calendar day, not UTC midnight.
+    expect(startOfLocalDay(Date.parse('2026-03-08T16:00:00.000Z'), 'America/New_York').toISOString())
+      .toBe('2026-03-08T05:00:00.000Z');
+    expect(startOfLocalDay(Date.parse('2026-11-01T17:00:00.000Z'), 'America/New_York').toISOString())
+      .toBe('2026-11-01T04:00:00.000Z');
+  });
+
+  it('excludes SETTLED orders whose payment ledger confirms a refund from daily revenue and AOV', () => {
+    const result = buildTodayOpsSummary(
+      [
+        { status: 'SETTLED', count: 1, totalPaisa: 5_000 },
+        { status: 'SETTLED', count: 2, totalPaisa: 7_000 },
+        { status: 'CANCELLED', count: 1, totalPaisa: 2_000 },
+      ],
+      { settledCount: 2, settledTotalPaisa: 7_000 },
+    );
+    expect(result.total).toBe(4);
+    expect(result.cancelled).toBe(1);
+    expect(result.revenuePaisa).toBe(5_000);
+    expect(result.avgOrderPaisa).toBe(5_000);
+  });
+
+  it('uses an aggregate override rather than the incomplete historical row sample', () => {
+    const todayOps = buildTodayOpsSummary([
+      { status: 'DELIVERED', count: 250, totalPaisa: 250_000 },
+    ]);
+    const report = buildStoreReport(
+      [{ status: 'DELIVERED', totalPaisa: 100, createdAt: new Date(NOW) }],
+      NOW,
+      7,
+      new Set(),
+      todayOps,
+    );
+    expect(report.todayOps.total).toBe(250);
+    expect(report.todayOps.revenuePaisa).toBe(250_000);
   });
 });

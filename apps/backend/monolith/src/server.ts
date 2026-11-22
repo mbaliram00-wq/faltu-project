@@ -91,6 +91,8 @@ import {
   saveRating,
   RATEABLE_STATUSES,
   buildStoreReport,
+  buildTodayOpsSummary,
+  startOfLocalDay,
   buyerOrderCounts,
   topProducts,
   type StoreReport,
@@ -3000,6 +3002,75 @@ const storeReportForStores = async (storeIds: string[], days: number): Promise<S
     return buildStoreReport([], Date.now(), days);
   }
   const nowMs = Date.now();
+  // Operational home KPIs are a database aggregate, never derived from the
+  // 200-card order window or the historical chart sample. Group outlets by
+  // their own city timezone so partner "All Outlets" uses each local day.
+  // Warm the shared city/timezone cache before resolving outlet metadata
+  // concurrently. Otherwise a cold All Outlets request can issue one full
+  // city/store lookup per outlet during the first report request.
+  await getStoreFulfillment(storeIds[0]!);
+  const storeTimeZones = await Promise.all(storeIds.map(async (storeId) => {
+    const configuredTimeZone = (await getStoreFulfillment(storeId))?.timezone;
+    let timeZone = 'Asia/Kolkata';
+    if (configuredTimeZone) {
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone: configuredTimeZone });
+        timeZone = configuredTimeZone;
+      } catch {
+        // Invalid/missing outlet timezone must not make daily reporting fail.
+      }
+    }
+    return { storeId, timeZone };
+  }));
+  const storesByTimeZone = new Map<string, string[]>();
+  for (const entry of storeTimeZones) {
+    const ids = storesByTimeZone.get(entry.timeZone) ?? [];
+    ids.push(entry.storeId);
+    storesByTimeZone.set(entry.timeZone, ids);
+  }
+  const todayGroups = (await Promise.all(
+    [...storesByTimeZone.entries()].map(([timeZone, ids]) =>
+      prisma.order.groupBy({
+        by: ['status'],
+        where: {
+          storeId: { in: ids },
+          createdAt: { gte: startOfLocalDay(nowMs, timeZone), lte: new Date(nowMs) },
+        },
+        _count: { _all: true },
+        _sum: { totalPaisa: true },
+      }),
+    ),
+  )).flat();
+  const settledTodayRows = (await Promise.all(
+    [...storesByTimeZone.entries()].map(([timeZone, ids]) =>
+      prisma.order.findMany({
+        where: {
+          storeId: { in: ids },
+          status: 'SETTLED',
+          createdAt: { gte: startOfLocalDay(nowMs, timeZone), lte: new Date(nowMs) },
+        },
+        select: { id: true, totalPaisa: true },
+      }),
+    ),
+  )).flat();
+  const refundedToday = settledTodayRows.length
+    ? await prisma.payment.findMany({
+        where: { orderId: { in: settledTodayRows.map((row) => row.id) }, status: 'REFUNDED' },
+        select: { orderId: true },
+      })
+    : [];
+  const refundedOrderIds = new Set(refundedToday.map((row) => row.orderId));
+  const refundedSettled = {
+    settledCount: refundedOrderIds.size,
+    settledTotalPaisa: settledTodayRows
+      .filter((row) => refundedOrderIds.has(row.id))
+      .reduce((sum, row) => sum + row.totalPaisa, 0),
+  };
+  const todayOps = buildTodayOpsSummary(todayGroups.map((group) => ({
+    status: group.status,
+    count: group._count._all,
+    totalPaisa: group._sum.totalPaisa ?? 0,
+  })), refundedSettled);
   const rows = await prisma.order.findMany({
     where: { storeId: { in: storeIds }, createdAt: { gte: new Date(nowMs - days * 2 * 86_400_000) } },
     select: { id: true, status: true, totalPaisa: true, createdAt: true },
@@ -3019,6 +3090,7 @@ const storeReportForStores = async (storeIds: string[], days: number): Promise<S
     nowMs,
     days,
     new Set(refunded.map((r) => r.orderId)),
+    todayOps,
   );
 };
 

@@ -393,6 +393,7 @@ model Order {
   mutationLease OrderMutationLease?
 
   @@index([storeId])
+  @@index([storeId, createdAt, id])
   @@index([status])
   @@index([buyerId, status])
   @@index([createdAt])

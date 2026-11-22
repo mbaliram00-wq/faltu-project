@@ -9,7 +9,7 @@
  * product carries a barcode; the rest are confirmed from the list and the UI
  * says which case it is rather than implying a capability it lacks.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -22,6 +22,8 @@ import {
   floorTransition,
   keysFor,
   lineKey,
+  lineStateOf,
+  pickLineMutationKey,
   progressSummary,
   scanVerdict,
   scannedQty,
@@ -30,6 +32,7 @@ import {
   summarisePick,
 } from '../lib/picking';
 import { orderRef, plural, relativeAge, shortId } from '../lib/format';
+import { isLatestRequest } from '../lib/latest-request';
 import { humanizeEnum, t } from '../lib/strings';
 import { useNow } from '../hooks/useNow';
 import { LineRow } from '../components/LineRow';
@@ -51,8 +54,12 @@ export function PickingScreen({
   onBack: () => void;
 }) {
   const now = useNow(1000, true);
-  const [events, setEvents] = useState<OrderEvent[] | null>(null);
-  const [eventsError, setEventsError] = useState<string | null>(null);
+  const [eventState, setEventState] = useState<{
+    orderId: string;
+    events: OrderEvent[] | null;
+    error: string | null;
+  } | null>(null);
+  const eventRequestId = useRef(0);
   const [subOpen, setSubOpen] = useState(false);
   const [scanFor, setScanFor] = useState<string | null>(null);
   // The tab bar hides while an order is open, so the pinned footer loses the
@@ -65,17 +72,25 @@ export function PickingScreen({
   const availableOf = availableLookup(state.inventory);
   const progress = state.pickProgress[id];
   const summary = summarisePick(order, availableOf, progress);
+  const progressReady = progress !== undefined;
   const lineKeys = keysFor(summary.lines);
   const progressStats = progressSummary(summary.lines, lineKeys, progress ?? {});
-  const transition = floorTransition(status, floorJob(state.me?.role));
-  const canPick = stage === 'PICKING';
-  const canSubstitute = stage === 'PICKING';
+  const progressComplete = summary.lines.length === 0 || (progressReady && progressStats.remainingLines === 0);
+  const missingProgressLines = lineKeys.filter((key) => progress?.[key] === undefined).length;
+  const job = floorJob(state.me?.role);
+  const transition = floorTransition(status, job);
+  // Picker owns item decisions; packer may review the same list but only seal.
+  const canPick = stage === 'PICKING' && job === 'picker';
+  const canStartPick = stage === 'TO_START' && job === 'picker';
+  const canSubstitute = canPick;
   // Everything the customer will not receive: catalogue shortfall plus units
   // the picker counted short off the shelf.
   const shortUnits = summary.shortfallUnits + summary.shortPickedUnits;
 
   /** A write is in flight for this line — do not stack another. */
-  const busyFor = (productId: string) => state.pendingOrders.has(productId);
+  // A single server picklist PATCH updates the whole order snapshot. Lock all
+  // line controls in this order until that response is reconciled.
+  const busyFor = (_productId: string) => state.pendingOrders.has(id);
 
   /** Current line, its hydrated product, and the order list re-keyed by index. */
   const { current, sortedLines } = useMemo(() => {
@@ -90,19 +105,19 @@ export function PickingScreen({
 
     // Unfinished lines lead, in order. A short pick counts as handled — the
     // picker decided, so do not nag them about it again.
-    const open = rows.filter((r) => r.picked < r.line.quantity);
-    const rest = rows.filter((r) => r.picked >= r.line.quantity);
+    const open = rows.filter((r) => lineStateOf(r.line.quantity, progress?.[r.key]) === 'PENDING');
+    const rest = rows.filter((r) => lineStateOf(r.line.quantity, progress?.[r.key]) !== 'PENDING');
     const ordered = [...open, ...rest];
     return { current: open[0] ?? null, sortedLines: ordered };
   }, [canPick, summary.lines, lineKeys, progress, state.productMap]);
 
   /** A rejected write for a line this order owns, named for the operator. */
   const lineErrors = sortedLines
-    .filter((r) => state.orderErrors[r.line.productId])
+    .filter((r) => state.lineErrors[pickLineMutationKey(id, r.line.productId)])
     .map((r) => ({
       productId: r.line.productId,
       name: r.product?.name ?? shortId(r.line.productId),
-      message: state.orderErrors[r.line.productId] as string,
+      message: state.lineErrors[pickLineMutationKey(id, r.line.productId)] as string,
     }));
 
   /**
@@ -112,23 +127,39 @@ export function PickingScreen({
    * retry cannot inflate the count. The line only advances once the write lands.
    */
   const commitQty = async (productId: string, qty: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => {
-    const line = summary.lines.find((l) => l.productId === productId);
-    if (!line) return false;
+    const lineIndex = summary.lines.findIndex((l) => l.productId === productId);
+    const line = summary.lines[lineIndex];
+    const lineKeyForWrite = lineKeys[lineIndex];
+    if (!line || !progressReady || !lineKeyForWrite || !progress?.[lineKeyForWrite]) return false;
     return actions.mutate.setPickedQty(id, productId, clampPickedQty(line.quantity, qty), reason);
   };
 
   const loadEvents = () => {
-    setEvents(null);
-    setEventsError(null);
+    const requestId = ++eventRequestId.current;
+    const orderId = id;
+    setEventState({ orderId, events: null, error: null });
     void actions
-      .loadOrderEvents(id)
-      .then(setEvents)
-      .catch((e) => setEventsError(e instanceof Error ? e.message : String(e)));
+      .loadOrderEvents(orderId)
+      .then((events) => {
+        if (isLatestRequest(requestId, eventRequestId.current)) {
+          setEventState({ orderId, events, error: null });
+        }
+      })
+      .catch((e) => {
+        if (isLatestRequest(requestId, eventRequestId.current)) {
+          setEventState({ orderId, events: null, error: e instanceof Error ? e.message : String(e) });
+        }
+      });
   };
 
   useEffect(() => {
     loadEvents();
     void actions.loadPicklist(id);
+    return () => {
+      // Invalidate order-scoped reads and candidate state on order change/unmount.
+      eventRequestId.current += 1;
+      actions.clearCandidates();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -138,6 +169,12 @@ export function PickingScreen({
     if (mutationAt) loadEvents();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mutationAt]);
+
+  const visibleEventState = eventState?.orderId === id
+    ? eventState
+    : { orderId: id, events: null, error: null };
+  const events = visibleEventState.events;
+  const eventsError = visibleEventState.error;
 
   const pending = state.pendingOrders.has(id);
   const error = state.orderErrors[id] ?? null;
@@ -212,15 +249,15 @@ export function PickingScreen({
           </Text>
 
           {/* How far along the pick is. Device-local, so it says so. */}
-          {canPick ? (
+          {canPick && progressReady ? (
             <View
               style={styles.progressWrap}
               accessibilityRole="progressbar"
-              accessibilityLabel={`${t('picked')} ${progressStats.handledLines} of ${progressStats.totalLines}`}
+              accessibilityLabel={`${t('recorded')} ${progressStats.handledLines} of ${progressStats.totalLines}`}
             >
               <View style={styles.progressRow}>
                 <Text style={[styles.progressLabel, { color: theme.colors.text }]}>
-                  {t('picked')} {progressStats.handledLines}/{progressStats.totalLines}
+                  {t('recorded')} {progressStats.handledLines}/{progressStats.totalLines}
                 </Text>
                 <Text style={[styles.progressPct, { color: theme.colors.textMuted }]}>{progressStats.percent}%</Text>
               </View>
@@ -278,12 +315,30 @@ export function PickingScreen({
           line is highlighted and sits first (see sortedLines) — the picker
           works top-down and can correct any line they mis-counted.
         */}
+        {canPick && (!progressReady || !progressComplete) ? (
+          <View style={[styles.errorBox, { backgroundColor: theme.colors.statusWarningSurface, borderRadius: theme.radius.sm }]} accessibilityRole="alert">
+            <Feather name="alert-circle" size={15} color={theme.colors.statusWarning} />
+            <Text style={[styles.errorText, { color: theme.colors.textSecondary }]}>
+              {!progressReady
+                ? state.orderErrors[id] ? `Pick progress unavailable: ${state.orderErrors[id]}` : t('loadingProgress')
+                : missingProgressLines > 0
+                  ? `${missingProgressLines} line(s) have no confirmed server pick record. Refresh before recording or packing.`
+                  : t('progressIncomplete')}
+            </Text>
+            {progressReady || state.orderErrors[id] ? (
+              <TouchableOpacity onPress={() => void actions.loadPicklist(id)} accessibilityRole="button" accessibilityLabel={t('retry')}>
+                <Text style={[styles.retry, { color: theme.colors.statusWarning }]}>{t('retry')}</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
         <SectionHeader title={t('items')} count={summary.totalLines} theme={theme} />
         {sortedLines.map(({ line, idx, product }) => (
           <LineRow
             key={lineKeys[idx] ?? lineKey(line.productId, idx)}
             line={line}
             progress={progress?.[lineKeys[idx] ?? lineKey(line.productId, idx)]}
+            progressReady={progressReady}
             onRecord={(qty, reason) => void commitQty(line.productId, qty, reason)}
             name={product?.name ?? shortId(line.productId)}
             category={product?.category ?? null}
@@ -293,6 +348,7 @@ export function PickingScreen({
             imageUrl={product?.imageUrl ?? null}
             theme={theme}
             canPick={canPick}
+            canStartPick={canStartPick}
             canSubstitute={canSubstitute}
             busy={busyFor(line.productId)}
             active={current?.line.productId === line.productId}
@@ -391,29 +447,37 @@ export function PickingScreen({
             style={[
               styles.primaryBtn,
               {
-                backgroundColor: pending ? theme.colors.surfaceHigh : summary.canPack || transition.action === 'start' ? theme.colors.accent : theme.colors.statusError,
+                backgroundColor: pending || (transition.action === 'pack' && !progressReady) ? theme.colors.surfaceHigh : summary.canPack || transition.action === 'start' ? theme.colors.accent : theme.colors.statusError,
                 borderRadius: theme.radius.md,
               },
             ]}
             activeOpacity={0.85}
-            disabled={pending}
+            disabled={pending || (transition.action === 'pack' && !progressComplete)}
             onPress={primary}
             accessibilityRole="button"
-            accessibilityState={{ disabled: pending, busy: pending }}
+            accessibilityState={{ disabled: pending || (transition.action === 'pack' && !progressComplete), busy: pending }}
             accessibilityLabel={
               transition.action === 'start'
                 ? t('startPick')
-                : summary.canPack
+                : !progressReady
+                  ? t('loadingProgress')
+                  : !progressComplete
+                    ? t('progressIncomplete')
+                    : summary.canPack
                   ? t('markPacked')
                   : t('packAnyway')
             }
           >
-            <Text style={[styles.primaryText, { color: pending ? theme.colors.textSecondary : theme.colors.textOnAccent }]}>
+            <Text style={[styles.primaryText, { color: pending || (transition.action === 'pack' && !progressComplete) ? theme.colors.textSecondary : theme.colors.textOnAccent }]}>
               {pending
                 ? transition.action === 'start'
                   ? t('starting')
                   : t('packing')
-                : transition.action === 'start'
+                : transition.action === 'pack' && !progressReady
+                  ? t('loadingProgress')
+                  : transition.action === 'pack' && !progressComplete
+                    ? t('progressIncomplete')
+                    : transition.action === 'start'
                   ? t('startPick')
                   : summary.canPack
                     ? t('markPacked')
@@ -433,6 +497,11 @@ export function PickingScreen({
                 name: state.productMap.get(scanFor)?.name ?? shortId(scanFor),
                 barcode: state.productMap.get(scanFor)?.barcode ?? null,
                 quantity: summary.lines.find((l) => l.productId === scanFor)?.quantity ?? 0,
+                pickedQty: (() => {
+                  const index = summary.lines.findIndex((line) => line.productId === scanFor);
+                  const key = index >= 0 ? lineKeys[index] : undefined;
+                  return key ? progress?.[key]?.pickedQty ?? 0 : 0;
+                })(),
               }
         }
         storeId={state.storeId}
@@ -441,13 +510,16 @@ export function PickingScreen({
           const p = await actions.scanBarcode(code);
           return p ? { id: String(p.id), name: p.name } : null;
         }}
-        onConfirm={(qty) => {
-          // Stay open until the server accepts, so a failed scan-confirm cannot
-          // look like a successful pick.
-          if (!scanFor) return;
-          void commitQty(scanFor, qty).then((ok) => {
-            if (ok) setScanFor(null);
-          });
+        onConfirm={async (qty) => {
+          // A scan increments one unit. Keep the sheet open until the operator
+          // has scanned the full line; a short shelf count is recorded from the
+          // line's explicit short-pick reason controls after closing the sheet.
+          if (!scanFor) return false;
+          const line = summary.lines.find((item) => item.productId === scanFor);
+          if (!line) return false;
+          const ok = await commitQty(scanFor, qty);
+          if (ok && qty >= line.quantity) setScanFor(null);
+          return ok;
         }}
         onClose={() => setScanFor(null)}
       />

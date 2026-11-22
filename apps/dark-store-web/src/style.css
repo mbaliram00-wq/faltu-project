@@ -1,25 +1,5 @@
 :root {
   line-height: 1.4;
-  /* Store-floor light shell. Yellow primary, paper bg. Dark mode keeps token defaults. */
-  --color-bg: #F6F3EA;
-  --color-bg-raised: #EFEADF;
-  --color-surface: #FDFCF8;
-  --color-text: #1A1A1A;
-  --color-text-muted: #6B6560;
-  --color-border: #E4DCC8;
-  --color-accent: #F8CB46;
-  --color-accent-strong: #E6B423;
-}
-button:not(.ghost):not(.danger):not(.linkish),
-.tab-btn.active {
-  color: #1A1A1A;
-}
-html.dark {
-  --color-accent: #F8CB46;
-}
-html.dark button:not(.ghost):not(.danger):not(.linkish),
-html.dark .tab-btn.active {
-  color: #1A1A1A;
 }
 
 h1 {
@@ -78,8 +58,8 @@ h1 {
   color: var(--color-text-muted);
 }
 .card {
-  box-shadow: 0 1px 2px rgba(26, 26, 26, .05);
-  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-lg, 14px);
 }
 h1 {
   letter-spacing: -0.03em;
@@ -189,3 +169,30 @@ button:not(:disabled):active {
 .nowrap {
   white-space: nowrap;
 }
+
+/* Operations-first shell: clearer store identity, queue focus and responsive navigation. */
+#partner-main{max-width:1180px;margin:0 auto;padding:1.25rem clamp(.75rem,2vw,2rem) 3rem}
+.ops-header{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin:.15rem 0 .9rem;padding:.25rem 0 .85rem;border-bottom:1px solid var(--color-border)}
+.ops-brand{display:flex;align-items:center;gap:.75rem;min-width:0}
+.ops-mark{display:grid;place-items:center;flex:0 0 auto;width:2.5rem;height:2.5rem;border-radius:.8rem;background:var(--color-accent);color:var(--color-text-on-accent-primary);font-size:1.2rem;font-weight:900}
+.ops-header h1{font-size:1.35rem;letter-spacing:-.035em}
+.ops-subtitle{margin:.12rem 0 0;color:var(--color-text-muted);font-size:.78rem}
+.store-command{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;margin:.75rem 0 1rem;padding:.8rem 1rem;border:1px solid var(--color-border);border-radius:var(--radius-lg,14px);background:var(--color-surface);color:var(--color-text)}
+.store-command .field{margin:0}
+.store-command button,.store-command select{min-height:40px}
+.ops-nav{display:flex;align-items:center;gap:.4rem;overflow-x:auto;white-space:nowrap;scrollbar-width:thin;padding:.15rem .1rem .65rem;margin:0 0 .75rem;border-bottom:1px solid var(--color-border)}
+.ops-nav .tab-btn{min-height:42px;padding:.55rem .85rem;border-radius:999px;flex:0 0 auto}
+.ops-nav .tab-btn.active{background:var(--color-accent);color:var(--color-text-on-accent-primary);border-color:var(--color-accent);font-weight:800}
+#partner-main>section.card{margin:0 0 1rem;padding:1rem}
+#partner-main>section.card h2{font-size:1rem!important;letter-spacing:-.018em}
+#partner-main .kpi-strip{grid-template-columns:repeat(auto-fit,minmax(8rem,1fr))}
+#partner-main .attn li{padding:.55rem .65rem;border:1px solid var(--color-border);border-radius:.65rem;background:var(--color-bg)}
+#partner-main button{min-height:40px}
+#partner-main input,#partner-main select,#partner-main textarea{min-height:42px}
+#partner-main :focus-visible{outline:2px solid var(--color-focus-ring);outline-offset:2px}
+#partner-main .table-scroll{border:1px solid var(--color-border);border-radius:.7rem}
+#partner-main table{min-width:640px}
+#partner-main th{font-size:.72rem;letter-spacing:.04em;text-transform:uppercase;color:var(--color-text-muted);background:var(--color-bg-raised)}
+.data-unavailable{padding:.85rem 1rem;border:1px solid var(--color-status-warning);border-radius:.7rem;background:var(--color-status-warning-surface);color:var(--color-text);font-size:.88rem}
+@media(max-width:640px){#partner-main{padding:.8rem .75rem 2rem}.ops-header h1{font-size:1.15rem}.store-command{align-items:flex-start;flex-direction:column}.ops-nav{margin-left:-.35rem;margin-right:-.35rem}.ops-nav .tab-btn{padding:.5rem .7rem}.kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.table-scroll{margin-left:-.1rem;margin-right:-.1rem}}
+@media(prefers-reduced-motion:reduce){#partner-main *,#partner-main *::before,#partner-main *::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}

@@ -545,6 +545,48 @@ export async function findOrdersByStores(
 }
 
 /** Outlets a partner owns — the board scope ("All Outlets"). */
+export interface StoreOrderCursorAnchor {
+  id: string;
+  storeId: string;
+  createdAt: Date;
+}
+
+/** Resolve a cursor anchor; the service must verify it belongs to the caller's store scope. */
+export async function findStoreOrderCursorAnchor(id: string): Promise<StoreOrderCursorAnchor | null> {
+  return prisma.order.findUnique({
+    where: { id },
+    select: { id: true, storeId: true, createdAt: true },
+  });
+}
+
+/**
+ * Stable keyset page over the caller's already-authorized stores.
+ * createdAt + id form a total order; the extra row determines hasMore.
+ */
+export async function findOrdersByStoresAfter(
+  storeIds: string[],
+  anchor: StoreOrderCursorAnchor | null,
+  limit: number,
+): Promise<Order[]> {
+  if (storeIds.length === 0) return [];
+  const pageSize = Math.min(200, Math.max(1, Math.floor(Number(limit)) || 200));
+  const rows = await prisma.order.findMany({
+    where: {
+      storeId: { in: storeIds },
+      ...(anchor ? {
+        OR: [
+          { createdAt: { lt: anchor.createdAt } },
+          { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+        ],
+      } : {}),
+    },
+    include: ORDER_INCLUDE,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: pageSize + 1,
+  });
+  return rows.map(toOrder);
+}
+
 export async function findPartnerStoreIds(partnerId: string): Promise<string[]> {
   const stores = await prisma.store.findMany({
     where: { partnerId },

@@ -66,6 +66,23 @@ export interface HealthResponse {
   [key: string]: unknown;
 }
 
+/** Server-authoritative per-order picking progress returned by GET and PATCH picklist routes. */
+export interface OrderPicklistItem {
+  id: string;
+  productId: string;
+  quantity: number;
+  pickedQty: number;
+  picked: boolean;
+  reason?: string | null;
+}
+
+export interface OrderPicklistResponse {
+  orderId: string;
+  storeId: string;
+  status: string;
+  items: OrderPicklistItem[];
+}
+
 export interface Order {
   id: string;
   userId: string;
@@ -292,6 +309,19 @@ export interface StoreReport {
   byDay: number[];
   /** Same for the equal-length window before — the sparkline comparison basis. */
   prevByDay: number[];
+  /** Uncapped operational KPI for all orders created in the outlet's local day. */
+  todayOps: {
+    total: number;
+    open: number;
+    unaccepted: number;
+    preparing: number;
+    readyToDispatch: number;
+    inDelivery: number;
+    delivered: number;
+    cancelled: number;
+    revenuePaisa: number;
+    avgOrderPaisa: number;
+  };
 }
 
 export interface Store {
@@ -542,6 +572,13 @@ export interface Notification {
   [key: string]: unknown;
 }
 
+/** Authenticated store-queue keyset page. The cursor is opaque to clients. */
+export interface StoreOrdersPage {
+  items: Order[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
 export interface FaltuApiClient {
   baseUrl: string;
   health: () => Promise<HealthResponse>;
@@ -626,6 +663,8 @@ export interface FaltuApiClient {
     /** Stage 514 */
     excludeStoreIdSuffix?: string;
 }) => Promise<Order[]>;
+  /** Keyset-paged partner/store queue; retains listOrders array API for legacy callers. */
+  listStoreOrderPage: (opts?: { limit?: number; cursor?: string }) => Promise<StoreOrdersPage>;
   getOrder: (id: string, opts?: { includeEvents?: boolean }) => Promise<Order & { events?: OrderEvent[] }>;
   getOrderEvents: (
     id: string,
@@ -699,8 +738,9 @@ export interface FaltuApiClient {
     id: string,
     decision: 'confirm' | 'deny',
   ) => Promise<Order>;
-  getOrderPicklist: (orderId: string) => Promise<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean; reason?: string | null }[] }>;
-  setPickItemPickedQty: (orderId: string, productId: string, pickedQty: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => Promise<unknown>;
+  getOrderPicklist: (orderId: string) => Promise<OrderPicklistResponse>;
+  /** PATCH returns the updated server picklist; callers should not issue a redundant GET. */
+  setPickItemPickedQty: (orderId: string, productId: string, pickedQty: number, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => Promise<OrderPicklistResponse>;
   /** Substitution V1: picker swaps an out-of-stock item during PICKING. */
   substituteOrderItem: (
     orderId: string,
@@ -2949,6 +2989,13 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       const q = params.toString() ? `?${params.toString()}` : '';
       return request<Order[]>('GET', `/orders${q}`);
     },
+    listStoreOrderPage: (opts) => {
+      const params = new URLSearchParams();
+      params.set('pagination', 'cursor');
+      params.set('limit', String(opts?.limit ?? 200));
+      if (opts?.cursor) params.set('cursor', opts.cursor);
+      return request<StoreOrdersPage>('GET', `/orders?${params.toString()}`);
+    },
     getOrder: (id, opts) => {
       const params = new URLSearchParams();
       if (opts?.includeEvents) params.set('includeEvents', 'true');
@@ -3349,8 +3396,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         input,
       ),
     switchStore: (storeId) => request<{ token?: string; storeId: string; storeName: string }>('POST', '/me/switch-store', { storeId }),
-    getOrderPicklist: (orderId) => request<{ orderId: string; storeId: string; status: string; items: { id: string; productId: string; quantity: number; pickedQty: number; picked: boolean; reason?: string | null }[] }>('GET', `/orders/${orderId}/picklist`),
-    setPickItemPickedQty: (orderId, productId, pickedQty, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => request<unknown>('PATCH', `/orders/${orderId}/picklist/item`, { productId, pickedQty, ...(reason == null ? {} : { reason }) }),
+    getOrderPicklist: (orderId) => request<OrderPicklistResponse>('GET', `/orders/${orderId}/picklist`),
+    setPickItemPickedQty: (orderId, productId, pickedQty, reason?: 'DAMAGED' | 'EXPIRED' | 'NOT_STOCKED') => request<OrderPicklistResponse>('PATCH', `/orders/${orderId}/picklist/item`, { productId, pickedQty, ...(reason == null ? {} : { reason }) }),
     searchCatalog: (storeId, opts) => {
       const params = new URLSearchParams({ storeId });
       if (opts?.q) params.set('q', opts.q);
