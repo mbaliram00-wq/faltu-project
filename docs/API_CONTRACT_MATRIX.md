@@ -141,7 +141,8 @@ Mount prefix: `/payments`
 | `payment-checkout` | POST | `/payments/checkout` | `packages/modules/payment/src/routes.ts` | JWT; `userId` = `sub` | `createPaymentCheckout` | Create `PENDING` payment; optional `Idempotency-Key` → replay same key+body returns existing (200), different body → `409 IDEMPOTENCY_KEY_CONFLICT`; no key = legacy; optional `cardToken` → mock-PSP fingerprint stored + card-velocity window (same card >3 orders/10min escalates FraudScore to REVIEW) |
 | `payment-get` | GET | `/payments/:id` | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `getPayment` | Read payment; `404` if missing/unauthorized |
 | `payment-confirm` | POST | `/payments/:id/confirm` 🔑 | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `confirmPayment` | Confirm with `gatewayTxId`; advances order; 403 when client-confirm disabled (real PSP) |
-| `payment-webhook` | POST | `/payments/webhook` 🔑 | `packages/modules/payment/src/routes.ts` | shared secret or Razorpay HMAC | `paymentWebhook` | Confirm without JWT |
+| `payment-webhook` | POST | `/payments/webhook` 🔑 | `packages/modules/payment/src/routes.ts` | shared secret or Razorpay HMAC | `paymentWebhook` | Razorpay capture or failure; YouPI payments explicitly rejected |
+| `payment-youpi-webhook` | POST | `/payments/youpi/webhook` | `packages/modules/payment/src/routes.ts` | YouPI raw-body HMAC | `youpiPaymentWebhook` | Experimental; validates payment/amount/currency; returns 202 and never changes Payment, Order, Inventory or Refund states |
 | `payment-by-order` | GET | `/payments/by-order/:orderId` | `packages/modules/payment/src/routes.ts` | owner/admin/support | `getPaymentByOrder` | Lookup by order |
 | `payment-refund` | POST | `/payments/:id/refund` | `packages/modules/payment/src/routes.ts` | admin/support | `refundPayment` | Admin omits `caseId`; Support requires exact-order buyer-owned non-rider refund-intent OPEN/RESOLVED case. Durable PENDING ledger claim before bounded PSP I/O; Support audit note/stamp after processing. Non-Support `caseId` rejected (R7) |
 | `listRefunds` | GET | `/payments/refunds` | `packages/modules/payment/src/routes.ts` | admin/support | `listRefunds` | Refund ledger rows + window rollup (total/processed amounts) (R4) |
@@ -151,7 +152,7 @@ Mount prefix: `/payments`
 
 | Schema | Fields |
 | --- | --- |
-| Checkout | `orderId` (uuid); optional `amountPaisa`, `provider` (default razorpay; amount from order when wired) |
+| Checkout | `orderId` (uuid); optional `amountPaisa`, `provider` (defaults YouPI only when experimental gateway explicitly enabled; otherwise Razorpay; amount from order when wired) |
 | Webhook | `paymentId` (uuid), `gatewayTxId` (string); header `x-webhook-secret` |
 | Confirm | `gatewayTxId` (string, min 1) — `validate(confirmSchema)` → 400 on failure |
 
