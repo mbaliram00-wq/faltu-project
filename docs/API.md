@@ -523,13 +523,13 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/payments` | admin/support | Payments; filters · Stage 159 providerPrefix · Stage 172 statusPrefix |
 | `POST` | `/payments/checkout` | Yes | Create payment checkout (idempotent with optional `Idempotency-Key` header) |
 | `GET` | `/payments/:id` | Yes | Get payment by id |
-| `POST` | `/payments/:id/confirm` | Yes | Confirm payment with gateway transaction id; 403 when client-side confirm disabled (real PSP configured — webhook-only) |
+| `POST` | `/payments/:id/confirm` | Yes | Disabled in deployed monolith (403), even with no online provider configured. Only explicit non-production mock payments may be directly confirmed in isolated unit tests. |
 | `GET` | `/payments/by-order/:orderId` | owner/admin/support | Payment for order |
 | `POST` | `/payments/:id/refund` | admin/support | Admin refunds omit `caseId`; Support must pass a buyer-owned, non-rider refund-intent case in OPEN/RESOLVED linked to the exact payment order. Durable PENDING ledger claim precedes bounded PSP I/O; Support audit message + ledger stamp follow processing. Only Support may attach `caseId` (R7) |
 | `GET` | `/payments/refunds` | admin/support | Refund ledger rows (payment, order, amount, status, PSP id, actor, reason) + window rollup (R4) |
 | `GET` | `/payments/:id/refund-advice` | admin/support | Risk score/verdict |
-| `POST` | `/payments/webhook` | Webhook secret | Razorpay confirmation/failure; not valid for YouPI payments |
-| `POST` | `/payments/youpi/webhook` | `x-gateway-signature` HMAC | Experimental and non-production; validates exact payment/amount/currency, responds 202; never confirms payment |
+| `POST` | `/payments/webhook` | Disabled in monolith | Legacy provider callbacks retired (404 in deployed monolith); not valid for YouPI payments |
+| `POST` | `/payments/youpi/webhook` | Legacy + optional V2 raw-body HMAC | Non-production advisory only; validates amounts and header/body matches, responds 202, never confirms payment or advances orders |
 | `GET` | `/webhooks` | admin | List partner webhooks; optional `?storeId=` (secrets never returned) |
 | `POST` | `/webhooks` | admin | Register webhook `{ storeId, url, secret? }` — secret returned once; URL host must be public (SSRF guard) |
 | `PATCH` | `/webhooks/:id` | admin | Patch `url`/`secret`/`enabled`; re-enable resets failure streak; URL host must be public (SSRF guard) |
