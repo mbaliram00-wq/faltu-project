@@ -1,6 +1,6 @@
 # Payment Module
 
-**Last Updated:** 2026-11-06
+**Last Updated:** 2026-11-22
 **Status: Implemented with runtime verification pending** — checkout, refund HTTP, PSP webhook reconciliation and Support refund-claim protocol are present; current PR test/build/CI gates have not yet executed
 **Package:** `@faltu/modules/payment` · **Path:** `packages/modules/payment`
 **Mount:** `/payments` on `@faltu/monolith`
@@ -100,11 +100,19 @@ See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for the shared-secret/HMAC
     `markRefunded` with actor `system:late-payment` and the reason
     "Late payment for a closed order". The order is never advanced, and the refund lands on the
     ledger like any other. A missing order view fails open (never refunds on a lookup miss).
-12. **Amount sync (add-items after payment):** the internal amount follows the order total only
-    while that is honest. With a **real PSP** a captured amount is fixed, so a raise is refused
-    with 409 `AMOUNT_SYNC_REQUIRES_NEW_CHARGE` (the delta needs a second charge) — the order
-    service commits nothing and releases the reserved stock. A **lowering** (rollback) is always
-    allowed. With the mock PSP the internal row is the truth, so a raise is applied as before.
+12. **Amount sync (add-items after payment):** confirmed payment amounts are integer
+    paisa within PostgreSQL Int32 and **never decrease** through this operation.
+    With a **real PSP**, increasing a captured amount is refused with 409
+    `AMOUNT_SYNC_REQUIRES_NEW_CHARGE` (the delta needs an independently verified charge).
+    A lower target is rejected in real and mock modes with
+    `AMOUNT_SYNC_DECREASE_FORBIDDEN`, rather than rewriting a captured/confirmed ledger.
+    The order saga compensates the new stock reservation for deterministic rejections.
+    With the mock PSP, an increase is allowed only through a conditional update of a
+    still-`CONFIRMED` row whose existing amount is smaller; an exact concurrent replay
+    is accepted, but a newer larger amount or changed payment status fails closed with
+    `PAYMENT_AMOUNT_SYNC_CONFLICT`. Rollback or repair of an inconsistent payment
+    requires a separately authorized, audited reconciliation workflow, not a generic
+    amount-sync call.
 
 ## Data (Prisma)
 

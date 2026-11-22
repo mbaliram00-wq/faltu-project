@@ -19,6 +19,10 @@ The query starts a `BEGIN READ ONLY` transaction, applies a 30-second statement 
 
 The file assumes PR #284's additive migration has been applied; it is not compatible with the current `master` schema until #284 is merged. Run on a sanitised database with the migration installed. The historical data and any source-specific row-level reconciliation must be reviewed under separate authorized access controls.
 
+## Database outage during inventory reservation
+
+If the PostgreSQL transaction fails ambiguously, `reserveLines` now checks the original `StockOperation` key for a committed journal. A confirmed matching journal replays success; if no committed journal can be proven and the error was not a deterministic zero-row stock decrement, the error propagates. The saga must retain `PREPARED` and retry with the **same** `Idempotency-Key` after database recovery. Never replace this with a terminal `INSUFFICIENT_STOCK` response or a new stock operation key. This behavior has authored unit fault-injection tests, but no PostgreSQL process-kill/COMMIT-loss test has executed.
+
 ## Interpretation and handoff
 
 - `PREPARED` can be before inventory side effects; old rows require recovery or explicit verified rejection, **not blind stock release**.

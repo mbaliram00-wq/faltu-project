@@ -5,12 +5,12 @@ vi.mock('@faltu/db', () => ({
   prisma: {
     payment: {
       findUnique: vi.fn(),
-      update: vi.fn(),
+      updateMany: vi.fn(),
     },
   },
 }));
 
-/** toPayment's prisma row shape (subset the mapper reads). */
+/** Prisma payment row shape consumed by the payment repository mapper. */
 const row = (over: Record<string, unknown> = {}) => ({
   id: 'pay-1',
   orderId: 'ord-1',
@@ -29,102 +29,128 @@ const row = (over: Record<string, unknown> = {}) => ({
 
 const { prisma } = (await import('@faltu/db')) as unknown as {
   prisma: {
-    payment: { findUnique: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
+    payment: {
+      findUnique: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
+    };
   };
+};
+
+const razorpay = {
+  createRefund: vi.fn(),
+  createOrder: vi.fn(),
+  fetchOrder: vi.fn(),
+  fetchPayment: vi.fn(),
+  verifyWebhookSignature: vi.fn(),
+  parseWebhookEvent: vi.fn(),
+  fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
+  keyId: 'rzp_test',
 };
 
 describe('syncAmountToOrderTotal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prisma.payment.findUnique.mockReset();
+    prisma.payment.updateMany.mockReset();
   });
 
-  it('bumps a CONFIRMED payment to the new order total (stage-4 add-items)', async () => {
-    prisma.payment.findUnique.mockResolvedValue(row({ amountPaisa: 4500 }));
-    prisma.payment.update.mockResolvedValue(row({ amountPaisa: 9000 }));
+  it('raises a CONFIRMED mock payment with a monotonic database compare-and-set', async () => {
+    prisma.payment.findUnique
+      .mockResolvedValueOnce(row({ amountPaisa: 4500 }))
+      .mockResolvedValueOnce(row({ amountPaisa: 9000 }));
+    prisma.payment.updateMany.mockResolvedValue({ count: 1 });
+
     const out = await syncAmountToOrderTotal('ord-1', 9000);
     expect(out?.amountPaisa).toBe(9000);
-    expect(prisma.payment.update).toHaveBeenCalledWith({ where: { id: 'pay-1' }, data: { amountPaisa: 9000 } });
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'pay-1', status: 'CONFIRMED', amountPaisa: { lt: 9000 } },
+      data: { amountPaisa: 9000 },
+    });
   });
 
-  it('freezes every non-CONFIRMED payment state', async () => {
+  it('preserves every non-CONFIRMED payment state', async () => {
     for (const status of ['PENDING', 'FAILED', 'REFUNDED']) {
-      vi.clearAllMocks();
-      prisma.payment.findUnique.mockResolvedValue(row({ status }));
+      prisma.payment.findUnique.mockResolvedValueOnce(row({ status }));
       const out = await syncAmountToOrderTotal('ord-1', 9000);
       expect(out?.amountPaisa).toBe(4500);
-      expect(prisma.payment.update).not.toHaveBeenCalled();
+      expect(out?.status).toBe(status);
     }
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
   });
 
-  it('refuses to raise a CAPTURED real-PSP payment (the delta needs a new charge)', async () => {
-    prisma.payment.findUnique.mockResolvedValue(row({ amountPaisa: 4500, status: 'CONFIRMED' }));
-    const razorpay = {
-      createRefund: vi.fn(),
-      createOrder: vi.fn(),
-      fetchOrder: vi.fn(),
-      fetchPayment: vi.fn(),
-      verifyWebhookSignature: vi.fn(),
-      parseWebhookEvent: vi.fn(), fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
-      keyId: 'rzp_test',
-    };
+  it('refuses to raise a captured real-PSP payment without a second charge', async () => {
+    prisma.payment.findUnique.mockResolvedValue(row({ amountPaisa: 4500 }));
     await expect(syncAmountToOrderTotal('ord-1', 9000, { razorpay })).rejects.toMatchObject({
       statusCode: 409,
       details: { code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE', capturedPaisa: 4500, requestedPaisa: 9000 },
     });
-    expect(prisma.payment.update).not.toHaveBeenCalled();
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
   });
 
-  it('refuses a real-PSP amount raise when a CONFIRMED row has no transaction id', async () => {
+  it('refuses a real-PSP amount increase even when the confirmed row has no gateway transaction ID', async () => {
     prisma.payment.findUnique.mockResolvedValue(row({
       amountPaisa: 4500,
       provider: 'razorpay',
       gatewayTxId: null,
     }));
-    const razorpay = {
-      createRefund: vi.fn(),
-      createOrder: vi.fn(),
-      fetchOrder: vi.fn(),
-      fetchPayment: vi.fn(),
-      verifyWebhookSignature: vi.fn(),
-      parseWebhookEvent: vi.fn(),
-      fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
-      keyId: 'rzp_test',
-    };
-
     await expect(syncAmountToOrderTotal('ord-1', 9000, { razorpay })).rejects.toMatchObject({
-      statusCode: 409,
       details: { code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE' },
     });
-    expect(prisma.payment.update).not.toHaveBeenCalled();
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
   });
 
-  it('allows the raise without a real PSP (mock PSP — the internal row is the truth)', async () => {
-    prisma.payment.findUnique.mockResolvedValue(row({ amountPaisa: 4500 }));
-    prisma.payment.update.mockResolvedValue(row({ amountPaisa: 9000 }));
-    const out = await syncAmountToOrderTotal('ord-1', 9000);
-    expect(out?.amountPaisa).toBe(9000);
+  it('rejects lowering a confirmed amount in both mock and real PSP modes', async () => {
+    for (const deps of [{}, { razorpay }]) {
+      prisma.payment.findUnique.mockResolvedValueOnce(row({ amountPaisa: 9000 }));
+      await expect(syncAmountToOrderTotal('ord-1', 4500, deps)).rejects.toMatchObject({
+        statusCode: 409,
+        details: { code: 'AMOUNT_SYNC_DECREASE_FORBIDDEN', confirmedPaisa: 9000, requestedPaisa: 4500 },
+      });
+    }
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
   });
 
-  it('allows a rollback (lowering back to the captured amount)', async () => {
+  it('refuses fractional, negative, and out-of-Int32 order totals', async () => {
+    for (const invalid of [1.5, -1, 2_147_483_648, Number.NaN]) {
+      prisma.payment.findUnique.mockResolvedValueOnce(row());
+      await expect(syncAmountToOrderTotal('ord-1', invalid)).rejects.toMatchObject({
+        details: { code: 'AMOUNT_SYNC_INVALID_TOTAL' },
+      });
+    }
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('treats a concurrently committed identical amount as a safe replay', async () => {
+    prisma.payment.findUnique
+      .mockResolvedValueOnce(row({ amountPaisa: 4500 }))
+      .mockResolvedValueOnce(row({ amountPaisa: 9000 }));
+    prisma.payment.updateMany.mockResolvedValue({ count: 0 });
+    expect((await syncAmountToOrderTotal('ord-1', 9000))?.amountPaisa).toBe(9000);
+  });
+
+  it('refuses a stale worker after another update raised the amount further', async () => {
+    prisma.payment.findUnique
+      .mockResolvedValueOnce(row({ amountPaisa: 4500 }))
+      .mockResolvedValueOnce(row({ amountPaisa: 11_000 }));
+    prisma.payment.updateMany.mockResolvedValue({ count: 0 });
+    await expect(syncAmountToOrderTotal('ord-1', 9000)).rejects.toMatchObject({
+      details: { code: 'PAYMENT_AMOUNT_SYNC_CONFLICT' },
+    });
+  });
+
+  it('refuses to rewrite a payment refunded between the preflight and CAS', async () => {
+    prisma.payment.findUnique
+      .mockResolvedValueOnce(row({ amountPaisa: 4500 }))
+      .mockResolvedValueOnce(row({ amountPaisa: 4500, status: 'REFUNDED' }));
+    prisma.payment.updateMany.mockResolvedValue({ count: 0 });
+    await expect(syncAmountToOrderTotal('ord-1', 9000)).rejects.toMatchObject({
+      details: { code: 'PAYMENT_AMOUNT_SYNC_CONFLICT' },
+    });
+  });
+
+  it('returns the confirmed payment without writing when the amount already matches', async () => {
     prisma.payment.findUnique.mockResolvedValue(row({ amountPaisa: 9000 }));
-    prisma.payment.update.mockResolvedValue(row({ amountPaisa: 4500 }));
-    const razorpay = {
-      createRefund: vi.fn(),
-      createOrder: vi.fn(),
-      fetchOrder: vi.fn(),
-      fetchPayment: vi.fn(),
-      verifyWebhookSignature: vi.fn(),
-      parseWebhookEvent: vi.fn(), fetchOrdersByReceipt: vi.fn().mockResolvedValue([]),
-      keyId: 'rzp_test',
-    };
-    const out = await syncAmountToOrderTotal('ord-1', 4500, { razorpay });
-    expect(out?.amountPaisa).toBe(4500);
-    expect(prisma.payment.update).toHaveBeenCalledWith({ where: { id: 'pay-1' }, data: { amountPaisa: 4500 } });
-  });
-
-  it('no-ops when the amount already matches', async () => {
-    prisma.payment.findUnique.mockResolvedValue(row({ amountPaisa: 9000 }));
-    await syncAmountToOrderTotal('ord-1', 9000);
-    expect(prisma.payment.update).not.toHaveBeenCalled();
+    expect((await syncAmountToOrderTotal('ord-1', 9000))?.amountPaisa).toBe(9000);
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
   });
 });

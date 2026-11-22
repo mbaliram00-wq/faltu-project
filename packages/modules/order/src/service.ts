@@ -1355,10 +1355,13 @@ export async function addItemsToPaidOrder(
           // A provider-confirmed business rejection is terminal and can be
           // compensated. Other errors may have committed before a lost response;
           // preserve the reservation and retry the same absolute target.
-          if (errCode === 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE') {
+          if (errCode === 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE' ||
+              errCode === 'AMOUNT_SYNC_DECREASE_FORBIDDEN') {
             await compensatePaymentRejection(
               errCode,
-              'The captured payment cannot be increased; reserved stock was safely released',
+              errCode === 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE'
+                ? 'The captured payment cannot be increased; reserved stock was safely released'
+                : 'The confirmed payment already exceeds the order total; reserved stock was safely released',
             );
           }
           throw conflict('Payment sync outcome is uncertain; retry this request with the same Idempotency-Key', {

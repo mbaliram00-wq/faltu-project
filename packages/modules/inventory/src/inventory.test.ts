@@ -254,6 +254,18 @@ describe('reserveLines (service)', () => {
     vi.clearAllMocks();
   });
 
+  it('rejects duplicate SKU quantities that overflow PostgreSQL stock Int32', async () => {
+    expect(await reserveLines(storeId, [
+      { productId: p1, quantity: 2_147_483_647 },
+      { productId: p1, quantity: 1 },
+    ])).toBe(false);
+    expect(await reserveLines(storeId, [
+      { productId: p1, quantity: Number.MAX_SAFE_INTEGER + 1 },
+    ])).toBe(false);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.stockSlot.updateMany).not.toHaveBeenCalled();
+  });
+
   it('merges duplicate product lines and reserves once', async () => {
     vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
@@ -281,12 +293,12 @@ describe('reserveLines (service)', () => {
       .mockResolvedValueOnce({ count: 0 } as never);
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
 
-    expect(
-      await reserveLines(storeId, [
-        { productId: p1, quantity: 1 },
-        { productId: p2, quantity: 1 },
-      ]),
-    ).toBe(false);
+    const ascendingIds = [p1, p2].sort();
+    // Deliberately submit the reverse order to expose inconsistent lock order.
+    const reversedLines = [...ascendingIds].reverse().map((productId) => ({ productId, quantity: 1 }));
+    expect(await reserveLines(storeId, reversedLines)).toBe(false);
+    expect(vi.mocked(prisma.stockSlot.updateMany).mock.calls.map(([call]) => call.where.productId))
+      .toEqual(ascendingIds);
   });
 });
 
@@ -299,10 +311,36 @@ describe('StockOperation durable idempotency (service)', () => {
     vi.mocked(prisma.stockOperation.findUnique).mockResolvedValue(null as never);
   });
 
-  it('writes the stock journal through the transaction client with the stock movement', async () => {
+  it('propagates database outages instead of reporting insufficient stock', async () => {
     const operationKey = `reserve:${crypto.randomUUID()}`;
-    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
-    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+    const databaseFailure = new Error('database connection lost before reservation result');
+    vi.mocked(prisma.stockSlot.updateMany).mockRejectedValueOnce(databaseFailure);
+
+    await expect(reserveLines(
+      storeId,
+      [{ productId, quantity: 2 }],
+      undefined,
+      operationKey,
+    )).rejects.toBe(databaseFailure);
+    expect(prisma.stockOperation.findUnique).toHaveBeenCalledTimes(2);
+    expect(prisma.stockOperation.create).not.toHaveBeenCalled();
+  });
+
+  it('recovers a lost reservation acknowledgement from the committed stock journal', async () => {
+    const operationKey = `reserve:${crypto.randomUUID()}`;
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
+      .digest('hex');
+    vi.mocked(prisma.stockOperation.findUnique)
+      .mockResolvedValueOnce(null as never)
+      .mockResolvedValueOnce({
+        status: 'committed',
+        kind: 'reserve',
+        requestHash,
+        response: { ok: true, lines: [{ productId, quantity: 2 }] },
+      } as never);
+    vi.mocked(prisma.stockSlot.updateMany)
+      .mockRejectedValueOnce(new Error('commit acknowledgement lost'));
 
     expect(await reserveLines(
       storeId,
@@ -310,9 +348,24 @@ describe('StockOperation durable idempotency (service)', () => {
       undefined,
       operationKey,
     )).toBe(true);
+    expect(prisma.stockOperation.findUnique).toHaveBeenCalledTimes(2);
+    expect(prisma.stockOperation.create).not.toHaveBeenCalled();
+  });
 
+  it('writes the stock journal through the transaction client with the stock movement', async () => {
+    const operationKey = `reserve:${crypto.randomUUID()}`;
+    const anotherProductId = crypto.randomUUID();
+    const descendingIds = [productId, anotherProductId].sort().reverse();
+    const lines = descendingIds.map((productId) => ({ productId, quantity: 2 }));
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
+
+    expect(await reserveLines(storeId, lines, undefined, operationKey)).toBe(true);
+
+    // Existing journal hashes and effect snapshots retain the original
+    // request order, even though the database writes are lock-ordered.
     const requestHash = createHash('sha256')
-      .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
+      .update(JSON.stringify({ storeId, lines: descendingIds.map((id) => [id, 2]) }))
       .digest('hex');
     expect(prisma.stockOperation.create).toHaveBeenCalledWith({
       data: {
@@ -321,9 +374,11 @@ describe('StockOperation durable idempotency (service)', () => {
         kind: 'reserve',
         status: 'committed',
         requestHash,
-        response: { ok: true, lines: [{ productId, quantity: 2 }] },
+        response: { ok: true, lines },
       },
     });
+    expect(vi.mocked(prisma.stockSlot.updateMany).mock.calls.map(([call]) => call.where.productId))
+      .toEqual([...descendingIds].reverse());
   });
 
   it('replays a committed operation with the same request hash without moving stock again', async () => {
@@ -333,6 +388,7 @@ describe('StockOperation durable idempotency (service)', () => {
       .digest('hex');
     vi.mocked(prisma.stockOperation.findUnique).mockResolvedValue({
       status: 'committed',
+      kind: 'reserve',
       requestHash,
       response: { ok: true },
     } as never);
@@ -347,10 +403,89 @@ describe('StockOperation durable idempotency (service)', () => {
     expect(prisma.stockSlot.updateMany).not.toHaveBeenCalled();
   });
 
+  it('does not replay a reserve as a release when the key and line hash match', async () => {
+    const operationKey = `stock:kind:${crypto.randomUUID()}`;
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
+      .digest('hex');
+    vi.mocked(prisma.stockOperation.findUnique).mockResolvedValue({
+      status: 'committed',
+      kind: 'reserve',
+      requestHash,
+      response: { ok: true, lines: [{ productId, quantity: 2 }] },
+    } as never);
+
+    // Same store, SKU and quantity have the same legacy request hash even
+    // though a release is the opposite of a reserve.
+    await expect(releaseLines(
+      storeId,
+      [{ productId, quantity: 2 }],
+      undefined,
+      operationKey,
+    )).rejects.toMatchObject({
+      details: { code: 'IDEMPOTENCY_KEY_CONFLICT' },
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.stockSlot.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects a different committed operation kind after a failed stock transaction', async () => {
+    const operationKey = `stock:kind:recovery:${crypto.randomUUID()}`;
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
+      .digest('hex');
+    vi.mocked(prisma.stockOperation.findUnique)
+      .mockResolvedValueOnce(null as never)
+      .mockResolvedValueOnce({
+        status: 'committed',
+        kind: 'release',
+        requestHash,
+        response: { ok: true },
+      } as never);
+    vi.mocked(prisma.stockSlot.updateMany)
+      .mockRejectedValueOnce(new Error('commit status unknown'));
+
+    await expect(reserveLines(
+      storeId,
+      [{ productId, quantity: 2 }],
+      undefined,
+      operationKey,
+    )).rejects.toMatchObject({
+      details: { code: 'IDEMPOTENCY_KEY_CONFLICT' },
+    });
+    expect(prisma.stockOperation.findUnique).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not trust a committed journal with an unverifiable response', async () => {
+    const operationKey = `stock:corrupt:${crypto.randomUUID()}`;
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
+      .digest('hex');
+    for (const response of [null, {}, [], { ok: 'true' }]) {
+      vi.mocked(prisma.stockOperation.findUnique).mockResolvedValue({
+        status: 'committed',
+        kind: 'reserve',
+        requestHash,
+        response,
+      } as never);
+      await expect(reserveLines(
+        storeId,
+        [{ productId, quantity: 2 }],
+        undefined,
+        operationKey,
+      )).rejects.toMatchObject({
+        details: { code: 'STOCK_OPERATION_JOURNAL_INVALID' },
+      });
+    }
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.stockSlot.updateMany).not.toHaveBeenCalled();
+  });
+
   it('rejects a committed key reused with a different request hash', async () => {
     const operationKey = `reserve:${crypto.randomUUID()}`;
     vi.mocked(prisma.stockOperation.findUnique).mockResolvedValue({
       status: 'committed',
+      kind: 'reserve',
       requestHash: 'different-request-hash',
       response: { ok: true },
     } as never);
@@ -469,13 +604,21 @@ describe('countLines (service)', () => {
   });
 
   it('sets AVAILABLE absolutely (not increment) per submitted line', async () => {
+    const anotherProductId = crypto.randomUUID();
+    const ascendingIds = [productId, anotherProductId].sort();
+    const lines = [...ascendingIds].reverse().map((productId) => ({ productId, countedQty: 7 }));
     vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
-    expect(await countLines(storeId, [{ productId, countedQty: 7 }])).toBe(true);
+
+    expect(await countLines(storeId, lines)).toBe(true);
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
       where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: '' } },
       create: { storeId, productId, quantity: 7, status: 'AVAILABLE', holderKey: '' },
       update: { quantity: 7 },
+    });
+    expect(prisma.stockSlot.findMany).toHaveBeenNthCalledWith(1, {
+      where: { storeId, productId: ascendingIds[0], status: { in: ['SOFT', 'HARD'] } },
+      select: { quantity: true },
     });
     expect(prisma.$transaction).toHaveBeenCalledWith(
       expect.any(Function),

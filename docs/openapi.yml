@@ -2326,6 +2326,8 @@ paths:
 
         A captured payment that cannot be increased is compensated by a journalled stock release.
 
+        A confirmed payment cannot be lowered by add-items sync; a decrease attempt returns AMOUNT_SYNC_DECREASE_FORBIDDEN and compensates its reserved stock. Mock-only increases use a confirmed-state monotonic database update.
+
         An unrepresentable PostgreSQL Int32 order or COD total is rejected with
 
         ADD_ITEMS_TOTAL_OUT_OF_RANGE before stock reservation or payment effects.

@@ -26,6 +26,8 @@ Restaurant/menu stores (`Store.cuisine` is set) do not use grocery stock slots i
 | Order-hook replay identity | Stable operation keys supplied by Order through monolith injection |
 | Store reconciliation | Read-only `reconcileStore`; it never changes stock |
 
+**Lock acquisition:** Multi-SKU stock writes visit product IDs in ascending order; cycle-count writes do the same and SOFT expiry writes sort by store, product and row ID. This reduces lock-order inversions between concurrent requests but does not prove deadlock freedom (different slot statuses and overlapping workers still require PostgreSQL concurrency tests). Historical `StockOperation` request hashes and `response.lines` retain their existing merged-input ordering so keyed retries remain compatible. No financial, stock-count or order-state policy is changed by this ordering rule.
+
 The `StockOperation.operationKey` field is unique. For a keyed operation, the stock mutation and journal row are written in the same PostgreSQL transaction. Reusing a committed key with a different request hash is rejected. Redis is a fast HTTP replay layer; it is not the durable stock journal.
 
 Without an operation key, the service retains legacy behavior and does not create a durable journal row for that operation. Do not treat an unkeyed mutation as durably replay-safe.
@@ -69,6 +71,10 @@ All routes are mounted below `/inventory`. Every route requires authentication. 
 | POST | `/inventory/:storeId/promote` | Promote the authenticated holder's SOFT holds to HARD |
 | POST | `/inventory/:storeId/soft-reserve` | Create / increase a per-holder SOFT hold |
 | POST | `/inventory/:storeId/release-soft` | Release the authenticated holder's SOFT hold |
+
+**Ambiguous stock reservation outcomes:** `reserveLines` returns `false` only when a conditional AVAILABLE-stock update definitively found insufficient quantity (or the input was invalid). A connection failure, transaction failure, or unconfirmed commit with no matching journal record **throws** instead of being reported as insufficient stock. The caller must retry with its original `StockOperation.operationKey`; a matching committed journal is replayed without moving stock a second time. Do not mark a checkout/add-items intent terminal merely because the inventory database was unavailable. This guarantee applies to the journalled `reserveLines` path; it is not a substitute for a complete stock reconciliation or a deployed failure-injection test.
+
+**Durable stock-operation replay identity:** The journal's existing request hash includes the store and request lines, but not the operation kind. A reservation and a release can therefore have identical hashes. On every replay (including after an ambiguous COMMIT), inventory now requires the recorded `kind` to match the intended movement: `reserve`, `release`, `restock`, `count`, `consume`, `soft-reserve`, `promote` or `release-soft`. A mismatched kind/hash fails with `IDEMPOTENCY_KEY_CONFLICT`; it must never be treated as evidence the requested stock movement ran. Existing hash values are preserved for compatibility. A committed row whose JSON response lacks a boolean `ok` fails closed with `STOCK_OPERATION_JOURNAL_INVALID` and requires operator investigation rather than guessed stock truth. Each product's merged quantity must fit PostgreSQL Int32 even when repeated in the request.
 
 Mutation routes accept the optional `Idempotency-Key` header (legacy alias `X-Idempotency-Key`); accepted keys are 8–128 characters from `[A-Za-z0-9._:-]`. With Redis wired, the HTTP response replay is cached for 24 hours. The durable journal key is also passed to the service. A request-body mismatch under the same key is a conflict, not a new movement.
 

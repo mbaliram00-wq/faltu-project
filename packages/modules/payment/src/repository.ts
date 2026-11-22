@@ -664,11 +664,25 @@ export async function failById(id: string, gatewayTxId?: string): Promise<Paymen
 }
 
 /** Stage 4 lite: raise ledger amount when order total grows after add-items. */
-export async function updateAmount(id: string, amountPaisa: number): Promise<Payment | null> {
-  const row = await prisma.payment.update({
-    where: { id },
+/**
+ * Raise mock-payment ledger truth monotonically. A stale worker must never
+ * lower a newer confirmed amount or rewrite a refunded/failed payment.
+ * If another worker already committed the same target, the read-back is
+ * idempotently successful; otherwise a mismatch remains a reconciliation
+ * conflict rather than an unsafe overwrite.
+ */
+export async function increaseConfirmedAmount(id: string, amountPaisa: number): Promise<Payment | null> {
+  await prisma.payment.updateMany({
+    where: { id, status: 'CONFIRMED', amountPaisa: { lt: amountPaisa } },
     data: { amountPaisa },
   });
+  const row = await prisma.payment.findUnique({ where: { id } });
+  if (!row) return null;
+  if (row.status !== 'CONFIRMED' || row.amountPaisa !== amountPaisa) {
+    throw conflict('Payment amount or state changed while syncing order total', {
+      code: 'PAYMENT_AMOUNT_SYNC_CONFLICT',
+    });
+  }
   return toPayment(row);
 }
 

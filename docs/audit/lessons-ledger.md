@@ -45,6 +45,24 @@
 - **Verification:** Five synthetic tests passed with local Node v22 and system TypeScript. No repo checkout, supported-Node exact-head `pnpm verify`, or CI runner execution was available; PR #303 remains draft.
 - **Promoted:** `AGENTS.md` boundary rule and `pnpm check:workspace` source checker; real-head verification pending.
 
+### 2026-11-22 — confirmed payment amount sync allowed lowering and stale overwrites
+
+- **Symptom (source audit; not a verified live incident):** The add-items payment sync method was described as increase-only but could lower a `CONFIRMED` payment amount, including in real-PSP mode. The persistence helper used an unconditional update, so a stale worker could overwrite a newer amount or a row that had become `REFUNDED`.
+- **Root cause:** The service rejected only real-PSP increases and treated decreases as generic rollback. The repository did not guard the write with the current payment status and amount; it was not a compare-and-set.
+- **Fix:** Reject confirmed-amount decreases and invalid/non-Int32 totals. The mock-only increase uses an atomic `updateMany` guarded by `status='CONFIRMED'` and `amountPaisa < target`, followed by an authoritative read-back. Concurrent same-target writes replay; a larger amount or changed payment status returns `PAYMENT_AMOUNT_SYNC_CONFLICT`. The order saga compensates the newly reserved stock for deterministic decreases.
+- **Prevention rule:** Never use an unaudited generic amount-sync endpoint as a payment rollback/refund. Status and amount must be validated at the database write, not only on a preceding read; include same-target replay, stale smaller target, and status change in PostgreSQL tests.
+- **Verification:** Ten payment unit cases and two guarded PostgreSQL integration cases authored; no exact-head tests, migrations, PSP sandbox or Android verification executed.
+- **Promoted:** Guarded repository helper and test cases; CI verification pending.
+
+### 2026-11-22 — stock operation replay confused the movement kind and missing confirmation
+
+- **Symptom (source audit; not a production incident):** A committed `StockOperation` with the right idempotency key and request hash could let a different stock movement replay successfully, because `reserve`, `release`, `consume` and `restock` can hash identical store/line inputs. A missing `response.ok` was also treated as success; duplicate SKU quantities could exceed the PostgreSQL Int32 slot limit.
+- **Root cause:** The journal hash was designed around stock-line inputs but excluded `kind`; replay checked only hash. Its JSON response decoder defaulted missing confirmation to `true`, and line-merging did not check the persisted quantity bound after aggregation.
+- **Fix:** Compare persisted kind and request hash on both normal and failure-path replays, require boolean `response.ok`, bound merged quantities to Int32, and add unit plus disposable-PostgreSQL regression scenarios. Preserve the legacy hash format so previously committed valid operations remain replayable.
+- **Prevention rule:** A durable idempotency key is scoped to the **side-effect operation**, not merely its payload. A replay must check operation kind, hash and explicit committed outcome; uncertainty must not become a success or an irreversible failure. Validate aggregate domain quantities before touching persistent stock.
+- **Verification:** Changes authored and read back through GitHub; tests, TypeScript/build, PostgreSQL and Android not executed. Runner allocation issue #54 remains unresolved.
+- **Promoted:** Unit/integration regression cases added; CI verification still pending.
+
 ### 2026-10-17 — buyer add-on write path: one new item field, four validation hops
 
 - **Symptom:** `pnpm verify` typecheck failed mid-batch — `addItemsToPaidOrder` accepted a field its caller schema stripped (`TS2339: Property 'customizations' does not exist on type '{ productId: string; quantity: number }'`), after the create-path fold worked.

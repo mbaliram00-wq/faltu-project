@@ -77,13 +77,33 @@ export async function storeInventorySummary(
   return { storeId, totalProducts: tracked.size, outCount, lowCount };
 }
 
+const MAX_STOCK_QUANTITY = 2_147_483_647; // Prisma StockSlot.quantity: PostgreSQL Int32
+
 function mergeLines(lines: { productId: string; quantity: number }[]): Map<string, number> | null {
   const merged = new Map<string, number>();
   for (const line of lines) {
-    if (!Number.isInteger(line.quantity) || line.quantity <= 0) return null;
-    merged.set(line.productId, (merged.get(line.productId) ?? 0) + line.quantity);
+    if (typeof line.productId !== 'string' || !line.productId.trim() ||
+        !Number.isSafeInteger(line.quantity) || line.quantity <= 0 ||
+        line.quantity > MAX_STOCK_QUANTITY) return null;
+    const combined = (merged.get(line.productId) ?? 0) + line.quantity;
+    // A valid individual line can overflow a persisted stock quantity when
+    // the same SKU appears twice. Reject before updating any slot or journal.
+    if (!Number.isSafeInteger(combined) || combined > MAX_STOCK_QUANTITY) return null;
+    merged.set(line.productId, combined);
   }
   return merged.size === 0 ? null : merged;
+}
+
+/** All multi-SKU stock writers acquire locks in the same product order.
+ * Keep the original Map insertion order for existing StockOperation hashes and
+ * persisted response.lines; changing those would break historical key replay.
+ */
+function stockLinesInLockOrder(lines: ReadonlyMap<string, number>): [string, number][] {
+  return [...lines.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+}
+
+function stockKeyCompare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function sha256(s: string): string {
@@ -97,22 +117,40 @@ function sha256(s: string): string {
  * No key → legacy behaviour (Redis/HTTP layer owns idempotency).
  */
 function operationSucceeded(response: Prisma.JsonValue | null): boolean {
-  if (typeof response !== 'object' || response === null || Array.isArray(response)) return true;
-  const ok = response['ok'];
-  return typeof ok === 'boolean' ? ok : true;
+  // Committed status alone is not evidence of a successful stock effect.
+  // Preserve old { ok: true } rows, but never interpret missing/malformed
+  // confirmation as an affirmative stock movement.
+  const ok =
+    response !== null && typeof response === 'object' && !Array.isArray(response)
+      ? response['ok']
+      : undefined;
+  if (typeof ok !== 'boolean') {
+    throw conflict('Stock operation journal has no verifiable outcome', {
+      code: 'STOCK_OPERATION_JOURNAL_INVALID',
+    });
+  }
+  return ok;
 }
+
+type StockOperationKind =
+  | 'reserve' | 'release' | 'restock' | 'count'
+  | 'consume' | 'soft-reserve' | 'promote' | 'release-soft';
 
 async function replayCommittedOperation(
   operationKey: string,
   requestHash: string,
+  expectedKind: StockOperationKind,
 ): Promise<boolean | null> {
   const row = await prisma.stockOperation.findUnique({
     where: { operationKey },
-    select: { status: true, response: true, requestHash: true },
+    select: { status: true, kind: true, response: true, requestHash: true },
   });
   if (row?.status !== 'committed') return null;
-  if (row.requestHash !== requestHash) {
-    throw conflict('Idempotency-Key reused with a different request body', {
+  // The request hash predates the operation kind. Two distinct stock moves
+  // can have identical store/lines hashes, so a shared key must NEVER let
+  // release/consume replay a reserve (or the reverse) without moving stock.
+  if (row.requestHash !== requestHash || row.kind !== expectedKind) {
+    throw conflict('Idempotency-Key reused with a different stock operation', {
       code: 'IDEMPOTENCY_KEY_CONFLICT',
     });
   }
@@ -122,16 +160,17 @@ async function replayCommittedOperation(
 async function replayIfCommitted(
   operationKey: string | undefined,
   requestHash: string,
+  expectedKind: StockOperationKind,
 ): Promise<boolean | null> {
   if (!operationKey) return null;
-  return replayCommittedOperation(operationKey, requestHash);
+  return replayCommittedOperation(operationKey, requestHash, expectedKind);
 }
 
 async function recordOperation(
   tx: Prisma.TransactionClient,
   operationKey: string | undefined,
   storeId: string,
-  kind: string,
+  kind: StockOperationKind,
   requestHash: string,
   lines: { productId: string; quantity: number }[],
 ): Promise<void> {
@@ -154,6 +193,17 @@ export async function reserve(productId: string, storeId: string, quantity: numb
   return reserveLines(storeId, [{ productId, quantity }], undefined, operationKey);
 }
 
+/**
+ * The conditional UPDATE returning zero rows is a confirmed shortage; a
+ * database failure or lost COMMIT acknowledgement is not.
+ */
+class InsufficientAvailableStock extends Error {
+  constructor() {
+    super('Insufficient available stock');
+    this.name = 'InsufficientAvailableStock';
+  }
+}
+
 export async function reserveLines(
   storeId: string,
   lines: { productId: string; quantity: number }[],
@@ -164,17 +214,17 @@ export async function reserveLines(
   if (!merged) return false;
   const hash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()] }));
 
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'reserve');
   if (replayed !== null) return replayed;
 
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const [productId, quantity] of merged) {
+      for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
           where: { storeId, productId, status: 'AVAILABLE', quantity: { gte: quantity } },
           data: { quantity: { decrement: quantity } },
         });
-        if (dec.count !== 1) throw new Error('Insufficient stock');
+        if (dec.count !== 1) throw new InsufficientAvailableStock();
         await tx.stockSlot.upsert({
           where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: SHARED_HOLDER } },
           create: { storeId, productId, quantity, status: 'HARD', holderKey: SHARED_HOLDER },
@@ -184,16 +234,19 @@ export async function reserveLines(
       await recordOperation(tx, operationKey, storeId, 'reserve', hash, [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
     });
     return true;
-  } catch {
-    // Any failure inside the transaction (domain error or unique violation)
-    // may be the result of a concurrent commit that landed first. Re-check
-    // the durable journal before reporting failure: a committed row with a
-    // matching hash is a successful replay, not a failure.
+  } catch (error) {
+    // A transaction may COMMIT even when its acknowledgement is lost.
+    // Check the durable journal first to recognize a successful replay
+    // without applying the inventory movement twice.
     if (operationKey) {
-      const replayed = await replayCommittedOperation(operationKey, hash);
+      const replayed = await replayCommittedOperation(operationKey, hash, 'reserve');
       if (replayed !== null) return replayed;
     }
-    return false;
+    // Only the conditional stock decrement's zero-row result is a
+    // deterministic shortage. All other failures remain retryable and
+    // must never terminalize a potentially committed add-items reserve.
+    if (error instanceof InsufficientAvailableStock) return false;
+    throw error;
   }
 }
 
@@ -211,12 +264,12 @@ export async function releaseLines(
   if (!merged) return false;
   const hash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()] }));
 
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'release');
   if (replayed !== null) return replayed;
 
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const [productId, quantity] of merged) {
+      for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const hard = await tx.stockSlot.findFirst({ where: { storeId, productId, status: 'HARD' } });
         if (!hard || hard.quantity < quantity) throw new Error('Insufficient reserved stock');
         const decHard = await tx.stockSlot.updateMany({ where: { id: hard.id, quantity: { gte: quantity } }, data: { quantity: { decrement: quantity } } });
@@ -236,7 +289,7 @@ export async function releaseLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const replayed = await replayCommittedOperation(operationKey, hash);
+      const replayed = await replayCommittedOperation(operationKey, hash, 'release');
       if (replayed !== null) return replayed;
     }
     return false;
@@ -257,12 +310,12 @@ export async function restockLines(
   if (!merged) return false;
   const hash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()] }));
 
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'restock');
   if (replayed !== null) return replayed;
 
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const [productId, quantity] of merged) {
+      for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         await tx.stockSlot.upsert({
           where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
           create: { storeId, productId, quantity, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
@@ -278,7 +331,7 @@ export async function restockLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const replayed = await replayCommittedOperation(operationKey, hash);
+      const replayed = await replayCommittedOperation(operationKey, hash, 'restock');
       if (replayed !== null) return replayed;
     }
     return false;
@@ -300,7 +353,7 @@ export async function countLines(
   }
 
   const hash = sha256(JSON.stringify({ storeId, lines }));
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'count');
   if (replayed !== null) return replayed;
 
   // A shelf count is an absolute write, while reservations are concurrent
@@ -313,7 +366,7 @@ export async function countLines(
     try {
       await prisma.$transaction(
         async (tx: Prisma.TransactionClient) => {
-          for (const { productId, countedQty } of lines) {
+          for (const { productId, countedQty } of [...lines].sort((a, b) => stockKeyCompare(a.productId, b.productId))) {
             const prev = await tx.stockSlot.findUnique({
               where: {
                 storeId_productId_status_holderKey: {
@@ -367,7 +420,7 @@ export async function countLines(
       // A concurrent same-key worker may have committed the operation before
       // this transaction observed its unique constraint/connection outcome.
       if (operationKey) {
-        const replayed = await replayCommittedOperation(operationKey, hash);
+        const replayed = await replayCommittedOperation(operationKey, hash, 'count');
         if (replayed !== null) return replayed;
       }
       return false;
@@ -390,12 +443,12 @@ export async function consumeLines(
   if (!merged) return false;
   const hash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()] }));
 
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'consume');
   if (replayed !== null) return replayed;
 
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const [productId, quantity] of merged) {
+      for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const hard = await tx.stockSlot.findFirst({ where: { storeId, productId, status: 'HARD' } });
         if (!hard || hard.quantity < quantity) throw new Error('Insufficient reserved stock');
         const decHard = await tx.stockSlot.updateMany({ where: { id: hard.id, quantity: { gte: quantity } }, data: { quantity: { decrement: quantity } } });
@@ -415,7 +468,7 @@ export async function consumeLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const replayed = await replayCommittedOperation(operationKey, hash);
+      const replayed = await replayCommittedOperation(operationKey, hash, 'consume');
       if (replayed !== null) return replayed;
     }
     return false;
@@ -434,7 +487,11 @@ export async function expireSoftReservations(now: Date = new Date()): Promise<nu
   });
   if (expired.length === 0) return 0;
   await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    for (const row of expired) {
+    for (const row of [...expired].sort((a, b) =>
+      stockKeyCompare(a.storeId, b.storeId) ||
+      stockKeyCompare(a.productId, b.productId) ||
+      stockKeyCompare(a.id, b.id)
+    )) {
       const dec = await tx.stockSlot.updateMany({
         where: { id: row.id, quantity: { gte: row.quantity } },
         data: { quantity: { decrement: row.quantity }, reservedUntil: null },
@@ -462,13 +519,13 @@ export async function softReserveLines(
   if (!merged) return false;
   const hash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()], ttlMs, holderKey }));
 
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'soft-reserve');
   if (replayed !== null) return replayed;
 
   await expireSoftReservations();
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const [productId, quantity] of merged) {
+      for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
           where: { storeId, productId, status: 'AVAILABLE', quantity: { gte: quantity } },
           data: { quantity: { decrement: quantity } },
@@ -489,7 +546,7 @@ export async function softReserveLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const replayed = await replayCommittedOperation(operationKey, hash);
+      const replayed = await replayCommittedOperation(operationKey, hash, 'soft-reserve');
       if (replayed !== null) return replayed;
     }
     return false;
@@ -506,13 +563,13 @@ export async function promoteLines(
   if (!merged) return false;
   const hash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()], holderKey }));
 
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'promote');
   if (replayed !== null) return replayed;
 
   await expireSoftReservations();
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const [productId, quantity] of merged) {
+      for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
           where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity } },
           data: { quantity: { decrement: quantity }, reservedUntil: null },
@@ -533,7 +590,7 @@ export async function promoteLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const replayed = await replayCommittedOperation(operationKey, hash);
+      const replayed = await replayCommittedOperation(operationKey, hash, 'promote');
       if (replayed !== null) return replayed;
     }
     return false;
@@ -550,12 +607,12 @@ export async function releaseSoftLines(
   if (!merged) return false;
   const hash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()], holderKey }));
 
-  const replayed = await replayIfCommitted(operationKey, hash);
+  const replayed = await replayIfCommitted(operationKey, hash, 'release-soft');
   if (replayed !== null) return replayed;
 
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const [productId, quantity] of merged) {
+      for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
           where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity } },
           data: { quantity: { decrement: quantity }, reservedUntil: null },
@@ -576,7 +633,7 @@ export async function releaseSoftLines(
     // the durable journal before reporting failure: a committed row with a
     // matching hash is a successful replay, not a failure.
     if (operationKey) {
-      const replayed = await replayCommittedOperation(operationKey, hash);
+      const replayed = await replayCommittedOperation(operationKey, hash, 'release-soft');
       if (replayed !== null) return replayed;
     }
     return false;

@@ -1308,6 +1308,46 @@ describe('addItemsToPaidOrder', () => {
     vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
   });
 
+  it('preserves a PREPARED add-items intent after an ambiguous inventory failure', async () => {
+    const paidAt = new Date();
+    const retryOrderId = crypto.randomUUID();
+    const retryKey = 'add-items-stock-db-retry-0001';
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: retryOrderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 10_000,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [],
+    } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 100 } as never);
+    const outage = new Error('stock transaction outcome unavailable');
+    const reserveLines = vi.fn().mockRejectedValue(outage);
+    const releaseLines = vi.fn().mockResolvedValue(true);
+    const onOrderTotalIncreased = vi.fn();
+
+    await expect(addItemsToPaidOrder(
+      retryOrderId,
+      [{ productId, quantity: 1 }],
+      buyerId,
+      retryKey,
+      { reserveLines, releaseLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
+      new Date(paidAt.getTime() + 1_000),
+    )).rejects.toBe(outage);
+
+    const pending = await prisma.orderMutationIdempotency.findFirst({
+      where: { orderId: retryOrderId, state: { notIn: ['COMPLETED', 'FAILED'] } },
+    });
+    expect(pending?.state).toBe('PREPARED');
+    expect(pending?.key).toBe(retryKey);
+    expect(prisma.orderMutationIdempotency.updateMany).not.toHaveBeenCalled();
+    expect(releaseLines).not.toHaveBeenCalled();
+    expect(onOrderTotalIncreased).not.toHaveBeenCalled();
+  });
+
   it('rejects unpersistable add-items money before stock and payment side effects', async () => {
     const paidAt = new Date();
     const pricedOrderId = crypto.randomUUID();
@@ -1767,6 +1807,54 @@ describe('addItemsToPaidOrder', () => {
     expect(prisma.order.update).not.toHaveBeenCalled();
     // The reserved stock went back.
     expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
+  });
+
+  it('compensates a confirmed-payment decrease rejection without appending items', async () => {
+    const paidAt = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: orderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [{ id: 'oi1', productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const releaseLines = vi.fn().mockResolvedValue(true);
+    const onOrderTotalIncreased = vi.fn().mockRejectedValue(
+      Object.assign(new Error('Confirmed payment cannot be lowered'), {
+        statusCode: 409,
+        details: { code: 'AMOUNT_SYNC_DECREASE_FORBIDDEN' },
+      }),
+    );
+    const key = 'add-items-decrease-rejected-0001';
+    await expect(addItemsToPaidOrder(
+      orderId,
+      [{ productId, quantity: 1 }],
+      buyerId,
+      key,
+      { reserveLines, releaseLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
+      new Date(paidAt.getTime() + 1_000),
+    )).rejects.toMatchObject({
+      details: { code: 'AMOUNT_SYNC_DECREASE_FORBIDDEN', terminal: true },
+    });
+
+    expect(releaseLines).toHaveBeenCalledWith(
+      storeId,
+      [{ productId, quantity: 1 }],
+      undefined,
+      `${orderId}:ADD_ITEMS:${key}:rollback`,
+    );
+    expect(prisma.orderItem.update).not.toHaveBeenCalled();
+    expect(prisma.orderItem.create).not.toHaveBeenCalled();
+    const mutation = await prisma.orderMutationIdempotency.findFirst({
+      where: { orderId, state: { notIn: ['COMPLETED'] } },
+    });
+    expect(mutation?.state).toBe('FAILED');
   });
 
   it('allows COD add-items without a PSP payment callback or Payment row', async () => {
