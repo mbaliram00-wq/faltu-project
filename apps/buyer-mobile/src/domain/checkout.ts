@@ -37,23 +37,6 @@ function assertServerOrderTotal(order: Order): void {
   }
 }
 
-/**
- * The order total is computed by the backend at cart checkout. The payment
- * amount is independently returned by the payment service. Never open/confirm
- * a payment if those server-side amounts disagree.
- */
-function assertPaymentMatchesOrder(order: Order, payment: Payment): void {
-  if (
-    !Number.isSafeInteger(payment.amountPaisa) ||
-    payment.amountPaisa < 0 ||
-    payment.amountPaisa !== order.totalPaisa
-  ) {
-    throw new Error(
-      `Payment amount mismatch for order ${order.id}: expected ${order.totalPaisa}, received ${payment.amountPaisa}; payment was not started`,
-    );
-  }
-}
-
 async function withRetry<T>(fn: () => Promise<T>, maxRetries = 1): Promise<T> {
   let last: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -87,60 +70,18 @@ export async function runCheckoutCart(
   opts: CheckoutOptions,
   signal?: AbortSignal,
 ): Promise<{ order: Order }> {
+  if (opts.paymentMethod !== 'COD') {
+    throw new Error('Online payments are unavailable in this app. Choose Cash on Delivery.');
+  }
   const { order } = await withRetry(() => api.checkoutCart(opts));
 
   assertServerOrderTotal(order);
 
-  // Abort check between steps
+  // Abort check between steps.
   if (signal?.aborted) throw new Error('Checkout cancelled');
 
-  // COD: order is PAYMENT_CONFIRMED server-side at creation — no PSP capture.
-  if (opts.paymentMethod === 'COD') return { order };
-
-  // G1: If payment creation fails, throw — do NOT swallow
-  let payment: Payment;
-  try {
-    payment = await api.createPaymentCheckout(order.id, {
-      idempotencyKey: `checkout_${order.id}`,
-    });
-  } catch (e) {
-    // Payment creation failed — order exists but payment doesn't.
-    // Throw so caller can surface the error. Order may need manual resolution.
-    throw new Error(`Payment creation failed for order ${order.id}: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
-  }
-
-  if (signal?.aborted) throw new Error('Checkout cancelled');
-
-  assertPaymentMatchesOrder(order, payment);
-
-  const rz = (payment as { razorpay?: { orderId: string; keyId: string } }).razorpay;
-  if (rz?.orderId && rz?.keyId) {
-    // Real PSP: open native Razorpay checkout. The order is marked paid only by
-    // the backend (webhook or verified signature) — never by this callback.
-    if (!api.openRazorpay) {
-      throw new Error('Razorpay checkout is unavailable in this build (native module missing)');
-    }
-    try {
-      await api.openRazorpay({
-        key: rz.keyId,
-        amount: payment.amountPaisa,
-        currency: 'INR',
-        order_id: rz.orderId,
-        name: 'Faltu',
-      });
-    } catch (e) {
-      throw new Error(`Razorpay checkout failed: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
-    }
-    // Webhook confirms the order server-side; client does not call confirmPayment.
-  } else {
-    // Mock PSP (dev/test): client-side confirm is allowed.
-    try {
-      await api.confirmPayment(payment.id, `confirm_${order.id}`);
-    } catch (e) {
-      throw new Error(`Payment confirmation failed for order ${order.id}: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
-    }
-  }
-
+  // Mobile has no bank-verified online PSP. A COD order is advanced by the
+  // server's COD tender path; it is NOT an online payment confirmation.
   return { order };
 }
 
@@ -157,17 +98,8 @@ export async function runBuy(
   storeId: string,
   productId: string,
 ): Promise<Order> {
-  const order = await withRetry(() =>
-    api.createOrder(
-      { storeId, items: [{ productId, quantity: 1 }] },
-      { idempotencyKey: `order_${storeId}_${productId}:1` },
-    ),
-  );
-  assertServerOrderTotal(order);
-  const payment = await api.createPaymentCheckout(order.id, {
-    idempotencyKey: `checkout_${order.id}`,
-  });
-  assertPaymentMatchesOrder(order, payment);
-  await api.confirmPayment(payment.id, `confirm_${order.id}`);
-  return api.getOrder(order.id);
+  // Direct buy-now historically defaulted to PREPAID, created an order,
+  // then simulated confirmation. Disable it before any order or stock mutation.
+  // Use cart checkout with explicit COD instead.
+  throw new Error('Direct prepaid purchase is unavailable. Add the item to your cart and choose Cash on Delivery.');
 }
