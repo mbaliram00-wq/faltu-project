@@ -888,6 +888,21 @@ describe('cart store', () => {
     });
   });
 
+  it('refuses checkout rather than inventing free delivery when city pricing lookup fails', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const createOrder = vi.fn();
+    await expect(checkout('u1', {
+      createOrder,
+      getCityDeliveryFees: async () => null,
+    }, { citySlug: 'patna' })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CITY_PRICING_UNAVAILABLE', citySlug: 'patna' },
+    });
+    expect(createOrder).not.toHaveBeenCalled();
+  });
+
   it('checkout skips fees when city_delivery_fees off', async () => {
     const storeId = '22222222-2222-4222-8222-222222222222';
     const productId = '33333333-3333-4333-8333-333333333333';
