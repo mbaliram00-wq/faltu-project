@@ -458,6 +458,9 @@ model Payment {
    * mock/non-Razorpay payments or before provider-order creation completes.
    */
   razorpayOrderId     String?  @unique
+  /** Unique YouPI hosted-session ID returned by the provider.
+   * Correlates signed callbacks to this exact internal Payment. */
+  youpiPaymentId      String?  @unique
   /**
    * Mock-PSP/PSP card fingerprint (FRAUD_DETECTION.md card velocity); null for non-card.
    */
