@@ -907,7 +907,11 @@ export async function markRefunded(
   // During Razorpay retirement the provider is intentionally not instantiated.
   // Never fall through to the historical dev-only ledger mutation: that would
   // mark a real refund PROCESSED without returning any customer funds.
-  if (payment.provider !== 'mock' && !deps.razorpay) {
+  if (
+    (payment.provider === 'razorpay' && (!deps.razorpay || !payment.gatewayTxId)) ||
+    (payment.provider === 'mock' && process.env.NODE_ENV === 'production') ||
+    (payment.provider !== 'mock' && payment.provider !== 'razorpay')
+  ) {
     throw conflict('Refund provider unavailable; manual reconciliation is required', {
       code: 'REFUND_EXECUTOR_UNAVAILABLE',
     });
@@ -1020,7 +1024,7 @@ export async function markRefunded(
 
   // Call Razorpay refund API if provider is configured (production).
   let pspRefundId: string | undefined;
-  if (deps.razorpay && payment.gatewayTxId) {
+  if (payment.provider === 'razorpay' && deps.razorpay && payment.gatewayTxId) {
     const razorpayRefund = await deps.razorpay.createRefund(
       payment.gatewayTxId,
       amount,
