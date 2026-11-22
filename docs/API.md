@@ -528,7 +528,8 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `POST` | `/payments/:id/refund` | admin/support | Admin refunds omit `caseId`; Support must pass a buyer-owned, non-rider refund-intent case in OPEN/RESOLVED linked to the exact payment order. Durable PENDING ledger claim precedes bounded PSP I/O; Support audit message + ledger stamp follow processing. Only Support may attach `caseId` (R7) |
 | `GET` | `/payments/refunds` | admin/support | Refund ledger rows (payment, order, amount, status, PSP id, actor, reason) + window rollup (R4) |
 | `GET` | `/payments/:id/refund-advice` | admin/support | Risk score/verdict |
-| `POST` | `/payments/webhook` | Webhook secret | Confirm without session (`x-webhook-secret` or `x-razorpay-signature` HMAC) |
+| `POST` | `/payments/webhook` | Webhook secret | Razorpay confirmation/failure; not valid for YouPI payments |
+| `POST` | `/payments/youpi/webhook` | `x-gateway-signature` HMAC | Experimental and non-production; validates exact payment/amount/currency, responds 202; never confirms payment |
 | `GET` | `/webhooks` | admin | List partner webhooks; optional `?storeId=` (secrets never returned) |
 | `POST` | `/webhooks` | admin | Register webhook `{ storeId, url, secret? }` — secret returned once; URL host must be public (SSRF guard) |
 | `PATCH` | `/webhooks/:id` | admin | Patch `url`/`secret`/`enabled`; re-enable resets failure streak; URL host must be public (SSRF guard) |
@@ -1164,7 +1165,7 @@ print(r.status_code, r.json())
 | --- | --- | --- | --- |
 | `orderId` | string (UUID) | Yes | UUID |
 | `amountPaisa` | integer | No | Defaults to order `totalPaisa` when omitted; must match if sent |
-| `provider` | string | No | Defaults to `razorpay` | Free-form string (e.g. `"razorpay"`) |
+| `provider` | string | No | Defaults to `razorpay` unless experimental YouPI is enabled, then defaults to `youpi`; YouPI is unavailable without sandbox flag |
 
 #### Request headers
 
@@ -1194,6 +1195,13 @@ print(r.status_code, r.json())
 | `updatedAt` | string | ISO timestamp |
 
 Success response `200` — same `Payment` shape (idempotent replay of an existing payment).
+
+**Experimental YouPI checkout response:** when `YOUPI_SANDBOX_ENABLED=1` in non-production, the response also includes
+`youpi: { paymentId, checkoutUrl }`. Only the app's verified allowlisted hosted checkout URL may be opened.
+The gateway's signed `POST /payments/youpi/webhook` is advisory and returns 202; neither a UTR, bank
+notification nor an operator-uploaded statement triggers payment confirmation in Faltu. Refunds for
+`provider=youpi` are blocked until independent bank settlement and refund reconciliation exist.
+The existing Razorpay production path and COD remain unchanged.
 
 #### Errors
 
