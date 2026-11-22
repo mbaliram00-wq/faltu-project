@@ -69,6 +69,8 @@ describe('rider i18n', () => {
     expect(t('hi', 'profile.loading')).toContain('लोड');
     expect(t('hi', 'profile.loadFailed')).toContain('लोड');
     expect(t('hi', 'earnings.gross')).toContain('कमाई');
+    expect(t('en', 'earnings.settled')).toBe('Settled');
+    expect(t('hi', 'earnings.settled')).toBe('सेटल हो गया');
     expect(t('hi', 'earnings.lastSettled')).toContain('भुगतान');
     expect(t('hi', 'cod.collectDueHint')).toContain('नकदी');
     expect(t('hi', 'verify.completeHint')).toContain('ग्राहक');
@@ -128,7 +130,7 @@ const EN_KEYS: Record<string, true> = {
   'earnings.heading': true, 'inbox.heading': true, 'inbox.markAllRead': true,
   'inbox.empty': true, 'inbox.emptyHint': true,
   'earnings.empty': true, 'earnings.recent': true, 'earnings.payout': true,
-  'earnings.payoutHint': true, 'earnings.noHistory': true, 'earnings.noHistoryHint': true,
+  'earnings.settled': true, 'earnings.payoutHint': true, 'earnings.noHistory': true, 'earnings.noHistoryHint': true,
   'earnings.orderLabel': true, 'earnings.orderValue': true,
   'profile.account': true, 'profile.language': true, 'profile.signOut': true,
   'profile.riderInitials': true, 'profile.riderLabel': true, 'profile.riderId': true,
