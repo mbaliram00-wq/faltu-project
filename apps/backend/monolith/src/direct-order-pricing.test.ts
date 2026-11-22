@@ -16,6 +16,8 @@ function deps(
     listCities: vi.fn().mockResolvedValue([CITY]),
     cityDeliveryFeesEnabled: vi.fn().mockResolvedValue(true),
     getSurgeMultiplier: vi.fn().mockResolvedValue(1),
+    serviceabilityEnforced: vi.fn().mockResolvedValue(true),
+    assertCheckoutAllowed: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -54,6 +56,42 @@ describe('legacy direct order server pricing', () => {
     await expect(resolveDirectOrderPricing('store-one', deps({
       findStore: vi.fn().mockResolvedValue({ citySlug: 'unknown' }),
     }))).rejects.toMatchObject({ details: { code: 'STORE_CITY_NOT_CONFIGURED' } });
+  });
+
+  it('uses the same checkout serviceability guard with the buyer delivery pin', async () => {
+    const assertCheckoutAllowed = vi.fn().mockResolvedValue(undefined);
+    const d = deps({ assertCheckoutAllowed });
+    await resolveDirectOrderPricing('store-one', d, { lat: 25.6, lng: 85.1 });
+    expect(assertCheckoutAllowed).toHaveBeenCalledWith({
+      storeId: 'store-one',
+      citySlug: 'patna',
+      lat: 25.6,
+      lng: 85.1,
+    });
+  });
+
+  it('does not create a price for blocked or out-of-range destinations', async () => {
+    const assertCheckoutAllowed = vi.fn().mockRejectedValue(new Error('NOT_SERVICEABLE'));
+    await expect(resolveDirectOrderPricing('store-one', deps({ assertCheckoutAllowed }), {
+      lat: 28.5,
+      lng: 77.2,
+    })).rejects.toThrow('NOT_SERVICEABLE');
+  });
+
+  it('does not skip serviceability when PIN_REQUIRED is returned', async () => {
+    const assertCheckoutAllowed = vi.fn().mockRejectedValue(new Error('PIN_REQUIRED'));
+    await expect(resolveDirectOrderPricing('store-one', deps({ assertCheckoutAllowed })))
+      .rejects.toThrow('PIN_REQUIRED');
+  });
+
+  it('matches the cart behavior when serviceability enforcement is explicitly disabled', async () => {
+    const assertCheckoutAllowed = vi.fn().mockResolvedValue(undefined);
+    const d = deps({
+      serviceabilityEnforced: vi.fn().mockResolvedValue(false),
+      assertCheckoutAllowed,
+    });
+    await resolveDirectOrderPricing('store-one', d);
+    expect(assertCheckoutAllowed).not.toHaveBeenCalled();
   });
 
   it('only disables fees when the city_delivery_fees flag explicitly says so', async () => {
