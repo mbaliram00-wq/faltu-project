@@ -144,6 +144,12 @@ export async function runCheckoutCart(
   return { order };
 }
 
+/** A successful PSP checkout can still be waiting on the authoritative webhook. */
+export interface QuickBuyResult {
+  order: Order;
+  paymentPending: boolean;
+}
+
 export async function runBuy(
   api: {
     createOrder: (
@@ -153,12 +159,19 @@ export async function runBuy(
     createPaymentCheckout: (orderId: string, opts: { idempotencyKey: string }) => Promise<Payment>;
     confirmPayment: (paymentId: string, gatewayTxId: string) => Promise<Payment>;
     getOrder: (orderId: string) => Promise<Order>;
+    openRazorpay?: (opts: {
+      key: string;
+      amount: number;
+      currency: string;
+      order_id: string;
+      name?: string;
+    }) => Promise<{ razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string }>;
   },
   storeId: string,
   productId: string,
   idempotencyKey: string,
   delivery?: { lat: number; lng: number },
-): Promise<Order> {
+): Promise<QuickBuyResult> {
   if (!/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
     throw new Error('A durable purchase request key is required');
   }
@@ -177,6 +190,31 @@ export async function runBuy(
     idempotencyKey: `checkout_${order.id}`,
   });
   assertPaymentMatchesOrder(order, payment);
+
+  const razorpay = (payment as { razorpay?: { orderId: string; keyId: string } }).razorpay;
+  if (razorpay?.orderId && razorpay?.keyId) {
+    // Live capture must be performed by Razorpay and verified by the server.
+    // Never call mock confirmPayment for a real PSP checkout.
+    if (!api.openRazorpay) {
+      throw new Error('Razorpay checkout is unavailable in this build');
+    }
+    await api.openRazorpay({
+      key: razorpay.keyId,
+      amount: payment.amountPaisa,
+      currency: 'INR',
+      order_id: razorpay.orderId,
+      name: 'Faltu',
+    });
+    // A client callback is not a payment confirmation. Polling/reconciliation
+    // belongs to the order-status flow, not an optimistic success toast.
+    const updated = await api.getOrder(order.id).catch(() => null);
+    return {
+      order: updated ?? order,
+      paymentPending: updated == null || ['CREATED', 'PENDING_PAYMENT'].includes(updated.status),
+    };
+  }
+
+  // Development-only mock PSP: the production monolith disables this path.
   await api.confirmPayment(payment.id, `confirm_${order.id}`);
-  return api.getOrder(order.id);
+  return { order: await api.getOrder(order.id), paymentPending: false };
 }
