@@ -1532,6 +1532,69 @@ const riderRelayPruneTimer = setInterval(() => {
 }, 60_000);
 riderRelayPruneTimer.unref();
 
+/** Shared server-authoritative serviceability guard for cart and legacy direct orders. */
+const assertCheckoutAllowed = async ({
+  citySlug,
+  storeId,
+  lat,
+  lng,
+}: {
+  citySlug: string;
+  storeId: string;
+  lat?: number;
+  lng?: number;
+}) => {
+  let city;
+  try {
+    city = await getCity(citySlug, { kv: configKv });
+  } catch {
+    throw conflict(`Unknown city: ${citySlug}`, { code: 'CITY_NOT_FOUND', citySlug });
+  }
+  // require_pin flag (SERVICEABILITY.md): pin is mandatory at checkout;
+  // without it the city anchor would bypass the range check entirely.
+  if (lat == null || lng == null) {
+    const rp = await isFeatureEnabled('require_pin');
+    if (rp) {
+      throw new AppError(400, 'PIN_REQUIRED', 'lat/lng required at checkout', { citySlug });
+    }
+    // No pin → use city anchor so only open-hours is enforced
+  }
+  const pinLat = lat ?? city.lat;
+  const pinLng = lng ?? city.lng;
+  const result = await checkServiceability(
+    { lat: pinLat, lng: pinLng, citySlug, storeId },
+    { kv: configKv, prisma, geoKv: storeGeoKv },
+  );
+  const hit =
+    result.hits.find((candidate) => candidate.storeId === storeId) ??
+    result.hits.find((candidate) => candidate.citySlug === citySlug) ??
+    result.best;
+  if (!hit) {
+    throw conflict('This store is not configured for delivery at the selected address', {
+      code: 'NOT_SERVICEABLE',
+      citySlug,
+      storeId,
+    });
+  }
+  // Explicit pin first — range is independent of hours
+  if (lat != null && lng != null && hit.distanceKm > hit.radiusKm) {
+    throw conflict('Location is outside delivery range', {
+      code: 'NOT_SERVICEABLE',
+      citySlug,
+      distanceKm: hit.distanceKm,
+      radiusKm: hit.radiusKm,
+    });
+  }
+  if (!hit.openNow) {
+    throw conflict('Store is closed for delivery right now', {
+      code: 'STORE_CLOSED',
+      citySlug,
+      openLocal: hit.openLocal,
+      closeLocal: hit.closeLocal,
+    });
+  }
+};
+
 app.use('/orders', ordersPostLimiter, createOrderRoutes({
   ...orderStock,
   // Legacy direct orders must use the same server-owned city fee and surge
@@ -3392,67 +3455,8 @@ const cartDeps = {
     }
   },
   /** Stage 8 lite: closed city or pin outside radius → 409 */
-  assertCheckoutAllowed: async ({
-    citySlug,
-    storeId,
-    lat,
-    lng,
-  }: {
-    citySlug: string;
-    storeId: string;
-    lat?: number;
-    lng?: number;
-  }) => {
-    let city;
-    try {
-      city = await getCity(citySlug, { kv: configKv });
-    } catch {
-      throw conflict(`Unknown city: ${citySlug}`, { code: 'CITY_NOT_FOUND', citySlug });
-    }
-    // require_pin flag (SERVICEABILITY.md): pin is mandatory at checkout;
-    // without it the city anchor would bypass the range check entirely.
-    if (lat == null || lng == null) {
-      const rp = await isFeatureEnabled('require_pin');
-      if (rp) {
-        throw new AppError(400, 'PIN_REQUIRED', 'lat/lng required at checkout', { citySlug });
-      }
-      // No pin → use city anchor so only open-hours is enforced
-    }
-    const pinLat = lat ?? city.lat;
-    const pinLng = lng ?? city.lng;
-    const result = await checkServiceability(
-      { lat: pinLat, lng: pinLng, citySlug, storeId },
-      { kv: configKv, prisma, geoKv: storeGeoKv },
-    );
-    const hit =
-      result.hits.find((candidate) => candidate.storeId === storeId) ??
-      result.hits.find((candidate) => candidate.citySlug === citySlug) ??
-      result.best;
-    if (!hit) {
-      throw conflict('This store is not configured for delivery at the selected address', {
-        code: 'NOT_SERVICEABLE',
-        citySlug,
-        storeId,
-      });
-    }
-    // Explicit pin first — range is independent of hours
-    if (lat != null && lng != null && hit.distanceKm > hit.radiusKm) {
-      throw conflict('Location is outside delivery range', {
-        code: 'NOT_SERVICEABLE',
-        citySlug,
-        distanceKm: hit.distanceKm,
-        radiusKm: hit.radiusKm,
-      });
-    }
-    if (!hit.openNow) {
-      throw conflict('Store is closed for delivery right now', {
-        code: 'STORE_CLOSED',
-        citySlug,
-        openLocal: hit.openLocal,
-        closeLocal: hit.closeLocal,
-      });
-    }
-  },
+  assertCheckoutAllowed,
+
   createOrder: (input: Parameters<typeof createOrder>[0], expectedPricingFingerprint?: string) => {
     incCounter('orders_total', {});
     return createOrder(input, orderStock, expectedPricingFingerprint);
