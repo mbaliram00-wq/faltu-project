@@ -49,6 +49,61 @@ describe('city launch draft persistence (disposable PostgreSQL)', () => {
     }
   });
 
+  it('restricts draft HTTP routes to admins and refuses caller-selected publication state', async () => {
+    isolated();
+    const baseUrl = process.env['MONOLITH_BASE_URL'] ?? process.env['API_URL'];
+    if (!baseUrl) throw new Error('Integration monolith URL unavailable');
+    const slug = `fixture-${randomUUID().slice(0, 8)}`;
+    const payload = { slug, name: 'Synthetic Fixture City' };
+    const call = async (path: string, method: 'POST' | 'GET', token?: string, body?: unknown) =>
+      fetch(`${baseUrl}${path}`, {
+        method,
+        headers: {
+          'content-type': 'application/json',
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+
+    const devToken = async (userId: string, role: string) => {
+      const response = await fetch(`${baseUrl}/auth/dev-login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ userId, role }),
+      });
+      expect(response.status).toBe(200);
+      return (await response.json() as { token: string }).token;
+    };
+
+    // These exact seeded users are used by existing monolith integration
+    // cases; no elevated token is minted from untrusted body data.
+    const buyerToken = await devToken('11111111-1111-4111-8111-111111111111', 'buyer');
+    const adminToken = await devToken('99999999-9999-4999-8999-999999999999', 'admin');
+    expect((await call('/config/city-launch-drafts', 'POST', undefined, payload)).status).toBe(401);
+    expect((await call('/config/city-launch-drafts', 'POST', buyerToken, payload)).status).toBe(403);
+    expect((await call(`/config/city-launch-drafts/${slug}`, 'GET', buyerToken)).status).toBe(403);
+    expect((await call('/config/city-launch-drafts', 'POST', adminToken, {
+      ...payload,
+      state: 'PUBLISHED',
+    })).status).toBe(400);
+    expect(await prisma.cityLaunchDraft.count({ where: { slug } })).toBe(0);
+    try {
+      const response = await call('/config/city-launch-drafts', 'POST', adminToken, payload);
+      expect(response.status).toBe(201);
+      const created = await response.json() as { state: string; slug: string; createdBy: string };
+      expect(created).toMatchObject({
+        state: 'DRAFT',
+        slug,
+        createdBy: '99999999-9999-4999-8999-999999999999',
+      });
+      expect((await call(`/config/city-launch-drafts/${slug}`, 'GET', adminToken)).status).toBe(200);
+      expect((await call(`/config/city-launch-drafts/${slug}`, 'GET')).status).toBe(401);
+      expect((await listCities({ prisma })).some((city) => city.slug === slug)).toBe(false);
+    } finally {
+      await prisma.cityLaunchDraft.deleteMany({ where: { slug } });
+    }
+  });
+
   it('enforces unique slug and does not overwrite an earlier draft', async () => {
     isolated();
     const slug = `fixture-${randomUUID().slice(0, 8)}`;
