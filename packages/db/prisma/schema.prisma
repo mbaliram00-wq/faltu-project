@@ -475,6 +475,8 @@ model Payment {
   @@index([status])
   @@index([createdAt])
   refunds             Refund[]
+  // Advisory-only signed gateway callback receipts; not financial settlement.
+  youpiWebhookDeliveries YoupiWebhookDelivery[]
 }
 
 /**
@@ -547,6 +549,21 @@ model ProcessedWebhook {
   id          String   @id @default(uuid())
   gatewayTxId String   @unique
   processedAt DateTime @default(now())
+}
+
+/// YouPI signed callback inbox: dedupe and audit only; NEVER grants payment,
+/// refund, stock or order-state authority. Keep independent of ProcessedWebhook,
+/// which records authoritative financial confirmations.
+model YoupiWebhookDelivery {
+  deliveryKey      String   @id
+  paymentId        String
+  gatewayPaymentId String
+  eventName        String
+  bodySha256       String
+  receivedAt       DateTime @default(now())
+  payment          Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId, receivedAt])
 }
 
 model DispatchAssignment {
