@@ -110,6 +110,47 @@ describe('city config', () => {
     expect(again.openLocal).toBe('06:00');
   });
 
+  it('keeps immutable city identity, coordinates and timezone out of Redis overlays', async () => {
+    const original = await getCity('gurgaon');
+    const city = await getCity('gurgaon', {
+      kv: {
+        get: async () => JSON.stringify({
+          deliveryFeePaisa: 3999,
+          slug: 'fake-city',
+          name: 'Fake',
+          lat: 0,
+          lng: 0,
+          defaultStoreId: 'attacker-outlet',
+          currency: 'USD',
+          timezone: 'UTC',
+        }),
+      },
+    });
+    expect(city.deliveryFeePaisa).toBe(3999);
+    for (const key of ['slug', 'name', 'lat', 'lng', 'defaultStoreId', 'currency', 'timezone'] as const) {
+      expect(city[key]).toEqual(original[key]);
+    }
+  });
+
+  it('ignores corrupted persisted city overlays and rejects invalid internal writes', async () => {
+    const original = await getCity('gurgaon');
+    const invalidOverlay = { deliveryFeePaisa: '0', radiusKm: Infinity };
+    const kv: CityConfigKv = {
+      get: async () => JSON.stringify(invalidOverlay),
+      set: vi.fn(async () => {}),
+    };
+    const read = await getCity('gurgaon', { kv });
+    expect(read.deliveryFeePaisa).toBe(original.deliveryFeePaisa);
+    await expect(updateCity('gurgaon', { deliveryFeePaisa: 1.5 }, { kv }))
+      .rejects.toMatchObject({ statusCode: 400 });
+    expect(kv.set).not.toHaveBeenCalled();
+
+    const valid = await updateCity('gurgaon', { slaMinutes: 14 }, { kv });
+    // The corrupt cached fee cannot be carried into a new overlay.
+    expect(valid.deliveryFeePaisa).toBe(original.deliveryFeePaisa);
+    expect(kv.set).toHaveBeenCalledWith('faltu:city:gurgaon', JSON.stringify({ slaMinutes: 14 }));
+  });
+
   it('updateCity 404 unknown / 409 without set', async () => {
     await expect(
       updateCity('nowhere', { slaMinutes: 20 }, { kv: { get: async () => null } }),
