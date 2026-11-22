@@ -195,6 +195,20 @@ describe('YouPI experimental adapter', () => {
     }
   });
 
+  it('rejects oversized signed notifications without parsing or changing payment state', () => {
+    const raw = JSON.stringify({
+      event: 'OBSERVED_SUCCESS',
+      orderId: 'internal-payment-1',
+      paymentId: 'external-session-1',
+      amountPaise: 9000,
+      currency: 'INR',
+      note: 'x'.repeat(16_384),
+    });
+    const signature = 'sha256=' + createHmac('sha256', 'sandbox-signed-secret')
+      .update(raw).digest('hex');
+    expect(() => gateway().verifyWebhook(raw, signature)).toThrow('body too large');
+  });
+
   it('refuses insecure non-loopback gateway URLs', () => {
     expect(() => createYoupiProvider({
       apiBase: 'http://example.com',
