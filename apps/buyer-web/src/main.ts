@@ -352,6 +352,18 @@ function clearSelectedDeliveryAddress(): void {
  * PREPAID behind the mock-PSP dev confirm, so they must not be offered as
  * distinct rails here. Unknown values fail closed: they cannot be submitted.
  */
+/** Fail closed before navigating to YouPI's server-allowlisted hosted checkout. */
+export function safeYoupiCheckoutUrl(value: unknown): string {
+  if (typeof value !== 'string' || !value) throw new Error('YouPI checkout URL is missing');
+  const url = new URL(value);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.username || url.password || url.hash ||
+    (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback))) {
+    throw new Error('Untrusted YouPI hosted checkout URL');
+  }
+  return url.toString();
+}
+
 export function resolveCheckoutTender(selected: string): 'PREPAID' | 'COD' {
   if (selected === 'cod') return 'COD';
   if (selected === 'prepaid') return 'PREPAID';
@@ -1419,6 +1431,13 @@ async function placeAndPay(productId: string) {
     );
     const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: `checkout_${order.id}` });
     const rz = (payment as { razorpay?: { orderId: string; keyId: string } }).razorpay;
+    const youpi = (payment as { youpi?: { paymentId: string; checkoutUrl: string } }).youpi;
+    if (payment.provider === 'youpi') {
+      const url = safeYoupiCheckoutUrl(youpi?.checkoutUrl);
+      setStatus('YouPI test checkout opened. Order stays pending until independent bank verification.');
+      window.location.assign(url);
+      return;
+    }
     if (rz?.orderId && rz?.keyId) {
       await openRazorpayWebCheckout({ key: rz.keyId, amount: payment.amountPaisa, order_id: rz.orderId, name: 'Faltu' });
       const { confirmed } = await waitForServerPaymentConfirmation(api, payment.id, order.id);
@@ -1741,6 +1760,14 @@ async function checkoutCartAndPay() {
     activeCheckoutQuote = null;
     const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: 'checkout_' + order.id });
     const rz = (payment as { razorpay?: { orderId: string; keyId: string } }).razorpay;
+    const youpi = (payment as { youpi?: { paymentId: string; checkoutUrl: string } }).youpi;
+    if (payment.provider === 'youpi') {
+      const url = safeYoupiCheckoutUrl(youpi?.checkoutUrl);
+      setStatus('YouPI test checkout opened. Payment remains pending until independently reconciled.', 'info');
+      setSharedState({ paymentStatus: 'processing' });
+      window.location.assign(url);
+      return;
+    }
     let confirmedAmount = payment.amountPaisa;
     let confirmed = false;
     if (rz?.orderId && rz?.keyId) {
