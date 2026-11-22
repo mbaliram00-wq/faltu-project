@@ -16,9 +16,9 @@
 
 ## Implemented
 
-1. `docs/scripts/check-module-boundaries.mjs` scans TypeScript source under each `packages/modules/<name>/src` using the existing TypeScript parser. It flags static import/export references, type imports, literal dynamic imports, literal `require` / `require.resolve`, and relative paths that cross into another sibling domain module.
+1. `docs/scripts/check-module-boundaries.mjs` scans TypeScript source under each `packages/modules/<name>/src` using the existing TypeScript parser. It flags static import/export references, type imports, TypeScript `import X = require(...)`, literal dynamic imports, literal `require` / `require.resolve`, and relative paths that cross into another sibling domain module. Scoped package aliases with `..` segments are normalized before comparison.
 2. Each diagnostic names the owning domain, source path and line, and forbidden import. The check is read-only and exits nonzero on an identified violation.
-3. `docs/scripts/check-module-boundaries.test.mjs` uses disposable temporary directories and `node:test` to cover six forbidden syntactic forms, relative traversal, allowed same-domain/shared imports, and comments/template strings.
+3. `docs/scripts/check-module-boundaries.test.mjs` uses disposable temporary directories and `node:test` to cover seven forbidden syntactic forms, relative traversal, allowed same-domain/shared imports, and comments/template strings.
 4. `pnpm check:module-boundaries` runs fixture tests followed by the real source scan. `pnpm check:workspace` now includes it; `pnpm check:monorepo` and `pnpm verify` inherit this gate.
 5. Updated `AGENTS.md` and `docs/BACKEND_CANONICAL.md` to document the enforceable dependency direction.
 
