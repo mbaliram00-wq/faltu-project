@@ -628,7 +628,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line |
 | `DELETE` | `/cart` | Yes | Clear cart |
-| `POST` | `/cart/checkout` | Yes | Requires a current `quoteId` from `POST /cart/quote`; revalidates cart and server prices before order creation; returns `409 CITY_PRICING_UNAVAILABLE` rather than silently waiving fees when an enabled city-fee lookup fails; Stage 28 pin; optional `paymentMethod: COD`; forwards cooking instructions and cutlery preference |
+| `POST` | `/cart/checkout` | Yes | Requires a current `quoteId` from `POST /cart/quote`; revalidates cart and server prices before order creation. A client-selected city that does not own the actual store fails with `409 STORE_CITY_MISMATCH`, and unavailable enabled city-fee config fails with `409 CITY_PRICING_UNAVAILABLE` (no silent fee waiver). Stage 28 pin; optional `paymentMethod: COD`; forwards cooking instructions and cutlery preference |
 | `GET` | `/config/promos` | Yes | Promos; filters · Stage 164 percent · Stage 175 codePrefix |
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |
