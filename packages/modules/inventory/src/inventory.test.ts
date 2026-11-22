@@ -323,6 +323,8 @@ describe('StockOperation durable idempotency (service)', () => {
       .mockResolvedValueOnce(null as never)
       .mockResolvedValueOnce({
         status: 'committed',
+      kind: 'reserve',
+        kind: 'reserve',
         requestHash,
         response: { ok: true, lines: [{ productId, quantity: 2 }] },
       } as never);
@@ -360,6 +362,8 @@ describe('StockOperation durable idempotency (service)', () => {
         storeId,
         kind: 'reserve',
         status: 'committed',
+      kind: 'reserve',
+        kind: 'reserve',
         requestHash,
         response: { ok: true, lines: [{ productId, quantity: 2 }] },
       },
@@ -373,6 +377,7 @@ describe('StockOperation durable idempotency (service)', () => {
       .digest('hex');
     vi.mocked(prisma.stockOperation.findUnique).mockResolvedValue({
       status: 'committed',
+      kind: 'reserve',
       requestHash,
       response: { ok: true },
     } as never);
@@ -387,10 +392,64 @@ describe('StockOperation durable idempotency (service)', () => {
     expect(prisma.stockSlot.updateMany).not.toHaveBeenCalled();
   });
 
+  it('does not replay a reserve as a release when the key and line hash match', async () => {
+    const operationKey = `stock:kind:${crypto.randomUUID()}`;
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
+      .digest('hex');
+    vi.mocked(prisma.stockOperation.findUnique).mockResolvedValue({
+      status: 'committed',
+      kind: 'reserve',
+      requestHash,
+      response: { ok: true, lines: [{ productId, quantity: 2 }] },
+    } as never);
+
+    // Same store, SKU and quantity have the same legacy request hash even
+    // though a release is the opposite of a reserve.
+    await expect(releaseLines(
+      storeId,
+      [{ productId, quantity: 2 }],
+      undefined,
+      operationKey,
+    )).rejects.toMatchObject({
+      details: { code: 'IDEMPOTENCY_KEY_CONFLICT' },
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.stockSlot.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects a different committed operation kind after a failed stock transaction', async () => {
+    const operationKey = `stock:kind:recovery:${crypto.randomUUID()}`;
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
+      .digest('hex');
+    vi.mocked(prisma.stockOperation.findUnique)
+      .mockResolvedValueOnce(null as never)
+      .mockResolvedValueOnce({
+        status: 'committed',
+        kind: 'release',
+        requestHash,
+        response: { ok: true },
+      } as never);
+    vi.mocked(prisma.stockSlot.updateMany)
+      .mockRejectedValueOnce(new Error('commit status unknown'));
+
+    await expect(reserveLines(
+      storeId,
+      [{ productId, quantity: 2 }],
+      undefined,
+      operationKey,
+    )).rejects.toMatchObject({
+      details: { code: 'IDEMPOTENCY_KEY_CONFLICT' },
+    });
+    expect(prisma.stockOperation.findUnique).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects a committed key reused with a different request hash', async () => {
     const operationKey = `reserve:${crypto.randomUUID()}`;
     vi.mocked(prisma.stockOperation.findUnique).mockResolvedValue({
       status: 'committed',
+      kind: 'reserve',
       requestHash: 'different-request-hash',
       response: { ok: true },
     } as never);
