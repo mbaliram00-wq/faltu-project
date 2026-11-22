@@ -40,8 +40,8 @@ Older Stage 1 / multi-service architecture prose is historical and must not be u
 | `readyz` | GET | `/readyz` | `apps/backend/monolith/src/server.ts` | None | `readyzCheck` | Readiness — same Prisma + Redis gate as `/health`; `503 degraded` on failure |
 | `metrics` | GET | `/metrics` | `apps/backend/monolith/src/server.ts` | None | `scrapeMetrics` | Prometheus text format (0.0.4); in-memory counters/histograms + scrape-time gauges (stuck orders) |
 | `analytics-ingest` | POST | `/analytics/events` | `apps/backend/monolith/src/server.ts` | Bearer — any authenticated user (global rate limit) | `ingestAnalyticsEvents` | @faltu/analytics SDK batch ingest; schema-validate + PII scrub + flat-prop strip (`validateEventBatch`), accepted events mirrored to `faltu.analytics` bus topic; 202 `{accepted, rejected}` |
-| `me` | GET | `/me` | `apps/backend/monolith/src/server.ts` | opaque session | `getMe` | Current principal + profile fields `{ name?, phone?, email? }` (best-effort) |
-| `me-update` | PATCH | `/me` | `apps/backend/monolith/src/server.ts` | opaque session | `updateMe` | Update own `{ name?, email? }` — validation on server; phone immutable |
+| `me` | GET | `/me` | `apps/backend/monolith/src/server.ts` | JWT | `getMe` | Current principal + profile fields `{ name?, phone?, email? }` (best-effort) |
+| `me-update` | PATCH | `/me` | `apps/backend/monolith/src/server.ts` | JWT | `updateMe` | Update own `{ name?, email? }` — validation on server; phone immutable |
 | `openapi-json` | GET | `/openapi.json` | `apps/backend/monolith/src/server.ts` | None | `getOpenApiJson` | Serves `docs/openapi.json` |
 | `openapi-yaml` | GET | `/openapi.yaml` | `apps/backend/monolith/src/server.ts` | None | `getOpenApiYaml` | Serves `docs/openapi.yml` |
 
@@ -53,13 +53,13 @@ Older Stage 1 / multi-service architecture prose is historical and must not be u
 | --- | --- | --- | --- | --- | --- | --- |
 | `auth-register` | POST | `/auth/register` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `registerAccount` | Create buyer from `{ email?, phone? }`; 409 `ALREADY_REGISTERED`; passkey enrollment starts here |
 | `auth-otp-send` | POST | `/auth/otp/send` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `sendOtp` | Send OTP; code hashed in Redis (5min TTL); 5/phone/hour; server-driven policy `{ otpLength, expiresIn, resendAfter, remainingAttempts }`; `role=partner` → 404 `PARTNER_NOT_REGISTERED` when the phone has no restaurant |
-| `auth-otp-verify` | POST | `/auth/otp/verify` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `verifyOtp` | Verify OTP, find/create buyer only when the accepted role is buyer, issue opaque session from the database role; 401/403/429; `role=partner` → staged registration / outlet / partner sign-in (`outlets`); `acceptRoles` constrains, never grants; storeId from Staff |
+| `auth-otp-verify` | POST | `/auth/otp/verify` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `verifyOtp` | Verify OTP, find/create buyer only when the accepted role is buyer, issue JWT from the database role; 401/403/429; `role=partner` → staged registration / outlet / partner sign-in (`outlets`); `acceptRoles` constrains, never grants; storeId from Staff |
 | `auth-partner-register` | POST | `/auth/partner/register` | `apps/backend/monolith/src/server.ts` | None (IP + phone rate limit) | `registerPartner` | Partner onboarding: stages `{ name, phone, restaurantName, location?, cuisine? }` for 15min and sends the OTP; the account + first restaurant are created on verify (closed, unapproved); 409 `ALREADY_REGISTERED` for a non-partner phone |
 | `auth-refresh` | POST | `/auth/refresh` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `refreshSession` | Exchange the single-use 7-day refresh token (JSON or HttpOnly cookie) for a new access token; same session id, so logout revokes it |
 | `auth-logout` | POST | `/auth/logout` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `logout` | Revokes the session id server-side (deny-list), drops the presented refresh token, clears session+csrf cookies |
-| `auth-dev-login` | POST | `/auth/dev-login` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `devLogin` | opaque session mint for any userId; 404 dead in production or without `AUTH_DEV_LOGIN=1` (audit H1); sets session+csrf cookies |
-| `auth-me` | GET | `/auth/me` | `apps/backend/monolith/src/server.ts` | opaque session or cookie | `getAuthMe` | ADR-024 principal `{ sub, role, restricted? }` |
-| `auth-me-delete` | DELETE | `/auth/me` | `apps/backend/monolith/src/server.ts` | opaque session or cookie (+CSRF for cookie) | `deleteAccount` | Play/DPDP buyer self-deletion; contact data anonymized, orders/payments retained; `deleteBuyerAccount`; then refresh rejects `deletedAt` |
+| `auth-dev-login` | POST | `/auth/dev-login` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `devLogin` | JWT mint for any userId; 404 dead in production or without `AUTH_DEV_LOGIN=1` (audit H1); sets session+csrf cookies |
+| `auth-me` | GET | `/auth/me` | `apps/backend/monolith/src/server.ts` | JWT or cookie | `getAuthMe` | ADR-024 principal `{ sub, role, restricted? }` |
+| `auth-me-delete` | DELETE | `/auth/me` | `apps/backend/monolith/src/server.ts` | JWT or cookie (+CSRF for cookie) | `deleteAccount` | Play/DPDP buyer self-deletion; contact data anonymized, orders/payments retained; `deleteBuyerAccount`; then refresh rejects `deletedAt` |
 | `policy-decide` | GET | `/policy/decide` | `apps/backend/monolith/src/server.ts` | admin | `policyDecide` | ROADMAP 150 enforcer probe: `?resource=&action=&role?` → `{ decision }` |
 | `ops-metrics` | GET | `/ops/metrics` | `apps/backend/monolith/src/server.ts` + `ops-dashboard.ts` | admin | `getOpsMetrics` | Dashboard snapshot: active orders by status, order velocity (5-min rolling), fleet idle/pool/surge, top 3 surge zones, 5-minute error ring |
 | `ops-alerts` | GET | `/ops/alerts` | `apps/backend/monolith/src/server.ts` + `ops-dashboard.ts` | admin | `getOpsAlerts` | SLA breach list — open actives stuck > 45 min, worst first, cap 100 |
@@ -83,9 +83,9 @@ Mount prefix: `/orders`
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` | opaque session; `buyerId` = `sub` | `createOrder` | Price + HARD reserve; create `CREATED`. Optional `Idempotency-Key` header (8–128 chars; legacy alias `X-Idempotency-Key` accepted) → same key + same buyer returns existing order (200); Redis `faltu:idem:orders:*` 24h. Zomato parity: body may carry `cookingInstructions` (≤500) + `noCutlery`, persisted on the order. Optional `deliveryLat`/`deliveryLng` (both or neither, range-checked) persist the drop-off pin for travel-time scoring + live ETA |
-| `order-list` | GET | `/orders` | `packages/modules/order/src/routes.ts` | opaque session; role-scoped; legacy `?limit=` / `?offset=` or store-only `?pagination=cursor&limit=&cursor=` | `listOrders` / `listOrdersByStoresPage` | Legacy Order[] preserved. Store queue cursor is bound to authorized store IDs and uses createdAt DESC + id DESC; cursor mode rejects unrelated filters. |
-| `order-get` | GET | `/orders/:id` | `packages/modules/order/src/routes.ts` | opaque session; owner or admin | `getOrder` | Full order + items; `404` if missing/unauthorized |
+| `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` | JWT; `buyerId` = `sub` | `createOrder` | Price + HARD reserve; create `CREATED`. Optional `Idempotency-Key` header (8–128 chars; legacy alias `X-Idempotency-Key` accepted) → same key + same buyer returns existing order (200); Redis `faltu:idem:orders:*` 24h. Zomato parity: body may carry `cookingInstructions` (≤500) + `noCutlery`, persisted on the order. Optional `deliveryLat`/`deliveryLng` (both or neither, range-checked) persist the drop-off pin for travel-time scoring + live ETA |
+| `order-list` | GET | `/orders` | `packages/modules/order/src/routes.ts` | JWT; role-scoped; `?status=` / Stage 52 `?limit=` | `listOrders` | Newest-first; cap 200. Partner: all owned outlets ("All Outlets"), narrowed by `?storeIds=` |
+| `order-get` | GET | `/orders/:id` | `packages/modules/order/src/routes.ts` | JWT; owner or admin | `getOrder` | Full order + items; `404` if missing/unauthorized |
 | `order-substitute` | POST | `/orders/:id/substitute` | `packages/modules/order/src/routes.ts` | picker | `substituteOrderItem` | PICKING only; same category, ≤1.3× price; total unchanged |
 | `order-substitute-candidates` | GET | `/orders/:id/substitute-candidates` | `packages/modules/order/src/routes.ts` | picker | `suggestSubstituteCandidates` | Ranked same-category candidates; `?productId=` required |
 | `order-cx` | POST | `/orders/cx` | `packages/modules/order/src/routes.ts` | owner/ops | `orderCxReply` | B.5 autonomous CX reply `{ orderId, query }`; rules-first + optional LLM |
@@ -100,7 +100,7 @@ Mount prefix: `/orders`
 | `order-proof-photo-read` | GET | `/orders/:id/delivery-proof/photo/:photoId` | `packages/modules/order/src/routes.ts` | buyer owner/assigned rider/ops | `getPrivateDeliveryProofPhoto` | Authenticated order-scoped read; verified proof row must reference photo; `private, no-store`; never served from public image route |
 | `order-pickup-handover` | POST | `/orders/:id/pickup-handover` | `packages/modules/order/src/routes.ts` | partner/manager/kitchen | `issuePickupHandover` | Short-lived, single-use handover code (feature-gated, default off) |
 | `order-cod-fail` | POST | `/orders/:id/cod/fail` | `packages/modules/order/src/routes.ts` | rider/ops | `failOrderCod` | failed collection → reconciliation |
-| `order-status` | PATCH | `/orders/:id/status` | `packages/modules/order/src/routes.ts` | opaque session; role ACL | `transitionOrderStatus` | Transition + event; cancel releases; deliver consumes. Same-status replay returns the committed order (200, idempotent — no stock hook/event re-runs) |
+| `order-status` | PATCH | `/orders/:id/status` | `packages/modules/order/src/routes.ts` | JWT; role ACL | `transitionOrderStatus` | Transition + event; cancel releases; deliver consumes. Same-status replay returns the committed order (200, idempotent — no stock hook/event re-runs) |
 | `order-events` | GET | `/orders/:id/events` | `packages/modules/order/src/routes.ts` | same as get | `listOrderEvents` | OrderEvent audit trail |
 | `order-timeline` | GET | `/orders/:id/timeline` | `packages/modules/order/src/routes.ts` | same as get | `getOrderTimeline` | Stages 12–13 ETA (`etaMinutes` + `etaMin`/`etaMax` window); 17 rating; 20 deliveryNote; 33 canEditNote. Adds `liveEtaMin`/`liveEtaMax` + `etaBasis` (`rider-position`\|`sla`) + `etaMode` (`road`\|`straight-line`) + `etaDistanceKm` + `etaLastFixAt` |
 | `order-eta` | GET | `/orders/:id/eta` | `packages/modules/order/src/routes.ts` | same as get | `getOrderEta` | Live customer ETA: arrival window from the rider's live fix (`basis: rider-position`) or the status estimate (`basis: sla`); `mode` says how the travel time was computed |
@@ -138,10 +138,10 @@ Mount prefix: `/payments`
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
 | `payment-list` | GET | `/payments` | `packages/modules/payment/src/routes.ts` | admin/support | `listPayments` | Optional `?status=` |
-| `payment-checkout` | POST | `/payments/checkout` | `packages/modules/payment/src/routes.ts` | opaque session; `userId` = `sub` | `createPaymentCheckout` | Create `PENDING` payment; optional `Idempotency-Key` → replay same key+body returns existing (200), different body → `409 IDEMPOTENCY_KEY_CONFLICT`; no key = legacy; optional `cardToken` → mock-PSP fingerprint stored + card-velocity window (same card >3 orders/10min escalates FraudScore to REVIEW) |
-| `payment-get` | GET | `/payments/:id` | `packages/modules/payment/src/routes.ts` | opaque session; owner or admin | `getPayment` | Read payment; `404` if missing/unauthorized |
-| `payment-confirm` | POST | `/payments/:id/confirm` 🔑 | `packages/modules/payment/src/routes.ts` | opaque session; owner or admin | `confirmPayment` | Confirm with `gatewayTxId`; advances order; 403 when client-confirm disabled (real PSP) |
-| `payment-webhook` | POST | `/payments/webhook` 🔑 | `packages/modules/payment/src/routes.ts` | shared secret or Razorpay HMAC | `paymentWebhook` | Confirm without opaque session |
+| `payment-checkout` | POST | `/payments/checkout` | `packages/modules/payment/src/routes.ts` | JWT; `userId` = `sub` | `createPaymentCheckout` | Create `PENDING` payment; optional `Idempotency-Key` → replay same key+body returns existing (200), different body → `409 IDEMPOTENCY_KEY_CONFLICT`; no key = legacy; optional `cardToken` → mock-PSP fingerprint stored + card-velocity window (same card >3 orders/10min escalates FraudScore to REVIEW) |
+| `payment-get` | GET | `/payments/:id` | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `getPayment` | Read payment; `404` if missing/unauthorized |
+| `payment-confirm` | POST | `/payments/:id/confirm` 🔑 | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `confirmPayment` | Confirm with `gatewayTxId`; advances order; 403 when client-confirm disabled (real PSP) |
+| `payment-webhook` | POST | `/payments/webhook` 🔑 | `packages/modules/payment/src/routes.ts` | shared secret or Razorpay HMAC | `paymentWebhook` | Confirm without JWT |
 | `payment-by-order` | GET | `/payments/by-order/:orderId` | `packages/modules/payment/src/routes.ts` | owner/admin/support | `getPaymentByOrder` | Lookup by order |
 | `payment-refund` | POST | `/payments/:id/refund` | `packages/modules/payment/src/routes.ts` | admin/support | `refundPayment` | Admin omits `caseId`; Support requires exact-order buyer-owned non-rider refund-intent OPEN/RESOLVED case. Durable PENDING ledger claim before bounded PSP I/O; Support audit note/stamp after processing. Non-Support `caseId` rejected (R7) |
 | `listRefunds` | GET | `/payments/refunds` | `packages/modules/payment/src/routes.ts` | admin/support | `listRefunds` | Refund ledger rows + window rollup (total/processed amounts) (R4) |
@@ -163,19 +163,19 @@ Mount prefix: `/inventory`
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `inventory-list-store` | GET | `/inventory/:storeId` | `packages/modules/inventory/src/routes.ts` | opaque session | `listStoreInventory` | Levels for all products with slots (optional `?productIds=`) |
-| `inventory-summary` | GET | `/inventory/:storeId/summary` | `packages/modules/inventory/src/routes.ts` | opaque session | `getStoreInventorySummary` | Bounded out/low/total counts for dashboards |
-| `inventory-level` | GET | `/inventory/:storeId/:productId` | `packages/modules/inventory/src/routes.ts` | opaque session | `getInventoryLevel` | AVAILABLE / reserved / consumed; zeros if none |
+| `inventory-list-store` | GET | `/inventory/:storeId` | `packages/modules/inventory/src/routes.ts` | JWT | `listStoreInventory` | Levels for all products with slots (optional `?productIds=`) |
+| `inventory-summary` | GET | `/inventory/:storeId/summary` | `packages/modules/inventory/src/routes.ts` | JWT | `getStoreInventorySummary` | Bounded out/low/total counts for dashboards |
+| `inventory-level` | GET | `/inventory/:storeId/:productId` | `packages/modules/inventory/src/routes.ts` | JWT | `getInventoryLevel` | AVAILABLE / reserved / consumed; zeros if none |
 | `inventory-restock` | POST | `/inventory/:storeId/:productId/restock` | `packages/modules/inventory/src/routes.ts` | admin or partner(store) | `restockInventory` | Increment AVAILABLE; returns level |
 | `inventory-count` | POST | `/inventory/:storeId/count` | `packages/modules/inventory/src/routes.ts` | admin or partner(store) | `postInventoryCount` | Cycle count; absolute AVAILABLE, submitted lines only |
 | `inventory-adjustments` | GET | `/inventory/:storeId/adjustments` | `packages/modules/inventory/src/routes.ts` | admin or partner(store) | `listStoreAdjustments` | Count/restock audit trail; `?limit=` (default 50, max 200) |
-| `inventory-reserve` | POST | `/inventory/:storeId/reserve` | `packages/modules/inventory/src/routes.ts` | opaque session | `reserveStock` | Conditional AVAILABLE→HARD; 409 if short. Optional `Idempotency-Key` header: same key + same body replays the recorded response; different body → 409 `IDEMPOTENCY_KEY_CONFLICT` |
-| `inventory-release` | POST | `/inventory/:storeId/release` | `packages/modules/inventory/src/routes.ts` | opaque session | `releaseStock` | Conditional HARD→AVAILABLE. Optional `Idempotency-Key` (same replay semantics: replay 200, different body 409 `IDEMPOTENCY_KEY_CONFLICT`) |
-| `inventory-consume` | POST | `/inventory/:storeId/consume` | `packages/modules/inventory/src/routes.ts` | opaque session | `consumeStock` | Conditional HARD→CONSUMED. Optional `Idempotency-Key` (same replay semantics) |
-| `inventory-promote` | POST | `/inventory/:storeId/promote` | `packages/modules/inventory/src/routes.ts` | opaque session | `promoteStock` | SOFT→HARD; fresh AVAILABLE fallback. Optional `Idempotency-Key` (same replay semantics) |
-| `inventory-soft-reserve` | POST | `/inventory/:storeId/soft-reserve` | `packages/modules/inventory/src/routes.ts` | opaque session | `softReserveStock` | TTL-bound AVAILABLE→SOFT hold. Optional `Idempotency-Key` (same replay semantics) |
-| `inventory-release-soft` | POST | `/inventory/:storeId/release-soft` | `packages/modules/inventory/src/routes.ts` | opaque session | `releaseSoftStock` | Best-effort SOFT→AVAILABLE. Optional `Idempotency-Key` (same replay semantics) |
-| `inventory-reconcile` | GET | `/inventory/:storeId/reconcile` | `packages/modules/inventory/src/routes.ts` | opaque session | `reconcileStoreInventory` | Read-only check (negative balances, missing terminal hooks, terminal journal kind/status/hash/effect quantity mismatches); never mutates stock |
+| `inventory-reserve` | POST | `/inventory/:storeId/reserve` | `packages/modules/inventory/src/routes.ts` | JWT | `reserveStock` | Conditional AVAILABLE→HARD; 409 if short. Optional `Idempotency-Key` header: same key + same body replays the recorded response; different body → 409 `IDEMPOTENCY_KEY_CONFLICT` |
+| `inventory-release` | POST | `/inventory/:storeId/release` | `packages/modules/inventory/src/routes.ts` | JWT | `releaseStock` | Conditional HARD→AVAILABLE. Optional `Idempotency-Key` (same replay semantics: replay 200, different body 409 `IDEMPOTENCY_KEY_CONFLICT`) |
+| `inventory-consume` | POST | `/inventory/:storeId/consume` | `packages/modules/inventory/src/routes.ts` | JWT | `consumeStock` | Conditional HARD→CONSUMED. Optional `Idempotency-Key` (same replay semantics) |
+| `inventory-promote` | POST | `/inventory/:storeId/promote` | `packages/modules/inventory/src/routes.ts` | JWT | `promoteStock` | SOFT→HARD; fresh AVAILABLE fallback. Optional `Idempotency-Key` (same replay semantics) |
+| `inventory-soft-reserve` | POST | `/inventory/:storeId/soft-reserve` | `packages/modules/inventory/src/routes.ts` | JWT | `softReserveStock` | TTL-bound AVAILABLE→SOFT hold. Optional `Idempotency-Key` (same replay semantics) |
+| `inventory-release-soft` | POST | `/inventory/:storeId/release-soft` | `packages/modules/inventory/src/routes.ts` | JWT | `releaseSoftStock` | Best-effort SOFT→AVAILABLE. Optional `Idempotency-Key` (same replay semantics) |
+| `inventory-reconcile` | GET | `/inventory/:storeId/reconcile` | `packages/modules/inventory/src/routes.ts` | JWT | `reconcileStoreInventory` | Read-only check (negative balances, missing terminal hooks, terminal journal kind/status/hash/effect quantity mismatches); never mutates stock |
 
 ### Inventory idempotency
 
@@ -196,33 +196,33 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `cart-get` | GET | `/cart` | `packages/modules/cart/src/routes.ts` | opaque session | `getCart` | Process-local cart |
-| `cart-stock-check` | GET | `/cart/stock-check` | `packages/modules/cart/src/routes.ts` | opaque session | `checkCartStock` | Stage 25 AVAILABLE vs qty |
-| `cart-trim-stock` | POST | `/cart/trim-stock` | `packages/modules/cart/src/routes.ts` | opaque session | `trimCartStock` | Stage 26 trim to available |
-| `cart-pin-get` | GET | `/cart/pin` | `packages/modules/cart/src/routes.ts` | opaque session | `getDeliveryPin` | Stage 27/49 pin + label |
-| `cart-pin-set` | PUT | `/cart/pin` | `packages/modules/cart/src/routes.ts` | opaque session | `setDeliveryPin` | Stage 27/49 save pin + label |
-| `cart-pin-clear` | DELETE | `/cart/pin` | `packages/modules/cart/src/routes.ts` | opaque session | `clearDeliveryPin` | Stage 27 clear pin |
-| `cart-pins-list` | GET | `/cart/pins` | `packages/modules/cart/src/routes.ts` | opaque session | `listAddresses` | Stage 54 address book |
-| `cart-pins-add` | POST | `/cart/pins` | `packages/modules/cart/src/routes.ts` | opaque session | `addAddress` | Stage 54 add (max 5) |
-| `cart-pins-clear` | DELETE | `/cart/pins` | `packages/modules/cart/src/routes.ts` | opaque session | `clearAddresses` | Stage 68 clear book |
-| `cart-pins-remove` | DELETE | `/cart/pins/:addressId` | `packages/modules/cart/src/routes.ts` | opaque session | `removeAddress` | Stage 54 remove |
-| `cart-pins-update` | PATCH | `/cart/pins/:addressId` | `packages/modules/cart/src/routes.ts` | opaque session | `updateAddress` | Stage 57 edit fields |
-| `cart-pins-use` | POST | `/cart/pins/:addressId/use` | `packages/modules/cart/src/routes.ts` | opaque session | `useAddress` | Stage 54 → primary pin |
-| `cart-replace` | PUT | `/cart` | `packages/modules/cart/src/routes.ts` | opaque session | `replaceCart` | Replace lines |
-| `cart-clear` | DELETE | `/cart` | `packages/modules/cart/src/routes.ts` | opaque session | `clearCart` | Empty |
-| `cart-add` | POST | `/cart/items` | `packages/modules/cart/src/routes.ts` | opaque session | `addCartItem` | Merge qty; rejects cross-store add with 409 `CART_STORE_MISMATCH`; customizations supported |
-| `cart-add-stock` | POST | `/cart/items` | `packages/modules/cart/src/routes.ts` | opaque session | `addCartItem` | Stage 44 stock cap; store mismatch rejected before stock reservation |
-| `cart-set-qty-bulk` | PATCH | `/cart/items` | `packages/modules/cart/src/routes.ts` | opaque session | `setCartItemQuantities` | Stage 50 bulk qty |
-| `cart-set-qty` | PATCH | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | opaque session | `setCartItemQuantity` | Stage 22/41 qty + stock cap |
-| `cart-remove` | DELETE | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | opaque session | `removeCartItem` | Drop line |
-| `cart-checkout-quote` | POST | `/cart/quote` | `packages/modules/cart/src/routes.ts` | opaque session | `quoteCheckout` | Read-only server price/fee/promo quote; buyer/cart/options bound; 120s expiry; no order/HARD stock reservation; no-store |
-| `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | opaque session | `checkoutCart` | Requires valid buyer/cart/options-bound quoteId from `/cart/quote`; revalidates stock and current server pricing before order creation |
-| `cart-apply-promo` | POST | `/cart/apply-promo` | `packages/modules/cart/src/routes.ts` | opaque session | `applyPromo` | Stage 15 preview promo discount |
-| `config-promos` | GET | `/config/promos` | `packages/modules/config/src/routes.ts` | opaque session | `listPromos` | Stage 15–16 promo list |
-| `config-promo` | GET | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | opaque session | `getPromo` | One promo |
+| `cart-get` | GET | `/cart` | `packages/modules/cart/src/routes.ts` | JWT | `getCart` | Process-local cart |
+| `cart-stock-check` | GET | `/cart/stock-check` | `packages/modules/cart/src/routes.ts` | JWT | `checkCartStock` | Stage 25 AVAILABLE vs qty |
+| `cart-trim-stock` | POST | `/cart/trim-stock` | `packages/modules/cart/src/routes.ts` | JWT | `trimCartStock` | Stage 26 trim to available |
+| `cart-pin-get` | GET | `/cart/pin` | `packages/modules/cart/src/routes.ts` | JWT | `getDeliveryPin` | Stage 27/49 pin + label |
+| `cart-pin-set` | PUT | `/cart/pin` | `packages/modules/cart/src/routes.ts` | JWT | `setDeliveryPin` | Stage 27/49 save pin + label |
+| `cart-pin-clear` | DELETE | `/cart/pin` | `packages/modules/cart/src/routes.ts` | JWT | `clearDeliveryPin` | Stage 27 clear pin |
+| `cart-pins-list` | GET | `/cart/pins` | `packages/modules/cart/src/routes.ts` | JWT | `listAddresses` | Stage 54 address book |
+| `cart-pins-add` | POST | `/cart/pins` | `packages/modules/cart/src/routes.ts` | JWT | `addAddress` | Stage 54 add (max 5) |
+| `cart-pins-clear` | DELETE | `/cart/pins` | `packages/modules/cart/src/routes.ts` | JWT | `clearAddresses` | Stage 68 clear book |
+| `cart-pins-remove` | DELETE | `/cart/pins/:addressId` | `packages/modules/cart/src/routes.ts` | JWT | `removeAddress` | Stage 54 remove |
+| `cart-pins-update` | PATCH | `/cart/pins/:addressId` | `packages/modules/cart/src/routes.ts` | JWT | `updateAddress` | Stage 57 edit fields |
+| `cart-pins-use` | POST | `/cart/pins/:addressId/use` | `packages/modules/cart/src/routes.ts` | JWT | `useAddress` | Stage 54 → primary pin |
+| `cart-replace` | PUT | `/cart` | `packages/modules/cart/src/routes.ts` | JWT | `replaceCart` | Replace lines |
+| `cart-clear` | DELETE | `/cart` | `packages/modules/cart/src/routes.ts` | JWT | `clearCart` | Empty |
+| `cart-add` | POST | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `addCartItem` | Merge qty; rejects cross-store add with 409 `CART_STORE_MISMATCH`; customizations supported |
+| `cart-add-stock` | POST | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `addCartItem` | Stage 44 stock cap; store mismatch rejected before stock reservation |
+| `cart-set-qty-bulk` | PATCH | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantities` | Stage 50 bulk qty |
+| `cart-set-qty` | PATCH | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantity` | Stage 22/41 qty + stock cap |
+| `cart-remove` | DELETE | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `removeCartItem` | Drop line |
+| `cart-checkout-quote` | POST | `/cart/quote` | `packages/modules/cart/src/routes.ts` | JWT | `quoteCheckout` | Read-only server price/fee/promo quote; buyer/cart/options bound; 120s expiry; no order/HARD stock reservation; no-store |
+| `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | Requires valid buyer/cart/options-bound quoteId from `/cart/quote`; revalidates stock and current server pricing before order creation |
+| `cart-apply-promo` | POST | `/cart/apply-promo` | `packages/modules/cart/src/routes.ts` | JWT | `applyPromo` | Stage 15 preview promo discount |
+| `config-promos` | GET | `/config/promos` | `packages/modules/config/src/routes.ts` | JWT | `listPromos` | Stage 15–16 promo list |
+| `config-promo` | GET | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | JWT | `getPromo` | One promo |
 | `config-promo-update` | PATCH | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | admin | `updatePromo` | Stage 16 Redis overlay |
-| `cart-reorder` | POST | `/cart/reorder` | `packages/modules/cart/src/routes.ts` | opaque session | `reorderCart` | Past order lines → cart |
-| `cart-reorder-ai` | POST | `/cart/reorder-ai` | `packages/modules/cart/src/routes.ts` | opaque session | `reorderAi` | Roadmap 2.5 AI pick of best recent order (LLM seam, deterministic fallback); 409 `FEATURE_DISABLED`/`REORDER_NOT_CONFIGURED` |
+| `cart-reorder` | POST | `/cart/reorder` | `packages/modules/cart/src/routes.ts` | JWT | `reorderCart` | Past order lines → cart |
+| `cart-reorder-ai` | POST | `/cart/reorder-ai` | `packages/modules/cart/src/routes.ts` | JWT | `reorderAi` | Roadmap 2.5 AI pick of best recent order (LLM seam, deterministic fallback); 409 `FEATURE_DISABLED`/`REORDER_NOT_CONFIGURED` |
 
 ---
 
@@ -230,15 +230,17 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `config-cities` | GET | `/config/cities` | `packages/modules/config/src/routes.ts` | opaque session | `listCities` | Built-in + Redis overlay |
-| `config-city` | GET | `/config/cities/:slug` | `packages/modules/config/src/routes.ts` | opaque session | `getCity` | One city |
-| `config-serviceability` | GET | `/config/serviceability` | `packages/modules/config/src/routes.ts` | opaque session | `checkServiceability` | GeoHash candidate pre-filter + exact outlet distance/intake/city-hours; explicit `scope=store|city` |
+| `config-city-draft-create` | POST | `/config/city-launch-drafts` | `packages/modules/config/src/routes.ts` | admin | `createCityLaunchDraft` | Strict draft-only PostgreSQL record; never serviceable, no inferred city defaults |
+| `config-city-draft-get` | GET | `/config/city-launch-drafts/:slug` | `packages/modules/config/src/routes.ts` | admin | `getCityLaunchDraft` | Read-only admin view of DRAFT proposal |
+| `config-cities` | GET | `/config/cities` | `packages/modules/config/src/routes.ts` | JWT | `listCities` | Built-in + Redis overlay |
+| `config-city` | GET | `/config/cities/:slug` | `packages/modules/config/src/routes.ts` | JWT | `getCity` | One city |
+| `config-serviceability` | GET | `/config/serviceability` | `packages/modules/config/src/routes.ts` | JWT | `checkServiceability` | GeoHash candidate pre-filter + exact outlet distance/intake/city-hours; explicit `scope=store|city` |
 | `config-serviceability-reload` | POST | `/config/serviceability/reload` | `packages/modules/config/src/routes.ts` | admin | `rebuildServiceabilityIndex` | Rebuild GeoHash coverage index |
 | `config-store-geo` | PATCH | `/config/stores/:storeId/geo` | `packages/modules/config/src/routes.ts` | admin | `setStoreGeo` | Set outlet coords/radius and optional configured `citySlug`; exact city hours resolve from Store.citySlug; unknown city mapping or explicit mapping without outlet coords fails closed |
-| `config-flags` | GET | `/config/flags` | `packages/modules/config/src/routes.ts` | opaque session | `listFlags` | Built-in + `faltu:flags` |
-| `config-flag` | GET | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | opaque session | `getFlag` | One flag; killSwitch force-off |
+| `config-flags` | GET | `/config/flags` | `packages/modules/config/src/routes.ts` | JWT | `listFlags` | Built-in + `faltu:flags` |
+| `config-flag` | GET | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | JWT | `getFlag` | One flag; killSwitch force-off |
 | `config-flag-update` | PATCH | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | admin | `updateFlag` | Write Redis overlay |
-| `config-city-update` | PATCH | `/config/cities/:slug` | `packages/modules/config/src/routes.ts` | admin | `updateCity` | Hot-update Redis overlay (whitelisted fields incl. surge `peakBands`); fee/threshold fields require non-negative PostgreSQL Int32 integer paisa (≤2147483647), no input coercion |
+| `config-city-update` | PATCH | `/config/cities/:slug` | `packages/modules/config/src/routes.ts` | admin | `updateCity` | Hot-update Redis overlay (whitelisted fields incl. surge `peakBands`) |
 | `webhooks-list` | GET | `/webhooks` | `packages/modules/webhooks/src/routes.ts` | admin | `listWebhooks` | Partner endpoints; `?storeId=` filter; secrets omitted |
 | `webhooks-create` | POST | `/webhooks` | `packages/modules/webhooks/src/routes.ts` | admin | `createWebhook` | Secret returned once; URL host must be public (SSRF guard) |
 | `webhooks-update` | PATCH | `/webhooks/:id` | `packages/modules/webhooks/src/routes.ts` | admin | `updateWebhook` | Re-enable resets failure streak; URL host must be public (SSRF guard) |
@@ -263,28 +265,28 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `favorites-list` | GET | `/favorites` | `packages/modules/cart/src/favorites-routes.ts` | opaque session | `listFavoritesWithNames` | Stage 19/36/47/61/69 + storeId/limit/offset |
-| `favorites-add` | POST | `/favorites` | `packages/modules/cart/src/favorites-routes.ts` | opaque session | `addFavorite` | Stage 19 save product |
-| `favorites-clear` | DELETE | `/favorites` | `packages/modules/cart/src/favorites-routes.ts` | opaque session | `clearFavorites` | Stage 30 clear all |
-| `favorites-to-cart` | POST | `/favorites/to-cart` | `packages/modules/cart/src/favorites-routes.ts` | opaque session | `favoritesToCart` | Stage 23/42/45/48 clear + storeId + qty |
-| `favorites-remove` | DELETE | `/favorites/:productId` | `packages/modules/cart/src/favorites-routes.ts` | opaque session | `removeFavorite` | Stage 19 unsave |
-| `feed-home` | GET | `/feed/home` | `packages/modules/catalog/src/routes.ts` | opaque session | `getHomeFeed` | Personalised discovery rails (time-of-day + order history) |
-| `store-list` | GET | `/stores` | `packages/modules/catalog/src/routes.ts` | opaque session | `listStores` | Cap 100; Stage 18 `rating` embed; `cuisine`/`imageUrl` |
-| `store-get` | GET | `/stores/:storeId` | `packages/modules/catalog/src/routes.ts` | opaque session | `getStore` | Profile + Stage 18 `rating`; `cuisine`/`imageUrl` |
+| `favorites-list` | GET | `/favorites` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `listFavoritesWithNames` | Stage 19/36/47/61/69 + storeId/limit/offset |
+| `favorites-add` | POST | `/favorites` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `addFavorite` | Stage 19 save product |
+| `favorites-clear` | DELETE | `/favorites` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `clearFavorites` | Stage 30 clear all |
+| `favorites-to-cart` | POST | `/favorites/to-cart` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `favoritesToCart` | Stage 23/42/45/48 clear + storeId + qty |
+| `favorites-remove` | DELETE | `/favorites/:productId` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `removeFavorite` | Stage 19 unsave |
+| `feed-home` | GET | `/feed/home` | `packages/modules/catalog/src/routes.ts` | JWT | `getHomeFeed` | Personalised discovery rails (time-of-day + order history) |
+| `store-list` | GET | `/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listStores` | Cap 100; Stage 18 `rating` embed; `cuisine`/`imageUrl` |
+| `store-get` | GET | `/stores/:storeId` | `packages/modules/catalog/src/routes.ts` | JWT | `getStore` | Profile + Stage 18 `rating`; `cuisine`/`imageUrl` |
 | `store-set-open` | PATCH | `/stores/:storeId/open` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreOpen` | Manual `isOpen`. Not Busy/Paused. 403 while the store is unapproved |
 | `store-set-intake` | PATCH | `/stores/:storeId/intake` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `setStoreIntake` | OPEN/BUSY/PAUSED/CLOSED. 403 while the store is unapproved |
 | `store-approve` | POST | `/stores/:storeId/approve` | `packages/modules/catalog/src/routes.ts` | admin | `approveStore` | Stamps `Store.approvedAt` — a self-registered restaurant can then open intake |
-| `store-scan-barcode` | GET | `/stores/:storeId/scan` | `packages/modules/catalog/src/routes.ts` | opaque session | `scanProductByBarcode` | Exact GTIN hit; 404 if unknown |
-| `me-stores` | GET | `/me/stores` | `packages/modules/catalog/src/routes.ts` | opaque session | `listMyStores` | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`) |
-| `me-switch-store` | POST | `/me/switch-store` | `packages/modules/catalog/src/routes.ts` | opaque session | `switchStore` | Updates the current token-specific access-session scope in Redis; bearer response includes the same token, cookie response omits token and leaves HttpOnly cookie unchanged; no credential rotation |
+| `store-scan-barcode` | GET | `/stores/:storeId/scan` | `packages/modules/catalog/src/routes.ts` | JWT | `scanProductByBarcode` | Exact GTIN hit; 404 if unknown |
+| `me-stores` | GET | `/me/stores` | `packages/modules/catalog/src/routes.ts` | JWT | `listMyStores` | Stores owned by this partner (`id`, `name`, `isOpen`, `intakeMode`) |
+| `me-switch-store` | POST | `/me/switch-store` | `packages/modules/catalog/src/routes.ts` | JWT | `switchStore` | New token scoped to that store |
 | `order-picklist` | GET | `/orders/:id/picklist` | `packages/modules/order/src/routes.ts` | owner / matching store staff / admin / support | `getOrderPicklist` | Server-owned, read-only pick progress for operational consoles |
 | `order-picklist-item-set` | PATCH | `/orders/:id/picklist/item` | `packages/modules/order/src/routes.ts` | assigned picker | `setPickItemPickedQty` | Requires `PICKING` and persisted `pickerId === auth.sub`; short-pick reason (DAMAGED/EXPIRED/NOT_STOCKED) |
-| `store-products` | GET | `/stores/:storeId/products` | `packages/modules/catalog/src/routes.ts` | opaque session | `listStoreProducts` | List/filter; Stage 24 `available`; Stage 35 `inStock`; `variantGroupId` siblings; `veg` dietary flag |
+| `store-products` | GET | `/stores/:storeId/products` | `packages/modules/catalog/src/routes.ts` | JWT | `listStoreProducts` | List/filter; Stage 24 `available`; Stage 35 `inStock`; `variantGroupId` siblings; `veg` dietary flag |
 | `product-create` | POST | `/stores/:storeId/products` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `createStoreProduct` | Create SKU: `name` + `pricePaisa` (int paisa ≥ 1) required; 201 → row; 403 wrong store |
-| `product-get` | GET | `/products/:productId` | `packages/modules/catalog/src/routes.ts` | opaque session | `getProduct` | PDP authoritative single product (brand/pack/unit/mrp/variant + live stock); 404 unknown id |
+| `product-get` | GET | `/products/:productId` | `packages/modules/catalog/src/routes.ts` | JWT | `getProduct` | PDP authoritative single product (brand/pack/unit/mrp/variant + live stock); 404 unknown id |
 | `product-update` | PATCH | `/products/:productId` | `packages/modules/catalog/src/routes.ts` | partner, manager, admin | `updateProduct` | Partial update (known keys only; money int paisa); ≥1 field; 404 unknown; 403 wrong store |
-| `catalog-search` | GET | `/catalog/search` | `packages/modules/catalog/src/routes.ts` | opaque session | `searchCatalogProducts` | Facets + Stage 24 stock + Stage 35 `inStock` · `brand` filter |
-| `catalog-search-global` | GET | `/catalog/search/global` | `packages/modules/catalog/src/routes.ts` | opaque session | `searchGlobalProducts` | Cross-store search (Buyer global): mode-scoped store pool + matched stores + exact facets + `total` |
+| `catalog-search` | GET | `/catalog/search` | `packages/modules/catalog/src/routes.ts` | JWT | `searchCatalogProducts` | Facets + Stage 24 stock + Stage 35 `inStock` · `brand` filter |
+| `catalog-search-global` | GET | `/catalog/search/global` | `packages/modules/catalog/src/routes.ts` | JWT | `searchGlobalProducts` | Cross-store search (Buyer global): mode-scoped store pool + matched stores + exact facets + `total` |
 
 ---
 
@@ -292,14 +294,14 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `dispatch-queue` | GET | `/dispatch/queue` | `packages/modules/dispatch/src/routes.ts` | ops opaque session | `listDispatchQueue` | PACKED+ASSIGNED + assignment |
+| `dispatch-queue` | GET | `/dispatch/queue` | `packages/modules/dispatch/src/routes.ts` | ops JWT | `listDispatchQueue` | PACKED+ASSIGNED + assignment |
 | `dispatch-mine` | GET | `/dispatch/my-assignments` | `packages/modules/dispatch/src/routes.ts` | rider (+ admin/support `?riderId`) | `listMyDispatchAssignments` | Active jobs for rider |
 | `dispatch-my-history` | GET | `/dispatch/my-history` | `packages/modules/dispatch/src/routes.ts` | rider | `listMyDispatchHistory` | Terminal deliveries (DELIVERED/FAILED/RETURNED) |
 | `dispatch-loads` | GET | `/dispatch/loads` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `listDispatchLoads` | Active + optional lat/lng/distanceKm |
 | `dispatch-loc-post` | POST | `/dispatch/location` | `packages/modules/dispatch/src/routes.ts` | rider | `updateDispatchLocation` | GPS ping |
 | `dispatch-loc-get` | GET | `/dispatch/location/:riderId` | `packages/modules/dispatch/src/routes.ts` | rider/ops/buyer (assigned) | `getDispatchLocation` | One location |
 | `dispatch-locs` | GET | `/dispatch/locations` | `packages/modules/dispatch/src/routes.ts` | ops/rider | `listDispatchLocations` | Pool locations |
-| `dispatch-get` | GET | `/dispatch/assignments/:orderId` | `packages/modules/dispatch/src/routes.ts` | opaque session | `getDispatchAssignment` | Assignment row |
+| `dispatch-get` | GET | `/dispatch/assignments/:orderId` | `packages/modules/dispatch/src/routes.ts` | JWT | `getDispatchAssignment` | Assignment row |
 | `dispatch-assign` | POST | `/dispatch/assign` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `assignDispatch` | Upsert + PACKED→ASSIGNED |
 | `dispatch-auto` | POST | `/dispatch/auto-assign` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `autoAssignDispatch` | load + haversine when GPS known |
 | `dispatch-offers` | POST | `/dispatch/offers` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `createDispatchOffers` | top-N offers on PACKED; 30s expiry |
@@ -311,25 +313,25 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `dispatch-batch-peak` | PATCH | `/dispatch/batch/peak` | `packages/modules/dispatch/src/routes.ts` | admin | `setBatchPeakOverride` | ops peak-mode override |
 | `dispatch-offer-accept` | POST | `/dispatch/offers/:orderId/accept` | `packages/modules/dispatch/src/routes.ts` | rider | `acceptDispatchOffer` | first-wins; rivals withdrawn; PACKED→ASSIGNED |
 | `dispatch-offer-decline` | POST | `/dispatch/offers/:orderId/decline` | `packages/modules/dispatch/src/routes.ts` | rider | `declineDispatchOffer` | own offer closes; rivals stay open; PACKED |
-| `dispatch-surge` | GET | `/dispatch/surge` | `packages/modules/dispatch/src/routes.ts` | ops opaque session | `getSurgeStatus` | rule-based multiplier ≤ 3.0; demand/supply breakdown |
-| `dispatch-surge-zones` | GET | `/dispatch/surge/zones` | `packages/modules/dispatch/src/routes.ts` | any opaque session | `listSurgeZones` | H3 res-7 zones; 5-min precompute cache |
+| `dispatch-surge` | GET | `/dispatch/surge` | `packages/modules/dispatch/src/routes.ts` | ops JWT | `getSurgeStatus` | rule-based multiplier ≤ 3.0; demand/supply breakdown |
+| `dispatch-surge-zones` | GET | `/dispatch/surge/zones` | `packages/modules/dispatch/src/routes.ts` | any JWT | `listSurgeZones` | H3 res-7 zones; 5-min precompute cache |
 | `dispatch-loc-batch` | POST | `/dispatch/location/batch` | `packages/modules/dispatch/src/routes.ts` | rider | `ingestLocationBatch` | up to 20 pings; staleness guards; 10s throttle |
 | `dispatch-nearest-h3` | GET | `/dispatch/nearest` | `packages/modules/dispatch/src/routes.ts` | rider/ops | `findNearestRidersH3` | res-9 kRing ≤ 4; 422 OUT_OF_BOUNDS |
 | `dispatch-reposition` | GET | `/dispatch/reposition-suggestions` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `dispatchRepositionSuggestions` | Advisory pre-positioning; `?minDemandMultiplier=` ≥1 `?limit=` 1–100 |
 | `dispatch-escalations` | GET | `/dispatch/escalations` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `listDispatchEscalations` | Capped log; partner/manager filtered by database-authorized target order store; admin/support global |
 | `dispatch-escalation-resolve` | POST | `/dispatch/escalations/:id/resolve` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `resolveDispatchEscalation` | `{ note? }` ≤500; partner/manager require target-order store authorization; idempotent |
 | `dispatch-escalation-reassign` | POST | `/dispatch/escalations/:id/reassign` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `reassignDispatchEscalation` | `{ riderId, note? }` → 201; partner/manager require target-order store authorization; closes escalation |
-| `catalog-recommendations` | GET | `/stores/:storeId/recommendations` | `packages/modules/catalog/src/routes.ts` | any opaque session | `listStoreRecommendations` | co-purchase + popularity on OrderItem history |
+| `catalog-recommendations` | GET | `/stores/:storeId/recommendations` | `packages/modules/catalog/src/routes.ts` | any JWT | `listStoreRecommendations` | co-purchase + popularity on OrderItem history |
 | `catalog-store-ratings` | GET | `/stores/:storeId/ratings` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `listStoreOrderRatings` | store rating aggregate + recent order ratings (no buyer identity); `?limit=` 1–50, `?stars=` 1–5, `?q=` text match |
 | `catalog-store-rating-reply` | PATCH | `/stores/:storeId/ratings/:orderId` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `replyStoreRating` | `{ reply }` 1–300 chars → 200 updated rating item; 404 order not in store / no rating |
 | `catalog-business-report` | GET | `/business/report` | `packages/modules/catalog/src/routes.ts` | partner (own outlets); admin/support; store staff (own store) | `getBusinessReport` | Swiggy "All Outlets" business card: one report across the scope; `?days=` 1–30, `?storeIds=` narrows (never widens) |
 | `catalog-store-report` | GET | `/stores/:storeId/report` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `getStoreReport` | Owner's Hub aggregates: trailing `?days=` 1–30 (default 7) completed sales/orders + cancelled, previous equal window for deltas, today's sales by local hour (no buyer identity) |
 | `catalog-store-customer-counts` | GET | `/stores/:storeId/customer-counts` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `customerOrderCounts` | real per-buyer order counts (ordinals): `?buyerIds=` comma UUID list, max 200; one order groupBy at the composition root (`buyerOrderCounts` in order module) |
 | `catalog-store-dish-ratings` | GET | `/stores/:storeId/dish-ratings` | `packages/modules/catalog/src/routes.ts` | partner/manager (own store); admin/support | `dishRatings` | per-dish avg stars (feedback drill): dishes ranked by rated units `{ productId, name?, avg, orders }`; `?limit=` 1–25 default 10; derived at the composition root from recent rated orders (KV blobs) × items, unit-weighted |
-| `compliance-welfare` | GET | `/compliance/welfare/:state/:quarter` | `packages/modules/compliance/src/routes.ts` | ops opaque session | `getWelfareSummary` | rides by class + feePaisa + filing merge |
+| `compliance-welfare` | GET | `/compliance/welfare/:state/:quarter` | `packages/modules/compliance/src/routes.ts` | ops JWT | `getWelfareSummary` | rides by class + feePaisa + filing merge |
 | `compliance-filing` | POST | `/compliance/welfare/:state/:quarter/filing` | `packages/modules/compliance/src/routes.ts` | admin/support | `markWelfareFilingDeposited` | idempotent upsert 🔑 |
-| `compliance-my-welfare` | GET | `/compliance/welfare/me` | `packages/modules/compliance/src/routes.ts` | opaque session | `getMyWelfare` | own accrual summary + totals + per-quarter |
-| `compliance-accruals` | GET | `/compliance/accruals` | `packages/modules/compliance/src/routes.ts` | ops opaque session | `listWelfareAccruals` | filters riderId/state/quarter/limit |
+| `compliance-my-welfare` | GET | `/compliance/welfare/me` | `packages/modules/compliance/src/routes.ts` | JWT | `getMyWelfare` | own accrual summary + totals + per-quarter |
+| `compliance-accruals` | GET | `/compliance/accruals` | `packages/modules/compliance/src/routes.ts` | ops JWT | `listWelfareAccruals` | filters riderId/state/quarter/limit |
 | `returns-create` | POST | `/returns` | `packages/modules/returns/src/routes.ts` | buyer | `createReturnRequest` | order gate → RETURN_REQUESTED + PENDING row |
 | `returns-list` | GET | `/returns` | `packages/modules/returns/src/routes.ts` | buyer (own) / admin/support | `listReturnRequests` | filters status/limit |
 | `returns-get` | GET | `/returns/:id` | `packages/modules/returns/src/routes.ts` | owner / admin/support | `getReturnRequest` | one row |
@@ -357,18 +359,18 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `notification-list` | GET | `/notifications` | `packages/modules/notification/src/routes.ts` | opaque session | `listNotifications` | Own inbox; admin/support global; `?limit=` + Stage 34 `?unreadOnly=` + Stage 53 `?type=` |
-| `notification-delete` | DELETE | `/notifications/:id` | `packages/modules/notification/src/routes.ts` | opaque session owner | `deleteForUser` | Stage 59 hard-delete |
-| `notification-clear-all` | DELETE | `/notifications` | `packages/modules/notification/src/routes.ts` | opaque session | `deleteAllForUser` | Stage 65 clear inbox |
-| `notification-unread` | PATCH | `/notifications/:id/unread` | `packages/modules/notification/src/routes.ts` | opaque session owner | `markUnread` | Stage 60 reverse read |
-| `notification-unread` | GET | `/notifications/unread-count` | `packages/modules/notification/src/routes.ts` | opaque session | `getNotificationUnreadCount` | Stage 21 unread count |
-| `notification-read-all` | POST | `/notifications/read-all` | `packages/modules/notification/src/routes.ts` | opaque session | `markAllNotificationsRead` | Stage 21 mark all read |
-| `notification-get` | GET | `/notifications/:id` | `packages/modules/notification/src/routes.ts` | opaque session | `getNotification` | Owner or admin/support |
-| `notification-read` | PATCH | `/notifications/:id/read` | `packages/modules/notification/src/routes.ts` | opaque session owner | `markNotificationRead` | Mark read |
-| `notification-device` | PUT | `/notifications/devices` | `packages/modules/notification/src/routes.ts` | opaque session | `registerDeviceToken` | device-token registry; per-user latest wins |
-| `notification-device-del` | DELETE | `/notifications/devices` | `packages/modules/notification/src/routes.ts` | opaque session | `unregisterDeviceToken` | caller-scoped token removal (logout/account switch) |
-| `notification-prefs-get` | GET | `/notifications/preferences` | `packages/modules/notification/src/routes.ts` | opaque session | `getNotificationPreferences` | channel toggles + quiet hours |
-| `notification-prefs-put` | PUT | `/notifications/preferences` | `packages/modules/notification/src/routes.ts` | opaque session | `updateNotificationPreferences` | update prefs; applied before fan-out |
+| `notification-list` | GET | `/notifications` | `packages/modules/notification/src/routes.ts` | JWT | `listNotifications` | Own inbox; admin/support global; `?limit=` + Stage 34 `?unreadOnly=` + Stage 53 `?type=` |
+| `notification-delete` | DELETE | `/notifications/:id` | `packages/modules/notification/src/routes.ts` | JWT owner | `deleteForUser` | Stage 59 hard-delete |
+| `notification-clear-all` | DELETE | `/notifications` | `packages/modules/notification/src/routes.ts` | JWT | `deleteAllForUser` | Stage 65 clear inbox |
+| `notification-unread` | PATCH | `/notifications/:id/unread` | `packages/modules/notification/src/routes.ts` | JWT owner | `markUnread` | Stage 60 reverse read |
+| `notification-unread` | GET | `/notifications/unread-count` | `packages/modules/notification/src/routes.ts` | JWT | `getNotificationUnreadCount` | Stage 21 unread count |
+| `notification-read-all` | POST | `/notifications/read-all` | `packages/modules/notification/src/routes.ts` | JWT | `markAllNotificationsRead` | Stage 21 mark all read |
+| `notification-get` | GET | `/notifications/:id` | `packages/modules/notification/src/routes.ts` | JWT | `getNotification` | Owner or admin/support |
+| `notification-read` | PATCH | `/notifications/:id/read` | `packages/modules/notification/src/routes.ts` | JWT owner | `markNotificationRead` | Mark read |
+| `notification-device` | PUT | `/notifications/devices` | `packages/modules/notification/src/routes.ts` | JWT | `registerDeviceToken` | device-token registry; per-user latest wins |
+| `notification-device-del` | DELETE | `/notifications/devices` | `packages/modules/notification/src/routes.ts` | JWT | `unregisterDeviceToken` | caller-scoped token removal (logout/account switch) |
+| `notification-prefs-get` | GET | `/notifications/preferences` | `packages/modules/notification/src/routes.ts` | JWT | `getNotificationPreferences` | channel toggles + quiet hours |
+| `notification-prefs-put` | PUT | `/notifications/preferences` | `packages/modules/notification/src/routes.ts` | JWT | `updateNotificationPreferences` | update prefs; applied before fan-out |
 
 Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadcast` (`user:{buyerId}`).
 
@@ -389,7 +391,7 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | `ai-costs` | GET | `/ai/costs` | `apps/backend/monolith/src/server.ts` | admin | `getAiCosts` | D2 in-memory per-feature spend snapshot (onCall hook); resets on restart |
 | `ai-suggest` | POST | `/ai/suggest` | `apps/backend/monolith/src/ai-routes.ts` | None (rate-limited) | `aiSuggest` | Smart search: store-scoped hits + summary; LLM feature `search` when `LLM_ENABLED=1`, else deterministic intent summary |
 | `ai-voice-intent` | POST | `/ai/voice-intent` | `apps/backend/monolith/src/ai-routes.ts` | None (rate-limited) | `aiVoiceIntent` | Transcript → {search, shopping-list, unsupported}; LLM feature `voice` refined, deterministic parse is fallback |
-| `assistant-plan` | POST | `/assistant/plan` | `apps/backend/monolith/src/ai-routes.ts` | opaque session | `assistantPlan` | Basket plan; LLM feature `assistant` (budget/veg enforced) with deterministic greedy fallback; `stages` + `abortedStage` |
+| `assistant-plan` | POST | `/assistant/plan` | `apps/backend/monolith/src/ai-routes.ts` | JWT | `assistantPlan` | Basket plan; LLM feature `assistant` (budget/veg enforced) with deterministic greedy fallback; `stages` + `abortedStage` |
 | `spark-ask` | POST | `/spark/ask` | `apps/backend/monolith/src/spark-routes.ts` | partner/manager (own store); admin/support (kitchen 403) | `sparkAsk` | grounded console assistant: deterministic answers over the Owner's-Hub report + rating aggregate + window bestseller (`topProducts`); LLM feature `assistant` gloss when enabled, deterministic stands on degrade |
 
 ### Zomato Restaurant Partner parity routes (2026-10)
@@ -439,7 +441,7 @@ The following are **exact path forms that are not mounted**. This is not a claim
 
 External push providers are server-side integrations, not public provider-management REST routes. The WebSocket control plane is separate: `apps/backend/ws-gateway` listens on `:3001` and is not part of this HTTP OpenAPI contract.
 
-WebSocket gateway clients connect with `?token=` (opaque session, `sub` = identity); topic/channel authorization remains defined by the gateway implementation.
+WebSocket gateway clients connect with `?token=` (JWT, `sub` = identity); topic/channel authorization remains defined by the gateway implementation.
 
 ---
 

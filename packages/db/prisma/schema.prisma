@@ -1364,3 +1364,20 @@ model CartIdempotency {
   @@unique([userId, key])
   @@index([createdAt])
 }
+
+/**
+ * Draft-only Bihar/city launch intake. This table is intentionally NOT queried
+ * by checkout, dispatch, catalog, or serviceability. A draft does not activate
+ * delivery, regardless of the values stored here.
+ */
+model CityLaunchDraft {
+  slug           String   @id
+  name           String
+  proposedConfig Json
+  state          String   @default("DRAFT")
+  createdBy      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([state, createdAt])
+}
