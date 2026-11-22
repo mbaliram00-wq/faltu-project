@@ -1,8 +1,8 @@
 /**
  * Event bus (Redpanda integration, roadmap 126): Kafka producer/consumer
  * wrappers over kafkajs. Lazy + best-effort: the bus must never break the
- * hot path — publish failures are swallowed (Redis ws:broadcast remains the
- * reliable path; Kafka is the mirror/projection).
+ * hot path — publish failures are swallowed. Redis ws:broadcast is a separate
+ * live-update path, not a durable event log; Kafka is an optional projection.
  */
 
 export interface BusProducer {
@@ -125,7 +125,7 @@ export function createBusConsumer(
   brokers: string[],
   groupId: string,
   topic: string,
-  onMessage: (value: unknown) => void,
+  onMessage: (value: unknown) => void | Promise<void>,
   deps: BusDeps = {},
 ): BusConsumer {
   let consumer = deps.consumer ?? null;
@@ -144,7 +144,15 @@ export function createBusConsumer(
       await consumer.run({
         eachMessage: async ({ message }) => {
           const value = decodeBusValue(message.value);
-          if (value !== null) onMessage(value);
+          if (value === null) return;
+          // This consumer is for best-effort projections/monitors only.
+          // A poison event must not stop unrelated later events in the topic.
+          // Never use this path for critical order, stock or payment effects.
+          try {
+            await onMessage(value);
+          } catch (err) {
+            console.error(`[event-bus] consumer ${groupId} handler on ${topic} failed:`, err);
+          }
         },
       });
     } catch (err) {
