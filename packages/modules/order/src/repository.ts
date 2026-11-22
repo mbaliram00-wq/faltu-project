@@ -718,12 +718,9 @@ export async function updateOrderStatus(
     // Add-items has stock and payment effects outside this transaction.
     // Do not let the order advance while its durable mutation is incomplete;
     // the buyer must retry the same key so the saga can finish or compensate.
-    const mutationDelegate = (tx as unknown as {
-      orderMutationIdempotency?: {
-        findFirst?: (args: unknown) => Promise<{ id: string; state: string } | null>;
-      };
-    }).orderMutationIdempotency;
-    const pendingAddItems = await mutationDelegate?.findFirst?.({
+    // This is a mandatory safety gate. A missing generated Prisma delegate or
+    // failed query must abort the transaction, never silently allow fulfilment.
+    const pendingAddItems = await tx.orderMutationIdempotency.findFirst({
       where: {
         orderId: id,
         state: { notIn: ['COMPLETED', 'FAILED'] },
