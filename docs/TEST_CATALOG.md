@@ -372,7 +372,7 @@
 | `apps/backend/monolith/src/auth-otp.integration.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/auth-partner.integration.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/auth-refresh.integration.test.ts` | monolith | 9 tests |
-| `apps/backend/monolith/src/city-launch.integration.test.ts` | monolith | 2 tests |
+| `apps/backend/monolith/src/city-launch.integration.test.ts` | monolith | 3 tests |
 | `apps/backend/monolith/src/dispatch-assignment-recovery.integration.test.ts` | monolith | 14 tests |
 | `apps/backend/monolith/src/dispatch-store-access.integration.test.ts` | monolith | 1 tests |
 | `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 11 tests |
