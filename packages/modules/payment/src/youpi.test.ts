@@ -46,6 +46,7 @@ describe('YouPI experimental adapter', () => {
       expect(url).toBe('http://127.0.0.1:6100/api/v1/payments');
       const headers = options.headers as Record<string, string>;
       expect(headers['Idempotency-Key']).toBe('internal-payment-1');
+      expect(options.redirect).toBe('error');
       expect(headers['X-Merchant-Key']).toBe('sandbox-key-only');
       const body = JSON.parse(options.body as string);
       expect(body).toMatchObject({
@@ -75,6 +76,52 @@ describe('YouPI experimental adapter', () => {
       const input = { paymentId: 'internal-payment-1', orderId: 'faltu-order-1', amountPaisa: 9000 };
       await expect(gateway().createPayment(input)).rejects.toThrow('does not match');
       await expect(gateway().createPayment(input)).rejects.toThrow('origin mismatch');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('accepts the documented REST response variant with only exact INR amount', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        paymentId: 'external-session-2',
+        orderId: 'internal-payment-1',
+        amount: '90.00',
+        status: 'ACTIVE',
+        checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session-2',
+      }),
+    });
+    vi.stubGlobal('fetch', mockFetch);
+    try {
+      await expect(gateway().createPayment({
+        paymentId: 'internal-payment-1', orderId: 'order-1', amountPaisa: 9000,
+      })).resolves.toMatchObject({ paymentId: 'external-session-2' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('rejects contradictory representations, non-payable sessions and checkout path injection', async () => {
+    const base = {
+      paymentId: 'external-session-1',
+      orderId: 'internal-payment-1',
+      amountPaise: '9000',
+      amount: '90.00',
+      currency: 'INR',
+      status: 'ACTIVE',
+      checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session-1',
+    };
+    const mockFetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, amount: '90.01' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, status: 'SUCCESS' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, checkoutUrl: 'http://127.0.0.1:7000/admin' }) });
+    vi.stubGlobal('fetch', mockFetch);
+    try {
+      const input = { paymentId: 'internal-payment-1', orderId: 'order-1', amountPaisa: 9000 };
+      await expect(gateway().createPayment(input)).rejects.toThrow('does not match');
+      await expect(gateway().createPayment(input)).rejects.toThrow('does not match');
+      await expect(gateway().createPayment(input)).rejects.toThrow('direct hosted checkout');
     } finally {
       vi.unstubAllGlobals();
     }
