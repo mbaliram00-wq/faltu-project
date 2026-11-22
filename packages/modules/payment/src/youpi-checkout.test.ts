@@ -116,6 +116,21 @@ describe('YouPI sandbox integration invariants', () => {
     expect(prisma.payment.update).not.toHaveBeenCalled();
   });
 
+  it('blocks historical Razorpay refunds when the PSP executor is disconnected', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+      ...paymentRow,
+      provider: 'razorpay',
+      gatewayTxId: 'rzp_legacy_charge',
+      status: 'CONFIRMED',
+    } as never);
+    await expect(markRefunded('pay-1', 'support-1')).rejects.toMatchObject({
+      code: 'CONFLICT',
+      details: { code: 'REFUND_EXECUTOR_UNAVAILABLE' },
+    });
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+    expect(prisma.refund.findUnique).not.toHaveBeenCalled();
+  });
+
   it('blocks simulated refunds rather than marking actual money returned', async () => {
     vi.mocked(prisma.payment.findUnique).mockResolvedValue({
       ...paymentRow,
