@@ -828,7 +828,7 @@ async function prepareCheckout(
     throw conflict('Cart is empty', { code: 'EMPTY_CART' });
   }
   // Do not price a Patna outlet with a cheaper client-selected city.
-  // Check before serviceability, fee lookup, quote creation, or any stock work.
+  // Check before serviceability, fee lookup, quote creation, or HARD stock reservation.
   if (deps.assertStoreCityMatches) {
     await deps.assertStoreCityMatches(serviceabilityStoreId, citySlug);
   } else if (process.env['NODE_ENV'] === 'production') {
