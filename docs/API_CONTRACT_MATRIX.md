@@ -238,7 +238,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `config-flags` | GET | `/config/flags` | `packages/modules/config/src/routes.ts` | JWT | `listFlags` | Built-in + `faltu:flags` |
 | `config-flag` | GET | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | JWT | `getFlag` | One flag; killSwitch force-off |
 | `config-flag-update` | PATCH | `/config/flags/:key` | `packages/modules/config/src/routes.ts` | admin | `updateFlag` | Write Redis overlay |
-| `config-city-update` | PATCH | `/config/cities/:slug` | `packages/modules/config/src/routes.ts` | admin | `updateCity` | Hot-update Redis overlay (whitelisted fields incl. surge `peakBands`); fee/threshold fields require non-negative safe integer paisa, no input coercion |
+| `config-city-update` | PATCH | `/config/cities/:slug` | `packages/modules/config/src/routes.ts` | admin | `updateCity` | Hot-update Redis overlay (whitelisted fields incl. surge `peakBands`); fee/threshold fields require non-negative PostgreSQL Int32 integer paisa (≤2147483647), no input coercion |
 | `webhooks-list` | GET | `/webhooks` | `packages/modules/webhooks/src/routes.ts` | admin | `listWebhooks` | Partner endpoints; `?storeId=` filter; secrets omitted |
 | `webhooks-create` | POST | `/webhooks` | `packages/modules/webhooks/src/routes.ts` | admin | `createWebhook` | Secret returned once; URL host must be public (SSRF guard) |
 | `webhooks-update` | PATCH | `/webhooks/:id` | `packages/modules/webhooks/src/routes.ts` | admin | `updateWebhook` | Re-enable resets failure streak; URL host must be public (SSRF guard) |
