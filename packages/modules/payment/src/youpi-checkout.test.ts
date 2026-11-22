@@ -15,7 +15,7 @@ vi.mock('@faltu/db', () => ({
 }));
 
 import { prisma } from '@faltu/db';
-import { confirmPayment, createCheckout, markRefunded } from './service.js';
+import { confirmPayment, confirmFromWebhook, createCheckout, markFailedFromWebhook, markRefunded } from './service.js';
 
 const paymentRow = {
   id: 'pay-1',
@@ -92,6 +92,17 @@ describe('YouPI sandbox integration invariants', () => {
 
   it('blocks direct payment confirmation for all YouPI payment rows', async () => {
     await expect(confirmPayment('pay-1', 'fake-utr', 'buyer-1')).rejects.toThrow('independent bank reconciliation');
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+  });
+
+  it('does not let the legacy shared-secret webhook settle or fail YouPI payments', async () => {
+    const deps = { webhookSecret: 'local-shared-secret' };
+    await expect(
+      confirmFromWebhook('pay-1', 'fake-external-session', 'local-shared-secret', deps),
+    ).rejects.toThrow('YouPI webhook cannot confirm payment');
+    await expect(
+      markFailedFromWebhook('pay-1', 'fake-external-session', 'local-shared-secret', deps),
+    ).rejects.toThrow('YouPI webhook cannot change the payment state');
     expect(prisma.payment.update).not.toHaveBeenCalled();
   });
 
