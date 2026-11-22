@@ -14,6 +14,7 @@ function toPayment(row: {
   provider: string;
   gatewayTxId: string | null;
   razorpayOrderId?: string | null;
+  youpiPaymentId?: string | null;
   cardFingerprint?: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -28,6 +29,7 @@ function toPayment(row: {
     provider: row.provider,
     gatewayTxId: row.gatewayTxId ?? undefined,
     razorpayOrderId: row.razorpayOrderId ?? null,
+    youpiPaymentId: row.youpiPaymentId ?? null,
     cardFingerprint: row.cardFingerprint ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -93,6 +95,47 @@ export async function findById(id: string): Promise<Payment | null> {
   const row = await prisma.payment.findUnique({ where: { id } });
   if (!row) return null;
   return toPayment(row);
+}
+
+/**
+ * Link one gateway-created YouPI hosted session to one internal Payment.
+ * The DB unique constraint stops cross-payment reuse; this compare-and-set
+ * refuses gateway ID rotation on retries. This is not settlement evidence.
+ */
+export async function linkYoupiCheckout(paymentId: string, providerSessionId: string): Promise<void> {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(providerSessionId)) {
+    throw conflict('Invalid YouPI checkout session identifier', {
+      code: 'YOUPI_SESSION_INVALID',
+    });
+  }
+  try {
+    const updated = await prisma.payment.updateMany({
+      where: {
+        id: paymentId,
+        provider: 'youpi',
+        status: 'PENDING',
+        youpiPaymentId: null,
+      },
+      data: { youpiPaymentId: providerSessionId },
+    });
+    if (updated.count === 1) return;
+  } catch (err) {
+    if ((err as { code?: string })?.code !== 'P2002') throw err;
+    // Unique constraint: another internal payment already owns this session.
+    throw conflict('YouPI checkout session belongs to another payment', {
+      code: 'YOUPI_SESSION_CONFLICT',
+    });
+  }
+  const existing = await prisma.payment.findUnique({ where: { id: paymentId } });
+  if (
+    existing?.provider !== 'youpi' ||
+    existing.status !== 'PENDING' ||
+    existing.youpiPaymentId !== providerSessionId
+  ) {
+    throw conflict('YouPI checkout session changed or payment is no longer pending', {
+      code: 'YOUPI_SESSION_CONFLICT',
+    });
+  }
 }
 
 export async function findByGatewayTxId(gatewayTxId: string): Promise<Payment | null> {
