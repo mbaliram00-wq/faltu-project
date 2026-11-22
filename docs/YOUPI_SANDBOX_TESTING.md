@@ -66,7 +66,10 @@ Use a test buyer and a test-only order:
    checkout. Verify the returned amount equals the authoritative order total,
    currency INR and checkout URL belongs to the allowlisted origin.
 3. Retry the same checkout idempotency key; verify it does not create an
-   additional internal payment or charge.
+   additional internal payment or charge. Check the stored `Payment.youpiPaymentId`
+   equals the gateway response session ID and remains the same after retry.
+   Force a provider response with a different session ID: request must fail
+   with `YOUPI_SESSION_CONFLICT` without returning its hosted checkout URL.
 4. Deliver a valid, signed YouPI observer notification; verify the endpoint
    acknowledges it but **does not** mark the payment CONFIRMED, advance the
    order, decrement/release inventory or mark any refund complete.
@@ -92,6 +95,13 @@ Use a test buyer and a test-only order:
     mutation occurs on any callback, even RECONCILED.
 11. Verify callback bodies over 16 KB are rejected at the route-specific JSON
     parser, before the application's general 7 MB parser.
+12. Deliver a valid signed event whose `orderId` matches the internal payment
+    but whose `paymentId` is not the persisted `Payment.youpiPaymentId`:
+    expect 409 and no inbox row. Deliver one while `youpiPaymentId` is null:
+    expect retryable 503; after the checkout response is durably linked, retry
+    the same signed event and expect HTTP 202 without any financial transition.
+13. Confirm the active `20261123020000_youpi_session_correlation` migration
+    adds a unique nullable session ID and never alters historic Razorpay rows.
 
 ## New checkout gateway replacement boundary
 
