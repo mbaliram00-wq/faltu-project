@@ -123,6 +123,25 @@ See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for the shared-secret/HMAC
 | `ProcessedWebhook` | unique gatewayTxId ledger for confirm idempotency |
 | `Refund` | refund ledger (R4): paymentId, orderId, amountPaisa, status, pspRefundId?, reason?, actorId?, supportCaseId?, supportCaseAuditRecordedAt?, unique idempotencyKey |
 
+## Payment/provider retirement safety (2026-11-22)
+
+The deployed monolith sets `disableClientConfirm: true` and
+`disableLegacyWebhook: true` unconditionally. This prevents an accidental
+free-goods/payment confirmation path when all PSPs are disconnected.
+`confirmPayment` itself also blocks non-mock direct confirmation.
+
+Disconnected legacy PSPs cannot execute refunds. `markRefunded` rejects
+Razorpay payments unless both a matching Razorpay refund executor and
+captured transaction ID exist. Only explicit `mock` records can run the
+ledger-only refund path outside production. No operator may claim an
+historical Razorpay refund was processed without proof of external transfer.
+YouPI settlement/return remains advisory and refunds are disabled.
+
+YouPI V2 webhook headers are checked against the signed body, including
+delivery ID, timestamp and event. The 2-hour window is not a durable inbox:
+there is currently no persisted delivery deduplication or bank verification,
+so these callbacks cannot change financial or fulfillment state.
+
 ## Payment/provider correlation
 
 - Internal `Payment.id` is generated first; the Razorpay provider order is created
