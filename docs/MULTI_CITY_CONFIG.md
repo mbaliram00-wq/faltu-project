@@ -1,5 +1,6 @@
 # Multi-City Configuration Architecture
 
+**Status:** Partial
 **Last Updated:** 2026-11-21
 **Implementation status: PARTIAL — existing city slugs only.** The current source defines the city catalogue in `DEFAULT_CITIES` (Gurgaon and Bengaluru). Redis overlays and admin `PATCH /config/cities/:slug` can update selected fields for a known slug; they do not create a city. There is no PostgreSQL-backed city registry or create/review/publish/disable lifecycle. `Store.citySlug` provides outlet-to-existing-city ownership, not city provisioning. A Bihar state default on a new Store row does **not** make any Bihar city serviceable.
 

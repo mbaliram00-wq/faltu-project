@@ -267,6 +267,7 @@
 | `docs/scripts/app-coverage-policy.test.ts` | repo-checks | 5 tests |
 | `docs/scripts/app-portfolio.test.mjs` | repo-checks | 4 tests |
 | `docs/scripts/check-agents.test.mjs` | repo-checks | 14 tests |
+| `docs/scripts/check-module-boundaries.test.mjs` | repo-checks | 5 tests |
 | `docs/scripts/check-repo-hygiene.test.mjs` | repo-checks | 4 tests |
 | `docs/scripts/rea-harness-policy.test.mjs` | repo-checks | 3 tests |
 | `packages/ai-gateway/src/degraded.test.ts` | ai-gateway | 1 tests |
