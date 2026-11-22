@@ -80,6 +80,50 @@ describe('createBusConsumer', () => {
     await c.close();
   });
 
+  it.each(['sync', 'async'] as const)('isolates %s handler failure and continues with later events', async (mode) => {
+    const received: string[] = [];
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const deps = {
+      consumer: {
+        connect: vi.fn(async () => {}),
+        subscribe: vi.fn(async () => {}),
+        disconnect: vi.fn(async () => {}),
+        run: vi.fn(async ({ eachMessage }: {
+          eachMessage: (m: { message: { value: Buffer | null } }) => Promise<void>;
+        }) => {
+          for (const id of ['bad', 'good']) {
+            await eachMessage({ message: { value: Buffer.from(encodeBusValue({ id })) } });
+          }
+        }),
+      },
+    };
+    const consumer = createBusConsumer(
+      ['localhost:19092'],
+      'fault-isolation',
+      BUS_TOPIC,
+      (value) => {
+        const { id } = value as { id: string };
+        if (id === 'bad') {
+          if (mode === 'sync') throw new Error('bad projection');
+          return Promise.reject(new Error('bad async projection'));
+        }
+        received.push(id);
+      },
+      deps,
+    );
+    try {
+      await vi.waitFor(() => expect(received).toEqual(['good']));
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(logged).toHaveBeenCalledWith(
+        expect.stringContaining('handler on faltu.events failed:'),
+        expect.any(Error),
+      );
+    } finally {
+      await consumer.close();
+      logged.mockRestore();
+    }
+  });
+
   it('close disconnects', async () => {
     const deps = memConsumer(() => {});
     const c = createBusConsumer(['localhost:19092'], 'g1', BUS_TOPIC, () => {}, deps);
