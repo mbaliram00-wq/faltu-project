@@ -195,6 +195,28 @@ describe('YouPI experimental adapter', () => {
     }
   });
 
+  it('rejects malformed signed delivery IDs and oversized correlation fields', () => {
+    const base = {
+      event: 'OBSERVED_SUCCESS',
+      orderId: 'local-payment-1',
+      paymentId: 'gateway-session-1',
+      amountPaise: 9000,
+      currency: 'INR',
+    };
+    for (const override of [
+      { deliveryId: 'bad/slash' },
+      { deliveryId: '' },
+      { deliveryId: 123 },
+      { paymentId: 'p'.repeat(129) },
+      { orderId: 'o'.repeat(129) },
+    ]) {
+      const raw = JSON.stringify({ ...base, ...override });
+      const signature = 'sha256=' + createHmac('sha256', 'sandbox-signed-secret')
+        .update(raw).digest('hex');
+      expect(() => gateway().verifyWebhook(raw, signature)).toThrow('webhook event fields');
+    }
+  });
+
   it('rejects oversized signed notifications without parsing or changing payment state', () => {
     const raw = JSON.stringify({
       event: 'OBSERVED_SUCCESS',
