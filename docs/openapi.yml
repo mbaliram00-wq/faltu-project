@@ -7672,7 +7672,9 @@ paths:
         Returns server catalogue/add-on prices, delivery fee and surge, promo discount,
         rider tip and final payable amount. Quote is bound to the cart and checkout
         options, expires after 120 seconds, and creates neither an order nor a HARD
-        inventory reservation. The buyer must submit quoteId to POST /cart/checkout.
+        inventory reservation. A selected city that does not own the cart store
+        returns 409 STORE_CITY_MISMATCH; missing enabled fee config returns
+        409 CITY_PRICING_UNAVAILABLE. The buyer must submit quoteId to POST /cart/checkout.
         Cart, options, stock, promo, fee and catalogue pricing are revalidated before
         order creation. The response is private and no-store.'
       operationId: quoteCheckout
@@ -7699,7 +7701,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: Empty cart, store closed, pin not serviceable, invalid promo, or insufficient stock
+          description: Empty cart, store-city mismatch, missing city pricing, store closed, pin not serviceable, invalid promo, or insufficient stock
   /cart/checkout:
     post:
       tags:
@@ -7709,9 +7711,13 @@ paths:
 
         creating the order (stock reserve) and clearing the unchanged cart.
 
-        Optional `citySlug` applies Stage 3 lite delivery fee from city config
+        Optional `citySlug` selects the city and must match the durable cart store.
 
-        (waived when subtotal ≥ freeDeliveryAbovePaisa). Fee is included in order.totalPaisa.
+        Store-city mismatch (409 STORE_CITY_MISMATCH) or missing configured fee
+
+        (409 CITY_PRICING_UNAVAILABLE) blocks checkout instead of granting a zero fee.
+
+        Delivery fee is waived only when the verified rule/threshold permits it.
 
         Stage 8 lite: when flag `serviceability_enforcement` is on, rejects if city is closed
 
