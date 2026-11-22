@@ -224,6 +224,49 @@ describe('order mutation / lifecycle row-lock contract (real PG)', () => {
     }
   });
 
+  it('rejects unrepresentable COD due at final append without changing order lines', async () => {
+    const { repository } = await load();
+    const fixture = await seedCodOrder();
+    const leaseToken = randomUUID();
+    try {
+      // Simulate legacy inconsistent COD state. The last write must fail
+      // closed rather than overflowing the integer column after stock work.
+      await prisma.order.update({
+        where: { id: fixture.orderId },
+        data: { codDuePaisa: 2_147_483_600 },
+      });
+      expect(await repository.acquireOrderMutationLease(
+        fixture.orderId, leaseToken, new Date(), 60_000,
+      )).toBe(true);
+      const mutation = await repository.createAddItemsMutation({
+        ...mutationInput({ ...fixture, leaseToken }),
+        pricedLines: [{ productId: fixture.productId, quantity: 1, unitPricePaisa: 100 }],
+      });
+      await repository.updateAddItemsMutationState(
+        mutation.id, 'STOCK_RESERVED', {},
+        { orderId: fixture.orderId, leaseToken, expectedState: 'PREPARED' },
+      );
+      await repository.updateAddItemsMutationState(
+        mutation.id, 'PAYMENT_UPDATED', {},
+        { orderId: fixture.orderId, leaseToken, expectedState: 'STOCK_RESERVED' },
+      );
+      await expect(
+        repository.appendOrderItemsForMutation(fixture.orderId, mutation.id, leaseToken),
+      ).rejects.toMatchObject({ details: { code: 'ADD_ITEMS_TOTAL_OUT_OF_RANGE' } });
+      const order = await prisma.order.findUnique({
+        where: { id: fixture.orderId }, include: { items: true },
+      });
+      expect(order?.totalPaisa).toBe(10_000);
+      expect(order?.codDuePaisa).toBe(2_147_483_600);
+      expect(order?.items).toHaveLength(1);
+      expect((await prisma.orderMutationIdempotency.findUnique({
+        where: { id: mutation.id },
+      }))?.state).toBe('PAYMENT_UPDATED');
+    } finally {
+      await cleanupFixture(fixture);
+    }
+  });
+
   it('serializes add-items intent creation against cancellation', async () => {
     const { repository, service } = await load();
     const fixture = await seedPaidOrder();
