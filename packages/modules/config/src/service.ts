@@ -1516,7 +1516,8 @@ export function isOpenAt(
   // Explicit 00:00–00:00 remains a documented 24-hour schedule.
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(openLocal) ||
       !/^([01]\d|2[0-3]):[0-5]\d$/.test(closeLocal) ||
-      !Number.isFinite(now.getTime())) return false;
+      !Number.isFinite(now.getTime()) ||
+      typeof timeZone !== 'string' || !timeZone.trim()) return false;
   const openM = hmToMinutes(openLocal);
   const closeM = hmToMinutes(closeLocal);
   if (openM == null || closeM == null) return false;
