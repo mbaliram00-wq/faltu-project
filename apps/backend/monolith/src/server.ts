@@ -3580,6 +3580,12 @@ app.use((req, res) => {
 });
 
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  // Never turn an oversized signed webhook (or any oversized JSON payload)
+  // into a misleading 500. Do not echo any request contents or parser input.
+  if ((err as Error & { type?: string }).type === 'entity.too.large') {
+    res.status(413).json(new AppError(413, 'PAYLOAD_TOO_LARGE', 'Request body exceeds the configured limit').toJson());
+    return;
+  }
   // JSON body-parse failures must surface as 400s in the AppError envelope
   // (docs/ERROR_HANDLING.md) instead of a 500.
   if ((err as NodeJS.ErrnoException & { type?: string }).type === 'entity.parse.failed') {
