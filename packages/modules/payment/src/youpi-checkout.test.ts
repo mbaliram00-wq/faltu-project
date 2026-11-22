@@ -38,10 +38,10 @@ describe('YouPI sandbox integration invariants', () => {
     vi.mocked(prisma.payment.findUnique).mockResolvedValue(paymentRow as never);
   });
 
-  it('refuses YouPI checkout when the gateway is not configured', async () => {
+  it('refuses online checkout when the gateway is not configured', async () => {
     await expect(
       createCheckout({ orderId: 'order-1', userId: 'buyer-1', provider: 'youpi', amountPaisa: 9000 }),
-    ).rejects.toThrow('YouPI checkout is not enabled');
+    ).rejects.toThrow('Online payments are temporarily unavailable');
     expect(prisma.payment.create).not.toHaveBeenCalled();
   });
 
