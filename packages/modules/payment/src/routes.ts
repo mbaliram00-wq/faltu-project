@@ -27,7 +27,7 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
   const checkoutSchema = z.object({
     orderId: z.string().uuid(),
     amountPaisa: z.number().int().positive().optional(),
-    provider: z.string().min(1).optional(),
+    provider: z.literal('youpi').optional(),
     /** Opaque tokenized-card handle (mock PSP fingerprint seam for card velocity). */
     cardToken: z.string().min(6).max(200).optional(),
   });
@@ -63,10 +63,9 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
       }
       input.idempotencyKey = key;
     }
-    const { payment, replayed, razorpay, youpi } = await service.createCheckout(input, deps);
+    const { payment, replayed, youpi } = await service.createCheckout(input, deps);
     res.status(replayed ? 200 : 201).json({
       ...payment,
-      ...(razorpay ? { razorpay } : {}),
       ...(youpi ? { youpi } : {}),
     });
   }));
