@@ -888,6 +888,23 @@ describe('cart store', () => {
     });
   });
 
+  it('refuses another city\'s fee schedule for the selected store', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const productId = '33333333-3333-4333-8333-333333333333';
+    await addItem('u1', storeId, productId, 1);
+    const createOrder = vi.fn();
+    const getCityDeliveryFees = vi.fn();
+    const assertStoreCityMatches = vi.fn().mockRejectedValue(new Error('STORE_CITY_MISMATCH'));
+    await expect(checkout('u1', {
+      createOrder,
+      getCityDeliveryFees,
+      assertStoreCityMatches,
+    }, { citySlug: 'other-city' })).rejects.toThrow('STORE_CITY_MISMATCH');
+    expect(assertStoreCityMatches).toHaveBeenCalledWith(storeId, 'other-city');
+    expect(getCityDeliveryFees).not.toHaveBeenCalled();
+    expect(createOrder).not.toHaveBeenCalled();
+  });
+
   it('refuses checkout rather than inventing free delivery when city pricing lookup fails', async () => {
     const storeId = '22222222-2222-4222-8222-222222222222';
     const productId = '33333333-3333-4333-8333-333333333333';
