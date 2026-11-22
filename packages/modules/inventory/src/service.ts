@@ -660,6 +660,7 @@ function inspectTerminalStockOperation(
   expectedLines: Map<string, number>,
   operation: { storeId: string; kind: string; status: string; requestHash: string; response: unknown },
   discrepancies: ReconciliationDiscrepancy[],
+  expectedRequestHash?: string,
 ): void {
   if (operation.storeId !== storeId) {
     discrepancies.push({
@@ -692,7 +693,10 @@ function inspectTerminalStockOperation(
   const hashFromSnapshot = sha256(
     JSON.stringify({ storeId, lines: [...snapshot.entries()] }),
   );
-  if (operation.requestHash !== hashFromSnapshot) {
+  // Promotion operations bind the buyer's SOFT-hold holderKey into their
+  // request hash. Callers pass that source-backed hash when validating one;
+  // all other operations derive the hash from the persisted effect snapshot.
+  if (operation.requestHash !== (expectedRequestHash ?? hashFromSnapshot)) {
     discrepancies.push({
       kind: 'stock_operation_hash_mismatch',
       detail: operationKey + ': requestHash does not match its persisted effect snapshot',
@@ -708,13 +712,18 @@ function inspectTerminalStockOperation(
 
 /**
  * Read-only reconciliation:
- * - detects negative stock buckets;
+ * - detects negative stock buckets and expired/missing-TTL SOFT holds;
+ * - compares open grocery-order demand with aggregate HARD stock and reports
+ *   only provable aggregate shortfalls (not unexplained excess reservations);
  * - detects missing terminal order stock journals;
- * - validates journal kind/status, requestHash against the persisted effect
- *   snapshot, and effect quantities against the current order/return lines.
+ * - validates substitution reserve/promote and original-release journals;
+ * - validates journal kind/status, requestHash and persisted effect quantities.
  *
- * Legacy StockOperation rows written before effect snapshots were introduced
- * are reported as unverifiable; they are never guessed or repaired here.
+ * SOFT holds have no durable cart-line relation, and HARD holds may also be
+ * created by the standalone reserve API. Therefore the report does not infer
+ * exact cart demand or classify unexplained HARD excess as a defect. Legacy
+ * journal rows without effect snapshots remain unverifiable; nothing is
+ * automatically repaired.
  */
 export async function reconcileStore(storeId: string): Promise<ReconciliationReport> {
   const discrepancies: ReconciliationDiscrepancy[] = [];
@@ -723,15 +732,26 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
   const store = await prisma.store.findUnique({ where: { id: storeId }, select: { cuisine: true } });
   const menuStore = Boolean(store?.cuisine);
 
-  // Inventory slot consistency. This remains a negative-balance detector only;
-  // it does not infer open-order demand from mixed fulfilment states.
+  const reconciliationNow = new Date();
+  // StockSlot is shared across carts and orders. Inspect the buckets without
+  // treating SOFT as order demand: SOFT rows do not carry a durable cart-line
+  // relation, while HARD rows may also be created by the standalone reserve API.
   const slots = await prisma.stockSlot.findMany({ where: { storeId } });
   const byProduct = new Map<string, { available: number; soft: number; hard: number; consumed: number }>();
   for (const slot of slots) {
     const acc = byProduct.get(slot.productId) ?? { available: 0, soft: 0, hard: 0, consumed: 0 };
     if (slot.status === 'AVAILABLE') acc.available += slot.quantity;
-    else if (slot.status === 'SOFT') acc.soft += slot.quantity;
-    else if (slot.status === 'HARD') acc.hard += slot.quantity;
+    else if (slot.status === 'SOFT') {
+      acc.soft += slot.quantity;
+      if (slot.quantity > 0 && (!slot.reservedUntil || slot.reservedUntil <= reconciliationNow)) {
+        discrepancies.push({
+          kind: slot.reservedUntil ? 'soft_reservation_expired' : 'soft_reservation_expiry_missing',
+          detail: 'product ' + slot.productId + ': holder=' + (slot.holderKey || 'unknown') +
+            ', quantity=' + slot.quantity +
+            (slot.reservedUntil ? ', reservedUntil=' + slot.reservedUntil.toISOString() : ', reservedUntil is null'),
+        });
+      }
+    } else if (slot.status === 'HARD') acc.hard += slot.quantity;
     else if (slot.status === 'CONSUMED') acc.consumed += slot.quantity;
     byProduct.set(slot.productId, acc);
   }
@@ -742,16 +762,111 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
     if (acc.consumed < 0) discrepancies.push({ kind: 'negative_consumed', detail: 'product ' + productId + ': consumed=' + acc.consumed });
   }
 
-  // Order-hook completeness (grocery stores only).
+  // Order-hook completeness and open-order reservation coverage (grocery stores only).
   if (!menuStore) {
+    const openOrders = await prisma.order.findMany({
+      where: {
+        storeId,
+        status: { in: [
+          'CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED',
+          'PICKING', 'PACKING', 'PACKED', 'ASSIGNED', 'PICKED_UP',
+          'IN_TRANSIT', 'FAILED_DELIVERY', 'RE_ATTEMPT',
+        ] },
+      },
+      select: {
+        id: true,
+        status: true,
+        buyerId: true,
+        items: { select: { id: true, productId: true, quantity: true, substituteOfProductId: true } },
+      },
+    });
+    const openDemandByProduct = new Map<string, number>();
+    const openOrderById = new Map(openOrders.map((order) => [order.id, order]));
+    for (const order of openOrders) {
+      for (const item of order.items) {
+        openDemandByProduct.set(
+          item.productId,
+          (openDemandByProduct.get(item.productId) ?? 0) + item.quantity,
+        );
+      }
+    }
+
+    // A short pick is recorded on PicklistItem, while the commercial OrderItem
+    // and its HARD reservation remain unchanged. Once the order leaves the
+    // picking/packing floor, flag a short line unless a persisted substitution
+    // on the order covers the unpicked quantity. Never release stock or alter
+    // payment/order quantities from this read-only report.
+    const picklists = openOrders.length
+      ? await prisma.picklist.findMany({
+          where: { orderId: { in: openOrders.map((order) => order.id) } },
+          select: {
+            orderId: true,
+            items: { select: { productId: true, quantity: true, pickedQty: true, reason: true } },
+          },
+        })
+      : [];
+    for (const picklist of picklists) {
+      const order = openOrderById.get(picklist.orderId);
+      if (!order) continue;
+      const floorStillOpen = order.status === 'PICKING' || order.status === 'PACKING';
+      for (const picked of picklist.items) {
+        const shortQty = picked.quantity - picked.pickedQty;
+        if (shortQty <= 0 || floorStillOpen) continue;
+        const substitutedQty = order.items
+          .filter((item) => item.substituteOfProductId === picked.productId)
+          .reduce((total, item) => total + item.quantity, 0);
+        if (substitutedQty >= shortQty) continue;
+
+        discrepancies.push({
+          kind: 'picklist_short_pick_unresolved',
+          detail: 'order ' + order.id + ', product ' + picked.productId +
+            ': requested=' + picked.quantity + ', picked=' + picked.pickedQty +
+            ', unpicked=' + shortQty + ', substitutionQty=' + substitutedQty +
+            ', reason=' + (picked.reason ?? 'not recorded') +
+            '; order line and HARD stock remain at the original quantity',
+        });
+      }
+    }
+
+    for (const [productId, expectedHard] of openDemandByProduct) {
+      const actualHard = byProduct.get(productId)?.hard ?? 0;
+      if (actualHard < expectedHard) {
+        discrepancies.push({
+          kind: 'hard_reservation_aggregate_shortfall',
+          detail: 'product ' + productId + ': openOrderDemand=' + expectedHard +
+            ', aggregateHardReserved=' + actualHard + ', shortfall=' + (expectedHard - actualHard),
+        });
+      }
+    }
+
     const orders = await prisma.order.findMany({
       where: { storeId, status: { in: ['CANCELLED', 'DELIVERED', 'RETURNED'] } },
       select: {
         id: true,
+        buyerId: true,
         status: true,
-        items: { select: { id: true, productId: true, quantity: true } },
+        items: { select: { id: true, productId: true, quantity: true, substituteOfProductId: true } },
       },
     });
+    // Substitution journals outlive the active fulfilment states. Include every
+    // order with a persisted substitution line (including SETTLEMENT_PENDING,
+    // SETTLED and REFUNDED) without broadening the terminal-hook state scan.
+    const substitutedOrders = await prisma.order.findMany({
+      where: {
+        storeId,
+        items: { some: { substituteOfProductId: { not: null } } },
+      },
+      select: {
+        id: true,
+        buyerId: true,
+        status: true,
+        items: { select: { id: true, productId: true, quantity: true, substituteOfProductId: true } },
+      },
+    });
+    const substitutionOrdersById = new Map(
+      [...openOrders, ...orders, ...substitutedOrders].map((order) => [order.id, order]),
+    );
+    const substitutionOrders = [...substitutionOrdersById.values()];
     const orderIds = orders.map((order) => order.id);
     const returnOrderIds = orders.filter((order) => order.status === 'RETURNED').map((order) => order.id);
 
@@ -784,13 +899,59 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
       returnItemIdsByOrder.set(request.orderId, request.orderItemIds);
     }
 
+    // Request-scoped add-items mutations own their durable intent and stock
+    // operation identity. Include all states so a read-only report can
+    // distinguish an unstarted PREPARED request from a later side-effect
+    // boundary that must already have a StockOperation journal.
+    const addItemsMutationRows = await prisma.orderMutationIdempotency.findMany({
+      where: { order: { is: { storeId } } },
+      select: {
+        id: true,
+        orderId: true,
+        buyerId: true,
+        key: true,
+        state: true,
+        stockOperationKey: true,
+        pricedLines: true,
+        addTotalPaisa: true,
+        updatedAt: true,
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 501,
+    });
+    if (addItemsMutationRows.length > 500) {
+      discrepancies.push({
+        kind: 'add_items_reconciliation_scan_capped',
+        detail: 'store ' + storeId + ': latest 500 add-items mutations were inspected; older rows require a subsequent paged audit',
+      });
+    }
+    const addItemsMutations = addItemsMutationRows.slice(0, 500);
+
     const operationKeys = new Set<string>();
+    for (const mutation of addItemsMutations) {
+      operationKeys.add(mutation.stockOperationKey + ':promote');
+      operationKeys.add(mutation.stockOperationKey + ':reserve');
+      if (mutation.state === 'COMPENSATING' || mutation.state === 'FAILED') {
+        operationKeys.add(mutation.stockOperationKey + ':rollback');
+      }
+    }
     for (const order of orders) {
       if (order.status === 'CANCELLED') operationKeys.add(order.id + ':CANCELLED');
       else if (order.status === 'DELIVERED') operationKeys.add(order.id + ':DELIVERED');
       else if (order.status === 'RETURNED') {
         operationKeys.add(order.id + ':RETURNED');
         operationKeys.add(order.id + ':RETURNED:restock');
+      }
+    }
+    // Substitution reserve can be either SOFT→HARD promote or AVAILABLE→HARD
+    // reserve. The buyer holderKey is part of the promote request hash.
+    for (const order of substitutionOrders) {
+      for (const item of order.items) {
+        if (!item.substituteOfProductId) continue;
+        const base = order.id + ':SUBSTITUTE:' + item.substituteOfProductId;
+        operationKeys.add(base + ':promote');
+        operationKeys.add(base + ':reserve');
+        operationKeys.add(base + ':release');
       }
     }
 
@@ -841,6 +1002,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
       expectedKind: string,
       expectedLines: Map<string, number>,
       sourceEventAt: Date | null,
+      expectedRequestHash?: string,
     ): void => {
       const operation = operationByKey.get(operationKey);
       if (!operation) {
@@ -858,6 +1020,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         expectedLines,
         operation,
         discrepancies,
+        expectedRequestHash,
       );
     };
 
@@ -930,11 +1093,212 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         detail: 'order ' + order.id + ': no source OrderEvent or ReturnRequest identifies whether RTO release or customer-return restock was expected; candidate journals=' + (candidates.join(', ') || 'none'),
       });
     }
+
+    // Validate add-items saga journals against immutable server-priced lines.
+    // PREPARED may legitimately have no stock operation yet; later states
+    // require one successful reserve/promote journal. COMPENSATING and FAILED
+    // also require the deterministic rollback release journal.
+    for (const mutation of addItemsMutations) {
+      const baseKey = mutation.stockOperationKey;
+      const expectedKey = mutation.orderId + ':ADD_ITEMS:' + mutation.key;
+      if (baseKey !== expectedKey) {
+        discrepancies.push({
+          kind: 'add_items_stock_operation_key_mismatch',
+          detail: 'mutation ' + mutation.id + ': stockOperationKey is not scoped to its order/request key',
+        });
+        continue;
+      }
+
+      if (!Array.isArray(mutation.pricedLines) || mutation.pricedLines.length === 0) {
+        discrepancies.push({
+          kind: 'add_items_priced_lines_invalid',
+          detail: 'mutation ' + mutation.id + ': persisted pricedLines is not a non-empty array',
+        });
+        continue;
+      }
+      const mergedLines = new Map<string, number>();
+      let pricedTotalPaisa = 0;
+      let linesValid = true;
+      for (const rawLine of mutation.pricedLines) {
+        if (!rawLine || typeof rawLine !== 'object') {
+          linesValid = false;
+          break;
+        }
+        const line = rawLine as { productId?: unknown; quantity?: unknown; unitPricePaisa?: unknown };
+        if (
+          typeof line.productId !== 'string' ||
+          line.productId.length === 0 ||
+          !Number.isSafeInteger(line.quantity) ||
+          (line.quantity as number) <= 0 ||
+          !Number.isSafeInteger(line.unitPricePaisa) ||
+          (line.unitPricePaisa as number) < 0
+        ) {
+          linesValid = false;
+          break;
+        }
+        mergedLines.set(
+          line.productId,
+          (mergedLines.get(line.productId) ?? 0) + (line.quantity as number),
+        );
+        pricedTotalPaisa += (line.quantity as number) * (line.unitPricePaisa as number);
+      }
+      if (!linesValid || mergedLines.size === 0 || !Number.isSafeInteger(pricedTotalPaisa)) {
+        discrepancies.push({
+          kind: 'add_items_priced_lines_invalid',
+          detail: 'mutation ' + mutation.id + ': one or more persisted priced lines are malformed or exceed safe integer bounds',
+        });
+        continue;
+      }
+      if (pricedTotalPaisa !== mutation.addTotalPaisa) {
+        discrepancies.push({
+          kind: 'add_items_priced_total_mismatch',
+          detail: 'mutation ' + mutation.id + ': priced line total=' + pricedTotalPaisa +
+            ', recorded addTotalPaisa=' + mutation.addTotalPaisa,
+        });
+      }
+
+      const promoteKey = baseKey + ':promote';
+      const reserveKey = baseKey + ':reserve';
+      const rollbackKey = baseKey + ':rollback';
+      const promoteOperation = operationByKey.get(promoteKey);
+      const reserveOperation = operationByKey.get(reserveKey);
+      const reserveCandidates = [
+        ...(promoteOperation ? [{ key: promoteKey, kind: 'promote' as const }] : []),
+        ...(reserveOperation ? [{ key: reserveKey, kind: 'reserve' as const }] : []),
+      ];
+      const reserveRequired = mutation.state !== 'PREPARED';
+      if (reserveCandidates.length === 0 && reserveRequired) {
+        stuckOperations.push({
+          operationKey: baseKey,
+          kind: 'add_items_reserve_or_promote',
+          createdAt: mutation.updatedAt.toISOString(),
+        });
+        discrepancies.push({
+          kind: 'add_items_stock_operation_missing',
+          detail: 'mutation ' + mutation.id + ' in state ' + mutation.state +
+            ': neither replacement SOFT-hold promotion nor AVAILABLE reservation is journalled',
+        });
+      }
+      if (reserveCandidates.length > 1) {
+        discrepancies.push({
+          kind: 'multiple_add_items_reservation_operations',
+          detail: 'mutation ' + mutation.id + ': both promote and reserve journals exist for one request',
+        });
+      }
+      for (const candidate of reserveCandidates) {
+        const expectedRequestHash = sha256(JSON.stringify({
+          storeId,
+          lines: [...mergedLines.entries()],
+          ...(candidate.kind === 'promote' ? { holderKey: mutation.buyerId } : {}),
+        }));
+        inspectExpected(
+          candidate.key,
+          candidate.kind,
+          mergedLines,
+          mutation.updatedAt,
+          expectedRequestHash,
+        );
+      }
+
+      const rollbackOperation = operationByKey.get(rollbackKey);
+      const rollbackRequired = mutation.state === 'COMPENSATING' || mutation.state === 'FAILED';
+      if (rollbackRequired) {
+        inspectExpected(rollbackKey, 'release', mergedLines, mutation.updatedAt);
+      } else if (rollbackOperation) {
+        discrepancies.push({
+          kind: 'unexpected_add_items_compensation_operation',
+          detail: 'mutation ' + mutation.id + ' in state ' + mutation.state +
+            ' has a rollback journal even though compensation is not recorded as required',
+        });
+        inspectExpected(rollbackKey, 'release', mergedLines, mutation.updatedAt);
+      }
+    }
+
+    // Current OrderItem rows preserve the original product after substitution.
+    // The Order substitution service updates all commercial lines for a source
+    // product and records one aggregate stock operation per source SKU. Group
+    // duplicate lines before validating that single durable journal identity.
+    // The two reserve keys reflect the successful paths in reserveWithFallback:
+    // SOFT→HARD promote or AVAILABLE→HARD reserve.
+    for (const order of substitutionOrders) {
+      const substitutions = new Map<string, Map<string, number>>();
+      for (const item of order.items) {
+        const fromProductId = item.substituteOfProductId;
+        if (!fromProductId) continue;
+        const targets = substitutions.get(fromProductId) ?? new Map<string, number>();
+        targets.set(item.productId, (targets.get(item.productId) ?? 0) + item.quantity);
+        substitutions.set(fromProductId, targets);
+      }
+
+      for (const [fromProductId, targets] of substitutions) {
+        const base = order.id + ':SUBSTITUTE:' + fromProductId;
+        const promoteKey = base + ':promote';
+        const reserveKey = base + ':reserve';
+        const releaseKey = base + ':release';
+        const totalQuantity = [...targets.values()].reduce((total, quantity) => total + quantity, 0);
+
+        if (targets.size !== 1) {
+          discrepancies.push({
+            kind: 'multiple_substitution_targets',
+            detail: 'order ' + order.id + ': source product ' + fromProductId +
+              ' is represented by multiple replacement SKUs (' + [...targets.keys()].join(', ') +
+              '); one source-keyed reserve journal cannot prove the split',
+          });
+        } else {
+          const [toProductId, quantity] = [...targets.entries()][0]!;
+          const replacementLines = new Map([[toProductId, quantity]]);
+          const promoteOperation = operationByKey.get(promoteKey);
+          const reserveOperation = operationByKey.get(reserveKey);
+          const reserveCandidates = [
+            ...(promoteOperation ? [{ key: promoteKey, kind: 'promote' as const, operation: promoteOperation }] : []),
+            ...(reserveOperation ? [{ key: reserveKey, kind: 'reserve' as const, operation: reserveOperation }] : []),
+          ];
+
+          if (reserveCandidates.length === 0) {
+            discrepancies.push({
+              kind: 'substitution_reserve_operation_missing',
+              detail: 'order ' + order.id + ': no replacement reserve/promote journal exists for ' +
+                fromProductId + ' → ' + toProductId,
+            });
+          } else {
+            if (reserveCandidates.length > 1) {
+              discrepancies.push({
+                kind: 'multiple_substitution_reserve_operations',
+                detail: 'order ' + order.id + ': both reserve and promote journals exist for original product ' + fromProductId,
+              });
+            }
+            for (const candidate of reserveCandidates) {
+              const expectedRequestHash = sha256(JSON.stringify({
+                storeId,
+                lines: [...replacementLines.entries()],
+                ...(candidate.kind === 'promote' ? { holderKey: order.buyerId } : {}),
+              }));
+              inspectExpected(
+                candidate.key,
+                candidate.kind,
+                replacementLines,
+                null,
+                expectedRequestHash,
+              );
+            }
+          }
+        }
+
+        // The original stock release covers every commercial line updated by
+        // the source-product substitution, regardless of the replacement split.
+        inspectExpected(
+          releaseKey,
+          'release',
+          new Map([[fromProductId, totalQuantity]]),
+          null,
+        );
+      }
+    }
   }
 
   return {
     storeId,
-    checkedAt: new Date().toISOString(),
+    checkedAt: reconciliationNow.toISOString(),
     discrepancies,
     stuckOperations,
   };

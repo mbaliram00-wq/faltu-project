@@ -728,6 +728,7 @@ export interface FaltuApiClient {
   addOrderItems: (
     orderId: string,
     items: { productId: string; quantity: number }[],
+    opts: { idempotencyKey: string },
   ) => Promise<Order & {
     addItemsWindowMsRemaining?: number;
     addItemsExpiresAt?: string;
@@ -3029,8 +3030,10 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         'GET',
         `/orders/${orderId}/substitute-candidates?productId=${encodeURIComponent(productId)}`,
       ),
-    addOrderItems: (orderId, items) =>
-      request<Order>('POST', `/orders/${orderId}/items`, { items }),
+    addOrderItems: (orderId, items, opts) =>
+      request<Order>('POST', `/orders/${orderId}/items`, { items }, {
+        'Idempotency-Key': opts.idempotencyKey,
+      }),
     completeOrderReturn: (orderId) =>
       request<Order>('POST', `/orders/${orderId}/return/complete`),
     cancelOrder: (orderId, opts) => {

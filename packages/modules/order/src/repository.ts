@@ -2,6 +2,7 @@ import { prisma } from '@faltu/db';
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Order, CreateOrderInput, OrderItemCustomization } from './types.js';
+import { canTransition } from './state-machine.js';
 import { requiredProofType } from './proof-policy.js';
 
 /** true = open, false = closed, null = unknown store. */
@@ -639,8 +640,27 @@ export async function updateOrderStatus(
   opts: { note?: string; claimPicker?: boolean; prepMinutes?: number; handoverCode?: string; requirePickupHandover?: boolean; expectedStatus?: string } = {},
 ): Promise<Order | null> {
   const [row] = await prisma.$transaction(async (tx) => {
+    // Serialize lifecycle writes with pending post-checkout mutations. The
+    // matching add-items transaction locks this same Order row before it
+    // creates its durable intent, so neither operation can pass a stale check.
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${id} FOR UPDATE`;
     const current = await tx.order.findUnique({ where: { id }, include: ORDER_INCLUDE });
     if (!current) return [null];
+    if (opts.expectedStatus !== undefined && current.status !== opts.expectedStatus) {
+      throw conflict('Stale order status', {
+        code: 'STALE_ORDER_VERSION',
+        orderId: id,
+        expectedStatus: opts.expectedStatus,
+        actualStatus: current.status,
+      });
+    }
+    if (!canTransition(current.status, status)) {
+      throw conflict('Invalid order transition', {
+        code: 'INVALID_ORDER_TRANSITION',
+        fromStatus: current.status,
+        toStatus: status,
+      });
+    }
     // P0 security: the server — not the app — decides whether a delivery may
     // close. Every DELIVERED path (PATCH /status, ops tooling, proof submit)
     // goes through this transaction, so a proof-less completion is rejected
@@ -694,6 +714,24 @@ export async function updateOrderStatus(
         }
         throw conflict('Invalid pickup handover code', { code: 'PICKUP_HANDOVER_INVALID' });
       }
+    }
+    // Add-items has stock and payment effects outside this transaction.
+    // Do not let the order advance while its durable mutation is incomplete;
+    // the buyer must retry the same key so the saga can finish or compensate.
+    // This is a mandatory safety gate. A missing generated Prisma delegate or
+    // failed query must abort the transaction, never silently allow fulfilment.
+    const pendingAddItems = await tx.orderMutationIdempotency.findFirst({
+      where: {
+        orderId: id,
+        state: { notIn: ['COMPLETED', 'FAILED'] },
+      },
+      select: { id: true, state: true },
+    });
+    if (pendingAddItems) {
+      throw conflict('An add-items request must be recovered before the order can transition', {
+        code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+        mutationState: pendingAddItems.state,
+      });
     }
     const expected = current.version ?? 0;
     const now = new Date();
@@ -828,6 +866,470 @@ export async function listUnacceptedOrderIds(olderThan: Date, take: number): Pro
     take,
   });
   return rows.map((r) => r.id);
+}
+
+export interface AddItemsMutationRecord {
+  id: string;
+  orderId: string;
+  buyerId: string;
+  key: string;
+  payloadHash: string;
+  state: string;
+  stockOperationKey: string;
+  pricedLines: unknown;
+  baseTotalPaisa: number;
+  addTotalPaisa: number;
+  windowMsRemaining: number;
+  expiresAt: Date;
+  paymentAmountPaisa: number | null;
+  lastErrorCode: string | null;
+}
+
+export async function findAddItemsMutation(
+  orderId: string,
+  buyerId: string,
+  key: string,
+): Promise<AddItemsMutationRecord | null> {
+  return prisma.orderMutationIdempotency.findUnique({
+    where: { orderId_buyerId_key: { orderId, buyerId, key } },
+  }) as Promise<AddItemsMutationRecord | null>;
+}
+
+/**
+ * Find the oldest unfinished add-items saga for an order. A new request key
+ * must not start while a prior key is recoverable: after a crashed worker's
+ * lease expires, only that original key may resume the mutation.
+ */
+export async function findPendingAddItemsMutation(
+  orderId: string,
+): Promise<AddItemsMutationRecord | null> {
+  return prisma.orderMutationIdempotency.findFirst({
+    where: { orderId, state: { notIn: ['COMPLETED', 'FAILED'] } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  }) as Promise<AddItemsMutationRecord | null>;
+}
+
+/** Acquire one per-order lease; expired leases are reclaimable after a crash. */
+export async function acquireOrderMutationLease(
+  orderId: string,
+  leaseToken: string,
+  now: Date,
+  leaseMs: number,
+): Promise<boolean> {
+  await prisma.orderMutationLease.upsert({
+    where: { orderId },
+    create: { orderId, leaseToken: null, leaseUntil: null },
+    update: {},
+  });
+  const claimed = await prisma.orderMutationLease.updateMany({
+    where: {
+      orderId,
+      OR: [{ leaseUntil: null }, { leaseUntil: { lte: now } }],
+    },
+    data: { leaseToken, leaseUntil: new Date(now.getTime() + leaseMs) },
+  });
+  return claimed.count === 1;
+}
+
+export async function renewOrderMutationLease(
+  orderId: string,
+  leaseToken: string,
+  now: Date,
+  leaseMs: number,
+): Promise<boolean> {
+  const renewed = await prisma.orderMutationLease.updateMany({
+    where: { orderId, leaseToken, leaseUntil: { gt: now } },
+    data: { leaseUntil: new Date(now.getTime() + leaseMs) },
+  });
+  return renewed.count === 1;
+}
+
+export async function releaseOrderMutationLease(orderId: string, leaseToken: string): Promise<void> {
+  await prisma.orderMutationLease.updateMany({
+    where: { orderId, leaseToken },
+    data: { leaseToken: null, leaseUntil: null },
+  });
+}
+
+/**
+ * PostgreSQL Int32 is authoritative for Order.totalPaisa, COD due, and
+ * OrderMutationIdempotency money fields. Validate before reserving stock,
+ * updating a payment ledger, or appending order lines.
+ */
+export const MAX_PERSISTED_ORDER_PAISA = 2_147_483_647;
+
+export function assertAddItemsMoneyWithinBounds(basePaisa: number, addedPaisa: number): void {
+  if (!Number.isSafeInteger(basePaisa) || basePaisa < 0 ||
+      !Number.isSafeInteger(addedPaisa) || addedPaisa < 0 ||
+      basePaisa > MAX_PERSISTED_ORDER_PAISA ||
+      addedPaisa > MAX_PERSISTED_ORDER_PAISA ||
+      basePaisa + addedPaisa > MAX_PERSISTED_ORDER_PAISA) {
+    throw conflict('Add-items amount exceeds persistable order limit', {
+      code: 'ADD_ITEMS_TOTAL_OUT_OF_RANGE',
+    });
+  }
+}
+
+export async function createAddItemsMutation(input: {
+  orderId: string;
+  leaseToken: string;
+  buyerId: string;
+  key: string;
+  payloadHash: string;
+  stockOperationKey: string;
+  pricedLines: {
+    productId: string;
+    quantity: number;
+    unitPricePaisa: number;
+    customizations?: { name: string; value: string; pricePaisa?: number }[];
+  }[];
+  baseTotalPaisa: number;
+  addTotalPaisa: number;
+  windowMsRemaining: number;
+  expiresAt: Date;
+}): Promise<AddItemsMutationRecord> {
+  assertAddItemsMoneyWithinBounds(input.baseTotalPaisa, input.addTotalPaisa);
+  return prisma.$transaction(async (tx) => {
+    const { leaseToken, ...mutationInput } = input;
+    // Lock the same durable order row as updateOrderStatus. Whichever
+    // transaction wins establishes the only safe order: either the mutation
+    // intent commits first and blocks the transition, or the transition commits
+    // first and this insert sees the new (non-payable) state.
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${input.orderId} FOR UPDATE`;
+
+    const order = await tx.order.findUnique({
+      where: { id: input.orderId },
+      select: { buyerId: true, status: true, totalPaisa: true },
+    });
+    if (!order || order.buyerId !== input.buyerId) throw notFound('Order');
+    if (order.status !== 'PAYMENT_CONFIRMED' && order.status !== 'STORE_ACCEPTED') {
+      throw conflict('Order is no longer eligible for add-items', {
+        code: 'ADD_ITEMS_INVALID_STATUS',
+        status: order.status,
+      });
+    }
+    if (order.totalPaisa !== input.baseTotalPaisa) {
+      throw conflict('Order total changed before add-items intent was committed', {
+        code: 'ADD_ITEMS_BASE_TOTAL_CHANGED',
+        expectedTotalPaisa: input.baseTotalPaisa,
+        actualTotalPaisa: order.totalPaisa,
+      });
+    }
+
+    // The lease row is the fencing authority. Lock and validate it in the
+    // same transaction as intent creation so an expired worker cannot persist
+    // a new intent after another worker has reclaimed the order.
+    const leaseRows = await tx.$queryRaw<Array<{
+      leaseToken: string | null;
+      leaseUntil: Date | null;
+    }>>`SELECT "leaseToken", "leaseUntil"
+        FROM "OrderMutationLease"
+        WHERE "orderId" = ${input.orderId}
+        FOR UPDATE`;
+    const lease = leaseRows[0];
+    if (!lease || lease.leaseToken !== leaseToken || !lease.leaseUntil || lease.leaseUntil <= new Date()) {
+      throw conflict('Add-items worker lost its order mutation lease; retry with the same key', {
+        code: 'ADD_ITEMS_LEASE_LOST',
+        retryWithSameIdempotencyKey: true,
+      });
+    }
+
+    const existing = await tx.orderMutationIdempotency.findUnique({
+      where: {
+        orderId_buyerId_key: {
+          orderId: input.orderId,
+          buyerId: input.buyerId,
+          key: input.key,
+        },
+      },
+    });
+    if (existing) {
+      if (existing.payloadHash !== input.payloadHash) {
+        throw conflict('Idempotency-Key reused with a different add-items payload', {
+          code: 'IDEMPOTENCY_KEY_CONFLICT',
+        });
+      }
+      return existing as AddItemsMutationRecord;
+    }
+
+    const pending = await tx.orderMutationIdempotency.findFirst({
+      where: { orderId: input.orderId, state: { notIn: ['COMPLETED', 'FAILED'] } },
+    });
+    if (pending) {
+      throw conflict('Another add-items mutation must be recovered before creating a new intent', {
+        code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+        retryWithSameIdempotencyKey: true,
+      });
+    }
+
+    const row = await tx.orderMutationIdempotency.create({
+      data: {
+        ...mutationInput,
+        pricedLines: input.pricedLines as never,
+        state: 'PREPARED',
+      },
+    });
+    return row as AddItemsMutationRecord;
+  });
+}
+
+type AddItemsMutationExpectedState = 'PREPARED' | 'STOCK_RESERVED' | 'COMPENSATING';
+type AddItemsMutationNextState = 'STOCK_RESERVED' | 'PAYMENT_UPDATED' | 'COMPENSATING' | 'FAILED';
+
+export async function updateAddItemsMutationState(
+  mutationId: string,
+  state: AddItemsMutationNextState,
+  options: { paymentAmountPaisa?: number | null; lastErrorCode?: string | null },
+  guard: { orderId: string; leaseToken: string; expectedState: AddItemsMutationExpectedState },
+): Promise<AddItemsMutationRecord> {
+  const allowed: Record<AddItemsMutationExpectedState, readonly AddItemsMutationNextState[]> = {
+    PREPARED: ['STOCK_RESERVED'],
+    STOCK_RESERVED: ['PAYMENT_UPDATED', 'COMPENSATING'],
+    COMPENSATING: ['FAILED'],
+  };
+  if (!allowed[guard.expectedState].includes(state)) {
+    throw conflict('Invalid add-items mutation state transition', {
+      code: 'ADD_ITEMS_INVALID_TRANSITION',
+      fromState: guard.expectedState,
+      toState: state,
+    });
+  }
+
+  return prisma.$transaction(async (tx) => {
+    // Row-lock the lease while validating it and changing the mutation row.
+    // A replacement worker cannot claim the expired lease between these steps.
+    const leaseRows = await tx.$queryRaw<Array<{
+      leaseToken: string | null;
+      leaseUntil: Date | null;
+    }>>`SELECT "leaseToken", "leaseUntil"
+        FROM "OrderMutationLease"
+        WHERE "orderId" = ${guard.orderId}
+        FOR UPDATE`;
+    const lease = leaseRows[0];
+    if (!lease || lease.leaseToken !== guard.leaseToken || !lease.leaseUntil || lease.leaseUntil <= new Date()) {
+      throw conflict('Add-items worker lost its order mutation lease; retry with the same key', {
+        code: 'ADD_ITEMS_LEASE_LOST',
+        retryWithSameIdempotencyKey: true,
+      });
+    }
+
+    const updated = await tx.orderMutationIdempotency.updateMany({
+      where: { id: mutationId, orderId: guard.orderId, state: guard.expectedState },
+      data: {
+        state,
+        ...(options.paymentAmountPaisa !== undefined ? { paymentAmountPaisa: options.paymentAmountPaisa } : {}),
+        ...(options.lastErrorCode !== undefined ? { lastErrorCode: options.lastErrorCode } : {}),
+      },
+    });
+    if (updated.count !== 1) {
+      const current = await tx.orderMutationIdempotency.findUnique({
+        where: { id: mutationId },
+        select: { state: true },
+      });
+      if (!current) throw notFound('Order mutation');
+      throw conflict('Add-items mutation advanced in another worker; retry with the same key', {
+        code: 'ADD_ITEMS_RECOVERY_REQUIRED',
+        expectedState: guard.expectedState,
+        actualState: current.state,
+        retryWithSameIdempotencyKey: true,
+      });
+    }
+
+    const row = await tx.orderMutationIdempotency.findUnique({ where: { id: mutationId } });
+    if (!row) throw notFound('Order mutation');
+    return row as AddItemsMutationRecord;
+  });
+}
+
+/**
+ * Reject an intent only while it is still PREPARED, before any stock effect.
+ * The conditional update prevents a stale worker from overwriting progress.
+ */
+export async function failPreparedAddItemsMutation(
+  mutationId: string,
+  lastErrorCode: string,
+  guard: { orderId: string; leaseToken: string },
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const leaseRows = await tx.$queryRaw<Array<{
+      leaseToken: string | null;
+      leaseUntil: Date | null;
+    }>>`SELECT "leaseToken", "leaseUntil"
+        FROM "OrderMutationLease"
+        WHERE "orderId" = ${guard.orderId}
+        FOR UPDATE`;
+    const lease = leaseRows[0];
+    if (!lease || lease.leaseToken !== guard.leaseToken || !lease.leaseUntil || lease.leaseUntil <= new Date()) {
+      throw conflict('Add-items worker lost its order mutation lease; retry with the same key', {
+        code: 'ADD_ITEMS_LEASE_LOST',
+        retryWithSameIdempotencyKey: true,
+      });
+    }
+    const updated = await tx.orderMutationIdempotency.updateMany({
+      where: { id: mutationId, orderId: guard.orderId, state: 'PREPARED' },
+      data: { state: 'FAILED', lastErrorCode },
+    });
+    return updated.count === 1;
+  });
+}
+
+/**
+ * Commit the order lines/total and COMPLETED idempotency state in one
+ * PostgreSQL transaction. A retry can therefore never append the same request
+ * twice, even when the HTTP response is lost after COMMIT.
+ */
+export async function appendOrderItemsForMutation(
+  orderId: string,
+  mutationId: string,
+  leaseToken: string,
+): Promise<Order | null> {
+  const row = await prisma.$transaction(async (tx) => {
+    const mutation = await tx.orderMutationIdempotency.findUnique({ where: { id: mutationId } });
+    if (!mutation) throw notFound('Order mutation');
+    // Serialize this aggregate write with lifecycle changes and COD collection.
+    // COD collection uses Order.version CAS; the lock plus version increment below
+    // forces a collector holding a stale due/version snapshot to retry.
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
+    const current = await tx.order.findUnique({
+      where: { id: orderId },
+      include: ORDER_INCLUDE,
+    });
+    if (!current) return null;
+    if (mutation.orderId !== orderId) throw conflict('Order mutation scope mismatch', { code: 'ORDER_MUTATION_SCOPE_MISMATCH' });
+    const leaseRows = await tx.$queryRaw<Array<{
+      leaseToken: string | null;
+      leaseUntil: Date | null;
+    }>>`SELECT "leaseToken", "leaseUntil"
+        FROM "OrderMutationLease"
+        WHERE "orderId" = ${orderId}
+        FOR UPDATE`;
+    const lease = leaseRows[0];
+    if (!lease || lease.leaseToken !== leaseToken || !lease.leaseUntil || lease.leaseUntil <= new Date()) {
+      throw conflict('Add-items worker lost its order mutation lease; retry with the same key', {
+        code: 'ADD_ITEMS_LEASE_LOST',
+        retryWithSameIdempotencyKey: true,
+      });
+    }
+    if (mutation.state === 'COMPLETED') return current;
+    // Claim the append inside the same transaction as the line/total writes.
+    // A lease expiry may let a second worker enter, but only one transaction
+    // can move PAYMENT_UPDATED → COMMITTING and append the lines.
+    const claim = await tx.orderMutationIdempotency.updateMany({
+      where: { id: mutationId, state: 'PAYMENT_UPDATED' },
+      data: { state: 'COMMITTING' },
+    });
+    if (claim.count === 0) {
+      const latest = await tx.orderMutationIdempotency.findUnique({ where: { id: mutationId } });
+      if (latest?.state === 'COMPLETED') {
+        return tx.order.findUnique({ where: { id: orderId }, include: ORDER_INCLUDE });
+      }
+      throw conflict('Another worker is finalizing this add-items request', {
+        code: 'ADD_ITEMS_IN_PROGRESS',
+        retryWithSameIdempotencyKey: true,
+      });
+    }
+    if (current.totalPaisa !== mutation.baseTotalPaisa) {
+      throw conflict('Order total changed while add-items was pending', {
+        code: 'ADD_ITEMS_BASE_TOTAL_CHANGED',
+        expectedTotalPaisa: mutation.baseTotalPaisa,
+        actualTotalPaisa: current.totalPaisa,
+      });
+    }
+    if (current.status !== 'PAYMENT_CONFIRMED' && current.status !== 'STORE_ACCEPTED') {
+      throw conflict('Order left the add-items window while mutation was pending', {
+        code: 'ADD_ITEMS_INVALID_STATUS',
+        status: current.status,
+      });
+    }
+
+    // Keep both order total and COD due inside schema integer-paisa bounds.
+    // A previously persisted mutation must not force an unrepresentable final
+    // update after stock or payment effects have occurred.
+    assertAddItemsMoneyWithinBounds(current.totalPaisa, mutation.addTotalPaisa);
+    if (current.paymentMethod === 'COD') {
+      assertAddItemsMoneyWithinBounds(current.codDuePaisa, mutation.addTotalPaisa);
+    }
+
+    const pricedLines = mutation.pricedLines as {
+      productId: string;
+      quantity: number;
+      unitPricePaisa: number;
+      customizations?: { name: string; value: string; pricePaisa?: number }[];
+    }[];
+    const groupedLines = new Map<string, (typeof pricedLines)[number] & { quantity: number }>();
+    for (const line of pricedLines) {
+      const identity = JSON.stringify({
+        productId: line.productId,
+        unitPricePaisa: line.unitPricePaisa,
+        customizations: line.customizations ?? [],
+      });
+      const previous = groupedLines.get(identity);
+      groupedLines.set(identity, {
+        ...line,
+        quantity: (previous?.quantity ?? 0) + line.quantity,
+      });
+    }
+    for (const line of groupedLines.values()) {
+      const customizationIdentity = JSON.stringify(line.customizations ?? []);
+      const existing = current.items.find((item) =>
+        item.productId === line.productId &&
+        item.unitPricePaisa === line.unitPricePaisa &&
+        JSON.stringify(item.customizations ?? []) === customizationIdentity,
+      );
+      if (existing) {
+        await tx.orderItem.update({
+          where: { id: existing.id },
+          data: { quantity: existing.quantity + line.quantity },
+        });
+      } else {
+        await tx.orderItem.create({
+          data: {
+            orderId,
+            productId: line.productId,
+            quantity: line.quantity,
+            unitPricePaisa: line.unitPricePaisa,
+            customizations: line.customizations ?? undefined,
+          },
+        });
+      }
+    }
+
+    const isCodOrder = current.paymentMethod === 'COD';
+    const nextCodDuePaisa = current.codDuePaisa + mutation.addTotalPaisa;
+    const codCollectionNeedsReconciliation = [
+      'FAILED',
+      'PENDING',
+      'RECONCILIATION_REQUIRED',
+    ].includes(current.codStatus);
+    const nextCodStatus = !isCodOrder || codCollectionNeedsReconciliation
+      ? undefined
+      : current.codCollectedPaisa >= nextCodDuePaisa
+        ? 'PAID'
+        : current.codCollectedPaisa > 0
+          ? 'PARTIAL'
+          : 'UNPAID';
+
+    const updated = await tx.order.update({
+      where: { id: orderId },
+      data: {
+        totalPaisa: current.totalPaisa + mutation.addTotalPaisa,
+        version: { increment: 1 },
+        ...(isCodOrder
+          ? {
+              codDuePaisa: nextCodDuePaisa,
+              ...(nextCodStatus ? { codStatus: nextCodStatus } : {}),
+            }
+          : {}),
+      },
+      include: ORDER_INCLUDE,
+    });
+    await tx.orderMutationIdempotency.update({
+      where: { id: mutationId },
+      data: { state: 'COMPLETED', lastErrorCode: null },
+    });
+    return updated;
+  });
+  return row ? toOrder(row) : null;
 }
 
 /**

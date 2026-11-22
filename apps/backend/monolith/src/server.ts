@@ -1305,7 +1305,7 @@ const orderStock: OrderServiceDeps = {
     const p = await syncAmountToOrderTotal(orderId, totalPaisa, {
       razorpay: razorpayProvider,
     });
-    return p ? { amountPaisa: p.amountPaisa } : null;
+    return p ? { amountPaisa: p.amountPaisa, status: p.status } : null;
   },
   /** Stage 9–11: refund ledger, then optionally settle order to SETTLED. */
   onReturnCompleted: async (orderId: string, actorId: string, refundAmountPaisa?: number) => {

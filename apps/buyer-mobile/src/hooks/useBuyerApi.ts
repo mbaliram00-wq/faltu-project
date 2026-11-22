@@ -80,8 +80,11 @@ export function useBuyerApi() {
         ...(opts?.description ? { description: opts.description } : {}),
         ...(opts?.orderItemIds?.length ? { orderItemIds: opts.orderItemIds } : {}),
       }),
-    addOrderItems: (orderId: string, items: { productId: string; quantity: number }[]): Promise<Order> =>
-      api.addOrderItems(orderId, items),
+    addOrderItems: (
+      orderId: string,
+      items: { productId: string; quantity: number }[],
+      opts: { idempotencyKey: string },
+    ) => api.addOrderItems(orderId, items, opts),
     getDispatchAssignment: (orderId: string) => api.getDispatchAssignment(orderId),
     getDispatchLocation: (riderId: string) => api.getDispatchLocation(riderId),
     // catalog

@@ -4,6 +4,12 @@
  */
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  clearAddItemsRequestKey,
+  getOrCreateAddItemsRequestKey,
+  isTerminalAddItemsError,
+} from '../domain/addItemsIdempotency.js';
 import { useTheme } from '../theme/ThemeProvider';
 import { useBuyerApi, errorMessage, normalizeError } from '../hooks/useBuyerApi';
 import { useSecureAuth } from '../state/SecureAuthProvider';
@@ -102,6 +108,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const [selectedStore, setSelectedStore] = useState<any>(null);
 
   const api = useBuyerApi();
+  const addItemsInFlight = useRef(new Set<string>());
   const { loadProducts, loadStores } = useCatalog();
 
   const load = useCallback(async () => {
@@ -331,11 +338,32 @@ export function HomeProvider({ children }: { children: ReactNode }) {
 
   const addOrderItems = useCallback(
     async (productId: string) => {
-      const open = recentOrders.find((o) => String(o.status) === 'PAYMENT_CONFIRMED');
+      const open = recentOrders.find((order) =>
+        ['PAYMENT_CONFIRMED', 'STORE_ACCEPTED'].includes(String(order.status)),
+      );
       if (!open) return;
+      const orderId = String(open.id);
+      const inFlightKey = `${orderId}:${productId}:1`;
+      if (addItemsInFlight.current.has(inFlightKey)) return;
+      addItemsInFlight.current.add(inFlightKey);
       setLoading(true);
       try {
-        const o = await api.addOrderItems(String(open.id), [{ productId, quantity: 1 }]);
+        // Persist before sending: a timeout after server commit must retry with
+        // the same request key, not create another stock/payment/order effect.
+        const idempotencyKey = await getOrCreateAddItemsRequestKey(
+          AsyncStorage,
+          orderId,
+          productId,
+          1,
+        );
+        const o = await api.addOrderItems(
+          orderId,
+          [{ productId, quantity: 1 }],
+          { idempotencyKey },
+        );
+        // Success is durable on the server. A failed local cleanup is harmless:
+        // a later retry with the old key replays the original completed result.
+        await clearAddItemsRequestKey(AsyncStorage, orderId, productId, 1).catch(() => undefined);
         setLastOrder(o);
         const orders = await api.loadOrders().catch(() => []);
         setRecentOrders(orders);
@@ -346,8 +374,17 @@ export function HomeProvider({ children }: { children: ReactNode }) {
             (o.paymentAmountPaisa != null ? ` · pay ${o.paymentAmountPaisa}p` : '') +
             ` · ${sec}s left`,
         );
-      } catch (e) { setStatus(errorMessage(e)); }
-      finally { setLoading(false); }
+      } catch (e) {
+        if (isTerminalAddItemsError(e)) {
+          await clearAddItemsRequestKey(AsyncStorage, orderId, productId, 1).catch(() => undefined);
+        }
+        // Keep the key for timeouts, network failures and recoverable saga
+        // states; the next explicit tap resumes the exact same request.
+        setStatus(errorMessage(e));
+      } finally {
+        addItemsInFlight.current.delete(inFlightKey);
+        setLoading(addItemsInFlight.current.size > 0);
+      }
     },
     [api, recentOrders],
   );

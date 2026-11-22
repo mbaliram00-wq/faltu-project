@@ -949,10 +949,19 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       if (user.role !== 'buyer' || existing.buyerId !== user.sub) {
         throw forbidden('Only the buyer may add items after checkout');
       }
+      const idempotencyKey =
+        req.header('Idempotency-Key') ??
+        req.header('X-Idempotency-Key');
+      if (!idempotencyKey || !IDEMPOTENCY_KEY_RE.test(idempotencyKey)) {
+        throw badRequest('Idempotency-Key is required and must be 8–128 chars of [A-Za-z0-9._:-]', {
+          code: 'INVALID_IDEMPOTENCY_KEY',
+        });
+      }
       const order = await service.addItemsToPaidOrder(
         id,
-        (req.body as { items: { productId: string; quantity: number }[] }).items,
+        (req.body as { items: { productId: string; quantity: number; customizations?: { name: string; value: string; pricePaisa?: number }[] }[] }).items,
         user.sub,
+        idempotencyKey,
         deps,
       );
       res.status(200).json(order);
@@ -1234,7 +1243,8 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       throw forbidden('Support cancellation must use POST /orders/:id/cancel');
     }
     // Idempotent replay (timeout → retry): the transition already happened.
-    // Return the committed row and never re-run stock hooks or event stamps.
+    // Return the committed row without appending another event; retry only
+    // journalled, idempotent stock-effect recovery below.
     if (existing.status === req.body.status) {
       // Status is already durable, but an earlier request may have failed
       // after its CAS while releasing/consuming/restocking inventory. Replay
