@@ -69,7 +69,7 @@ export type OrderRouteDeps = OrderServiceDeps & {
    * Legacy POST /orders gets city fees from the monolith, never the buyer.
    * The preferred buyer path remains POST /cart/quote → POST /cart/checkout.
    */
-  resolveDirectOrderPricing?: (storeId: string) => Promise<{
+  resolveDirectOrderPricing?: (storeId: string, delivery: { lat?: number; lng?: number }) => Promise<{
     citySlug: string;
     deliveryFeePaisa: number;
     freeDeliveryAbovePaisa: number;
@@ -742,7 +742,10 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     try {
       // Resolve dynamic fees only for the winning request. A same-key replay
       // returns the existing order above even if city fees/surge have changed.
-      const directPricing = await deps.resolveDirectOrderPricing?.(input.storeId);
+      const directPricing = await deps.resolveDirectOrderPricing?.(input.storeId, {
+        lat: input.deliveryLat,
+        lng: input.deliveryLng,
+      });
       if (!directPricing && process.env['NODE_ENV'] === 'production') {
         throw conflict('Direct order checkout pricing is not configured', {
           code: 'DIRECT_ORDER_PRICING_UNAVAILABLE',
