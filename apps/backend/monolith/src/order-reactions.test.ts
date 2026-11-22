@@ -44,6 +44,30 @@ describe('createOrderStatusReaction', () => {
     expect(deps.analytics).not.toHaveBeenCalled();
   });
 
+  it('revokes masked customer-call sessions when a delivery reaches a terminal operational outcome', async () => {
+    const onDeliveryEnded = vi.fn().mockResolvedValue(undefined);
+    const deps = makeDeps({ onDeliveryEnded });
+    const react = createOrderStatusReaction(deps);
+
+    await react(DELIVERED, 'IN_TRANSIT');
+    await react({ ...DELIVERED, status: 'RETURNED' }, 'FAILED_DELIVERY');
+    await react({ ...DELIVERED, status: 'CANCELLED' }, 'ASSIGNED');
+
+    expect(onDeliveryEnded).toHaveBeenCalledTimes(3);
+    expect(onDeliveryEnded).toHaveBeenNthCalledWith(1, 'o1');
+  });
+
+  it('does not revoke masked customer-call sessions while the rider is still retrying delivery', async () => {
+    const onDeliveryEnded = vi.fn().mockResolvedValue(undefined);
+    const react = createOrderStatusReaction(makeDeps({ onDeliveryEnded }));
+
+    await react({ ...DELIVERED, status: 'FAILED_DELIVERY' }, 'IN_TRANSIT');
+    await react({ ...DELIVERED, status: 'RE_ATTEMPT' }, 'FAILED_DELIVERY');
+    await react({ ...DELIVERED, status: 'IN_TRANSIT' }, 'RE_ATTEMPT');
+
+    expect(onDeliveryEnded).not.toHaveBeenCalled();
+  });
+
   it('fires order:delivered analytics when status is DELIVERED only', async () => {
     const deps = makeDeps();
     const react = createOrderStatusReaction(deps);

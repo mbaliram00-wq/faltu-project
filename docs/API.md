@@ -674,6 +674,8 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/dispatch/my-offers` | rider | Open offers for the authenticated rider; stale offers auto-expire on read |
 | `GET` | `/dispatch/availability` | rider | Own online/offline availability (heartbeat TTL) |
 | `POST` | `/dispatch/availability` | rider | Set availability `{ online }`; offline riders excluded from offers |
+| `GET` | `/dispatch/contact-capability` | rider | Returns whether the approved masked-call provider is configured; private, no-store |
+| `POST` | `/dispatch/orders/:orderId/contact-session` | currently assigned rider | Creates/reuses a short-lived one-way Exotel virtual number for the rider → customer call; returns only `maskedNumber` and `expiresAt`, never real phone numbers; 404 if assignment is not active, 409 if allocation is in progress, 429 after 3 new allocations/minute/rider, 503 if provider is off/unavailable; provider allocation is revoked on reassignment/end where possible and auto-expires as fallback |
 | `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept open offer → rivals WITHDRAWN, order→ASSIGNED |
 | `POST` | `/dispatch/offers/:orderId/decline` | rider | Decline own offer → DECLINED, rivals stay open, order stays PACKED |
 | `GET` | `/dispatch/surge` | partner/manager/admin/support | Current surge multiplier (≤ 3.0) + demand/supply breakdown |

@@ -137,7 +137,7 @@ import {
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
 import { processRefundOrderSideEffects } from './refund-order-outbox-worker.js';
-import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, sweepOfflineDeliveries } from '@faltu/modules/dispatch';
+import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, sweepOfflineDeliveries, createExotelLeadAssistAllocator, deallocateExotelLeadAssistAllocation, normalizeIndiaE164, isValidMaskedIndiaNumber, isMaskedContactOrderStatus } from '@faltu/modules/dispatch';
 import type { DispatchSignal } from '@faltu/modules/dispatch';
 import { latLngToCell, cellToLatLng } from 'h3-js';
 import { haversineKm } from '@faltu/utils/geo';
@@ -230,6 +230,9 @@ const app = express();
 // and bypass per-IP rate limits).
 if (env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+
+// Assigned below once the provider adapter and Redis session cleanup helpers are initialized.
+let revokeAllMaskedContactSessions: (orderId: string) => Promise<void> = async () => undefined;
 
 /**
  * Shared idempotency KV (house convention: optional `Idempotency-Key` header,
@@ -1451,6 +1454,7 @@ const orderStock: OrderServiceDeps = {
     }
   },
   onStatusChange: createOrderStatusReaction({
+    onDeliveryEnded: (orderId) => revokeAllMaskedContactSessions(orderId),
     notifier,
     analytics: analyticsEvent,
     prisma,
@@ -2305,7 +2309,265 @@ const darkStoreDemandByCell = (() => {
     return cache;
   };
 })();
+const maskedContactProviderOptions =
+  env.RIDER_MASKED_CALL_ENABLED === '1' && env.RIDER_MASKED_CALL_PRIVACY_APPROVED === '1'
+    ? {
+        tenantId: env.EXOTEL_LEADASSIST_TENANT_ID!,
+        accountSid: env.EXOTEL_LEADASSIST_ACCOUNT_SID!,
+        token: env.EXOTEL_LEADASSIST_TOKEN!,
+        durationSeconds: env.EXOTEL_LEADASSIST_DURATION_SEC!,
+      }
+    : undefined;
+const maskedContactAllocator = maskedContactProviderOptions
+  ? createExotelLeadAssistAllocator(maskedContactProviderOptions)
+  : undefined;
+const maskedContactDeallocator = maskedContactProviderOptions
+  ? (allocationId: string) =>
+      deallocateExotelLeadAssistAllocation(maskedContactProviderOptions, allocationId)
+  : undefined;
+
+const maskedContactSessionCacheKey = (orderId: string, riderId: string) =>
+  `dispatch:masked-contact:session:${orderId}:${riderId}`;
+const maskedContactSessionIndexKey = (orderId: string) =>
+  `dispatch:masked-contact:riders:${orderId}`;
+
+/** Revoke one cached virtual number; Exotel's allocation TTL is the fallback. */
+const revokeMaskedContactSession = async (orderId: string, riderId: string): Promise<void> => {
+  const cacheKey = maskedContactSessionCacheKey(orderId, riderId);
+  const raw = await redis.get(cacheKey);
+  let allocationId: string | null = null;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as { allocationId?: unknown };
+      if (typeof parsed.allocationId === 'string' && /^[A-Za-z0-9._:-]{1,160}$/.test(parsed.allocationId)) {
+        allocationId = parsed.allocationId;
+      }
+    } catch {
+      // Corrupt cache entry has no usable provider ID.
+    }
+  }
+
+  if (allocationId && maskedContactDeallocator) {
+    try {
+      await maskedContactDeallocator(allocationId);
+      logger.info(
+        { orderId, riderId, providerAllocationId: allocationId },
+        'Masked rider contact allocation revoked',
+      );
+    } catch {
+      logger.warn(
+        { orderId, riderId, providerAllocationId: allocationId },
+        'Masked rider contact revocation failed; provider TTL remains the fallback',
+      );
+      return;
+    }
+  }
+  await redis.del(cacheKey);
+  await redis.srem(maskedContactSessionIndexKey(orderId), riderId);
+};
+
+/** Revoke every rider's virtual number when an order is reassigned or ends. */
+revokeAllMaskedContactSessions = async (orderId: string): Promise<void> => {
+  const indexKey = maskedContactSessionIndexKey(orderId);
+  const riderIds = await redis.smembers(indexKey);
+  for (const riderId of riderIds) {
+    await revokeMaskedContactSession(orderId, riderId);
+  }
+  const remaining = await redis.scard(indexKey);
+  if (remaining === 0) await redis.del(indexKey);
+};
+
 const dispatchDeps = {
+  ...(maskedContactAllocator
+    ? {
+        /**
+         * Masked calling never accepts client-supplied phone numbers. Resolve
+         * both sides from the assigned active order, allocate one-way Exotel
+         * GreenVN and cache only the virtual number + expiry for this rider/order.
+         */
+        createMaskedContactSession: async (riderId: string, orderId: string) => {
+          const cacheKey = maskedContactSessionCacheKey(orderId, riderId);
+          const indexKey = maskedContactSessionIndexKey(orderId);
+          const lockKey = `${cacheKey}:lock`;
+          const durationSeconds = env.EXOTEL_LEADASSIST_DURATION_SEC!;
+
+          // Verify current assignment/status BEFORE returning any cached alias.
+          const assignment = await prisma.dispatchAssignment.findUnique({
+            where: { orderId },
+            select: {
+              riderId: true,
+              order: {
+                select: {
+                  status: true,
+                },
+              },
+            },
+          });
+          if (
+            !assignment ||
+            assignment.riderId !== riderId ||
+            !isMaskedContactOrderStatus(assignment.order.status)
+          ) {
+            await revokeMaskedContactSession(orderId, riderId);
+            throw new AppError(404, 'NOT_FOUND', 'Active delivery assignment not found');
+          }
+
+          const readCached = async () => {
+            const raw = await redis.get(cacheKey);
+            if (!raw) return null;
+            try {
+              const parsed = JSON.parse(raw) as {
+                allocationId?: unknown;
+                maskedNumber?: unknown;
+                expiresAt?: unknown;
+              };
+              if (
+                typeof parsed.allocationId === 'string' &&
+                /^[A-Za-z0-9._:-]{1,160}$/.test(parsed.allocationId) &&
+                typeof parsed.maskedNumber === 'string' &&
+                isValidMaskedIndiaNumber(parsed.maskedNumber) &&
+                typeof parsed.expiresAt === 'string' &&
+                Date.parse(parsed.expiresAt) > Date.now()
+              ) {
+                return { maskedNumber: parsed.maskedNumber, expiresAt: parsed.expiresAt };
+              }
+            } catch {
+              // Corrupt/expired cache entries are revoked; Redis contains no real phone data.
+            }
+            await revokeMaskedContactSession(orderId, riderId);
+            return null;
+          };
+
+          const cached = await readCached();
+          if (cached) return cached;
+
+          // Limit provider allocation attempts per authenticated rider to
+          // contain cost abuse (cached session reads do not consume this quota).
+          const minuteBucket = Math.floor(Date.now() / 60_000);
+          const rateKey = `dispatch:masked-contact:rate:${riderId}:${minuteBucket}`;
+          const allocationAttempts = await redis.incr(rateKey);
+          if (allocationAttempts === 1) await redis.expire(rateKey, 120);
+          if (allocationAttempts > 3) {
+            throw new AppError(429, 'RATE_LIMITED', 'Too many customer-call requests; retry shortly');
+          }
+
+          const lockToken = randomUUID();
+          const lock = await redis.set(lockKey, lockToken, 'EX', 20, 'NX');
+          if (lock !== 'OK') {
+            throw new AppError(409, 'CONFLICT', 'Customer call session is being prepared; retry shortly');
+          }
+          try {
+            const secondRead = await readCached();
+            if (secondRead) return secondRead;
+
+            // Re-read the assignment under the allocation lock so a concurrent
+            // reassign/cancel cannot create a fresh alias for an obsolete rider.
+            const current = await prisma.dispatchAssignment.findUnique({
+              where: { orderId },
+              select: {
+                riderId: true,
+                order: {
+                  select: { status: true, buyer: { select: { phone: true } } },
+                },
+              },
+            });
+            if (
+              !current ||
+              current.riderId !== riderId ||
+              !isMaskedContactOrderStatus(current.order.status)
+            ) {
+              throw new AppError(404, 'NOT_FOUND', 'Active delivery assignment not found');
+            }
+
+            const rider = await prisma.user.findUnique({
+              where: { id: riderId },
+              select: { phone: true, deletedAt: true },
+            });
+            const riderPhone = rider && rider.deletedAt === null && rider.phone
+              ? normalizeIndiaE164(rider.phone)
+              : null;
+            const customerPhone = current.order.buyer.phone
+              ? normalizeIndiaE164(current.order.buyer.phone)
+              : null;
+            if (!riderPhone || !customerPhone) {
+              throw new AppError(503, 'UNAVAILABLE', 'Verified contact details are unavailable');
+            }
+
+            let allocation: { allocationId: string; maskedNumber: string };
+            try {
+              allocation = await maskedContactAllocator({
+                connectionId: `faltu_${randomUUID().replace(/-/g, '')}`,
+                riderPhone,
+                customerPhone,
+              });
+            } catch {
+              // Provider errors are intentionally sanitized; never log either number.
+              throw new AppError(503, 'UNAVAILABLE', 'Masked customer calling is temporarily unavailable');
+            }
+
+            const expiresAt = new Date(Date.now() + durationSeconds * 1000).toISOString();
+            const session = {
+              allocationId: allocation.allocationId,
+              maskedNumber: allocation.maskedNumber,
+              expiresAt,
+            };
+            try {
+              await redis.set(cacheKey, JSON.stringify(session), 'EX', durationSeconds);
+              await redis.sadd(indexKey, riderId);
+              await redis.expire(indexKey, durationSeconds);
+            } catch {
+              // A provider allocation without a durable cache/cleanup index must
+              // not be returned to the rider or left active longer than needed.
+              await redis.del(cacheKey).catch(() => undefined);
+              await redis.srem(indexKey, riderId).catch(() => undefined);
+              try {
+                await maskedContactDeallocator?.(allocation.allocationId);
+              } catch {
+                logger.warn(
+                  { riderId, orderId, providerAllocationId: allocation.allocationId },
+                  'Unable to revoke an unpersisted masked-call allocation; provider TTL remains the fallback',
+                );
+              }
+              throw new AppError(503, 'UNAVAILABLE', 'Masked customer-call session could not be stored');
+            }
+
+            // Close the provider-allocation race: if reassignment/cancellation
+            // occurred while Exotel was allocating, revoke before returning.
+            const latest = await prisma.dispatchAssignment.findUnique({
+              where: { orderId },
+              select: {
+                riderId: true,
+                order: { select: { status: true } },
+              },
+            });
+            if (
+              !latest ||
+              latest.riderId !== riderId ||
+              !isMaskedContactOrderStatus(latest.order.status)
+            ) {
+              await revokeMaskedContactSession(orderId, riderId);
+              throw new AppError(404, 'NOT_FOUND', 'Active delivery assignment not found');
+            }
+
+            // Metadata-only audit: never log either party's phone or the dialed number.
+            logger.info(
+              { riderId, orderId, providerAllocationId: allocation.allocationId, expiresAt },
+              'Masked rider contact session allocated',
+            );
+            return { maskedNumber: allocation.maskedNumber, expiresAt };
+          } finally {
+            // Compare-and-delete prevents an expired lock owner from deleting
+            // a newer request's lock.
+            await redis.eval(
+              "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+              1,
+              lockKey,
+              lockToken,
+            );
+          }
+        },
+      }
+    : {}),
   defaultRiderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   riderPool: DISPATCH_RIDER_POOL,
   // Partner/manager writes must be bound to the target order's persisted store,
@@ -2351,6 +2613,11 @@ const dispatchDeps = {
     // Stage A4.4: high-priority push to the rider on a fresh assignment —
     // durable inbox + FCM/WS fan-out (same pattern as buyer status events).
     notifyRiderOnAssign: async (riderId: string, orderId: string) => {
+      if (maskedContactDeallocator) {
+        await revokeAllMaskedContactSessions(orderId).catch(() => {
+          logger.warn({ orderId }, 'Unable to revoke prior rider contact allocations during reassignment');
+        });
+      }
       try {
         await notifier({
           userId: riderId,
@@ -2464,6 +2731,12 @@ const dispatchDeps = {
         );
         return;
       }
+      await revokeAllMaskedContactSessions(signal.orderId).catch(() => {
+        logger.warn(
+          { orderId: signal.orderId, previousRiderId: signal.previousRiderId, riderId: signal.riderId },
+          'Unable to revoke prior rider contact allocation after dispatch reassignment',
+        );
+      });
       incCounter('dispatch_reassignments_total', {});
       logger.info(
         { orderId: signal.orderId, previousRiderId: signal.previousRiderId, riderId: signal.riderId },

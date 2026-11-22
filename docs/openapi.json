@@ -2343,7 +2343,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -3190,7 +3190,7 @@
           "Orders"
         ],
         "summary": "Add items after payment (5-minute window)",
-        "description": "Buyer may add lines while the order is PAYMENT_CONFIRMED or STORE_ACCEPTED and within 5 minutes of the PAYMENT_CONFIRMED event. Idempotency-Key is required and must be persisted by the client for retries. The durable saga journals request identity, stock reservation, payment amount synchronization and order-line append. Same key + same payload resumes/replays the original intent; same key + different payload returns IDEMPOTENCY_KEY_CONFLICT. A deliberate second add, even with identical lines, needs a new key. Payment amount sync is ledger-only and does not re-capture a real PSP payment. A captured payment that cannot be increased is compensated by a journalled stock release. An unrepresentable PostgreSQL Int32 order or COD total is rejected with ADD_ITEMS_TOTAL_OUT_OF_RANGE before stock reservation or payment effects.",
+        "description": "Stage 4 lite — buyer may add lines while status is PAYMENT_CONFIRMED and within\n5 minutes of the PAYMENT_CONFIRMED event. Reserves stock, increases totalPaisa,\nand bumps payment.amountPaisa to match (ledger only; no PSP re-capture).\n",
         "operationId": "addOrderItems",
         "security": [
           {
@@ -3200,18 +3200,6 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/OrderId"
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "description": "Request identity; reuse only for retries of the same intentional add",
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9._:-]+$"
-            }
           }
         ],
         "requestBody": {
@@ -3322,14 +3310,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Wrong status, expired window, insufficient stock, conflicting idempotency key, in-flight request, or recoverable saga state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
+            "description": "Wrong status, window expired, or insufficient stock"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -22412,6 +22393,134 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/dispatch/contact-capability": {
+      "get": {
+        "tags": [
+          "Dispatch"
+        ],
+        "summary": "Rider masked-customer-call capability",
+        "description": "Rider-only. Reports whether an explicitly configured and Privacy/Legal approved one-way masked-call provider is available. This endpoint never exposes either party's real telephone number. Response is private and must not be cached.",
+        "operationId": "getRiderContactCapability",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Masked-call capability",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "private, no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "enabled"
+                  ],
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/dispatch/orders/{orderId}/contact-session": {
+      "post": {
+        "tags": [
+          "Dispatch"
+        ],
+        "summary": "Create or reuse a masked customer-call session",
+        "description": "Rider-only. The backend verifies the authenticated rider is the current assignee of an active delivery, resolves both telephone numbers from the database, and allocates a short-lived one-way Exotel virtual number. The rider can call the customer through this virtual number only. The request accepts no phone numbers; the response contains no real phone numbers. Provider and explicit Privacy/Legal approval must be configured server-side or the route returns 503.",
+        "operationId": "createRiderContactSession",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Short-lived masked call session",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "private, no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "maskedNumber",
+                    "expiresAt"
+                  ],
+                  "properties": {
+                    "maskedNumber": {
+                      "type": "string",
+                      "description": "Provider-issued virtual number only; never a rider or customer number.",
+                      "example": "+914048212136"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No active delivery assignment for this rider and order"
+          },
+          "409": {
+            "description": "Another request is currently preparing the same session"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }

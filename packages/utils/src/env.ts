@@ -98,6 +98,14 @@ const envSchema = z.object({
   FCM_SERVICE_ACCOUNT: z.string().optional(), // FCM HTTP v1 service account (path or inline JSON); unset = console
   SMS_WEBHOOK_URL: z.string().optional(), // generic SMS gateway webhook; unset = console
   EMAIL_WEBHOOK_URL: z.string().optional(), // generic email provider webhook; unset = console
+  /** Masked rider-to-customer calling; disabled until Legal/Privacy + Exotel account approval. */
+  RIDER_MASKED_CALL_ENABLED: z.enum(['1', '0']).default('0'),
+  RIDER_MASKED_CALL_PRIVACY_APPROVED: z.enum(['1', '0']).default('0'),
+  EXOTEL_LEADASSIST_TENANT_ID: z.string().optional(),
+  EXOTEL_LEADASSIST_ACCOUNT_SID: z.string().optional(),
+  EXOTEL_LEADASSIST_TOKEN: z.string().optional(),
+  /** Operations-approved session TTL; Exotel permits 300s–170 days. No default is intentional. */
+  EXOTEL_LEADASSIST_DURATION_SEC: z.coerce.number().int().min(300).max(14_688_000).optional(),
 }).superRefine((env, ctx) => {
   const addIssue = (path: string, message: string) => ctx.addIssue({
     code: z.ZodIssueCode.custom,
@@ -107,6 +115,24 @@ const envSchema = z.object({
 
   if (env.AUTH_DEV_LOGIN === '1' && env.NODE_ENV !== 'development') {
     addIssue('AUTH_DEV_LOGIN', 'AUTH_DEV_LOGIN may be enabled only in development');
+  }
+
+  if (env.RIDER_MASKED_CALL_ENABLED === '1') {
+    if (env.RIDER_MASKED_CALL_PRIVACY_APPROVED !== '1') {
+      addIssue('RIDER_MASKED_CALL_PRIVACY_APPROVED', 'Explicit Privacy/Legal approval is required before enabling masked rider calling');
+    }
+    if (!env.EXOTEL_LEADASSIST_TENANT_ID?.trim()) {
+      addIssue('EXOTEL_LEADASSIST_TENANT_ID', 'Exotel LeadAssist tenant is required when masked rider calling is enabled');
+    }
+    if (!env.EXOTEL_LEADASSIST_ACCOUNT_SID?.trim()) {
+      addIssue('EXOTEL_LEADASSIST_ACCOUNT_SID', 'Exotel LeadAssist account SID is required when masked rider calling is enabled');
+    }
+    if (!env.EXOTEL_LEADASSIST_TOKEN || isUnsafeProviderSecret(env.EXOTEL_LEADASSIST_TOKEN)) {
+      addIssue('EXOTEL_LEADASSIST_TOKEN', 'A provider-issued Exotel LeadAssist token is required when masked rider calling is enabled');
+    }
+    if (env.EXOTEL_LEADASSIST_DURATION_SEC === undefined) {
+      addIssue('EXOTEL_LEADASSIST_DURATION_SEC', 'Set an Operations-approved masked-call allocation duration (300 seconds–170 days)');
+    }
   }
 
   if (env.NODE_ENV === 'production') {

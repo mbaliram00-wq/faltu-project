@@ -2253,6 +2253,10 @@ export interface FaltuApiClient {
   listMyDispatchHistory: (opts?: { limit?: number }) => Promise<DispatchHistoryItem[]>;
   /** Rider: own duty state (online/offline). */
   getRiderAvailability: () => Promise<RiderAvailability>;
+  /** Whether an explicitly configured server-side masked-call provider is active. */
+  getRiderContactCapability: () => Promise<{ enabled: boolean }>;
+  /** Create/reuse a short-lived assigned-order masked number; never returns either real party number. */
+  createRiderContactSession: (orderId: string) => Promise<{ maskedNumber: string; expiresAt: string }>;
   setRiderAvailability: (online: boolean) => Promise<RiderAvailability>;
   /** Rider: own weekly earnings from payout settlement. */
   getMyEarnings: () => Promise<PayoutSummary>;
@@ -4176,6 +4180,12 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       return request<DispatchHistoryItem[]>('GET', `/dispatch/my-history${q}`);
     },
     getRiderAvailability: () => request<RiderAvailability>('GET', '/dispatch/availability'),
+    getRiderContactCapability: () => request<{ enabled: boolean }>('GET', '/dispatch/contact-capability'),
+    createRiderContactSession: (orderId) =>
+      request<{ maskedNumber: string; expiresAt: string }>(
+        'POST',
+        `/dispatch/orders/${encodeURIComponent(orderId)}/contact-session`,
+      ),
     setRiderAvailability: (online) => request<RiderAvailability>('POST', '/dispatch/availability', { online }),
     getMyEarnings: () => request<PayoutSummary>('GET', '/payouts/earnings/me'),
     listMySettlements: (limit) =>
