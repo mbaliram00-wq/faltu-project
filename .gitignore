@@ -64,3 +64,6 @@ desktop.ini
 
 # Local visual QA captures for the Archify sample diagram.
 /.agents/skills/archify/minimal-workflow.visual-check.*
+
+# Local, potentially private Graphify knowledge graphs (never commit).
+/graphify-out/
