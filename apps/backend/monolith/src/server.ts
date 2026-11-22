@@ -541,8 +541,20 @@ app.use(
   }),
 );
 app.use(compression());
-// Capture raw body for Razorpay-style HMAC webhook verification.
-// 7mb: image uploads are base64 JSON (5MB binary ≈ 6.7MB on the wire).
+// This narrow parser runs BEFORE the generic 7 MB JSON parser so a YouPI
+// callback cannot force a multi-megabyte parse or allocation. The exact raw
+// bytes are retained for HMAC verification; other application JSON traffic
+// retains its existing payload limit.
+app.use(
+  '/payments/youpi/webhook',
+  express.json({
+    limit: '16kb',
+    verify: (req, _res, buf) => {
+      (req as Request & { rawBody?: Buffer }).rawBody = buf;
+    },
+  }),
+);
+// Generic JSON parser (image uploads may contain 5 MB base64 binaries).
 app.use(
   express.json({
     limit: '7mb',
