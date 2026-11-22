@@ -1,0 +1,108 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@faltu/db', () => ({
+  prisma: {
+    payment: {
+      create: vi.fn(),
+      findUnique: vi.fn(),
+      findFirst: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
+    },
+    processedWebhook: { upsert: vi.fn() },
+    refund: { findUnique: vi.fn(), findMany: vi.fn(), aggregate: vi.fn() },
+  },
+}));
+
+import { prisma } from '@faltu/db';
+import { confirmPayment, createCheckout, markRefunded } from './service.js';
+
+const paymentRow = {
+  id: 'pay-1',
+  orderId: 'order-1',
+  userId: 'buyer-1',
+  provider: 'youpi',
+  amountPaisa: 9000,
+  status: 'PENDING',
+  gatewayTxId: null,
+  cardFingerprint: null,
+  refundedAmountPaisa: null,
+  createdAt: new Date(),
+  updatedAt: new Date(),
+};
+
+describe('YouPI sandbox integration invariants', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(prisma.payment.create).mockResolvedValue(paymentRow as never);
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue(paymentRow as never);
+  });
+
+  it('refuses YouPI checkout when the gateway is not configured', async () => {
+    await expect(
+      createCheckout({ orderId: 'order-1', userId: 'buyer-1', provider: 'youpi', amountPaisa: 9000 }),
+    ).rejects.toThrow('YouPI checkout is not enabled');
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+  });
+
+  it('sends server-sourced paisa to YouPI and never invokes onConfirmed', async () => {
+    const onConfirmed = vi.fn();
+    const createPayment = vi.fn().mockResolvedValue({
+      paymentId: 'external-session',
+      checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session',
+    });
+    const youpi = { createPayment, verifyWebhook: vi.fn() } as any;
+    const getOrder = vi.fn().mockResolvedValue({
+      id: 'order-1',
+      buyerId: 'buyer-1',
+      totalPaisa: 9000,
+      status: 'PENDING_PAYMENT',
+    });
+    const result = await createCheckout(
+      { orderId: 'order-1', userId: 'buyer-1' },
+      { youpi, getOrder, onConfirmed },
+    );
+    expect(createPayment).toHaveBeenCalledWith({
+      paymentId: 'pay-1',
+      orderId: 'order-1',
+      amountPaisa: 9000,
+    });
+    expect(result).toMatchObject({
+      payment: { status: 'PENDING', provider: 'youpi' },
+      youpi: { paymentId: 'external-session' },
+    });
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
+  it('rejects forged client amounts before initiating YouPI payment', async () => {
+    const createPayment = vi.fn();
+    const getOrder = vi.fn().mockResolvedValue({
+      id: 'order-1',
+      buyerId: 'buyer-1',
+      totalPaisa: 9000,
+      status: 'CREATED',
+    });
+    await expect(createCheckout(
+      { orderId: 'order-1', userId: 'buyer-1', provider: 'youpi', amountPaisa: 1 },
+      { youpi: { createPayment, verifyWebhook: vi.fn() } as any, getOrder },
+    )).rejects.toThrow('amountPaisa must match');
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it('blocks direct payment confirmation for all YouPI payment rows', async () => {
+    await expect(confirmPayment('pay-1', 'fake-utr', 'buyer-1')).rejects.toThrow('independent bank reconciliation');
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+  });
+
+  it('blocks simulated refunds rather than marking actual money returned', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+      ...paymentRow,
+      status: 'CONFIRMED',
+    } as never);
+    await expect(markRefunded('pay-1', 'support-1')).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+  });
+});
