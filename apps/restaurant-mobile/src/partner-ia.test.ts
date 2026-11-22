@@ -7,15 +7,16 @@ import {
   splitDishRatings,
 } from './partner-ia.js';
 
-describe('Swiggy home IA', () => {
-  it('keeps the Business card tabs and the feature tiles', () => {
+describe('Faltu partner home IA', () => {
+  it('keeps the Business card tabs and Faltu feature shortcuts', () => {
     expect(BUSINESS_TABS.map((t) => t.label)).toEqual(['Sales', 'Feedback', 'Customers']);
     expect(FEATURE_TILES[0]?.label).toBe('Customer\nRatings');
+    expect(FEATURE_TILES[1]?.label).toBe('Business\nInsights');
     expect(FEATURE_TILES[1]?.badge).toBe('NEW');
   });
 
-  it('only lists tiles that have a surface behind them', () => {
-    // Swiggy also lists Restaurant Services and Discounts; Faltu has neither,
+  it('only lists Faltu shortcuts that have a real surface behind them', () => {
+    // Faltu has no Restaurant Services or discount builder,
     // so a tile must never point at something else.
     const ids = FEATURE_TILES.map((t) => t.id);
     expect(ids).toEqual(['ratings', 'growth', 'ads', 'payouts', 'help', 'past']);
@@ -70,7 +71,7 @@ describe('ratingsInRange', () => {
 });
 
 describe('rating ranges', () => {
-  it('matches Swiggy’s wording', () => {
+  it('uses familiar reporting range labels', () => {
     expect(RATING_RANGES.map((r) => r.label)).toEqual(['This week', 'Last week', 'This month']);
   });
 });

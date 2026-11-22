@@ -223,13 +223,15 @@
 | `apps/restaurant-mobile/src/auth-screen.test.ts` | restaurant-mobile | 4 tests |
 | `apps/restaurant-mobile/src/authz.test.ts` | restaurant-mobile | 12 tests |
 | `apps/restaurant-mobile/src/finance-statement.test.ts` | restaurant-mobile | 10 tests |
-| `apps/restaurant-mobile/src/i18n.test.ts` | restaurant-mobile | 17 tests |
+| `apps/restaurant-mobile/src/i18n.test.ts` | restaurant-mobile | 19 tests |
 | `apps/restaurant-mobile/src/labels.test.ts` | restaurant-mobile | 45 tests |
 | `apps/restaurant-mobile/src/menu-recovery.test.ts` | restaurant-mobile | 3 tests |
 | `apps/restaurant-mobile/src/order-ops.test.ts` | restaurant-mobile | 18 tests |
 | `apps/restaurant-mobile/src/owner-hub.test.ts` | restaurant-mobile | 5 tests |
+| `apps/restaurant-mobile/src/partner-design-system.test.ts` | restaurant-mobile | 5 tests |
 | `apps/restaurant-mobile/src/partner-ia.test.ts` | restaurant-mobile | 8 tests |
 | `apps/restaurant-mobile/src/partner-scope.test.ts` | restaurant-mobile | 8 tests |
+| `apps/restaurant-mobile/src/partner-support.test.ts` | restaurant-mobile | 4 tests |
 | `apps/restaurant-mobile/src/partner-ux-regression.test.ts` | restaurant-mobile | 5 tests |
 | `apps/restaurant-mobile/src/pdf-share.test.ts` | restaurant-mobile | 5 tests |
 | `apps/restaurant-mobile/src/push.test.ts` | restaurant-mobile | 10 tests |
@@ -243,6 +245,8 @@
 | `apps/restaurant-web/src/order-sync.test.ts` | restaurant-web | 2 tests |
 | `apps/restaurant-web/src/outlets.test.ts` | restaurant-web | 3 tests |
 | `apps/restaurant-web/src/owner-hub.test.ts` | restaurant-web | 7 tests |
+| `apps/restaurant-web/src/partner-design-system.test.ts` | restaurant-web | 8 tests |
+| `apps/restaurant-web/src/partner-navigation.test.ts` | restaurant-web | 4 tests |
 | `apps/restaurant-web/src/ticket-print.test.ts` | restaurant-web | 3 tests |
 | `apps/rider-web/src/main.test.ts` | rider-web | 1 tests |
 | `apps/supplier-mobile/src/lib/format.test.ts` | supplier-mobile | 4 tests |

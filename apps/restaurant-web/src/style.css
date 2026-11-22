@@ -128,20 +128,14 @@ h1 {
 }
 .spark-chip { font-size: .8rem; }
 
-/* ── Partner console palette (Swiggy partner app) ─────────────────────────
-   Scoped to this app: the shared tokens keep the buyer teal, the partner
-   console gets Swiggy's orange accent on the same surfaces. */
+/* Partner UI follows Faltu's shared light/dark brand tokens.
+   Competitor research informs hierarchy and workflows, not competitor branding. */
 html.partner-console {
-  --color-accent: #e8541f;
-  --color-accent-strong: #c8461a;
-  --color-accent-soft: #fbe3da;
-  --color-accent-deep: #8f2f0e;
-  --color-accent-pale: #fdf1ec;
-  --color-primary: #e8541f;
-  --color-on-primary: #ffffff;
+  --color-primary: var(--color-accent);
+  --color-on-primary: var(--color-text-on-accent-primary);
 }
 
-/* Scope header + business card (Swiggy "All Outlets"). */
+/* Faltu multi-outlet scope summary and business overview. */
 #business-card .row > div > p:first-child {
   letter-spacing: .01em;
 }
@@ -157,9 +151,7 @@ html.partner-console {
 }
 .scope-row > span:first-of-type { flex: 1; min-width: 0; }
 
-/* The shared dark theme fills EVERY non-ghost button with the accent
-   (components.css "canonical accent trigger"). Swiggy's chips are outline
-   until picked — override for the console's lane/business chips. */
+/* Lane and segmented chips stay outlined until selected. */
 button.lane-chip:not(.is-on):not(.ghost):not(.danger),
 html.dark button.lane-chip:not(.is-on):not(.ghost):not(.danger) {
   background: transparent;
@@ -168,8 +160,8 @@ html.dark button.lane-chip:not(.is-on):not(.ghost):not(.danger) {
 }
 button.lane-chip.is-on:not(.ghost):not(.danger),
 html.dark button.lane-chip.is-on:not(.ghost):not(.danger) {
-  background: var(--color-accent, #e8541f);
-  border-color: var(--color-accent, #e8541f);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
   color: var(--color-on-primary, #fff);
 }
 
@@ -181,17 +173,12 @@ html.dark button.lane-chip.is-on:not(.ghost):not(.danger) {
   margin: .15rem 0 0;
 }
 
-/* The shared dark theme paints a filled button's text with --color-accent-deep
-   (dark text on a LIGHT accent). Swiggy's orange is dark, so the text on a
-   filled primary button must be white. */
+/* Filled controls use the foreground paired with the active Faltu accent. */
 html.dark.partner-console button:not(.ghost):not(.danger):not(.linkish) {
   color: var(--color-on-primary, #ffffff);
 }
 
-/* ── Auth screen (Swiggy partner parity) ───────────────────────────────────
-   Measured off partner.swiggy.com/food/#!/login: white "Get Started" card
-   (radius 20, padding 20/27), identifier field (radius 16, 56px), full-width
-   "Continue" (radius 5, 46px, grey until valid), terms line, 3-step panel. */
+/* Phone-first partner sign-in: familiar form hierarchy, Faltu-owned copy and colour. */
 .auth-shell {
   max-width: 30rem;
   margin: 0 auto;
@@ -271,7 +258,7 @@ html.partner-console .auth-cta {
   border: 0;
   border-radius: 5px;
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-text-on-accent-primary);
   font-weight: 700;
   font-size: .95rem;
   cursor: pointer;
@@ -364,23 +351,19 @@ html.partner-console .auth-step-text {
   border: 0;
 }
 
-/* The shared dark theme paints every filled button with --color-accent-strong
-   and --color-accent-deep text (dark text on a LIGHT accent). The auth CTA is
-   Swiggy orange (dark) — its label must be white. */
+/* Keep auth CTA foreground contrast correct in both Faltu theme modes. */
 html.partner-console.dark button.auth-cta:not(.ghost):not(.danger):not(.linkish),
 html.partner-console button.auth-cta:not(.ghost):not(.danger):not(.linkish) {
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-text-on-accent-primary);
 }
 html.partner-console.dark button.auth-cta:disabled:not(.ghost):not(.danger):not(.linkish) {
   background: #d4d5d9;
   color: rgba(16, 16, 16, .3);
 }
 
-/* Swiggy's partner side nav — their console uses a left `side-nav` of the same
-   destinations (extracted from their bundle, 2026-10-21). Faltu's sections
-   scroll to the destination instead of routing. */
-#restaurant-main.wrap { max-width: 58rem; }
+/* Faltu partner section rail: persistent desktop orientation, compact mobile
+   navigation. This is a common operations-console pattern, not copied UI. */
 .console-layout { display: flex; gap: 1.25rem; align-items: flex-start; }
 .console-main { flex: 1; min-width: 0; }
 .side-nav {
@@ -464,7 +447,7 @@ html.partner-console.dark button.auth-cta:disabled:not(.ghost):not(.danger):not(
 
 /* Partner console: keyboard focus and narrow-screen action layout. */
 html.partner-console :where(button, a, input, select, textarea, summary):focus-visible {
-  outline: 3px solid var(--color-accent, #b54320);
+  outline: 3px solid var(--color-accent);
   outline-offset: 2px;
 }
 html.partner-console .side-nav a:focus-visible {
@@ -500,4 +483,353 @@ html.partner-console .side-nav a:focus-visible {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+
+/* ── Faltu Partner console refresh ────────────────────────────────────────
+   Operations-first hierarchy, wider work area, and a usable small-screen nav.
+   No API or order-state behavior is changed by these presentation rules. */
+#restaurant-main.wrap {
+  width: min(calc(100% - 2rem), 94rem);
+  max-width: 94rem;
+  margin-inline: auto;
+  padding-block: 1.25rem 3rem;
+}
+
+#restaurant-main > h1 {
+  font-size: clamp(1.5rem, 2.2vw, 2rem);
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+  font-weight: 800;
+}
+
+#restaurant-main > p.muted:first-of-type {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem 0.75rem;
+  margin: 0.55rem 0 1.25rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.console-layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, 14rem) minmax(0, 1fr);
+  gap: clamp(1rem, 2vw, 1.5rem);
+  align-items: start;
+}
+
+.console-main {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.console-main > .card,
+#business-card {
+  min-width: 0;
+  padding: clamp(1rem, 1.5vw, 1.35rem);
+  border-radius: 1rem;
+}
+
+#business-card {
+  border-inline-start: 4px solid var(--color-accent);
+}
+
+.side-nav {
+  position: sticky;
+  top: 0.75rem;
+  max-height: calc(100vh - 1.5rem);
+  max-height: calc(100dvh - 1.5rem);
+  overflow-y: auto;
+  flex: none;
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.65rem;
+  border: 1px solid var(--color-border);
+  border-radius: 1rem;
+  background: var(--color-surface);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-shadow) 7%, transparent);
+}
+
+.side-nav a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.55rem 0.7rem;
+  border-radius: 0.65rem;
+  font-size: 0.9rem;
+  line-height: 1.25;
+  color: var(--color-text-secondary);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.side-nav[hidden] {
+  display: none;
+}
+
+.side-nav a:hover,
+.side-nav a:focus-visible {
+  color: var(--color-text);
+  background: var(--color-bg-raised);
+}
+
+.side-nav a[aria-current="location"] {
+  color: var(--color-text);
+  background: var(--color-bg-raised);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+  font-weight: 700;
+}
+
+.support-case-list {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.support-case {
+  min-width: 0;
+  padding: 0.85rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.85rem;
+  background: var(--color-surface);
+}
+
+.support-case-heading {
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.support-case-meta {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+}
+
+.support-messages {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.65rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.support-message {
+  min-width: 0;
+  padding: 0.6rem 0.7rem;
+  border-radius: 0.6rem;
+  background: var(--color-bg-raised);
+  overflow-wrap: anywhere;
+}
+
+.support-message-meta {
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+}
+
+.support-message p {
+  margin: 0.2rem 0 0;
+  white-space: pre-wrap;
+}
+
+.support-reply,
+.support-new-case {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+}
+
+.support-reply .row {
+  flex-wrap: wrap;
+}
+
+.support-new-case {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.support-new-case h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+#restaurant-main section[id] {
+  scroll-margin-top: 5.75rem;
+}
+
+.console-main :where(button, input:not([type='checkbox']), select, textarea) {
+  max-width: 100%;
+}
+
+.console-main :where(input:not([type='checkbox']), select, textarea) {
+  min-height: 44px;
+  border-radius: 0.65rem;
+}
+
+.console-main button:not(.lane-chip) {
+  min-height: 44px;
+  border-radius: 0.65rem;
+}
+
+.lane-chip {
+  min-height: 44px;
+  padding: 0.45rem 0.85rem;
+}
+
+.console-main table {
+  min-width: 40rem;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.console-main :where(th, td) {
+  padding: 0.65rem 0.75rem;
+  vertical-align: middle;
+}
+
+.console-main tbody tr:hover td {
+  background: var(--color-bg-raised);
+}
+
+.console-main > .card:has(table) {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+html.partner-console :where(button, a, input, select, textarea, summary) {
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (max-width: 48rem) {
+  #restaurant-main.wrap {
+    width: calc(100% - 1rem);
+    padding-top: 0.75rem;
+  }
+
+  .console-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  .side-nav {
+    position: sticky;
+    z-index: 20;
+    top: 0.25rem;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 0.25rem;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    margin-bottom: 0.25rem;
+    padding: 0.4rem;
+    scrollbar-width: thin;
+    overscroll-behavior-inline: contain;
+  }
+
+  .side-nav a {
+    flex: 0 0 auto;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+
+  .console-main {
+    gap: 0.75rem;
+  }
+
+  .console-main > .card,
+  #business-card {
+    padding: 0.9rem;
+    border-radius: 0.85rem;
+  }
+}
+
+@media (max-width: 36rem) {
+  #restaurant-main > p.muted:first-of-type {
+    align-items: flex-start;
+  }
+
+  .console-main button:not(.lane-chip) {
+    min-height: 44px;
+  }
+
+  .lane-chip {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.partner-console .side-nav a {
+    transition: none;
+  }
+}
+
+
+/* Guided partner Help Centre: issue routing, case filtering and readable history. */
+.support-case-toolbar {
+  display: grid;
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+.support-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.support-filter {
+  min-height: 44px;
+  white-space: nowrap;
+}
+.support-case-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.support-case-title strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.support-topic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.5rem;
+}
+.support-topic {
+  display: grid;
+  gap: 0.35rem;
+  min-height: 5.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+}
+.support-topic strong {
+  font-size: 0.88rem;
+}
+.support-topic span {
+  color: var(--color-text-secondary);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+.support-topic.is-on {
+  border-color: var(--color-accent);
+  background: var(--color-accent-pale);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+.support-topic-guidance {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.6rem;
+  background: var(--color-bg-raised);
+  color: var(--color-text-secondary);
+  font-size: 0.82rem;
+}
+.support-case-title .support-case-meta {
+  overflow-wrap: anywhere;
 }

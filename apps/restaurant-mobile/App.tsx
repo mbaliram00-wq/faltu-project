@@ -50,6 +50,12 @@ import {
   type MetricsResult,
 } from '@faltu/api-client';
 import { connectOpsSocket } from '@faltu/utils/ws';
+import {
+  PARTNER_SUPPORT_TOPICS,
+  formatPartnerSupportMessage,
+  formatPartnerSupportSubject,
+  getPartnerSupportTopic,
+} from '@faltu/utils/partner-support';
 import { EXPO_PUBLIC_API_URL, EXPO_PUBLIC_WS_URL } from './src/env';
 import { statusLabel } from '@faltu/utils/ops';
 import { paisa } from '@faltu/utils/ui';
@@ -195,11 +201,9 @@ type OrderFilter =
   | 'delayed';
 
 /**
- * Bottom bar, ordered like Swiggy's partner nav (their own bundle:
- * Orders, Growth Buddy, Growth, Menu, Complaints, Ratings, Reports, Finance).
- * The destinations Faltu has today are Orders, the business dashboard
- * (Swiggy's "Growth Buddy"), Menu, Ratings, and an overflow that carries
- * Growth, Complaints, Finance and Manage Outlets & Staff.
+ * Faltu restaurant navigation prioritises frequent operator tasks: Orders,
+ * business overview, Menu and Ratings. Less-frequent owner workflows stay in
+ * More to preserve thumb reach and avoid crowding the primary navigation.
  */
 const TABS: { key: Tab; labelKey: MessageKey; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
   { key: 'orders', labelKey: 'tabs.orders', icon: 'clipboard' },
@@ -312,7 +316,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const [token, setToken] = useState('');
   const [tokenDraft, setTokenDraft] = useState('');
-  /** Swiggy Partner-style phone + SMS OTP login (reuses /auth/otp/*). */
+  /** Partner phone + SMS OTP login (reuses /auth/otp/*). */
   const [authPhone, setAuthPhone] = useState('');
   const [authOtp, setAuthOtp] = useState('');
   const [authStage, setAuthStage] = useState<'phone' | 'otp'>('phone');
@@ -450,6 +454,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [storeStaff, setStoreStaff] = useState<Staff[]>([]);
   const [storeLeaves, setStoreLeaves] = useState<LeaveSchedule[]>([]);
   const [storeCases, setStoreCases] = useState<SupportCase[]>([]);
+  const [storeCasesLoadError, setStoreCasesLoadError] = useState('');
+  const storeCasesScopeRef = useRef('');
+  const [supportCaseFilter, setSupportCaseFilter] = useState<'all' | 'OPEN' | 'RESOLVED' | 'CLOSED'>('all');
+  const [supportCaseSearch, setSupportCaseSearch] = useState('');
   const [categoryConfigs, setCategoryConfigs] = useState<CategoryConfig[]>([]);
   /** Small keyed form store for the owner screens (staff/leaves/cases/timings). */
   const [ownerForm, setOwnerForm] = useState<Record<string, string>>({});
@@ -966,6 +974,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setMetrics(null);
           }
           if (OWNER_ROLES.has(String(u.role))) {
+            const supportScopeKey = `${String(u.sub ?? '')}|${String(u.role ?? '')}|${sid}`;
+            if (storeCasesScopeRef.current !== supportScopeKey) {
+              storeCasesScopeRef.current = supportScopeKey;
+              setStoreCases([]);
+              setStoreCasesLoadError('');
+              setSupportCaseFilter('all');
+              setSupportCaseSearch('');
+              setOwnerForm((form) => Object.fromEntries(
+                Object.entries(form).filter(([key]) => !key.startsWith('case-')),
+              ));
+            }
             try {
               const result = await api.getStoreStaff(sid);
               if (!isCurrentSession()) return;
@@ -986,9 +1005,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               const result = await api.getStoreSupportCases(sid);
               if (!isCurrentSession()) return;
               setStoreCases(result);
+              setStoreCasesLoadError('');
             } catch {
               if (!isCurrentSession()) return;
-              setStoreCases([]);
+              // Keep only the last confirmed snapshot for this authenticated subject/role/outlet.
+              setStoreCasesLoadError('Support cases could not be refreshed. Pull down to retry; showing the last confirmed cases.');
             }
             try {
               const result = await api.getStoreCategories(sid);
@@ -1002,6 +1023,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setStoreStaff([]);
             setStoreLeaves([]);
             setStoreCases([]);
+            setStoreCasesLoadError('');
+            storeCasesScopeRef.current = '';
+            setSupportCaseFilter('all');
+            setSupportCaseSearch('');
+            setOwnerForm((form) => Object.fromEntries(
+              Object.entries(form).filter(([key]) => !key.startsWith('case-')),
+            ));
             setCategoryConfigs([]);
           }
         } else {
@@ -1015,6 +1043,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setStoreStaff([]);
           setStoreLeaves([]);
           setStoreCases([]);
+          setStoreCasesLoadError('');
+          storeCasesScopeRef.current = '';
+          setSupportCaseFilter('all');
+          setSupportCaseSearch('');
+          setOwnerForm((form) => Object.fromEntries(
+            Object.entries(form).filter(([key]) => !key.startsWith('case-')),
+          ));
           setCategoryConfigs([]);
         }
 
@@ -1304,6 +1339,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const draft = orderSupportDraft(o);
     setOwnerForm((f) => ({
       ...f,
+      'case-topic': 'orders',
       'case-subject': draft.subject,
       'case-body': draft.message,
     }));
@@ -1669,12 +1705,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const openSupportCase = () =>
     run('case-open', async () => {
-      const subject = (ownerForm['case-subject'] ?? '').trim();
-      const bodyMsg = (ownerForm['case-body'] ?? '').trim();
+      const topicId = ownerForm['case-topic'] ?? 'orders';
+      const topic = getPartnerSupportTopic(topicId);
+      const subject = formatPartnerSupportSubject(topicId, ownerForm['case-subject'] ?? '', lang);
+      const bodyMsg = formatPartnerSupportMessage(topicId, ownerForm['case-body'] ?? '', lang);
+      if (!topic) return 'Choose a support topic';
       if (!subject || !bodyMsg) return 'Subject + message required';
       if (!storeId) return 'No store';
       await api.createStoreSupportCase(storeId, { subject, message: bodyMsg });
-      setOwnerForm((f) => ({ ...f, 'case-subject': '', 'case-body': '' }));
+      setOwnerForm((f) => ({ ...f, 'case-topic': 'orders', 'case-subject': '', 'case-body': '' }));
+      setSupportCaseFilter('all');
+      setSupportCaseSearch('');
       await load({ quiet: true });
       return 'Case opened';
     });
@@ -1774,6 +1815,25 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   }, [orders, now]);
 
   const hiddenCount = useMemo(() => products.filter((p) => p.listed === false).length, [products]);
+  const visibleStoreCases = useMemo(() => {
+    const query = supportCaseSearch.trim().toLowerCase();
+    return [...storeCases]
+      .filter((item) => supportCaseFilter === 'all' || item.status === supportCaseFilter)
+      .filter((item) => {
+        if (!query) return true;
+        const messageText = (item.messages ?? []).map((message) => message.body).join(' ');
+        return [item.subject, item.id, item.intent, messageText]
+          .some((value) => String(value ?? '').toLowerCase().includes(query));
+      })
+      .sort((a, b) => Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt));
+  }, [storeCases, supportCaseFilter, supportCaseSearch]);
+  const supportCaseCounts = useMemo(() => ({
+    all: storeCases.length,
+    OPEN: storeCases.filter((item) => item.status === 'OPEN').length,
+    RESOLVED: storeCases.filter((item) => item.status === 'RESOLVED').length,
+    CLOSED: storeCases.filter((item) => item.status === 'CLOSED').length,
+  }), [storeCases]);
+  const selectedSupportTopic = getPartnerSupportTopic(ownerForm['case-topic'] ?? 'orders') ?? PARTNER_SUPPORT_TOPICS[0];
   const role = String(me?.role ?? '');
   /** Menu/Pause/report/ratings are partner/manager/admin reads — kitchen 403s them (silently empty). */
   const isOwnerRole = OWNER_ROLES.has(role);
@@ -1970,8 +2030,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     return (
       <View style={[styles.flex, { backgroundColor: colors.bg }, safePad]}>
         <StatusBar style={isDark ? 'light' : 'dark'} />
-        {/* Swiggy-shaped sign-in: wordmark + headline, white "Get Started" card,
-            3-step panel, documents list. The dev card stays below it. */}
+        {/* Faltu-branded phone-first sign-in with server-driven OTP policy.
+            The dev token card remains a separate development-only fallback. */}
         <AuthScreen
           apiBase={API_BASE}
           stage={authStage}
@@ -2795,6 +2855,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 style={{
                   paddingHorizontal: 12,
                   paddingVertical: 6,
+                  minHeight: 44,
+                  justifyContent: 'center',
+                  alignItems: 'center',
                   borderRadius: 999,
                   backgroundColor: on ? colors.text : colors.surfaceHigh,
                   borderWidth: 1,
@@ -2940,7 +3003,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     }
   };
 
-  /** Swiggy's home tile grid — the way into every business surface. */
+  /** Faltu business shortcuts — only surfaces backed by real workflows. */
   const renderFeatureTiles = () => (
     <View style={{ paddingHorizontal: space.md, marginTop: space.md }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
@@ -3332,6 +3395,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   style={{
                     paddingHorizontal: 10,
                     paddingVertical: 6,
+                    minHeight: 44,
+                    justifyContent: 'center',
+                    alignItems: 'center',
                     borderRadius: radius.full,
                     backgroundColor: orderFilter === f.key ? colors.accent : colors.surfaceHigh,
                     borderWidth: 1,
@@ -3416,6 +3482,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 style={{
                   paddingHorizontal: 14,
                   paddingVertical: 7,
+                  minHeight: 44,
+                  justifyContent: 'center',
+                  alignItems: 'center',
                   borderRadius: 999,
                   backgroundColor: on ? colors.text : colors.surfaceHigh,
                   borderWidth: 1,
@@ -3959,7 +4028,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       </Card>
       {isOwnerRole ? (
         <>
-          <SectionTitle>Manage Outlets &amp; Staff</SectionTitle>
+          <SectionTitle>Outlets</SectionTitle>
           <Card>
             {myStores.length === 0 ? (
               <Text style={{ color: colors.textMuted, fontSize: 12 }}>No outlets yet</Text>
@@ -4579,58 +4648,145 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         </>
       ) : null}
 
-          {anchor('support', <SectionTitle>Complaints</SectionTitle>)}
+          {anchor('support', <SectionTitle>{t(lang, 'support.title')}</SectionTitle>)}
       <Card>
-        {storeCases.length === 0 ? (
-          <Text style={{ color: colors.textMuted, fontSize: 12 }}>No support threads</Text>
+        <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'support.subtitle')}</Text>
+        {storeCasesLoadError ? (
+          <View style={{ gap: space.xs, padding: space.sm, borderRadius: radius.md, backgroundColor: colors.statusWarningSurface }}>
+            <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'support.retry')}</Text>
+            <Btn title={t(lang, 'offline.retry')} compact variant="soft" loading={refreshing} onPress={onRefresh} accessibilityLabel={t(lang, 'offline.retry')} />
+          </View>
+        ) : null}
+        <TextInput
+          style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+          value={supportCaseSearch}
+          onChangeText={setSupportCaseSearch}
+          placeholder={t(lang, 'support.search')}
+          placeholderTextColor={colors.textMuted}
+          maxLength={100}
+          accessibilityLabel={t(lang, 'support.search')}
+        />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+          {([
+            { id: 'all', label: t(lang, 'support.all'), count: supportCaseCounts.all },
+            { id: 'OPEN', label: t(lang, 'support.open'), count: supportCaseCounts.OPEN },
+            { id: 'RESOLVED', label: t(lang, 'support.resolved'), count: supportCaseCounts.RESOLVED },
+            { id: 'CLOSED', label: t(lang, 'support.closed'), count: supportCaseCounts.CLOSED },
+          ] as const).map((filter) => (
+            <Btn
+              key={filter.id}
+              title={`${filter.label} · ${filter.count}`}
+              compact
+              variant={supportCaseFilter === filter.id ? 'primary' : 'soft'}
+              onPress={() => setSupportCaseFilter(filter.id)}
+              accessibilityLabel={`${filter.label}: ${filter.count}`}
+            />
+          ))}
+        </View>
+        {visibleStoreCases.length === 0 ? (
+          <Empty
+            icon="message-circle"
+            title={storeCasesLoadError && storeCases.length === 0
+              ? t(lang, 'support.loadFailed')
+              : storeCases.length === 0
+                ? t(lang, 'support.empty')
+                : t(lang, 'support.noMatches')}
+            sub={storeCasesLoadError ? t(lang, 'support.retry') : ''}
+          />
         ) : (
-          storeCases.map((c) => (
-            <View key={c.id} style={{ marginTop: space.xs }}>
-              <View style={styles.rowBetween}>
-                <Text style={{ color: colors.text, fontSize: 12, flex: 1 }} numberOfLines={1}>{c.subject}</Text>
-                <Pill label={c.status} tone={c.status === 'OPEN' ? 'warning' : 'success'} />
-                {c.status === 'OPEN' ? (
-                  <Btn title="Resolve" compact variant="soft" loading={busy === `case-close:${c.id}`} onPress={() => void closeSupportCase(c)} accessibilityLabel="Resolve support case" />
-                ) : null}
-              </View>
-              {(c.messages ?? []).slice(-2).map((m) => (
-                <Text key={m.id} style={{ color: colors.textMuted, fontSize: 11 }} numberOfLines={2}>
-                  {m.authorRole}: {m.body}
-                </Text>
-              ))}
-              <View style={{ flexDirection: 'row', gap: space.xs }}>
-                <TextInput
-                  style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
-                  value={ownerForm[`case-reply:${c.id}`] ?? ''}
-                  onChangeText={(v) => setOwnerForm((f) => ({ ...f, [`case-reply:${c.id}`]: v }))}
-                  placeholder="Add a message…"
-                  placeholderTextColor={colors.textMuted}
-                  accessibilityLabel="Support reply"
-                />
-                <Btn title="Send" compact variant="soft" loading={busy === `case-reply:${c.id}`} onPress={() => void replySupportCase(c)} accessibilityLabel="Send support reply" />
-              </View>
-            </View>
-          ))
+          <>
+            {visibleStoreCases.slice(0, 12).map((c) => {
+              const messages = (c.messages ?? []).slice(-4);
+              return (
+                <View key={c.id} style={{ marginTop: space.sm, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border, gap: space.xs }}>
+                  <View style={styles.rowBetween}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={{ color: colors.text, fontSize: 13, fontWeight: '600' }}>{c.subject}</Text>
+                      <Text style={{ color: colors.textMuted, fontSize: 10 }} numberOfLines={2}>
+                        #{short(c.id)} · {c.intent} · {t(lang, 'support.updated', { date: String(c.updatedAt ?? c.createdAt).slice(0, 10) })}
+                      </Text>
+                    </View>
+                    <Pill label={c.status} tone={c.status === 'OPEN' ? 'warning' : c.status === 'RESOLVED' ? 'success' : 'neutral'} />
+                    {c.status === 'OPEN' ? (
+                      <Btn title="Resolve" compact variant="soft" loading={busy === `case-close:${c.id}`} onPress={() => void closeSupportCase(c)} accessibilityLabel="Resolve support case" />
+                    ) : null}
+                  </View>
+                  {messages.map((m) => (
+                    <View key={m.id} style={{ padding: space.xs, borderRadius: radius.sm, backgroundColor: colors.surfaceLow }}>
+                      <Text style={{ color: colors.textMuted, fontSize: 10 }}>{m.authorRole} · {String(m.createdAt ?? '').slice(0, 16).replace('T', ' ')}</Text>
+                      <Text style={{ color: colors.text, fontSize: 12 }}>{m.body}</Text>
+                    </View>
+                  ))}
+                  {(c.messages ?? []).length > messages.length ? (
+                    <Text style={{ color: colors.textMuted, fontSize: 10 }}>
+                      Showing the latest {messages.length} of {(c.messages ?? []).length} messages.
+                    </Text>
+                  ) : null}
+                  {c.status === 'OPEN' ? (
+                    <View style={{ flexDirection: 'row', gap: space.xs }}>
+                      <TextInput
+                        style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+                        value={ownerForm[`case-reply:${c.id}`] ?? ''}
+                        onChangeText={(v) => setOwnerForm((f) => ({ ...f, [`case-reply:${c.id}`]: v }))}
+                        placeholder="Add a message…"
+                        placeholderTextColor={colors.textMuted}
+                        maxLength={1000}
+                        accessibilityLabel="Support reply"
+                      />
+                      <Btn title="Send" compact variant="soft" loading={busy === `case-reply:${c.id}`} onPress={() => void replySupportCase(c)} accessibilityLabel="Send support reply" />
+                    </View>
+                  ) : (
+                    <Text style={{ color: colors.textMuted, fontSize: 11 }}>This case is {c.status.toLowerCase()}.</Text>
+                  )}
+                </View>
+              );
+            })}
+            {visibleStoreCases.length > 12 ? (
+              <Text style={{ color: colors.textMuted, fontSize: 10 }}>Showing the latest 12 matching cases.</Text>
+            ) : null}
+          </>
         )}
-        <View style={{ gap: space.xs, marginTop: space.xs }}>
+        <View style={{ gap: space.xs, marginTop: space.md, paddingTop: space.md, borderTopWidth: 1, borderTopColor: colors.border }}>
+          <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>{t(lang, 'support.newCase')}</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'support.topicTitle')}</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+            {PARTNER_SUPPORT_TOPICS.map((topic) => (
+              <Btn
+                key={topic.id}
+                title={lang === 'hi' ? topic.labelHi : topic.label}
+                compact
+                variant={(ownerForm['case-topic'] ?? 'orders') === topic.id ? 'primary' : 'soft'}
+                onPress={() => setOwnerForm((form) => ({ ...form, 'case-topic': topic.id }))}
+                accessibilityLabel={lang === 'hi' ? topic.labelHi : topic.label}
+              />
+            ))}
+          </View>
+          <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+            {lang === 'hi' ? selectedSupportTopic.guidanceHi : selectedSupportTopic.guidance}
+          </Text>
+          <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{t(lang, 'support.subject')}</Text>
           <TextInput
             style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
             value={ownerForm['case-subject'] ?? ''}
             onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'case-subject': v }))}
-            placeholder="Help topic (payment missing)"
+            placeholder={t(lang, 'support.subjectPlaceholder')}
             placeholderTextColor={colors.textMuted}
-            accessibilityLabel="Support subject"
+            maxLength={100}
+            accessibilityLabel={t(lang, 'support.subject')}
           />
+          <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{t(lang, 'support.message')}</Text>
           <TextInput
-            style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
+            style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md, minHeight: 92, textAlignVertical: 'top' }]}
             value={ownerForm['case-body'] ?? ''}
             onChangeText={(v) => setOwnerForm((f) => ({ ...f, 'case-body': v }))}
-            placeholder="Describe the issue…"
+            placeholder={t(lang, 'support.messagePlaceholder')}
             multiline
+            maxLength={1800}
             placeholderTextColor={colors.textMuted}
-            accessibilityLabel="Support message"
+            accessibilityLabel={t(lang, 'support.message')}
           />
-          <Btn title="Open case" compact variant="soft" loading={busy === 'case-open'} onPress={() => void openSupportCase()} accessibilityLabel="Open support case" />
+          <Text style={{ color: colors.statusWarning, fontSize: 11 }}>{t(lang, 'support.privacy')}</Text>
+          <Btn title={t(lang, 'support.newCase')} compact variant="primary" loading={busy === 'case-open'} onPress={() => void openSupportCase()} accessibilityLabel={t(lang, 'support.newCase')} />
         </View>
       </Card>
         </>
@@ -4859,7 +5015,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     </View>
                   ) : null}
                 </View>
-                <Text style={{ fontSize: 10, fontWeight: '600', color: active ? colors.accent : colors.textMuted }}>{label}</Text>
+                <Text style={{ fontSize: 11, fontWeight: '600', color: active ? colors.accent : colors.textMuted }}>{label}</Text>
               </Press>
             </View>
           );
@@ -4874,7 +5030,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       >
         <View style={[styles.modalBackdrop, { backgroundColor: colors.overlay, padding: space.lg }]}>
           <Card>
-            <SectionTitle>Outlets & staff</SectionTitle>
+            <SectionTitle>Choose outlets</SectionTitle>
             <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: space.xs }}>
               {outletScopeTitle(scoped.length)} · tap an outlet to include or exclude it from the board.
             </Text>

@@ -40,6 +40,14 @@ import { awaitingIds, freshIds, shouldChime } from './alerts.js';
 import { isStaleOrderVersion } from './order-errors.js';
 import { buildOrdersScopeKey, snapshotForScope } from './order-sync.js';
 import { ticketPrintHtml } from './ticket-print.js';
+import { resolvePartnerNavigationItems } from './partner-navigation.js';
+import {
+  PARTNER_SUPPORT_TOPICS,
+  formatPartnerSupportMessage,
+  formatPartnerSupportSubject,
+  getPartnerSupportTopic,
+  type PartnerSupportTopicId,
+} from '@faltu/utils/partner-support';
 import {
   endPartnerSession,
   refreshPartnerSession,
@@ -53,7 +61,7 @@ const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http:/
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
 const root = document.querySelector('#app');
 if (!root) throw new Error('#app missing');
-// Partner palette (Swiggy): orange accent, scoped to this console only.
+// Faltu restaurant console uses the shared brand tokens in web-tokens.
 document.documentElement.classList.add('partner-console');
 
 const BUCKET_LABELS: Record<string, string> = {
@@ -139,7 +147,16 @@ const menuAddons = new Map<string, Addon[]>();
 let feedbackRating: { average: number; count: number } | null = null;
 let feedback: StoreOrderRating[] = [];
 let settlements: PayoutSettlement[] = [];
+let settlementsLoadError = '';
 let supportCases: SupportCase[] = [];
+let supportCasesLoadError = '';
+let supportCasesScopeKey = '';
+let supportReplyDrafts = new Map<string, string>();
+let supportNewSubject = '';
+let supportNewMessage = '';
+let supportNewTopic: PartnerSupportTopicId = 'orders';
+let supportCaseFilter: 'all' | 'open' | 'resolved' | 'closed' = 'all';
+let supportCaseSearch = '';
 let feedbackLoadError = '';
 let feedbackActionError = '';
 let feedbackQuery = '';
@@ -369,6 +386,15 @@ async function refresh() {
     ordersScopeKey = null;
     ordersSyncError = '';
     notifications = [];
+    supportCases = [];
+    supportCasesLoadError = '';
+    supportCasesScopeKey = '';
+    supportCaseFilter = 'all';
+    supportCaseSearch = '';
+    supportNewTopic = 'orders';
+    supportNewSubject = '';
+    supportNewMessage = '';
+    supportReplyDrafts.clear();
     store = null;
     render();
     return;
@@ -495,9 +521,48 @@ async function refresh() {
     adCampaigns = [];
   }
   try { dishRatings = await api.dishRatings(sid, 8); } catch { dishRatings = []; }
-  // Swiggy side-nav destinations Finance + Complaints (partner/admin reads).
-  settlements = (await api.listMySettlements(6).catch(() => [])) as PayoutSettlement[];
-  try { supportCases = await api.getStoreSupportCases(sid); } catch { supportCases = []; }
+  // Partner operations summaries use existing store-scoped API reads.
+  if (String(me?.role ?? '') === 'partner') {
+    try {
+      settlements = (await api.listMySettlements(6)) as PayoutSettlement[];
+      settlementsLoadError = '';
+    } catch (error) {
+      // Preserve the distinction between an empty statement list and a failed read.
+      settlements = [];
+      settlementsLoadError = friendlyError(error);
+    }
+  } else {
+    // This endpoint is self-scoped to the authenticated partner, not a staff finance view.
+    settlements = [];
+    settlementsLoadError = '';
+  }
+  if (refreshSequence !== ordersRefreshSequence) return;
+  if (INTAKE_ROLES.has(String(me?.role ?? '')) && sid) {
+    const requestedSupportScope = `${String(me?.sub ?? '')}|${String(me?.role ?? '')}|${sid}`;
+    if (supportCasesScopeKey !== requestedSupportScope) {
+      // Never display a previous user's or outlet's support cases or filters.
+      supportCases = [];
+      supportCasesScopeKey = requestedSupportScope;
+      supportCaseFilter = 'all';
+      supportCaseSearch = '';
+      supportNewTopic = 'orders';
+      supportNewSubject = '';
+      supportNewMessage = '';
+      supportReplyDrafts.clear();
+    }
+    try {
+      supportCases = await api.getStoreSupportCases(sid);
+      supportCasesLoadError = '';
+    } catch (error) {
+      // Preserve the last confirmed data only for the same subject, role and outlet.
+      supportCasesLoadError = friendlyError(error);
+    }
+  } else {
+    supportCases = [];
+    supportCasesLoadError = '';
+    supportCasesScopeKey = '';
+  }
+  if (refreshSequence !== ordersRefreshSequence) return;
   // Owner's Hub: partner/manager/admin see KPI; kitchen gets a friendly-error card.
   try { storeReport = await api.getStoreReport(sid, reportDays); } catch { storeReport = null; }
   try { storeMetrics = await api.getStoreMetrics(sid, reportDays); } catch { storeMetrics = null; }
@@ -790,7 +855,8 @@ function menuReadOnlyRows(rows: StoreProduct[]): string {
 }
 
 function renderMenu() {
-  if (!me || !CONSOLE_ROLES.has(String(me.role))) return '';
+  // Menu changes are owner/manager actions; kitchen gets no dead-end menu link.
+  if (!me || !INTAKE_ROLES.has(String(me.role))) return '';
   const rows = menuRows();
   const staleBanner = menuLoadError
     ? `<div class="partner-menu-sync-warning" role="alert">
@@ -1059,7 +1125,7 @@ function renderBoard() {
               : b === 'HANDED_OFF'
                 ? 'Rider on the way'
                 : 'waiting for rider';
-          // Swiggy names the outlet on every card once the board spans outlets.
+          // Multi-outlet order rows show the outlet location to prevent kitchen mix-ups.
           const orderOutlet = myStores.find((st) => st.id === String(o.storeId ?? ''));
           const outletLine =
             myStores.length > 1 && orderOutlet
@@ -1148,7 +1214,7 @@ function renderBoard() {
         .join('')
     : '<tr><td colspan="4" class="muted">No active orders</td></tr>';
   return `
-    <section class="card">
+    <section class="card" id="board">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${shown.length})</h2>
       <div class="lane-row" role="group" aria-label="Order lanes">${laneChips}</div>
       <table>
@@ -1182,7 +1248,7 @@ function renderIntake() {
   const rushHourActive = Boolean(store?.rushHourActive);
   const rushHourExtraMinutes = store?.rushHourExtraMinutes ?? 15;
   return `
-    <section class="card">
+    <section class="card" id="intake-section">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Intake</h2>
       <p class="row" style="gap:.5rem;align-items:center">
         <span class="badge ${intake === 'Open' ? 'status-success' : 'status-warning'}">${escapeHtml(intake)}</span>
@@ -1227,7 +1293,7 @@ function renderScopeHeader(): string {
     </div>`;
 }
 
-/** Swiggy's Business card: scope, window, the money pair, the way in. */
+/** Faltu business summary: outlet scope, reporting window and key measures. */
 function renderBusinessCard(): string {
   if (!business) return '';
   const b = business.window;
@@ -1302,7 +1368,7 @@ function renderBusinessCard(): string {
     </section>`;
 }
 
-/** Outlet scope picker (Swiggy "Outlets & staff"): tick the outlets for the board. */
+/** Limit the order board to selected, authorised outlets. */
 function renderScopePicker(): string {
   if (myStores.length <= 1) return '';
   const rows = myStores
@@ -1324,8 +1390,8 @@ function renderScopePicker(): string {
     .join('');
   return `
     <section class="card" id="scope-section">
-      <h2 style="margin:0 0 .4rem;font-size:1rem">Outlets &amp; staff</h2>
-      <p class="muted" style="margin:0 0 .4rem;font-size:.85rem">Tick the outlets the board shows.</p>
+      <h2 style="margin:0 0 .4rem;font-size:1rem">Order board scope</h2>
+      <p class="muted" style="margin:0 0 .4rem;font-size:.85rem">Choose which authorised outlets appear in this order board.</p>
       ${rows}
       <div class="row" style="margin-top:.5rem">
         <button type="button" id="scope-apply">Apply</button>
@@ -1356,7 +1422,7 @@ function renderOutlets(): string {
   // Single outlet and nothing to switch to → still show the rollup pill? Only if >1.
   if (myStores.length === 1) return '';
   return `
-    <section class="card">
+    <section class="card" id="outlets-section">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Outlets (${total}) ${pill}</h2>
       ${rows}
       <p class="muted" style="margin:.3rem 0 0;font-size:.85rem">Switching updates this session's active outlet scope — the console reloads on that outlet.</p>
@@ -1632,10 +1698,18 @@ const SPARK_SUGGESTIONS = [
   'Were there many cancellations?',
 ];
 
-/** Swiggy's Finance destination: the store's weekly settlement statements. */
+/** Weekly settlement summaries returned by the payout API. */
 function renderFinance(): string {
+  if (String(me?.role ?? '') !== 'partner') return '';
+  const loadNotice = settlementsLoadError
+    ? `<div class="partner-sync-warning" role="alert">
+        <strong>Settlement data could not be refreshed.</strong>
+        <p>${escapeHtml(settlementsLoadError)}${settlements.length ? ' Showing the last confirmed data.' : ''}</p>
+        <button type="button" class="ghost" id="finance-retry"${loading ? ' disabled' : ''}>Retry finance sync</button>
+      </div>`
+    : '';
   const body = settlements.length
-    ? `<p class="muted">Settlement summary · itemised fee/tax adjustments are not available in this view.</p>
+    ? `<p class="muted">Settlement summary · itemised fee/tax adjustments are not available in this view. This is not confirmation that no payout is due.</p>
       <table><thead><tr><th>Week</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Status</th></tr></thead><tbody>
       ${settlements.map((w) => `<tr>
         <td>${escapeHtml(w.week)}</td>
@@ -1643,25 +1717,147 @@ function renderFinance(): string {
         <td>${paisa(w.deductionsPaisa)}</td>
         <td><strong>${paisa(w.netPaisa)}</strong></td>
         <td><span class="badge">${escapeHtml(w.status)}</span></td>
-      </tr>`).join('\n')}
+      </tr>`).join('')}
     </tbody></table>`
-    : `<p class="muted">No settlement records loaded. Refresh after checking your connection; this is not confirmation that no payout is due.</p>`;
-  return `<section class="card" id="finance-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Finance</h2>${body}</section>`;
+    : settlementsLoadError
+      ? '<p class="muted">Settlement information is unavailable until the sync succeeds. Do not treat this as a zero balance.</p>'
+      : '<p class="muted">No settlement statements are available yet. Check again after the next payout run.</p>';
+  return `<section class="card" id="finance-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Finance</h2>${loadNotice}${body}</section>`;
 }
 
-/** Swiggy's Complaints destination: the store's support cases. */
+function runSupportAction<T>(
+  action: () => Promise<T>,
+  successMessage: string,
+  onSuccess: (result: T) => void,
+): void {
+  if (loading) return;
+  loading = true;
+  render();
+  let statusMessage = successMessage;
+  void action()
+    .then((result) => {
+      onSuccess(result);
+    })
+    .catch((error) => {
+      statusMessage = friendlyError(error);
+    })
+    .finally(() => {
+      loading = false;
+      render();
+      setStatus(statusMessage);
+    });
+}
+
+/** Store-scoped support inbox; writes use the same API methods as mobile. */
 function renderComplaints(): string {
-  const body = supportCases.length
-    ? `<table><thead><tr><th>Subject</th><th>Intent</th><th>Status</th><th>Opened</th></tr></thead><tbody>
-      ${supportCases.slice(0, 12).map((c) => `<tr>
-        <td>${escapeHtml(c.subject)}</td>
-        <td><span class="badge">${escapeHtml(c.intent)}</span></td>
-        <td><span class="badge">${escapeHtml(c.status)}</span></td>
-        <td class="muted">${escapeHtml(c.createdAt.slice(0, 10))}</td>
-      </tr>`).join('\n')}
-    </tbody></table>`
-    : `<p class="muted">No complaints — open cases land here.</p>`;
-  return `<section class="card" id="support-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Complaints</h2>${body}</section>`;
+  const role = String(me?.role ?? '');
+  if (!me || !INTAKE_ROLES.has(role) || !me.storeId) return '';
+
+  const openCount = supportCases.filter((c) => c.status === 'OPEN').length;
+  const resolvedCount = supportCases.filter((c) => c.status === 'RESOLVED').length;
+  const closedCount = supportCases.filter((c) => c.status === 'CLOSED').length;
+  const topic = getPartnerSupportTopic(supportNewTopic) ?? PARTNER_SUPPORT_TOPICS[0];
+  const query = supportCaseSearch.trim().toLowerCase();
+  const matchingCases = [...supportCases]
+    .filter((c) => supportCaseFilter === 'all' || c.status.toLowerCase() === supportCaseFilter)
+    .filter((c) => {
+      if (!query) return true;
+      const messagesText = (c.messages ?? []).map((message) => message.body).join(' ');
+      return [c.subject, c.id, c.intent, messagesText].some((value) => String(value ?? '').toLowerCase().includes(query));
+    })
+    .sort((a, b) => Date.parse(String(b.updatedAt ?? b.createdAt)) - Date.parse(String(a.updatedAt ?? a.createdAt)));
+  const loadBanner = supportCasesLoadError
+    ? `<div class="partner-sync-warning" role="alert">
+        <strong>Support cases could not be refreshed.</strong>
+        <p>${escapeHtml(supportCasesLoadError)}${supportCases.length ? ' Showing the last confirmed cases for this outlet.' : ''}</p>
+        <button type="button" class="ghost" id="support-retry"${loading ? ' disabled' : ''}>Retry support sync</button>
+      </div>`
+    : '';
+  const rows = matchingCases.length
+    ? matchingCases.slice(0, 12).map((c) => {
+        const id = String(c.id);
+        const safeId = escapeHtml(id);
+        const allMessages = c.messages ?? [];
+        const visibleMessages = allMessages.slice(-5);
+        const messages = visibleMessages.map((message) => `
+          <li class="support-message">
+            <span class="support-message-meta">${escapeHtml(message.authorRole)} · ${escapeHtml(String(message.createdAt ?? '').slice(0, 16).replace('T', ' '))}</span>
+            <p>${escapeHtml(message.body)}</p>
+          </li>`).join('');
+        const reply = c.status === 'OPEN'
+          ? `<div class="support-reply">
+              <label for="support-reply-${safeId}">Reply to this case</label>
+              <textarea id="support-reply-${safeId}" data-support-reply="${safeId}" rows="2" maxlength="1000" placeholder="Write a clear update…" ${loading ? 'disabled' : ''}>${escapeHtml(supportReplyDrafts.get(id) ?? '')}</textarea>
+              <div class="row">
+                <button type="button" data-support-send="${safeId}"${loading ? ' disabled' : ''}>Send reply</button>
+                <button type="button" class="ghost" data-support-resolve="${safeId}"${loading ? ' disabled' : ''}>Resolve case</button>
+              </div>
+            </div>`
+          : `<p class="muted support-case-closed">This case is ${escapeHtml(c.status.toLowerCase())}.${c.resolvedAt ? ` Resolved ${escapeHtml(String(c.resolvedAt).slice(0, 10))}.` : ''}</p>`;
+        const olderMessages = allMessages.length > visibleMessages.length
+          ? `<li class="support-message-meta">Showing the latest ${visibleMessages.length} of ${allMessages.length} messages.</li>`
+          : '';
+        return `
+          <article class="support-case">
+            <div class="row support-case-heading">
+              <div class="support-case-title">
+                <strong>${escapeHtml(c.subject)}</strong>
+                <p class="muted support-case-meta">#${escapeHtml(short(id))} · ${escapeHtml(c.intent)} · Opened ${escapeHtml(String(c.createdAt ?? '').slice(0, 10))} · Updated ${escapeHtml(String(c.updatedAt ?? c.createdAt ?? '').slice(0, 10))}</p>
+              </div>
+              <span class="badge ${c.status === 'OPEN' ? 'status-warning' : c.status === 'RESOLVED' ? 'status-success' : ''}">${escapeHtml(c.status)}</span>
+            </div>
+            <ul class="support-messages">${messages || '<li class="muted">No messages on this case yet.</li>'}${olderMessages}</ul>
+            ${reply}
+          </article>`;
+      }).join('')
+    : supportCasesLoadError && supportCases.length === 0
+      ? ''
+      : supportCases.length
+        ? '<p class="muted">No support cases match this search or status filter.</p>'
+        : '<p class="muted">No support cases yet. Choose a topic below to open your first case.</p>';
+
+  return `
+    <section class="card" id="support-section">
+      <div class="row support-inbox-heading">
+        <div>
+          <h2 style="margin:0 0 .2rem;font-size:1rem">Help centre &amp; support</h2>
+          <p class="muted" style="margin:0;font-size:.85rem">Store support cases · ${openCount} open · ${resolvedCount} resolved · ${closedCount} closed</p>
+        </div>
+      </div>
+      ${loadBanner}
+      <div class="support-case-toolbar">
+        <label for="support-case-search">Search support cases</label>
+        <input id="support-case-search" type="search" value="${escapeHtml(supportCaseSearch)}" placeholder="Search subject, case ID or message…" maxlength="100">
+        <div class="support-filter-row" role="group" aria-label="Filter support cases">
+          ${([
+            ['all', 'All', supportCases.length],
+            ['open', 'Open', openCount],
+            ['resolved', 'Resolved', resolvedCount],
+            ['closed', 'Closed', closedCount],
+          ] as const).map(([filter, label, count]) =>
+            `<button type="button" class="lane-chip support-filter${supportCaseFilter === filter ? ' is-on' : ''}" data-support-filter="${filter}" aria-pressed="${supportCaseFilter === filter}">${label} · ${count}</button>`,
+          ).join('')}
+        </div>
+      </div>
+      <div class="support-case-list">${rows}</div>
+      <div class="support-new-case">
+        <h3>Open a support case</h3>
+        <p class="muted">Choose the closest topic so the support team can understand your request. A case is created only after you submit it.</p>
+        <div class="support-topic-grid" role="group" aria-label="Support topic">
+          ${PARTNER_SUPPORT_TOPICS.map((item) => `
+            <button type="button" class="support-topic${supportNewTopic === item.id ? ' is-on' : ''}" data-support-topic="${item.id}" aria-pressed="${supportNewTopic === item.id}">
+              <strong>${escapeHtml(item.label)}</strong>
+              <span>${escapeHtml(item.guidance)}</span>
+            </button>`).join('')}
+        </div>
+        <p class="support-topic-guidance">${escapeHtml(topic.guidance)}</p>
+        <label for="support-new-subject">Brief subject</label>
+        <input id="support-new-subject" value="${escapeHtml(supportNewSubject)}" maxlength="100" placeholder="e.g. Order cancelled unexpectedly"${loading ? ' disabled' : ''}>
+        <label for="support-new-message">Describe what happened</label>
+        <textarea id="support-new-message" rows="3" maxlength="1800" placeholder="Add the relevant reference and the steps you already tried. Do not include passwords, OTPs, UPI PINs or bank details."${loading ? ' disabled' : ''}>${escapeHtml(supportNewMessage)}</textarea>
+        <button type="button" id="support-create"${loading ? ' disabled' : ''}>Open support case</button>
+      </div>
+    </section>`;
 }
 
 function renderSpark(): string {
@@ -1695,7 +1891,7 @@ function renderNotifications() {
         .join('')
     : '<tr><td colspan="3" class="muted">No notifications</td></tr>';
   return `
-    <section class="card">
+    <section class="card" id="notifications-section">
       <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:.4rem">
         <h2 style="margin:0;font-size:1rem">Notifications (${notifications.length})</h2>
         ${unread ? `<button type="button" class="ghost" id="markall">Mark all read</button>` : ''}
@@ -1721,7 +1917,7 @@ function renderRoleNotice() {
 }
 
 /**
- * Sign-in card (Swiggy partner shape): phone -> OTP -> session.
+ * Faltu phone-first partner sign-in: phone -> OTP -> session.
  * A phone with no restaurant yet is offered the registration form.
  */
 /** Swiggy's rating ranges + the low/top split (partner app, measured 2026-10-21). */
@@ -1741,35 +1937,15 @@ function splitDishRatings(
   return { low: sorted.slice(0, limit), top: sorted.slice(-limit).reverse() };
 }
 
-/**
- * Swiggy's partner side nav — taken from their own console bundle
- * (vendor-webapp build 1.0.02-1131, 2026-10-21): the nav is a `side-nav`
- * of eight permission-gated destinations, each with an icon + active icon and
- * a dropdown (Orders → Manage/Past Orders, Reports → Overview/Discount
- * Performance/Ads Performance, Finance → Payout Overview/Download Reports).
- * Faltu serves the same destinations from one dashboard, so the side nav
- * scrolls to the matching section.
- */
-const SIDE_NAV: { label: string; target: string }[] = [
-  { label: 'Orders', target: 'board' },
-  { label: 'Growth Buddy', target: 'owner-hub' },
-  { label: 'Growth', target: 'grow-section' },
-  { label: 'Menu', target: 'menu-section' },
-  { label: 'Complaints', target: 'support-section' },
-  { label: 'Ratings', target: 'feedback-section' },
-  { label: 'Reports', target: 'owner-hub' },
-  { label: 'Finance', target: 'finance-section' },
-  { label: 'Manage Outlets & Staff', target: 'scope-section' },
-];
-
-/** Swiggy's Business card tabs (partner app, measured 2026-10-21). */
+/** Faltu partner-console navigation is resolved from the sections available to the current role. */
+/** Business views available in the Faltu partner console. */
 const BUSINESS_TABS = [
   { id: 'sales', label: 'Sales' },
   { id: 'feedback', label: 'Feedback' },
   { id: 'customers', label: 'Customers' },
 ] as const;
 
-/** Swiggy partner-app auth copy (measured 2026-10-21) — see the mobile screen. */
+/** Faltu partner onboarding steps, shared by the web sign-in surface. */
 const AUTH_STEPS = [
   { step: 'STEP 1', title: 'Sign in with your phone number' },
   { step: 'STEP 2', title: 'Verify the OTP we text you' },
@@ -1799,8 +1975,7 @@ function renderAuthCard(): string {
   const policy = authPolicy
     ? `<p class="muted">${authPolicy.otpLength}-digit code · expires in ${Math.round(authPolicy.expiresIn / 60)} min · ${authPolicy.remainingAttempts} attempt(s) left</p>`
     : '';
-  // Swiggy's auth screen: wordmark + headline, then the white "Get Started"
-  // card, then the 3-step panel and the documents list.
+  // Faltu's phone-first sign-in: branded introduction, form, steps and documents.
   const shell = (card: string) => `
     <div class="auth-shell">
       <div class="auth-brand">
@@ -1882,6 +2057,74 @@ function renderAuthCard(): string {
     </section>`);
 }
 
+let partnerSectionObserver: IntersectionObserver | null = null;
+
+/** Keep section navigation honest as role-gated cards appear/disappear on render. */
+function bindPartnerNavigation(): void {
+  partnerSectionObserver?.disconnect();
+  partnerSectionObserver = null;
+  const nav = document.querySelector<HTMLElement>('.side-nav');
+  if (!nav) return;
+  if (!me || !CONSOLE_ROLES.has(String(me.role))) {
+    nav.hidden = true;
+    nav.replaceChildren();
+    return;
+  }
+
+  const availableTargets = new Set(
+    Array.from(document.querySelectorAll<HTMLElement>('.console-main [id]')).map((section) => section.id),
+  );
+  // Kitchen staff can run orders but do not have owner business-report access.
+  if (String(me.role) === 'kitchen') availableTargets.delete('owner-hub');
+  const items = resolvePartnerNavigationItems(availableTargets);
+  nav.innerHTML = items
+    .map((item) => `<a href="#${item.target}">${escapeHtml(item.label)}</a>`)
+    .join('');
+  nav.hidden = items.length === 0;
+
+  const links = Array.from(nav.querySelectorAll<HTMLAnchorElement>('a[href^="#"]'));
+  const setCurrent = (target: string): void => {
+    for (const link of links) {
+      if (link.hash === `#${target}`) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  };
+  for (const link of links) {
+    bindEvent(link, 'click', () => setCurrent(link.hash.slice(1)));
+  }
+
+  const sections = items
+    .map((item) => document.getElementById(item.target))
+    .filter((section): section is HTMLElement => section instanceof HTMLElement);
+  if (sections.length && typeof IntersectionObserver !== 'undefined') {
+    const visible = new Set<HTMLElement>();
+    partnerSectionObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const section = entry.target as HTMLElement;
+          if (entry.isIntersecting) visible.add(section);
+          else visible.delete(section);
+        }
+        const current = [...visible].sort(
+          (left, right) => left.getBoundingClientRect().top - right.getBoundingClientRect().top,
+        )[0];
+        if (current) setCurrent(current.id);
+      },
+      { rootMargin: '-12% 0px -72% 0px', threshold: 0 },
+    );
+    sections.forEach((section) => partnerSectionObserver?.observe(section));
+  }
+
+  const rawHash = window.location.hash.slice(1);
+  let hashTarget = '';
+  try {
+    hashTarget = decodeURIComponent(rawHash);
+  } catch {
+    // Ignore malformed external fragments; the section observer remains active.
+  }
+  if (availableTargets.has(hashTarget)) setCurrent(hashTarget);
+}
+
 function render() {
   const themeLabel = document.documentElement.classList.contains('dark') ? 'Light mode' : 'Dark mode';
   root!.innerHTML = `
@@ -1923,12 +2166,14 @@ function render() {
         ${
           me && !CONSOLE_ROLES.has(String(me.role))
             ? `<div class="console-main">${renderRoleNotice()}</div>`
-            : `<nav class="side-nav" aria-label="Partner sections">${SIDE_NAV.map((n) => `<a href="#${n.target}">${escapeHtml(n.label)}</a>`).join('\n')}</nav>
+            : `<nav class="side-nav" aria-label="Restaurant sections"></nav>
         <div class="console-main">${renderBoard() + renderIntake() + renderOutlets() + renderMenu() + renderOwnerHub() + renderFeedback() + renderFinance() + renderComplaints() + renderSpark() + renderNotifications() + renderGrow()}</div>`
         }
       </div>
     </main>
   `;
+
+  bindPartnerNavigation();
 
   bindEvent(document.querySelector('#token'), 'input', () => {
     tokenDraft = (document.querySelector('#token') as HTMLTextAreaElement).value;
@@ -2069,6 +2314,12 @@ function render() {
       tokenDraft = '';
       me = null;
       store = null;
+      supportCases = [];
+      supportCasesLoadError = '';
+      supportCasesScopeKey = '';
+      supportReplyDrafts.clear();
+      supportNewSubject = '';
+      supportNewMessage = '';
       orders = [];
       notifications = [];
       clearLegacyAuthStorage();
@@ -2425,6 +2676,106 @@ function render() {
     });
   });
 
+  bindEvent(document.querySelector('#finance-retry'), 'click', () => {
+    void refresh().catch((error) => setStatus(friendlyError(error)));
+  });
+
+  // Support centre: filters and topic selection are local UI state; case writes stay store-scoped.
+  bindEvent(document.querySelector('#support-case-search'), 'input', () => {
+    supportCaseSearch = (document.querySelector('#support-case-search') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#support-case-search'), 'change', () => render());
+  document.querySelectorAll('[data-support-filter]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      supportCaseFilter = (btn as HTMLElement).dataset['supportFilter'] as typeof supportCaseFilter;
+      render();
+    });
+  });
+  document.querySelectorAll('[data-support-topic]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const topicId = (btn as HTMLElement).dataset['supportTopic'] ?? '';
+      if (getPartnerSupportTopic(topicId)) {
+        supportNewTopic = topicId as PartnerSupportTopicId;
+        render();
+      }
+    });
+  });
+  bindEvent(document.querySelector('#support-retry'), 'click', () => {
+    void refresh().catch((error) => setStatus(friendlyError(error)));
+  });
+  bindEvent(document.querySelector('#support-new-subject'), 'input', () => {
+    supportNewSubject = (document.querySelector('#support-new-subject') as HTMLInputElement).value;
+  });
+  bindEvent(document.querySelector('#support-new-message'), 'input', () => {
+    supportNewMessage = (document.querySelector('#support-new-message') as HTMLTextAreaElement).value;
+  });
+  document.querySelectorAll('[data-support-reply]').forEach((el) => {
+    bindEvent(el, 'input', () => {
+      const id = (el as HTMLElement).dataset['supportReply']!;
+      supportReplyDrafts.set(id, (el as HTMLTextAreaElement).value);
+    });
+  });
+  document.querySelectorAll('[data-support-send]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['supportSend']!;
+      const body = (supportReplyDrafts.get(id) ?? '').trim();
+      const sid = String(me?.storeId ?? '');
+      if (!sid) return setStatus('Select an authorised outlet before replying');
+      if (!body) return setStatus('Write a reply before sending');
+      runSupportAction(
+        () => client().replyStoreSupportCase(sid, id, { body }),
+        'Support reply sent',
+        (message) => {
+          supportCases = supportCases.map((item) =>
+            item.id === id
+              ? { ...item, updatedAt: message.createdAt, messages: [...(item.messages ?? []), message] }
+              : item,
+          );
+          supportReplyDrafts.delete(id);
+        },
+      );
+    });
+  });
+  document.querySelectorAll('[data-support-resolve]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['supportResolve']!;
+      const sid = String(me?.storeId ?? '');
+      if (!sid) return setStatus('Select an authorised outlet before resolving a case');
+      runSupportAction(
+        () => client().patchStoreSupportCase(sid, id, { status: 'RESOLVED' }),
+        'Support case resolved',
+        (updated) => {
+          supportCases = supportCases.map((item) =>
+            item.id === id
+              ? { ...item, ...updated, messages: updated.messages ?? item.messages }
+              : item,
+          );
+        },
+      );
+    });
+  });
+  bindEvent(document.querySelector('#support-create'), 'click', () => {
+    const sid = String(me?.storeId ?? '');
+    const topic = getPartnerSupportTopic(supportNewTopic);
+    const subject = formatPartnerSupportSubject(supportNewTopic, supportNewSubject);
+    const message = formatPartnerSupportMessage(supportNewTopic, supportNewMessage);
+    if (!sid) return setStatus('Select an authorised outlet before opening a case');
+    if (!topic) return setStatus('Choose a support topic');
+    if (!subject || !message) return setStatus('Enter a subject and describe the issue');
+    runSupportAction(
+      () => client().createStoreSupportCase(sid, { subject, message }),
+      'Support case opened',
+      (created) => {
+        supportCases = [created, ...supportCases.filter((item) => item.id !== created.id)].slice(0, 12);
+        supportNewSubject = '';
+        supportNewMessage = '';
+        supportNewTopic = 'orders';
+        supportCaseFilter = 'all';
+        supportCaseSearch = '';
+      },
+    );
+  });
+
   // P2 feedback wiring: search applies on blur/Enter; stars re-filter; reply PATCHes.
   bindEvent(document.querySelector('#feedback-q'), 'input', () => {
     feedbackQuery = (document.querySelector('#feedback-q') as HTMLInputElement).value;
@@ -2484,6 +2835,12 @@ function render() {
         .then(async (r) => {
           if (r.token) token = r.token;
           tokenDraft = '';
+          supportCases = [];
+          supportCasesLoadError = '';
+          supportCasesScopeKey = '';
+          supportReplyDrafts.clear();
+          supportNewSubject = '';
+          supportNewMessage = '';
           restartOpsSocket();
           expandedIds.clear();
           riderLines.clear();
