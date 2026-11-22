@@ -87,7 +87,7 @@ Runtime / Security, Service Ports & URLs
 | `DISPATCH_SERVICE_URL` | No | .env.example, apps/backend/order/.env.example, apps/backend/catalog/.env.example | `http://localhost:3007` |
 | `DPOP_ENABLED` | No | .env.example | `false` |
 | `DPOP_PROOF_TTL_SECONDS` | No | .env.example | `60` |
-| `EXPO_PUBLIC_API_URL` | No | .env.example, apps/buyer-app/.env.example, apps/buyer-mobile/.env.example, apps/dark-store-mobile/.env.example, apps/delivery-app/.env.example, apps/delivery-mobile/.env.example, apps/picker-mobile/.env.example, apps/restaurant-mobile/.env.example | `http://localhost:3000` |
+| `EXPO_PUBLIC_API_URL` | No | .env.example, apps/buyer-mobile/.env.example, apps/dark-store-mobile/.env.example, apps/delivery-mobile/.env.example, apps/picker-mobile/.env.example, apps/restaurant-mobile/.env.example | `http://localhost:3000` |
 | `EXPO_PUBLIC_DEMO_PASSWORD` | No | .env.example | `<set in CI/CD — do not commit actual values>` |
 | `EXPO_PUBLIC_DEMO_VENDOR_ID` | No | .env.example | `<set in CI/CD>` |
 | `EXPO_PUBLIC_FIREBASE_PROJECT_ID` | Yes | .env.example | `faltu-dev` |
