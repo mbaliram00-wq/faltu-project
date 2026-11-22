@@ -1,6 +1,6 @@
 # Lessons Ledger
 
-**Last Updated:** 2026-10-21
+**Last Updated:** 2026-11-22
 **Status: Implemented** — failure-response ledger for the implementation loop.
 
 > The self-improving half of the loop. Every fix that taught the codebase something
@@ -35,6 +35,15 @@
 ---
 
 ## Entries
+
+### 2026-11-22 — stock operation replay confused the movement kind and missing confirmation
+
+- **Symptom (source audit; not a production incident):** A committed `StockOperation` with the right idempotency key and request hash could let a different stock movement replay successfully, because `reserve`, `release`, `consume` and `restock` can hash identical store/line inputs. A missing `response.ok` was also treated as success; duplicate SKU quantities could exceed the PostgreSQL Int32 slot limit.
+- **Root cause:** The journal hash was designed around stock-line inputs but excluded `kind`; replay checked only hash. Its JSON response decoder defaulted missing confirmation to `true`, and line-merging did not check the persisted quantity bound after aggregation.
+- **Fix:** Compare persisted kind and request hash on both normal and failure-path replays, require boolean `response.ok`, bound merged quantities to Int32, and add unit plus disposable-PostgreSQL regression scenarios. Preserve the legacy hash format so previously committed valid operations remain replayable.
+- **Prevention rule:** A durable idempotency key is scoped to the **side-effect operation**, not merely its payload. A replay must check operation kind, hash and explicit committed outcome; uncertainty must not become a success or an irreversible failure. Validate aggregate domain quantities before touching persistent stock.
+- **Verification:** Changes authored and read back through GitHub; tests, TypeScript/build, PostgreSQL and Android not executed. Runner allocation issue #54 remains unresolved.
+- **Promoted:** Unit/integration regression cases added; CI verification still pending.
 
 ### 2026-10-17 — buyer add-on write path: one new item field, four validation hops
 
