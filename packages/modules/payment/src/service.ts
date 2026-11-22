@@ -904,6 +904,14 @@ export async function markRefunded(
       code: 'YOUPI_REFUND_UNAVAILABLE',
     });
   }
+  // During Razorpay retirement the provider is intentionally not instantiated.
+  // Never fall through to the historical dev-only ledger mutation: that would
+  // mark a real refund PROCESSED without returning any customer funds.
+  if (payment.provider !== 'mock' && !deps.razorpay) {
+    throw conflict('Refund provider unavailable; manual reconciliation is required', {
+      code: 'REFUND_EXECUTOR_UNAVAILABLE',
+    });
+  }
 
   // Cumulative accounting: a payment may be refunded in several slices. The
   // refundable balance is what is left of the charged amount after prior slices.
