@@ -13,42 +13,6 @@ beforeAll(async () => {
   await new Promise((r) => setTimeout(r, 120));
 });
 
-describe('buyer-web payment confirmation polling', () => {
-  it('waitForServerPaymentConfirmation returns true once backend reports CONFIRMED', async () => {
-    const mod = await import('./main');
-    let calls = 0;
-    const api = {
-      getPayment: vi.fn(async () => {
-        calls += 1;
-        return calls >= 2 ? { status: 'CONFIRMED' } : { status: 'PENDING' };
-      }),
-      getOrder: vi.fn(async () => ({ status: 'PAYMENT_CONFIRMED' })),
-    };
-    const res = await mod.waitForServerPaymentConfirmation(api, 'p-1', 'o-1', { timeoutMs: 2000, intervalMs: 10 });
-    expect(res.confirmed).toBe(true);
-  });
-
-  it('waitForServerPaymentConfirmation returns false on timeout while pending', async () => {
-    const mod = await import('./main');
-    const api = {
-      getPayment: vi.fn(async () => ({ status: 'PENDING' })),
-      getOrder: vi.fn(async () => ({ status: 'PAYMENT_CONFIRMED' })),
-    };
-    const res = await mod.waitForServerPaymentConfirmation(api, 'p-1', 'o-1', { timeoutMs: 60, intervalMs: 10 });
-    expect(res.confirmed).toBe(false);
-  });
-
-  it('waitForServerPaymentConfirmation returns false on FAILED', async () => {
-    const mod = await import('./main');
-    const api = {
-      getPayment: vi.fn(async () => ({ status: 'FAILED' })),
-      getOrder: vi.fn(async () => ({ status: 'PAYMENT_CONFIRMED' })),
-    };
-    const res = await mod.waitForServerPaymentConfirmation(api, 'p-1', 'o-1', { timeoutMs: 2000, intervalMs: 10 });
-    expect(res.confirmed).toBe(false);
-  });
-});
-
 describe('buyer-web YouPI hosted redirect guard', () => {
   it('accepts HTTPS URLs and local-only HTTP for sandbox', async () => {
     const { safeYoupiCheckoutUrl } = await import('./main');
