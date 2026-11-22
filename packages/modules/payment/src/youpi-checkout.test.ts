@@ -38,6 +38,18 @@ describe('YouPI sandbox integration invariants', () => {
     vi.mocked(prisma.payment.findUnique).mockResolvedValue(paymentRow as never);
   });
 
+  it('rejects retired gateway names before creating payment or provider sessions', async () => {
+    const createPayment = vi.fn();
+    for (const provider of ['razorpay', 'mock', 'stripe']) {
+      await expect(createCheckout(
+        { orderId: 'order-1', userId: 'buyer-1', provider, amountPaisa: 9000 },
+        { youpi: { createPayment, verifyWebhook: vi.fn() } as any },
+      )).rejects.toThrow('only YouPI sandbox');
+    }
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
   it('refuses online checkout when the gateway is not configured', async () => {
     await expect(
       createCheckout({ orderId: 'order-1', userId: 'buyer-1', provider: 'youpi', amountPaisa: 9000 }),
