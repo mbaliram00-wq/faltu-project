@@ -1423,7 +1423,7 @@ async function placeAndPay(productId: string) {
       setStatus('The selected address has no valid delivery pin. Choose another saved address.', 'error');
       return;
     }
-    const requestKey = getOrCreateQuickBuyKey(localStorage, buyerId, storeId, productId);
+    const requestKey = getOrCreateQuickBuyKey(localStorage, buyerId, storeId, productId, { lat, lng });
     const order = await api.createOrder(
       {
         storeId,
