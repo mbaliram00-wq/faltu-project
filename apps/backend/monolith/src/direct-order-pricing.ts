@@ -45,7 +45,8 @@ export async function resolveDirectOrderPricing(
 
   // Match cart checkout's serviceability and require_pin flags before any
   // order or inventory mutation. An idempotent replay bypasses this check.
-  if (await deps.serviceabilityEnforced()) {
+  // Production cannot ship an undeliverable order through a rollout kill-switch.
+  if (process.env['NODE_ENV'] === 'production' || await deps.serviceabilityEnforced()) {
     await deps.assertCheckoutAllowed({
       citySlug: city.slug,
       storeId,
