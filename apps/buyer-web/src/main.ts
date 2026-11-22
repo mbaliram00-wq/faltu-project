@@ -348,9 +348,9 @@ function clearSelectedDeliveryAddress(): void {
 
 /**
  * Backend-supported tenders for buyer-web checkout (`cart` validators: `PREPAID | COD`).
- * Web has no PSP seam (no Razorpay JS) — UPI/Wallet/Card would all funnel to
- * PREPAID behind the mock-PSP dev confirm, so they must not be offered as
- * distinct rails here. Unknown values fail closed: they cannot be submitted.
+ * Cash on Delivery is available in production. YouPI PREPAID is restricted
+ * to isolated development checkout; other payment rails are not selectable.
+ * Unknown values fail closed; no mock-confirm or Razorpay SDK fallback exists.
  */
 /** Fail closed before navigating to YouPI's server-allowlisted hosted checkout. */
 export function safeYoupiCheckoutUrl(value: unknown): string {
@@ -368,46 +368,6 @@ export function resolveCheckoutTender(selected: string): 'PREPAID' | 'COD' {
   if (selected === 'cod') return 'COD';
   if (selected === 'prepaid') return 'PREPAID';
   throw new Error(`Unsupported payment method on buyer web: ${selected}. Pick Cash on Delivery or Pay Online (Prepaid).`);
-}
-
-export async function waitForServerPaymentConfirmation(
-  api: { getPayment: (id: string) => Promise<any>; getOrder: (id: string) => Promise<any> },
-  paymentId: string,
-  orderId: string,
-  opts: { timeoutMs?: number; intervalMs?: number } = {},
-): Promise<{ confirmed: boolean }> {
-  const timeoutMs = opts.timeoutMs ?? 5000;
-  const intervalMs = opts.intervalMs ?? 500;
-  const deadline = Date.now() + timeoutMs;
-  const confirmedOrderStates = new Set(['PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']);
-  while (Date.now() < deadline) {
-    try {
-      const p = await api.getPayment(paymentId);
-      if (p?.status === 'FAILED' || p?.status === 'REFUNDED') {
-        return { confirmed: false };
-      }
-      if (p?.status === 'CONFIRMED') {
-        try {
-          const o = await api.getOrder(orderId);
-          if (o && confirmedOrderStates.has(String(o.status))) {
-            return { confirmed: true };
-          }
-          // Payment confirmed but order not yet advanced: keep polling.
-        } catch { /* ignore transient */ }
-      }
-    } catch { /* ignore transient */ }
-    await new Promise((r) => setTimeout(r, intervalMs));
-  }
-  // Final check: payment CONFIRMED alone is not enough for success.
-  try {
-    const p = await api.getPayment(paymentId);
-    if (p?.status === 'CONFIRMED') {
-      const o = await api.getOrder(orderId);
-      if (o && confirmedOrderStates.has(String(o.status))) return { confirmed: true };
-    }
-  } catch { /* ignore */ }
-  return { confirmed: false };
-  return { confirmed: false };
 }
 
 /** Countdown timer state — ticks live on active order timeline. */
