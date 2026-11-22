@@ -34,17 +34,19 @@ describe('module architecture boundaries', () => {
       "type A = import('@faltu/modules/cart').Cart;",
       "const x = require('@faltu/modules/returns');",
       "const y = require.resolve('@faltu/modules/config');",
+      "import P = require('@faltu/modules/payment');",
     ].join('\n');
     const root = workspace({
       'packages/modules/order/src/service.ts': source,
       'packages/modules/payment/src/index.ts': 'export const ok = true;',
     });
     const found = scanDomainBoundaries(root);
-    assert.equal(found.length, 6);
+    assert.equal(found.length, 7);
     assert.deepEqual(found.map((p) => p.import), [
       '@faltu/modules/payment', '@faltu/modules/inventory',
       '@faltu/modules/dispatch', '@faltu/modules/cart',
       '@faltu/modules/returns', '@faltu/modules/config',
+      '@faltu/modules/payment',
     ]);
     assert.ok(found.every((p) => p.path === 'packages/modules/order/src/service.ts'));
   });
@@ -93,5 +95,6 @@ describe('module architecture boundaries', () => {
     assert.equal(crossingDomainBoundary('../../../../utils/src/index', 'order', filename, modules), false);
     assert.equal(crossingDomainBoundary('./service.js', 'order', filename, modules), false);
     assert.equal(crossingDomainBoundary('@faltu/modules/order', 'order', filename, modules), false);
+    assert.equal(crossingDomainBoundary('@faltu/modules/order/../payment', 'order', filename, modules), true);
   });
 });
