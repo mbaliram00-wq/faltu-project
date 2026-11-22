@@ -217,6 +217,51 @@ describe('runBuy', () => {
     expect(api.confirmPayment).not.toHaveBeenCalled();
   });
 
+  it('does not reopen Razorpay for an existing pending payment on a replayed order', async () => {
+    const api = {
+      createOrder: vi.fn().mockResolvedValue(mockOrder),
+      getPaymentByOrder: vi.fn().mockResolvedValue({ ...mockPayment, status: 'PENDING' }),
+      createPaymentCheckout: vi.fn(),
+      confirmPayment: vi.fn(),
+      getOrder: vi.fn(),
+      openRazorpay: vi.fn(),
+    };
+    const result = await runBuy(api as any, 'store_1', 'prod_1', 'quick-buy-replay-001');
+    expect(result.paymentPending).toBe(true);
+    expect(api.createPaymentCheckout).not.toHaveBeenCalled();
+    expect(api.openRazorpay).not.toHaveBeenCalled();
+    expect(api.confirmPayment).not.toHaveBeenCalled();
+  });
+
+  it('reconciles an already confirmed payment without a second charge', async () => {
+    const api = {
+      createOrder: vi.fn().mockResolvedValue(mockOrder),
+      getPaymentByOrder: vi.fn().mockResolvedValue({ ...mockPayment, status: 'CONFIRMED' }),
+      createPaymentCheckout: vi.fn(),
+      confirmPayment: vi.fn(),
+      getOrder: vi.fn().mockResolvedValue({ ...mockOrder, status: 'PAYMENT_CONFIRMED' }),
+      openRazorpay: vi.fn(),
+    };
+    const result = await runBuy(api as any, 'store_1', 'prod_1', 'quick-buy-replay-002');
+    expect(result.paymentPending).toBe(false);
+    expect(result.order.status).toBe('PAYMENT_CONFIRMED');
+    expect(api.createPaymentCheckout).not.toHaveBeenCalled();
+    expect(api.confirmPayment).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when existing payment status is unreadable', async () => {
+    const api = {
+      createOrder: vi.fn().mockResolvedValue(mockOrder),
+      getPaymentByOrder: vi.fn().mockRejectedValue(new Error('Network offline')),
+      createPaymentCheckout: vi.fn(),
+      confirmPayment: vi.fn(),
+      getOrder: vi.fn(),
+    };
+    await expect(runBuy(api as any, 'store_1', 'prod_1', 'quick-buy-replay-003'))
+      .rejects.toThrow('Network offline');
+    expect(api.createPaymentCheckout).not.toHaveBeenCalled();
+  });
+
   it('runBuy refuses to confirm when payment amount mismatches the order', async () => {
     const api = {
       createOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED', totalPaisa: ORDER_TOTAL }),
