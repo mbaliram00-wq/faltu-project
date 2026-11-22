@@ -1201,6 +1201,15 @@ paths:
       description: 'Creates an order in CREATED status for the authenticated buyer.
 
         buyerId is taken from the JWT `sub` claim and cannot be set by the client.
+        Only the buyer role may create an order.
+
+        Legacy direct create remains for existing clients; prefer the quoted
+        POST /cart/quote → POST /cart/checkout path. Server-resolved store-city
+        delivery fees, free-delivery thresholds and surge are mandatory at the
+        production monolith; clients cannot supply pricing overrides. A missing
+        store-city configuration returns 409, rather than silently charging no fee.
+        Client-supplied add-on prices are ignored. Unknown or inactive catalog
+        add-ons return 400 ADDON_NOT_AVAILABLE; use cookingInstructions for free text.
 
         Unit prices from Product.pricePaisa (missing/wrong store → 400). HARD-reserves stock before insert (insufficient →
         409).
@@ -1243,8 +1252,10 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '409':
-          description: Insufficient stock for one or more line items
+          description: Insufficient stock or missing/unavailable store-city pricing
           content:
             application/json:
               schema:
