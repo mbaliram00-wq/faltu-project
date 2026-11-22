@@ -6,7 +6,7 @@
 
 ## What is configured
 
-- Root [`.mcp.json`](../../.mcp.json) registers the pinned `rea` MCP server for clients that honor that project file, preserving the pre-existing Chrome DevTools server.
+- Root [`.mcp.json`](../../.mcp.json) preserves the existing Chrome DevTools configuration but deliberately **does not auto-register REA**. Some MCP clients launch every project-registered server, so an always-on REA entry would violate the investigation opt-in policy.
 - Root [`opencode.json`](../../opencode.json) declares the same pinned REA server but **disabled by default**. Enable `mcp.rea.enabled` only for a dedicated, authorized REA investigation; disable again afterwards. This avoids loading a large tool catalog into every everyday coding session.
 - No REA source files are copied into Faltu. No production package, workspace, CI task or lockfile is changed. REA runs as **developer tooling**, not an application dependency.
 - These are repository configurations, **not proof of installation on a developer machine, MCP startup, analysis execution or passing tests**. The MCP server is launched locally by a compatible agent.
@@ -23,11 +23,20 @@ npx rea-agents@6.10.1 setup
 
 Select only the agent clients you actually use, inspect the planned files, and approve the changes. The upstream installer makes backups of agent configuration; restart the selected client after setup. For OpenCode, a safe read-only preview is `npx rea-agents@6.10.1 setup --client opencode --dry-run`. Avoid overwriting a preexisting `rea` registration without inspecting it. The setup may register user-wide agent configuration; repository config alone does not guarantee it will be honored.
 
-The repository's `.mcp.json` launch uses `npx` as documented by upstream. On some setups, npm workspace resolution can block an npx-launched MCP server; use REA's reviewed local/global direct-launcher setup if that occurs. Do not mark integration working without an MCP handshake and at least one supported, authorized test target.
+For clients that use `.mcp.json`, there is no portable disabled-by-default property. After authorization and checking the Node engine, the investigator may **temporarily** add this entry under `mcpServers` in a local, uncommitted configuration, then remove it when the investigation ends:
+
+```json
+"rea": {
+  "command": "npx",
+  "args": ["-y", "rea-agents@6.10.1", "mcp"]
+}
+```
+
+Do not replace the existing Chrome DevTools entry. Never commit a project-wide REA auto-start setting as a workaround. On some setups, npm workspace resolution can block an npx-launched MCP server; use the reviewed upstream local/global launcher after explicit approval. Do not mark integration working without an MCP handshake and at least one supported, authorized test target.
 
 ## Before enabling the harness
 
-1. Confirm the coding agent reads the intended project configuration. `opencode.json` declares REA **disabled**; `.mcp.json` registers it for clients that load this file. These have different opt-in behavior. Check client-side MCP discovery instead of assuming both are active.
+1. Confirm the coding agent reads the intended project configuration. `opencode.json` declares REA **disabled** and `.mcp.json` intentionally has **no REA registration**. Verify both states before the investigation, then enable one explicitly approved client only.
 2. Run `node --version` in the **same shell/environment the agent uses**. REA's engine range must be satisfied; Faltu's looser Node engine range is not sufficient evidence.
 3. Review the package source, license, npm publisher and requested local permissions before the first installation or update. Pin changes in a separate PR; do not use a floating `@latest` launcher in committed agent configuration.
 4. Inspect existing global/user REA registrations before running setup. If a project and user registration both appear, resolve conflicts explicitly rather than enabling duplicate MCP servers.
@@ -46,8 +55,8 @@ The repository's `.mcp.json` launch uses `npx` as documented by upstream. On som
 
 ## Acceptance checklist
 
-- Both repository JSON configurations parse; pre-existing settings remain unchanged.
-- REA is version-pinned in each config. OpenCode remains opt-in.
+- Both repository JSON configurations parse; the pre-existing Chrome DevTools MCP entry remains unchanged.
+- REA is version-pinned and default-off in OpenCode; the shared project MCP config contains no REA auto-start entry. The manual opt-in example is version-pinned.
 - REA's Node compatibility is checked on the actual developer machine.
 - MCP connection and tool discovery are verified in the intended agent client.
 - One *owned* test artifact is analyzed with a recorded evidence result before any third-party app analysis.
