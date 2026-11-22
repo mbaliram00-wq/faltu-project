@@ -224,6 +224,11 @@ export async function createCheckout(
       code: 'ONLINE_PAYMENT_UNAVAILABLE',
     });
   }
+  // The YouPI test adapter is UPI-only. Never ingest card tokens or feed
+  // a card fingerprint/velocity path for a provider that cannot tokenize cards.
+  if (input.cardToken) {
+    throw badRequest('Card tokens are not accepted by YouPI sandbox checkout');
+  }
 
   if (deps.getOrder) {
     const order = await deps.getOrder(input.orderId);
