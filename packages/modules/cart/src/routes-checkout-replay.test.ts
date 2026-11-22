@@ -50,7 +50,7 @@ function mountApp() {
     (req as unknown as Record<string, unknown>).user = { sub: RUNNING_SUBS.sub, role: 'buyer' };
     next();
   });
-  app.use('/cart', createCartRoutes({ idempotencyKv: kv } as never) as never);
+  app.use('/cart', createCartRoutes({ idempotencyKv: kv, prepaidCheckoutEnabled: true } as never) as never);
   // Mirror the monolith AppError contract (error.ts has no shared middleware).
   const appError = (err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction): void => {
     const e = err as { statusCode?: number; toJson?: () => unknown; message?: string };
