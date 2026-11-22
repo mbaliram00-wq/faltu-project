@@ -9,7 +9,8 @@ const mocks = vi.hoisted(() => ({
     getStore: vi.fn(async (id: string) => ({ id, name: id === 'store-b' ? 'Outlet B' : 'Outlet A' })),
     listStoreProducts: vi.fn(async () => []),
     listStoreInventory: vi.fn(async () => []),
-    listReplenishments: vi.fn(async () => []),
+    listReplenishments: vi.fn(async (): Promise<unknown[]> => []),
+    receiveReplenishment: vi.fn(async (_input: unknown) => ({ receipt: { id: 'receipt-committed' } })), 
     listSupplyOrders: vi.fn(async () => []),
     listSupplierStatements: vi.fn(async () => []),
     listNotifications: vi.fn(async () => []),
@@ -80,6 +81,50 @@ describe('supplier OTP, WebSocket lifecycle and tenant isolation', () => {
     expect(mocks.options?.getToken()).toBe('ephemeral-session-a');
     expect(document.querySelector('#app')?.textContent).toContain('Outlet A');
     expect(localStorage.getItem('faltu_supplier_token')).toBeNull();
+  });
+
+  it('keeps one receipt identity across failed HTTP responses and refuses writes without durable retry storage', async () => {
+    const request = {
+      id: 'request-1', storeId: 'store-a', productId: 'product-1',
+      status: 'OPEN', quantity: 2, receivedQuantity: 0, pendingQuantity: 0,
+      remainingQuantity: 2, pendingReceipts: [],
+    };
+    mocks.api.listReplenishments.mockResolvedValue([request]);
+    mocks.options?.onEvent('stock-changed', {});
+    await wait(() => mocks.api.listReplenishments.mock.calls.length > 1);
+    document.querySelector<HTMLButtonElement>('[data-tab="replenish"]')?.click();
+    await wait(() => !!document.querySelector('[data-receive="request-1"]'));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    let uuid = 0;
+    Object.defineProperty(globalThis.crypto, 'randomUUID', {
+      configurable: true,
+      value: () => '00000000-0000-4000-8000-' + String(++uuid).padStart(12, '0'),
+    });
+    mocks.api.receiveReplenishment.mockClear();
+
+    const storageFailure = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('storage disabled');
+    });
+    document.querySelector<HTMLButtonElement>('[data-receive="request-1"]')?.click();
+    await wait(() => (document.querySelector('#app')?.textContent ?? '').includes('No inventory write was sent.'));
+    expect(mocks.api.receiveReplenishment).not.toHaveBeenCalled();
+    storageFailure.mockRestore();
+
+    mocks.api.receiveReplenishment.mockRejectedValueOnce(new Error('network response lost'));
+    document.querySelector<HTMLButtonElement>('[data-receive="request-1"]')?.click();
+    await wait(() => mocks.api.receiveReplenishment.mock.calls.length === 1);
+    await wait(() => (document.querySelector('#app')?.textContent ?? '').includes('network response lost'));
+    const first = mocks.api.receiveReplenishment.mock.calls[0]?.[0] as { receiptId: string; quantity: number };
+    expect(first.quantity).toBe(2);
+    expect(first.receiptId).toMatch(/^00000000-0000-4000-8000-/);
+
+    document.querySelector<HTMLButtonElement>('[data-receive="request-1"]')?.click();
+    await wait(() => mocks.api.receiveReplenishment.mock.calls.length === 2);
+    const second = mocks.api.receiveReplenishment.mock.calls[1]?.[0] as { receiptId: string };
+    expect(second.receiptId).toBe(first.receiptId);
+    await wait(() => (document.querySelector('#app')?.textContent ?? '').includes('Received 2'));
+    confirm.mockRestore();
+    mocks.api.listReplenishments.mockResolvedValue([]);
   });
 
   it('closes the authenticated channel and clears data after server-confirmed logout', async () => {
