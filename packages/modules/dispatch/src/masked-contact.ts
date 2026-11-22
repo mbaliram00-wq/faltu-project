@@ -44,6 +44,12 @@ export function isValidMaskedIndiaNumber(value: unknown): value is string {
 }
 
 /** Normalize the two formats used by Faltu's Indian phone sign-in to E.164. */
+/** Short-lived customer contact is allowed only during an active delivery.
+ * Failed-delivery and reattempt states need explicit Privacy/Operations approval. */
+export function isMaskedContactOrderStatus(status: string): boolean {
+  return status === 'ASSIGNED' || status === 'PICKED_UP' || status === 'IN_TRANSIT';
+}
+
 export function normalizeIndiaE164(phone: string): string | null {
   const digits = phone.replace(/\D/g, '');
   let normalized: string;
