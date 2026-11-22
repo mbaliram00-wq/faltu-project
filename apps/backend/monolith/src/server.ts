@@ -1599,7 +1599,7 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
   ...orderStock,
   // Legacy direct orders must use the same server-owned city fee and surge
   // policy as cart checkout. Missing store/city mapping fails closed.
-  resolveDirectOrderPricing: (storeId: string) =>
+  resolveDirectOrderPricing: (storeId: string, delivery: { lat?: number; lng?: number }) =>
     resolveDirectOrderPricing(storeId, {
       findStore: (id) => prisma.store.findUnique({
         where: { id },
@@ -1607,12 +1607,14 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
       }),
       listCities: () => listCities({ kv: configKv }),
       cityDeliveryFeesEnabled: () => isFeatureEnabled('city_delivery_fees'),
+      serviceabilityEnforced: () => isFeatureEnabled('serviceability_enforcement'),
+      assertCheckoutAllowed,
       getSurgeMultiplier: async () =>
         (await currentSurgeStatus({
           timeZone: await surgeTimeZone(),
           weatherAt: surgeWeatherAt,
         })).multiplier,
-    }),
+    }, delivery),
   // ETERNAL_SPLIT: true when the store is a restaurant (Store.cuisine set).
   // A menu store has no pick floor — no picklist row, no picker claim.
   isMenuStore,
