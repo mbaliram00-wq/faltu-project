@@ -775,6 +775,27 @@ describe('StockOperation journal (real PG)', () => {
     ]);
   });
 
+  it('never accepts a reserve journal as proof of a release for identical stock lines', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    await svc.restock(productId, storeId, 5);
+    const key = `journal:cross-kind:${randomUUID()}`;
+    const lines = [{ productId, quantity: 2 }];
+
+    expect(await svc.reserveLines(storeId, lines, undefined, key)).toBe(true);
+    await expect(svc.releaseLines(storeId, lines, undefined, key))
+      .rejects.toMatchObject({ details: { code: 'IDEMPOTENCY_KEY_CONFLICT' } });
+
+    // Reject before writing any slot: reserve remains applied exactly once.
+    expect(await svc.getLevel(storeId, productId))
+      .toEqual({ storeId, productId, available: 3, reserved: 2, consumed: 0 });
+    const journal = await prisma.stockOperation.findUnique({ where: { operationKey: key } });
+    expect(journal).toMatchObject({ kind: 'reserve', status: 'committed' });
+    expect(await prisma.stockOperation.count({ where: { operationKey: key } })).toBe(1);
+    expect(await svc.reserveLines(storeId, lines, undefined, key)).toBe(true);
+    expect((await svc.getLevel(storeId, productId)).available).toBe(3);
+  });
+
   it('a committed key reused with a different body throws an explicit conflict', async () => {
     const { prisma, svc } = await load();
     const { storeId, productId } = await seedStoreProduct();
