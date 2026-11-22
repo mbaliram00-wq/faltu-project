@@ -30,6 +30,7 @@ const payment = {
   id: PAYMENT_ID,
   orderId: '33333333-3333-4333-8333-333333333333',
   provider: 'youpi',
+  youpiPaymentId: 'gateway-session-1',
   status: 'PENDING',
   amountPaisa: 9000,
 };
@@ -153,6 +154,29 @@ describe('YouPI advisory webhook route', () => {
     vi.mocked(repo.recordYoupiWebhookDelivery).mockRejectedValue(new Error('DB connection lost'));
     const response = await sendYoupi(event());
     expect(response.status).toBe(500);
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
+  it('rejects callbacks referencing another valid-looking gateway session', async () => {
+    const response = await sendYoupi({ ...event(), paymentId: 'gateway-session-other' });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: { details: { code: 'YOUPI_SESSION_MISMATCH' } },
+    });
+    expect(repo.recordYoupiWebhookDelivery).not.toHaveBeenCalled();
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
+  it('returns a retryable error if a signed event races provider-session persistence', async () => {
+    vi.mocked(repo.findById).mockResolvedValue({
+      ...payment, youpiPaymentId: null,
+    } as never);
+    const response = await sendYoupi(event());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      error: { code: 'YOUPI_SESSION_NOT_LINKED' },
+    });
+    expect(repo.recordYoupiWebhookDelivery).not.toHaveBeenCalled();
     expect(onConfirmed).not.toHaveBeenCalled();
   });
 
