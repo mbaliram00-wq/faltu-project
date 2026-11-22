@@ -174,7 +174,9 @@ function evidenceThumb(r: ReturnRequest | undefined): string {
 function refreshActionsBlocked(): boolean {
   if (refreshInFlightCount > 0) return true;
 
-  const informationalReads = new Set(['Notifications', 'Supplier statements']);
+  const informationalReads = new Set(['Notifications', 'Supplier statements', 'Supply orders']);
+  // Supply orders/statements have no mounted backend routes yet (404); they stay
+  // read-only informational so one missing tab cannot block store mutations.
   return refreshIssues.some((issue) => {
     if (informationalReads.has(issue)) return false;
     // Store-list access is optional for a single-store manager JWT, but it is

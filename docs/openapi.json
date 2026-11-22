@@ -13471,7 +13471,7 @@
           "Config"
         ],
         "summary": "Check serviceability for lat/lng",
-        "description": "City anchors + hours. With the GeoHash coverage index built (see\nPOST /config/serviceability/reload), candidates resolve via tile lookup\n(res 7, fallback 6); index miss fails open to full haversine scan.\n",
+        "description": "Per-outlet coverage when store coordinates are configured. GeoHash\ntiles (resolution 7, fallback 6) narrow candidate stores; exact Haversine\ndistance, partner intake and linked city hours are checked per hit. An\nempty/unavailable index falls back to the database scan. Without outlet\ncoordinates, the legacy city-anchor response is returned with scope=city.\n",
         "operationId": "checkServiceability",
         "security": [
           {
@@ -13600,7 +13600,7 @@
           "Config"
         ],
         "summary": "Per-store serviceability coords (admin)",
-        "description": "Set outlet coordinates/radius and optional configured citySlug.\\nA supplied citySlug must exist and requires real outlet coordinates. It controls the outlet's city hours and SLA.\\nThe coverage index stays dirty until an admin rebuilds it.\\n",
+        "description": "Set outlet coordinates/radius and optional configured citySlug.\nA supplied citySlug must exist and requires real outlet coordinates. It controls the\noutlet's city hours and SLA. The coverage index stays dirty until an admin rebuilds it.\n",
         "operationId": "setStoreGeo",
         "security": [
           {
@@ -19196,6 +19196,34 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "Moderation regex worker capacity is temporarily exhausted; no policy result or review is persisted.",
+            "headers": {
+              "Retry-After": {
+                "description": "Suggested delay before a bounded retry.",
+                "schema": {
+                  "type": "integer",
+                  "example": 3
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": {
+                    "code": "MODERATION_CAPACITY",
+                    "message": "Moderation is temporarily at capacity; retry shortly",
+                    "details": {
+                      "retryAfterSec": 3
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -19309,6 +19337,34 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "Moderation regex worker capacity is temporarily exhausted; retry the request after the supplied delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Suggested delay before a bounded retry.",
+                "schema": {
+                  "type": "integer",
+                  "example": 3
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": {
+                    "code": "MODERATION_CAPACITY",
+                    "message": "Moderation is temporarily at capacity; retry shortly",
+                    "details": {
+                      "retryAfterSec": 3
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -19660,6 +19716,34 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "Moderation regex worker capacity is temporarily exhausted; retry the request after the supplied delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Suggested delay before a bounded retry.",
+                "schema": {
+                  "type": "integer",
+                  "example": 3
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": {
+                    "code": "MODERATION_CAPACITY",
+                    "message": "Moderation is temporarily at capacity; retry shortly",
+                    "details": {
+                      "retryAfterSec": 3
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -19747,6 +19831,34 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "Moderation regex worker capacity is temporarily exhausted; retry the request after the supplied delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Suggested delay before a bounded retry.",
+                "schema": {
+                  "type": "integer",
+                  "example": 3
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": {
+                    "code": "MODERATION_CAPACITY",
+                    "message": "Moderation is temporarily at capacity; retry shortly",
+                    "details": {
+                      "retryAfterSec": 3
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -21246,7 +21358,7 @@
           "Payouts"
         ],
         "summary": "Run weekly payout settlement calculation (admin)",
-        "description": "C1.2 — weekly settlement batch. If the selected ISO week contains DELIVERED rider assignments and no approved, effective-dated rider rate card is configured, returns 409 CONFLICT with details.code RIDER_RATE_CARD_NOT_CONFIGURED before any rider or partner settlement rows are written. No compensation rate is inferred or substituted. When no delivered rider assignments require an unapproved rate, calculates menu-store partner settlements at 15% of food gross; dark-store inventory is excluded. Existing READY/PAYOUT_CREATED settlements are never overwritten.",
+        "description": "C1.2 \u2014 weekly settlement batch. If the selected ISO week contains DELIVERED rider assignments and no approved, effective-dated rider rate card is configured, returns 409 CONFLICT with details.code RIDER_RATE_CARD_NOT_CONFIGURED before any rider or partner settlement rows are written. No compensation rate is inferred or substituted. When no delivered rider assignments require an unapproved rate, calculates menu-store partner settlements at 15% of food gross; dark-store inventory is excluded. Existing READY/PAYOUT_CREATED settlements are never overwritten.",
         "operationId": "calculateWeeklySettlements",
         "security": [
           {
@@ -25214,6 +25326,11 @@
           },
           "closeLocal": {
             "type": "string"
+          },
+          "cuisine": {
+            "type": "string",
+            "nullable": true,
+            "description": "null = grocery/dark store; string = restaurant cuisine"
           }
         }
       },
@@ -25222,6 +25339,7 @@
         "required": [
           "lat",
           "lng",
+          "scope",
           "serviceable",
           "hits"
         ],
@@ -25231,6 +25349,14 @@
           },
           "lng": {
             "type": "number"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "store",
+              "city"
+            ],
+            "description": "store = per-outlet coverage; city = legacy city-anchor fallback"
           },
           "serviceable": {
             "type": "boolean"

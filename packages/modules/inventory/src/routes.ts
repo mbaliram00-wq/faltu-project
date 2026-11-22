@@ -342,19 +342,6 @@ export function createInventoryRoutes(deps: InventoryRouteDeps = {}): Router {
   );
 
   inventoryRoutes.get(
-    '/:storeId/:productId',
-    requireAuth,
-    validate(getLevelParamsSchema, 'params'),
-    asyncHandler(async (req, res) => {
-      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-      const storeId = req.params['storeId'] as string;
-      if (!(await canManageStore(user, storeId))) throw forbidden('Not allowed for this store');
-      const level = await service.getLevel(storeId, req.params['productId'] as string);
-      res.json(level);
-    }),
-  );
-
-  inventoryRoutes.get(
     '/:storeId/reconcile',
     requireAuth,
     validate(storeIdParamsSchema, 'params'),
@@ -364,6 +351,19 @@ export function createInventoryRoutes(deps: InventoryRouteDeps = {}): Router {
       if (!(await canManageStore(user, storeId))) throw forbidden('Not allowed to reconcile this store');
       const report = await service.reconcileStore(storeId);
       res.json(report);
+    }),
+  );
+
+  inventoryRoutes.get(
+    '/:storeId/:productId',
+    requireAuth,
+    validate(getLevelParamsSchema, 'params'),
+    asyncHandler(async (req, res) => {
+      const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+      const storeId = req.params['storeId'] as string;
+      if (!(await canManageStore(user, storeId))) throw forbidden('Not allowed for this store');
+      const level = await service.getLevel(storeId, req.params['productId'] as string);
+      res.json(level);
     }),
   );
 
