@@ -147,7 +147,7 @@ export async function runCheckoutCart(
 export async function runBuy(
   api: {
     createOrder: (
-      input: { storeId: string; items: { productId: string; quantity: number }[] },
+      input: { storeId: string; items: { productId: string; quantity: number }[]; deliveryLat?: number; deliveryLng?: number },
       opts: { idempotencyKey: string },
     ) => Promise<Order>;
     createPaymentCheckout: (orderId: string, opts: { idempotencyKey: string }) => Promise<Payment>;
@@ -156,11 +156,20 @@ export async function runBuy(
   },
   storeId: string,
   productId: string,
+  idempotencyKey: string,
+  delivery?: { lat: number; lng: number },
 ): Promise<Order> {
+  if (!/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
+    throw new Error('A durable purchase request key is required');
+  }
   const order = await withRetry(() =>
     api.createOrder(
-      { storeId, items: [{ productId, quantity: 1 }] },
-      { idempotencyKey: `order_${storeId}_${productId}:1` },
+      {
+        storeId,
+        items: [{ productId, quantity: 1 }],
+        ...(delivery ? { deliveryLat: delivery.lat, deliveryLng: delivery.lng } : {}),
+      },
+      { idempotencyKey },
     ),
   );
   assertServerOrderTotal(order);
