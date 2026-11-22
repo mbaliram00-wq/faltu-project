@@ -114,6 +114,7 @@ describe('supplier OTP, WebSocket lifecycle and tenant isolation', () => {
     document.querySelector<HTMLButtonElement>('[data-receive="request-1"]')?.click();
     await wait(() => mocks.api.receiveReplenishment.mock.calls.length === 1);
     await wait(() => (document.querySelector('#app')?.textContent ?? '').includes('network response lost'));
+    await wait(() => document.querySelector<HTMLButtonElement>('[data-receive="request-1"]')?.disabled === false);
     const first = mocks.api.receiveReplenishment.mock.calls[0]?.[0] as { receiptId: string; quantity: number };
     expect(first.quantity).toBe(2);
     expect(first.receiptId).toMatch(/^00000000-0000-4000-8000-/);
