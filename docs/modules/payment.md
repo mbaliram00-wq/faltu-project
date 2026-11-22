@@ -186,6 +186,23 @@ Known limitations:
 - Delayed webhooks leave the payment PENDING until verified; buyer-web polls
   with a bounded timeout and never infers PAID from the browser callback.
 
+## Razorpay retirement / COD-only production gate (2026-11-22)
+
+Razorpay provider initialization is disabled. New `POST /payments/checkout`
+requests are accepted only with an explicitly configured non-production YouPI
+sandbox adapter; all other requests fail closed with
+`ONLINE_PAYMENT_UNAVAILABLE`. Production startup no longer requires Razorpay
+credentials. **Production online payments are unavailable, not automatically
+switched to YouPI.** COD continues through the order tender path.
+
+Historical Razorpay payment, refund and order correlation records remain in
+PostgreSQL for reconciliation, chargebacks, refunds and audit. Do not drop
+historical database columns or erase previous provider identifiers. Legacy
+Razorpay webhook/refund code is still present for historical obligations and
+requires a separate migration and independently tested replacement before
+deletion. Buyer-web/mobile still need explicit COD-only availability UX;
+do not advertise online payment as available until a live PSP is approved.
+
 ## YouPI-PG research-only checkout (non-production)
 
 **Status: Partial.** The YouPI adapter is a default-off, isolated API seam for synthetic checkout
