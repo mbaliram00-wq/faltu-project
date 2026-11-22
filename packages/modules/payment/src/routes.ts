@@ -16,6 +16,8 @@ export type PaymentRouteDeps = PaymentServiceDeps & {
   /** Audit C2: disable the client-callable POST /:id/confirm when a real PSP
    * is configured — only the HMAC-verified webhook path may confirm. */
   disableClientConfirm?: boolean;
+  /** Retired gateway callbacks must not mutate financial state in production. */
+  disableLegacyWebhook?: boolean;
 };
 
 export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typeof Router> {
@@ -111,6 +113,7 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
 
   // Static paths before /:id — body may be Stage 1 flat or Razorpay-like envelope
   paymentRoutes.post('/webhook', asyncHandler(async (req, res) => {
+    if (deps.disableLegacyWebhook) throw notFound('Legacy PSP webhook');
     const sharedSecret = (req.headers['x-webhook-secret'] as string | undefined) ?? undefined;
     const razorpaySignature =
       (req.headers['x-razorpay-signature'] as string | undefined) ?? undefined;
