@@ -26,6 +26,8 @@ Restaurant/menu stores (`Store.cuisine` is set) do not use grocery stock slots i
 | Order-hook replay identity | Stable operation keys supplied by Order through monolith injection |
 | Store reconciliation | Read-only `reconcileStore`; it never changes stock |
 
+**Lock acquisition:** Multi-SKU stock writes visit product IDs in ascending order; cycle-count writes do the same and SOFT expiry writes sort by store, product and row ID. This reduces lock-order inversions between concurrent requests but does not prove deadlock freedom (different slot statuses and overlapping workers still require PostgreSQL concurrency tests). Historical `StockOperation` request hashes and `response.lines` retain their existing merged-input ordering so keyed retries remain compatible. No financial, stock-count or order-state policy is changed by this ordering rule.
+
 The `StockOperation.operationKey` field is unique. For a keyed operation, the stock mutation and journal row are written in the same PostgreSQL transaction. Reusing a committed key with a different request hash is rejected. Redis is a fast HTTP replay layer; it is not the durable stock journal.
 
 Without an operation key, the service retains legacy behavior and does not create a durable journal row for that operation. Do not treat an unkeyed mutation as durably replay-safe.
