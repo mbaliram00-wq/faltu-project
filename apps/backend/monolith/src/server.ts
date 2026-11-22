@@ -111,8 +111,10 @@ import {
   type SupportRefundGate,
   mockCardFingerprint,
   createRazorpayProvider,
+  createYoupiProvider,
   assertLivePspInProduction,
   type RazorpayProvider,
+  type YoupiProvider,
 } from '@faltu/modules/payment';
 import {
   createInventoryRoutes,
@@ -1614,6 +1616,28 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
   // Redis is no longer on this path. Kept as a no-op seam for compatibility.
   idempotencyKv: undefined,
 }));
+let youpiProvider: YoupiProvider | undefined;
+if (env.YOUPI_SANDBOX_ENABLED === '1') {
+  if (env.NODE_ENV === 'production') {
+    throw new Error('Experimental YouPI payment path is forbidden in production');
+  }
+  if (
+    !env.YOUPI_API_URL || !env.YOUPI_CHECKOUT_ORIGIN || !env.YOUPI_MERCHANT_ID ||
+    !env.YOUPI_MERCHANT_API_KEY || !env.YOUPI_WEBHOOK_SECRET || !env.YOUPI_RETURN_URL
+  ) {
+    throw new Error('All YOUPI_* gateway settings are required when sandbox checkout is enabled');
+  }
+  youpiProvider = createYoupiProvider({
+    apiBase: env.YOUPI_API_URL,
+    checkoutOrigin: env.YOUPI_CHECKOUT_ORIGIN,
+    merchantId: env.YOUPI_MERCHANT_ID,
+    apiKey: env.YOUPI_MERCHANT_API_KEY,
+    webhookSecret: env.YOUPI_WEBHOOK_SECRET,
+    returnUrl: env.YOUPI_RETURN_URL,
+    allowLoopbackHttp: true,
+  });
+  logger.warn('Experimental YouPI checkout enabled: no automatic payment confirmation or refunds');
+}
 let razorpayProvider: RazorpayProvider | undefined;
 if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
   razorpayProvider = createRazorpayProvider({
@@ -1630,11 +1654,11 @@ if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
 
 app.use(
   '/payments',
-  (req, res, next) => (req.path === '/webhook' ? webhookLimiter(req, res, next) : next()),
+  (req, res, next) => (req.path === '/webhook' || req.path === '/youpi/webhook' ? webhookLimiter(req, res, next) : next()),
   // PSP webhook failures: any non-2xx webhook answer is a verification or
   // processing failure. Bounded outcome label — never ids or payment refs.
   (req, res, next) => {
-    if (req.path === '/webhook') {
+    if (req.path === '/webhook' || req.path === '/youpi/webhook') {
       res.on('finish', () => {
         if (res.statusCode >= 400) {
           const outcome =
@@ -1692,6 +1716,7 @@ app.use(
     webhookSecret: env.PAYMENT_WEBHOOK_SECRET,
     razorpayWebhookSecret: env.RAZORPAY_WEBHOOK_SECRET,
     razorpay: razorpayProvider,
+    youpi: youpiProvider,
     // Mock PSP fingerprint seam (FRAUD_DETECTION.md card velocity): real PSPs
     // return their own network token — swap this dep when one is configured.
     cardFingerprint: mockCardFingerprint,
@@ -1699,7 +1724,7 @@ app.use(
     // Audit C2: with a real PSP configured, payments are confirmed only via
     // the HMAC-verified webhook — client-side POST /payments/:id/confirm
     // would be free goods (no PSP order is ever created in the mock flow).
-    disableClientConfirm: !!razorpayProvider,
+    disableClientConfirm: !!razorpayProvider || !!youpiProvider,
     getOrder: async (orderId) => {
       const o = await getOrder(orderId);
       if (!o) return null;
