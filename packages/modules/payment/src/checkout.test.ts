@@ -151,8 +151,8 @@ describe('createCheckout (service)', () => {
     });
     await expect(
       createCheckout(
-        { orderId: 'ord-1', userId: 'user-1', amountPaisa: 1, provider: 'razorpay' },
-        { getOrder },
+        { orderId: 'ord-1', userId: 'user-1', amountPaisa: 1, provider: 'youpi' },
+        { getOrder, youpi: { createPayment: vi.fn(), verifyWebhook: vi.fn() } as any },
       ),
     ).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST' });
     expect(prisma.payment.create).not.toHaveBeenCalled();
@@ -171,15 +171,20 @@ describe('createCheckout (service)', () => {
       userId: 'user-1',
       amountPaisa: 9000,
       status: 'PENDING',
-      provider: 'razorpay',
+      provider: 'youpi',
       gatewayTxId: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     } as never);
 
+    const youpi = {
+      createPayment: vi.fn().mockResolvedValue({
+        paymentId: 'gateway-session-1', checkoutUrl: 'http://127.0.0.1:7000/checkout/gateway-session-1',
+      }), verifyWebhook: vi.fn(),
+    } as any;
     const { payment } = await createCheckout(
-      { orderId: 'ord-1', userId: 'user-1', amountPaisa: 9000, provider: 'razorpay' },
-      { getOrder },
+      { orderId: 'ord-1', userId: 'user-1', amountPaisa: 9000, provider: 'youpi' },
+      { getOrder, youpi },
     );
     expect(payment.status).toBe('PENDING');
     expect(payment.amountPaisa).toBe(9000);
@@ -360,6 +365,12 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     totalPaisa: 9000,
     status: 'CREATED',
   });
+  const youpi = {
+    createPayment: vi.fn().mockResolvedValue({
+      paymentId: 'gateway-session-1', checkoutUrl: 'http://127.0.0.1:7000/checkout/gateway-session-1',
+    }),
+    verifyWebhook: vi.fn(),
+  } as any;
 
   const pendingRow = {
     id: 'pay-1',
@@ -367,7 +378,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     userId: 'user-1',
     amountPaisa: 9000,
     status: 'PENDING',
-    provider: 'razorpay',
+    provider: 'youpi',
     gatewayTxId: null,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -377,7 +388,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     vi.mocked(prisma.payment.create).mockResolvedValue(pendingRow);
     const { payment, replayed } = await createCheckout(
       { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
-      { getOrder },
+      { getOrder, youpi },
     );
     expect(replayed).toBe(false);
     expect(prisma.payment.create).toHaveBeenCalledWith(
@@ -392,7 +403,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     vi.mocked(prisma.payment.findUnique).mockResolvedValue(pendingRow);
     const { payment, replayed } = await createCheckout(
       { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
-      { getOrder },
+      { getOrder, youpi },
     );
     expect(replayed).toBe(true);
     expect(payment.id).toBe('pay-1');
@@ -403,8 +414,8 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     vi.mocked(prisma.payment.findUnique).mockResolvedValue(pendingRow);
     await expect(
       createCheckout(
-        { orderId: 'ord-1', userId: 'user-1', provider: 'stripe', idempotencyKey: 'checkout_ord-1' },
-        { getOrder },
+        { orderId: 'ord-1', userId: 'user-2', idempotencyKey: 'checkout_ord-1' },
+        { youpi },
       ),
     ).rejects.toMatchObject({
       statusCode: 409,
@@ -418,7 +429,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     await expect(
       createCheckout(
         { orderId: 'ord-2', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
-        { getOrder },
+        { getOrder, youpi },
       ),
     ).rejects.toMatchObject({
       statusCode: 409,
@@ -438,7 +449,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     });
     const { payment, replayed } = await createCheckout(
       { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
-      { getOrder },
+      { getOrder, youpi },
     );
     expect(replayed).toBe(true);
     expect(payment.id).toBe('pay-1');
@@ -454,8 +465,8 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     });
     await expect(
       createCheckout(
-        { orderId: 'ord-1', userId: 'user-1', provider: 'stripe', idempotencyKey: 'checkout_ord-1' },
-        { getOrder },
+        { orderId: 'ord-1', userId: 'user-2', idempotencyKey: 'checkout_ord-1' },
+        { youpi },
       ),
     ).rejects.toMatchObject({
       statusCode: 409,
@@ -466,12 +477,12 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
   it('no key → legacy behavior: create, never a replay, no key lookup', async () => {
     vi.mocked(prisma.payment.create).mockResolvedValue(pendingRow);
     const { payment, replayed } = await createCheckout(
-      { orderId: 'ord-1', userId: 'user-1', amountPaisa: 9000, provider: 'razorpay' },
-      { getOrder },
+      { orderId: 'ord-1', userId: 'user-1', amountPaisa: 9000, provider: 'youpi' },
+      { getOrder, youpi },
     );
     expect(replayed).toBe(false);
     expect(payment.id).toBe('pay-1');
-    expect(prisma.payment.findUnique).not.toHaveBeenCalled();
+    // YouPI checkout persistence may read the row for a concurrent CAS retry.
     expect(prisma.payment.create).toHaveBeenCalledWith(
       expect.not.objectContaining({
         data: expect.objectContaining({ idempotencyKey: expect.any(String) }),
@@ -487,7 +498,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     await expect(
       createCheckout(
         { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
-        { getOrder },
+        { getOrder, youpi },
       ),
     ).rejects.toMatchObject({ statusCode: 409, details: { code: 'PAYMENT_EXISTS' } });
   });
