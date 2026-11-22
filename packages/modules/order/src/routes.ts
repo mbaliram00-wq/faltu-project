@@ -666,7 +666,11 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
 
   orderRoutes.post('/', requireAuth, validate(createOrderSchema), asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-    if (user.role !== 'buyer') throw forbidden('Only buyers may create orders');
+    // Preserve existing admin-owned operational order creation while rejecting
+    // store, support and rider principals from buying as their staff identity.
+    if (user.role !== 'buyer' && user.role !== 'admin') {
+      throw forbidden('Only buyers or administrators may create orders');
+    }
     const input = { ...req.body, buyerId: user.sub };
     // Durable order-creation idempotency (P0): the (buyerId, key) unique
     // index in Postgres is the authority; Redis is no longer on this path.
