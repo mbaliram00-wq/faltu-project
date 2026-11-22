@@ -69,6 +69,8 @@ function scopeOf(user: AuthUser): string {
 }
 
 function clearOperationalData(): void {
+  replenishmentSequence += 1;
+  supplySequence += 1;
   store = null;
   products = [];
   inventory = [];
@@ -619,6 +621,7 @@ function renderNotifications() {
 async function loadReplenishments() {
   const sid = storeId();
   const epoch = authEpoch;
+  const sequence = ++replenishmentSequence;
   if (!me || !sid) {
     replenishments = [];
     replenishmentsUnavailable = true;
@@ -627,11 +630,11 @@ async function loadReplenishments() {
   }
   try {
     const next = await client().listReplenishments({ storeId: sid });
-    if (epoch !== authEpoch || storeId() !== sid) return;
+    if (epoch !== authEpoch || sequence !== replenishmentSequence || storeId() !== sid) return;
     replenishments = next;
     replenishmentsUnavailable = false;
   } catch {
-    if (epoch !== authEpoch || storeId() !== sid) return;
+    if (epoch !== authEpoch || sequence !== replenishmentSequence || storeId() !== sid) return;
     // Do not mislabel stale records as an empty queue or allow an unsafe receipt.
     replenishmentsUnavailable = true;
     statusMsg = 'Receipt status unavailable. Reload before attempting inventory writes.';
@@ -684,6 +687,7 @@ function renderReplenish() {
 async function loadSupply() {
   const epoch = authEpoch;
   const sid = storeId();
+  const sequence = ++supplySequence;
   if (!me || !sid) {
     supplyUnavailable = true;
     return;
@@ -694,38 +698,35 @@ async function loadSupply() {
       client().listSupplierStatements(),
       client().listNotifications(),
     ]);
-    if (epoch !== authEpoch || storeId() !== sid) return;
+    if (epoch !== authEpoch || sequence !== supplySequence || storeId() !== sid) return;
     supplyOrders = orders;
     statements = stmts;
     notifications = notifs;
     supplyUnavailable = false;
     render();
   } catch {
-    if (epoch !== authEpoch || storeId() !== sid) return;
+    if (epoch !== authEpoch || sequence !== supplySequence || storeId() !== sid) return;
     supplyUnavailable = true;
     render();
   }
 }
 
+const restoreEpoch = authEpoch;
 void restoreBrowserSession(API_BASE)
   .then(async (restored) => {
-    token = restored ?? '';
-    render();
-    if (!token) return;
+    if (restoreEpoch !== authEpoch) return; // Manual sign-in superseded this cookie rotation.
+    if (!restored) { render(); return; }
+    token = restored;
     try {
-      await refresh();
-      await Promise.all([loadSupply(), loadReplenishments()]);
+      const fresh = await refreshAll();
+      if (fresh && me) opsSocket?.reconnect();
     } catch {
-      // An expired or revoked cookie is not a staff session.
-      authEpoch += 1;
-      token = '';
-      me = null;
-      clearOperationalData();
+      clearSession();
       statusMsg = 'Your staff session has expired or its store is unavailable. Sign in to continue.';
       render();
     }
   })
-  .catch(() => { token = ''; render(); });
+  .catch(() => { if (restoreEpoch === authEpoch) { clearSession(); render(); } });
 
 // Dark mode default (ops app)
 document.documentElement.classList.toggle(
@@ -735,21 +736,17 @@ document.documentElement.classList.toggle(
 
 // WebSocket push + auto-poll
 const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://localhost:3001';
-connectOpsSocket({
+opsSocket = connectOpsSocket({
   url: WS_URL,
   getToken: () => token || null,
   onEvent: () => {
-    if (token) {
-      void refresh()
-        .then(() => Promise.all([loadSupply(), loadReplenishments()]))
-        .catch(() => { replenishmentsUnavailable = true; render(); });
+    if (token && me && !loading) {
+      void refreshAll().catch(() => { replenishmentsUnavailable = true; supplyUnavailable = true; render(); });
     }
   },
 });
 setInterval(() => {
-  if (token) {
-    void refresh()
-      .then(() => Promise.all([loadSupply(), loadReplenishments()]))
-      .catch(() => { replenishmentsUnavailable = true; supplyUnavailable = true; render(); });
+  if (token && me && !loading) {
+    void refreshAll().catch(() => { replenishmentsUnavailable = true; supplyUnavailable = true; render(); });
   }
 }, 120_000);
