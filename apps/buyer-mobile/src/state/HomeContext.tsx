@@ -406,7 +406,8 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       try {
         // A fresh intentional purchase gets a new key; ambiguous failure or
         // process death replays the same persisted key and server order.
-        const requestKey = await getOrCreateQuickBuyKey(AsyncStorage, buyerId, storeId, productId);
+        const delivery = { lat: locLat, lng: locLng };
+        const requestKey = await getOrCreateQuickBuyKey(AsyncStorage, buyerId, storeId, productId, delivery);
         const { order: full, paymentPending } = await runBuy(
           {
             ...api.raw,
@@ -415,7 +416,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
           storeId,
           productId,
           requestKey,
-          { lat: locLat, lng: locLng },
+          delivery,
         );
         // A real PSP callback is not proof that the order was paid. Keep the
         // retry identity until the server's payment confirmation is visible.
