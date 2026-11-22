@@ -1418,12 +1418,18 @@ async function placeAndPay(productId: string) {
     }
     const lat = Number(deliveryAddress.lat);
     const lng = Number(deliveryAddress.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
+        lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      setStatus('The selected address has no valid delivery pin. Choose another saved address.', 'error');
+      return;
+    }
     const requestKey = getOrCreateQuickBuyKey(localStorage, buyerId, storeId, productId);
     const order = await api.createOrder(
       {
         storeId,
         items: [{ productId, quantity: 1 }],
-        ...(Number.isFinite(lat) && Number.isFinite(lng) ? { deliveryLat: lat, deliveryLng: lng } : {}),
+        deliveryLat: lat,
+        deliveryLng: lng,
       },
       { idempotencyKey: requestKey },
     );
