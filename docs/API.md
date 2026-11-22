@@ -529,7 +529,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/payments/refunds` | admin/support | Refund ledger rows (payment, order, amount, status, PSP id, actor, reason) + window rollup (R4) |
 | `GET` | `/payments/:id/refund-advice` | admin/support | Risk score/verdict |
 | `POST` | `/payments/webhook` | Disabled in monolith | Legacy provider callbacks retired (404 in deployed monolith); not valid for YouPI payments |
-| `POST` | `/payments/youpi/webhook` | Legacy + optional V2 raw-body HMAC | Non-production advisory only; validates amounts and header/body matches, responds 202, never confirms payment or advances orders |
+| `POST` | `/payments/youpi/webhook` | Legacy + optional V2 raw-body HMAC | Non-production advisory only; validates exact payment/amount/currency; durably deduplicates signed deliveries in PostgreSQL before 202 (`duplicate: boolean`). Reused ID with changed payload returns 409. Never confirms payment or advances orders |
 | `GET` | `/webhooks` | admin | List partner webhooks; optional `?storeId=` (secrets never returned) |
 | `POST` | `/webhooks` | admin | Register webhook `{ storeId, url, secret? }` — secret returned once; URL host must be public (SSRF guard) |
 | `PATCH` | `/webhooks/:id` | admin | Patch `url`/`secret`/`enabled`; re-enable resets failure streak; URL host must be public (SSRF guard) |
