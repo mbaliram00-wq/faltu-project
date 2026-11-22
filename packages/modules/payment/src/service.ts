@@ -337,7 +337,23 @@ export async function syncAmountToOrderTotal(
   if (payment.status !== 'CONFIRMED') {
     return payment;
   }
+  if (!Number.isSafeInteger(orderTotalPaisa) || orderTotalPaisa < 0 ||
+      orderTotalPaisa > 2_147_483_647) {
+    throw conflict('Order total is not a persistable integer amount in paisa', {
+      code: 'AMOUNT_SYNC_INVALID_TOTAL',
+    });
+  }
   if (orderTotalPaisa === payment.amountPaisa) return payment;
+  // This operation is an add-items amount INCREASE, never an unaudited refund.
+  // A lower target could otherwise erase genuine captured-payment truth or
+  // roll back a newer concurrent payment update.
+  if (orderTotalPaisa < payment.amountPaisa) {
+    throw conflict('Cannot lower a confirmed payment via add-items synchronization', {
+      code: 'AMOUNT_SYNC_DECREASE_FORBIDDEN',
+      confirmedPaisa: payment.amountPaisa,
+      requestedPaisa: orderTotalPaisa,
+    });
+  }
   // When a real PSP is configured, a CONFIRMED payment amount is capture
   // truth. Never raise it without a second charge. Do not use gatewayTxId
   // presence as a mock/live discriminator: a missing id on a confirmed row is
@@ -353,7 +369,7 @@ export async function syncAmountToOrderTotal(
       requestedPaisa: orderTotalPaisa,
     });
   }
-  return repo.updateAmount(payment.id, orderTotalPaisa);
+  return repo.increaseConfirmedAmount(payment.id, orderTotalPaisa);
 }
 
 export async function confirmPayment(
