@@ -176,6 +176,7 @@ vi.mock('@faltu/db', () => {
 });
 
 import { prisma } from '@faltu/db';
+import { updateOrderStatus } from './repository.js';
 import {
   createOrder,
   quoteOrderPricing,
@@ -973,6 +974,18 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
       statusCode: 409,
       details: { code: 'ADD_ITEMS_RECOVERY_REQUIRED', mutationState: 'STOCK_RESERVED' },
     });
+    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(prisma.orderEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the transactional pending-mutation read fails', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('CREATED') as never);
+    vi.mocked(prisma.orderMutationIdempotency.findFirst).mockRejectedValueOnce(
+      new Error('pending mutation lookup unavailable'),
+    );
+    await expect(
+      updateOrderStatus(orderId, 'CANCELLED', buyerId),
+    ).rejects.toThrow('pending mutation lookup unavailable');
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
     expect(prisma.orderEvent.create).not.toHaveBeenCalled();
   });
