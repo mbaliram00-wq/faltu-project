@@ -1193,6 +1193,33 @@ describe('city peakBands (per-city surge windows)', () => {
     expect((await getCity('bangalore')).peakBands).toBeUndefined();
   });
 
+  it('rejects coerced or fractional city fees and accepts integer paisa', async () => {
+    const { parseCityPatch } = await import('./routes.js');
+    expect(parseCityPatch({
+      deliveryFeePaisa: 0,
+      freeDeliveryAbovePaisa: 19900,
+      slaMinutes: 12,
+      radiusKm: 3.5,
+    })).toEqual({
+      deliveryFeePaisa: 0,
+      freeDeliveryAbovePaisa: 19900,
+      slaMinutes: 12,
+      radiusKm: 3.5,
+    });
+
+    for (const field of ['deliveryFeePaisa', 'freeDeliveryAbovePaisa'] as const) {
+      for (const invalid of [null, '', '2900', true, false, 1.5, -1, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+        expect(() => parseCityPatch({ [field]: invalid })).toThrow();
+      }
+    }
+    for (const invalid of [null, '', '15', false, 1.5, -2, Infinity]) {
+      expect(() => parseCityPatch({ slaMinutes: invalid })).toThrow();
+    }
+    for (const invalid of [null, '3', false, Infinity, -1]) {
+      expect(() => parseCityPatch({ radiusKm: invalid })).toThrow();
+    }
+  });
+
   it('parseCityPatch accepts valid bands and rejects malformed ones', async () => {
     // valid path exercised through the route parser directly
     const { parseCityPatch } = await import('./routes.js');
