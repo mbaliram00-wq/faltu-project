@@ -64,6 +64,7 @@ export { createRazorpayProvider } from './razorpay.js';
 | `POST` | `/payments/:id/refund` | admin/support | CONFIRMED→REFUNDED ledger; Support **must** pass `caseId` for an exact-order, buyer-owned, non-rider `refund` case in OPEN/RESOLVED; only Support may send `caseId` (R7) |
 | `GET` | `/payments/refunds` | admin/support | Refund ledger rows + window rollup (R4) |
 | `POST` | `/payments/webhook` | Shared secret or Razorpay HMAC; no JWT | `payment.captured` / `payment.failed`; `refund.processed` / `refund.failed` reconcile ledger by provider refund ID + payment ID + paise amount |
+| `POST` | `/payments/youpi/webhook` | Dedicated raw-body HMAC; no JWT | Experimental YouPI event inbox (202); never confirms/fails a payment or changes order/inventory |
 
 See [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md) for the shared-secret/HMAC authentication contract and supported event routing.
 
@@ -183,6 +184,35 @@ Known limitations:
 - Duplicate events are idempotent.
 - Delayed webhooks leave the payment PENDING until verified; buyer-web polls
   with a bounded timeout and never infers PAID from the browser callback.
+
+## YouPI-PG research-only checkout (non-production)
+
+**Status: Partial.** The YouPI adapter is a default-off, isolated API seam for synthetic checkout
+experiments. Enable only in development or test via `YOUPI_SANDBOX_ENABLED=1` and explicit
+`YOUPI_API_URL`, `YOUPI_CHECKOUT_ORIGIN`, `YOUPI_MERCHANT_ID`,
+`YOUPI_MERCHANT_API_KEY`, `YOUPI_WEBHOOK_SECRET`, and `YOUPI_RETURN_URL`.
+The monolith boot rejects enabling it in production. The SDK is not bundled and no
+observer/Gmail/SMS integrations are installed in Faltu.
+
+`POST /payments/checkout` then creates a local PENDING payment and calls the
+merchant-scoped YouPI checkout API using the Faltu `Payment.id` as both order correlation
+and stable Idempotency-Key. The response includes `youpi: {paymentId, checkoutUrl}`;
+server-side integer paisa is rendered as exact rupee decimal text and validated against
+the returned `amountPaise`, currency, merchant order ID and configured checkout origin.
+
+`POST /payments/youpi/webhook` verifies `x-gateway-signature` against raw JSON
+using a dedicated HMAC secret and confirms provider, internal payment ID, amount and
+currency. All events, including `OBSERVED_SUCCESS`, `RECONCILED`, `SUCCESS`,
+`FAILED`, `EXPIRED`, `CANCELLED` and `MANUAL_REVIEW`, are advisory only: the
+response is 202 without mutating payment status, order state, stock or refund ledger.
+Ordinary client-confirm and Razorpay webhook paths reject `provider=youpi` payments.
+YouPI refund execution is blocked, not simulated as money returned.
+
+**Still missing for actual replacement:** independently authenticated bank reconciliation,
+durable YouPI event/outbox and session mapping, reversals/refunds, settlement operations,
+merchant-of-record/legal review, licensing, hosted web/mobile checkout adoption, support
+workflow and independent security/physical-device testing. No live-money release is allowed.
+See https://github.com/mbaliram00-wq/faltu-project/issues/306.
 
 ## Cross-module behavior
 
