@@ -796,6 +796,33 @@ describe('StockOperation journal (real PG)', () => {
     expect((await svc.getLevel(storeId, productId)).available).toBe(3);
   });
 
+  it('refuses a committed stock journal without a verifiable outcome', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    await svc.restock(productId, storeId, 5);
+    const key = `journal:corrupt:${randomUUID()}`;
+    await prisma.stockOperation.create({
+      data: {
+        operationKey: key,
+        storeId,
+        kind: 'reserve',
+        status: 'committed',
+        requestHash: createHash('sha256')
+          .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
+          .digest('hex'),
+        response: { lines: [{ productId, quantity: 2 }] },
+      },
+    });
+
+    await expect(svc.reserveLines(
+      storeId, [{ productId, quantity: 2 }], undefined, key,
+    )).rejects.toMatchObject({ details: { code: 'STOCK_OPERATION_JOURNAL_INVALID' } });
+    expect(await svc.getLevel(storeId, productId)).toEqual({
+      storeId, productId, available: 5, reserved: 0, consumed: 0,
+    });
+    expect(await prisma.stockOperation.count({ where: { operationKey: key } })).toBe(1);
+  });
+
   it('a committed key reused with a different body throws an explicit conflict', async () => {
     const { prisma, svc } = await load();
     const { storeId, productId } = await seedStoreProduct();
