@@ -299,6 +299,46 @@ describe('StockOperation durable idempotency (service)', () => {
     vi.mocked(prisma.stockOperation.findUnique).mockResolvedValue(null as never);
   });
 
+  it('propagates database outages instead of reporting insufficient stock', async () => {
+    const operationKey = `reserve:${crypto.randomUUID()}`;
+    const databaseFailure = new Error('database connection lost before reservation result');
+    vi.mocked(prisma.stockSlot.updateMany).mockRejectedValueOnce(databaseFailure);
+
+    await expect(reserveLines(
+      storeId,
+      [{ productId, quantity: 2 }],
+      undefined,
+      operationKey,
+    )).rejects.toBe(databaseFailure);
+    expect(prisma.stockOperation.findUnique).toHaveBeenCalledTimes(2);
+    expect(prisma.stockOperation.create).not.toHaveBeenCalled();
+  });
+
+  it('recovers a lost reservation acknowledgement from the committed stock journal', async () => {
+    const operationKey = `reserve:${crypto.randomUUID()}`;
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 2]] }))
+      .digest('hex');
+    vi.mocked(prisma.stockOperation.findUnique)
+      .mockResolvedValueOnce(null as never)
+      .mockResolvedValueOnce({
+        status: 'committed',
+        requestHash,
+        response: { ok: true, lines: [{ productId, quantity: 2 }] },
+      } as never);
+    vi.mocked(prisma.stockSlot.updateMany)
+      .mockRejectedValueOnce(new Error('commit acknowledgement lost'));
+
+    expect(await reserveLines(
+      storeId,
+      [{ productId, quantity: 2 }],
+      undefined,
+      operationKey,
+    )).toBe(true);
+    expect(prisma.stockOperation.findUnique).toHaveBeenCalledTimes(2);
+    expect(prisma.stockOperation.create).not.toHaveBeenCalled();
+  });
+
   it('writes the stock journal through the transaction client with the stock movement', async () => {
     const operationKey = `reserve:${crypto.randomUUID()}`;
     vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
