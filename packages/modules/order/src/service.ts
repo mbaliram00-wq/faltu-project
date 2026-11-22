@@ -1130,6 +1130,9 @@ export async function addItemsToPaidOrder(
         }),
       );
       const addTotalPaisa = priced.reduce((sum, item) => sum + item.unitPricePaisa * item.quantity, 0);
+      // Reject unpersistable money before a mutation is created or stock held.
+      // This also rejects non-safe arithmetic from multiple costly lines.
+      repo.assertAddItemsMoneyWithinBounds(order.totalPaisa, addTotalPaisa);
       // Check again immediately before committing the durable intent. A kill
       // switch may change while this request waits for the lease or catalog.
       await assertNewMutationAllowed();
