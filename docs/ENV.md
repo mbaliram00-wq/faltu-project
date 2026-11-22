@@ -127,6 +127,13 @@ Runtime / Security, Service Ports & URLs
 | `RAZORPAY_KEY_ID` | No* | .env.example | Razorpay key id — wires real refunds (A3.5) + payout PSP; absent = mock PSP (dev) |
 | `RAZORPAY_KEY_SECRET` | No* | .env.example | Razorpay key secret (**set in production**) |
 | `RAZORPAY_WEBHOOK_SECRET` | No* | .env.example | Razorpay webhook secret for `x-razorpay-signature`; falls back to `PAYMENT_WEBHOOK_SECRET` |
+| `YOUPI_SANDBOX_ENABLED` | No | `0` | Experimental YouPI checkout adapter; refused when NODE_ENV=production; does not enable fulfillment |
+| `YOUPI_API_URL` | No* | unset | Server-only YouPI payment API origin; required when sandbox enabled |
+| `YOUPI_CHECKOUT_ORIGIN` | No* | unset | Exact permitted hosted checkout origin; validates returned checkoutUrl |
+| `YOUPI_MERCHANT_ID` | No* | unset | Server-only YouPI merchant ID |
+| `YOUPI_MERCHANT_API_KEY` | No* | unset | Server-only YouPI merchant API key; never expose in client bundles |
+| `YOUPI_WEBHOOK_SECRET` | No* | unset | Server-only distinct HMAC signing secret for `POST /payments/youpi/webhook` |
+| `YOUPI_RETURN_URL` | No* | unset | Explicit buyer return URL, never interpreted as paid state |
 | `REDIS_URL` | No | .env.example | `redis://localhost:6379` |
 | `EXPERIMENT_SERVICE_URL` | No | AB_TESTING.md | `http://localhost:3030` |
 | `SCHEMA_REGISTRY_URL` | No (Stage 2) | .env.example | `http://schema-registry.faltu.internal:8081` |
