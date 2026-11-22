@@ -411,6 +411,12 @@ export async function confirmPayment(
   if (target?.provider === 'youpi') {
     throw forbidden('YouPI settlements require independent bank reconciliation; client/manual confirmation is disabled');
   }
+  // Direct confirmation is a test-only seam for explicit mock payments.
+  // Provider-backed and historical payments must never be promoted with a
+  // buyer-supplied transaction ID, even if their PSP is disconnected.
+  if (target && (target.provider !== 'mock' || process.env.NODE_ENV === 'production')) {
+    throw forbidden('Only explicit non-production mock payments can use direct confirmation');
+  }
   const existing = await repo.findByGatewayTxId(gatewayTxId);
   if (existing) {
     if (existing.id === id) {
