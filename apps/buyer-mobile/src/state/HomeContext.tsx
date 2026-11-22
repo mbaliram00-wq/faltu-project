@@ -5,6 +5,7 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import RazorpayCheckout from 'react-native-razorpay';
 import {
   clearAddItemsRequestKey,
   getOrCreateAddItemsRequestKey,
@@ -390,8 +391,12 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         setStatus('Sign in before placing an order');
         return;
       }
-      if (locServiceable === false) {
-        setStatus('This address is outside the delivery area. Select another location.');
+      if (locLat == null || locLng == null) {
+        setStatus('Select a delivery location before buying.');
+        return;
+      }
+      if (locServiceable !== true) {
+        setStatus('Check delivery availability at this location before buying.');
         return;
       }
       const inFlightKey = `${requestScope}:${storeId}:${productId}`;
@@ -402,18 +407,24 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         // A fresh intentional purchase gets a new key; ambiguous failure or
         // process death replays the same persisted key and server order.
         const requestKey = await getOrCreateQuickBuyKey(AsyncStorage, buyerId, storeId, productId);
-        const delivery = locLat != null && locLng != null
-          ? { lat: locLat, lng: locLng }
-          : undefined;
-        const full = await runBuy(api.raw, storeId, productId, requestKey, delivery);
-        try {
-          await clearQuickBuyKey(AsyncStorage, buyerId, storeId, productId);
-        } catch {
-          // Order already exists: never report a failed purchase or regenerate
-          // the retry key without knowing whether it reached the server.
-          logEvent('order.quick_buy_key_clear_failed', { orderId: full.id });
-          if (isCurrentBuyerScope(requestScope)) {
-            setStatus('Order placed. Check Orders before buying this item again.');
+        const { order: full, paymentPending } = await runBuy(
+          {
+            ...api.raw,
+            openRazorpay: (opts) => RazorpayCheckout.open(opts),
+          },
+          storeId,
+          productId,
+          requestKey,
+          { lat: locLat, lng: locLng },
+        );
+        // A real PSP callback is not proof that the order was paid. Keep the
+        // retry identity until the server's payment confirmation is visible.
+        if (!paymentPending) {
+          try {
+            await clearQuickBuyKey(AsyncStorage, buyerId, storeId, productId);
+          } catch {
+            // The confirmed order still exists; do not invent a new key.
+            logEvent('order.quick_buy_key_clear_failed', { orderId: full.id });
           }
         }
         if (!isCurrentBuyerScope(requestScope)) return;
@@ -434,8 +445,14 @@ export function HomeProvider({ children }: { children: ReactNode }) {
           setRecentOrders(visibleOrders);
           setLastOrder(visibleOrders.find((order: any) => String(order.id) === String(full.id)) ?? visibleOrders[0] ?? full);
         }
-        toast('success', 'Order placed!');
-        logEvent('order.placed', { orderId: full.id, productId, storeId });
+        if (paymentPending) {
+          toast('info', 'Payment submitted. Check Orders for confirmation.');
+          setStatus('Awaiting payment confirmation. Do not pay again until the order updates.');
+          logEvent('order.payment_pending', { orderId: full.id, productId, storeId });
+        } else {
+          toast('success', 'Order placed!');
+          logEvent('order.placed', { orderId: full.id, productId, storeId });
+        }
       } catch (e) {
         if (!isCurrentBuyerScope(requestScope)) return;
         toast('error', 'Order failed');
