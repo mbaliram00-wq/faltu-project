@@ -373,6 +373,39 @@ describe('createOrder (service)', () => {
     expect(prisma.order.create).not.toHaveBeenCalled();
   });
 
+  it('fails closed on duplicate active add-on names rather than picking a random price', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.addon.findMany).mockResolvedValue([
+      { name: 'Extra cheese', pricePaisa: 500 },
+      { name: 'Extra cheese', pricePaisa: 1500 },
+    ] as never);
+    await expect(quoteOrderPricing({
+      buyerId,
+      storeId,
+      items: [{ productId, quantity: 1, customizations: [{ name: 'Extra cheese', value: 'yes' }] }],
+    })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'ADDON_CONFIGURATION_INVALID' },
+    });
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('fails closed on a negative server-configured add-on price', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.addon.findMany).mockResolvedValue([
+      { name: 'Extra cheese', pricePaisa: -500 },
+    ] as never);
+    await expect(quoteOrderPricing({
+      buyerId,
+      storeId,
+      items: [{ productId, quantity: 1, customizations: [{ name: 'Extra cheese', value: 'yes' }] }],
+    })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'ADDON_CONFIGURATION_INVALID' },
+    });
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
   it('changes the pricing fingerprint when catalogue price changes', async () => {
     vi.mocked(prisma.product.findFirst)
       .mockResolvedValueOnce({ pricePaisa: 4500 } as never)
