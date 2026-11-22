@@ -15,7 +15,7 @@ import '@faltu/web-tokens/components.css';
 import './style.css';
 import { darkModeDefault, escapeHtml, short, bindEvent } from '@faltu/utils/ui';
 import { clearLegacyAuthStorage, readCsrfHeader, restoreBrowserSession, sendLoginOtp, verifyLoginOtp, type OtpPolicy } from '@faltu/utils/login-otp';
-import { connectOpsSocket } from '@faltu/utils/ws';
+import { connectOpsSocket, type OpsSocket } from '@faltu/utils/ws';
 import { canConfirmReceipt } from './replenishment-guards';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
@@ -59,6 +59,10 @@ let statusMsg = '';
 let activeTab: Tab = 'stock';
 let loading = false;
 let authEpoch = 0;
+let refreshSequence = 0;
+let replenishmentSequence = 0;
+let supplySequence = 0;
+let opsSocket: OpsSocket | null = null;
 
 function scopeOf(user: AuthUser): string {
   return [user.sub, user.role, user.storeId ?? ''].join(':');
@@ -77,6 +81,16 @@ function clearOperationalData(): void {
   q = '';
   replenishmentsUnavailable = true;
   supplyUnavailable = true;
+}
+
+/** Session changes invalidate both account and store reads, including /me in flight. */
+function clearSession(): void {
+  authEpoch += 1;
+  refreshSequence += 1;
+  token = '';
+  me = null;
+  clearOperationalData();
+  opsSocket?.reconnect(); // Close the old authenticated channel; no reconnect without a token.
 }
 
 function client() {
@@ -102,72 +116,66 @@ function setStatus(msg: string) {
 
 
 
-async function refresh() {
+async function refresh(): Promise<boolean> {
+  const sequence = ++refreshSequence;
+  const startingEpoch = authEpoch;
   const api = client();
   let session: AuthUser;
   try {
     session = await api.me();
   } catch (error) {
-    // Never expose another account's previous store data after session loss.
-    authEpoch += 1;
-    token = '';
-    me = null;
-    clearOperationalData();
+    if (sequence !== refreshSequence || startingEpoch !== authEpoch) return false;
+    // A revoked session or unavailable identity service must never leave
+    // previously viewed tenant data on screen.
+    clearSession();
     render();
     throw error;
   }
+  // Check the FIRST asynchronous boundary. An older /me response cannot
+  // supersede a newer account or successful logout.
+  if (sequence !== refreshSequence || startingEpoch !== authEpoch) return false;
   if (!STAFF_ROLES.some((role) => role === session.role)) {
-    authEpoch += 1;
-    token = '';
-    me = null;
-    clearOperationalData();
+    clearSession();
     render();
     throw new Error('This account does not have access to supplier operations.');
   }
   if (!me || scopeOf(me) !== scopeOf(session)) {
-    // A browser can change staff identity between requests: discard every
-    // previous tenant snapshot and invalidate in-flight data loaders.
     authEpoch += 1;
     clearOperationalData();
   }
   me = session;
   const sid = storeId();
   if (!sid) {
-    store = null;
-    products = [];
-    inventory = [];
-    replenishProductId = '';
-    replenishments = [];
-    replenishmentsUnavailable = true;
-    supplyUnavailable = true;
+    clearOperationalData();
     render();
     throw new Error('No store is assigned to this account. Contact an administrator before using supplier operations.');
   }
   const expectedEpoch = authEpoch;
   try {
-    // Commit a complete store snapshot only after all three reads succeed.
     const [nextStore, nextProducts, nextInventory] = await Promise.all([
       api.getStore(sid),
       api.listStoreProducts(sid, q ? { q } : undefined),
       api.listStoreInventory(sid),
     ]);
-    if (expectedEpoch !== authEpoch) return; // Superseded account/session.
-    if (storeId() !== sid) throw new Error('Store scope changed; reload the console.');
+    if (sequence !== refreshSequence || expectedEpoch !== authEpoch || storeId() !== sid) return false;
     store = nextStore;
     products = nextProducts;
     inventory = nextInventory;
     render();
+    return true;
   } catch (error) {
-    if (expectedEpoch !== authEpoch) return; // A newer session owns the UI.
-    store = null;
-    products = [];
-    inventory = [];
-    replenishments = [];
-    replenishmentsUnavailable = true;
-    supplyUnavailable = true;
+    if (sequence !== refreshSequence || expectedEpoch !== authEpoch) return false;
+    clearOperationalData();
     render();
     throw error;
   }
+}
+
+async function refreshAll(): Promise<boolean> {
+  const fresh = await refresh();
+  if (!fresh) return false;
+  await Promise.all([loadSupply(), loadReplenishments()]);
+  return true;
 }
 
 function invFor(productId: string) {
