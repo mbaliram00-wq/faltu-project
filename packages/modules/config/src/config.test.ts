@@ -560,6 +560,23 @@ describe('serviceability', () => {
     expect(isOpenAt('07:00', '23:30', early, 'Asia/Kolkata')).toBe(false);
   });
 
+  it('keeps city intake closed when hours, clock or timezone are invalid', () => {
+    const now = new Date('2026-07-25T12:00:00.000Z');
+    for (const [open, close] of [
+      ['24:00', '23:00'],
+      ['7:00', '23:00'],
+      ['', '23:00'],
+      ['07:00', '99:00'],
+      ['07:00', ''],
+    ]) {
+      expect(isOpenAt(open, close, now, 'Asia/Kolkata')).toBe(false);
+    }
+    expect(isOpenAt('07:00', '23:00', now, 'Invalid/Timezone')).toBe(false);
+    expect(isOpenAt('07:00', '23:00', new Date(NaN), 'Asia/Kolkata')).toBe(false);
+    expect(isOpenAt('00:00', '00:00', now, 'Asia/Kolkata')).toBe(true);
+    expect(isOpenAt('22:00', '06:00', new Date('2026-07-25T20:00:00.000Z'), 'Asia/Kolkata')).toBe(true);
+  });
+
   it('serviceable near Gurgaon store during open hours', async () => {
     const noonUtc = new Date('2026-07-25T12:00:00.000Z');
     const r = await checkServiceability({
