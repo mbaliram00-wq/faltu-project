@@ -116,6 +116,16 @@ describe('YouPI sandbox integration invariants', () => {
     expect(prisma.payment.update).not.toHaveBeenCalled();
   });
 
+  it('rejects direct confirmation of historical Razorpay rows when PSP is disconnected', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+      ...paymentRow, provider: 'razorpay', gatewayTxId: null,
+    } as never);
+    await expect(confirmPayment('pay-1', 'untrusted-buyer-reference', 'buyer-1'))
+      .rejects.toThrow('Only explicit non-production mock payments');
+    expect(prisma.payment.findFirst).not.toHaveBeenCalled();
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+  });
+
   it('blocks historical Razorpay refunds when the PSP executor is disconnected', async () => {
     vi.mocked(prisma.payment.findUnique).mockResolvedValue({
       ...paymentRow,
