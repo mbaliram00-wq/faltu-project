@@ -839,3 +839,10 @@
 ## 2026-11-21 — Portfolio cleanup verification
 
 The catalog test imported the new JavaScript export `render`. Vitest executed it, but the adjacent TypeScript declaration omitted it and root typecheck failed. Update the declaration with each public export and run both checks. Adding restaurant web to the shared palette suite also exposed hardcoded colors in its sign-in screen. Retained clients must run their existing checks after the workspace roster changes.
+
+## 2026-11-22 — Cleanup: stale staff sessions, WebSocket login, and document paths
+
+- **Failure mode:** A role console constructed a WebSocket while its access token was empty. The connection helper correctly skipped connecting, but the UI never called `reconnect()` after OTP sign-in or cookie restoration. **Prevention:** exercise login → subscribe → logout → close with a mocked socket; reconnect only after a current authorized staff session exists.
+- **Failure mode:** The console checked only the account/store epoch after awaiting `/me`, allowing an older response to become the apparent current identity. **Prevention:** advance a per-request sequence **before** the first asynchronous identity fetch; ignore older completions, clear prior tenant data and drop an old WebSocket bearer when a new account scope appears.
+- **Failure mode:** Historical environment inventory listed deleted non-existent standalone-service example paths. **Prevention:** the env documentation check now verifies existing referenced example paths, not just the variable names.
+- **Verification:** These fixes and regression suites were authored in draft PR #295. GitHub Actions remains blocked at runner allocation (zero executed steps), so they are **not** treated as passing without an exact-head CI or local test log.
