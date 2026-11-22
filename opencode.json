@@ -3,6 +3,18 @@
   "plugin": [
     "@dietrichgebert/ponytail"
   ],
+  "mcp": {
+    "rea": {
+      "type": "local",
+      "command": [
+        "npx",
+        "-y",
+        "rea-agents@6.10.1",
+        "mcp"
+      ],
+      "enabled": false
+    }
+  },
   "permissions": [
     {
       "action": "external_directory",
