@@ -8,8 +8,8 @@ import {
 describe('draft-only city launch intake', () => {
   it('accepts explicit proposed values without inventing missing launch parameters', () => {
     const input = parseCityLaunchDraft({
-      slug: 'motihari',
-      name: '  Motihari  ',
+      slug: 'sample-city',
+      name: '  Sample City  ',
       timezone: 'Asia/Kolkata',
       deliveryFeePaisa: 2900,
       freeDeliveryAbovePaisa: 19900,
@@ -17,8 +17,8 @@ describe('draft-only city launch intake', () => {
       closeLocal: '23:00',
     });
     expect(input).toEqual({
-      slug: 'motihari',
-      name: 'Motihari',
+      slug: 'sample-city',
+      name: 'Sample City',
       proposedConfig: {
         timezone: 'Asia/Kolkata',
         deliveryFeePaisa: 2900,
