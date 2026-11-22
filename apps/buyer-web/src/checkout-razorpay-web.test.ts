@@ -112,3 +112,28 @@ describe('buyer-web Razorpay web seam', () => {
     expect(res.confirmed).toBe(false);
   });
 });
+
+describe('buyer-web YouPI hosted redirect guard', () => {
+  it('accepts HTTPS URLs and local-only HTTP for sandbox', async () => {
+    const { safeYoupiCheckoutUrl } = await import('./main');
+    expect(safeYoupiCheckoutUrl('https://checkout.example.com/checkout/session')).toBe(
+      'https://checkout.example.com/checkout/session',
+    );
+    expect(safeYoupiCheckoutUrl('http://127.0.0.1:7000/checkout/local')).toBe(
+      'http://127.0.0.1:7000/checkout/local',
+    );
+  });
+
+  it('rejects insecure external URLs, non-HTTP schemes, credentials and missing links', async () => {
+    const { safeYoupiCheckoutUrl } = await import('./main');
+    for (const value of [
+      'javascript:alert(1)',
+      'http://checkout.example.com/order',
+      'https://user:password@checkout.example.com/order',
+      '',
+      null,
+    ]) {
+      expect(() => safeYoupiCheckoutUrl(value)).toThrow();
+    }
+  });
+});
