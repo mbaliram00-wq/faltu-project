@@ -199,7 +199,12 @@ export async function runBuy(
     if (existing) {
       assertPaymentMatchesOrder(order, existing);
       if (existing.status === 'CONFIRMED') {
-        return { order: await api.getOrder(order.id), paymentPending: false };
+        const latest = await api.getOrder(order.id).catch(() => null);
+        // Captured money is not proof that the order lifecycle advanced.
+        return {
+          order: latest ?? order,
+          paymentPending: latest == null || ['CREATED', 'PENDING_PAYMENT'].includes(latest.status),
+        };
       }
       if (existing.status === 'PENDING') {
         return { order, paymentPending: true };
