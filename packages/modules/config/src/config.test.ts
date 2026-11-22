@@ -1268,7 +1268,7 @@ describe('city peakBands (per-city surge windows)', () => {
     });
 
     for (const field of ['deliveryFeePaisa', 'freeDeliveryAbovePaisa'] as const) {
-      for (const invalid of [null, '', '2900', true, false, 1.5, -1, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      for (const invalid of [null, '', '2900', true, false, 1.5, -1, Infinity, 2_147_483_648, Number.MAX_SAFE_INTEGER + 1]) {
         expect(() => parseCityPatch({ [field]: invalid })).toThrow();
       }
     }
