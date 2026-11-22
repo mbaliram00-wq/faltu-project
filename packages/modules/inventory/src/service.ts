@@ -77,11 +77,19 @@ export async function storeInventorySummary(
   return { storeId, totalProducts: tracked.size, outCount, lowCount };
 }
 
+const MAX_STOCK_QUANTITY = 2_147_483_647; // Prisma StockSlot.quantity: PostgreSQL Int32
+
 function mergeLines(lines: { productId: string; quantity: number }[]): Map<string, number> | null {
   const merged = new Map<string, number>();
   for (const line of lines) {
-    if (!Number.isInteger(line.quantity) || line.quantity <= 0) return null;
-    merged.set(line.productId, (merged.get(line.productId) ?? 0) + line.quantity);
+    if (typeof line.productId !== 'string' || !line.productId.trim() ||
+        !Number.isSafeInteger(line.quantity) || line.quantity <= 0 ||
+        line.quantity > MAX_STOCK_QUANTITY) return null;
+    const combined = (merged.get(line.productId) ?? 0) + line.quantity;
+    // A valid individual line can overflow a persisted stock quantity when
+    // the same SKU appears twice. Reject before updating any slot or journal.
+    if (!Number.isSafeInteger(combined) || combined > MAX_STOCK_QUANTITY) return null;
+    merged.set(line.productId, combined);
   }
   return merged.size === 0 ? null : merged;
 }
@@ -97,9 +105,16 @@ function sha256(s: string): string {
  * No key → legacy behaviour (Redis/HTTP layer owns idempotency).
  */
 function operationSucceeded(response: Prisma.JsonValue | null): boolean {
-  if (typeof response !== 'object' || response === null || Array.isArray(response)) return true;
-  const ok = response['ok'];
-  return typeof ok === 'boolean' ? ok : true;
+  // Committed status alone is not evidence of a successful stock effect.
+  // Missing/corrupt legacy JSON must never silently authorize a replay
+  // without the expected confirmation field.
+  if (typeof response !== 'object' || response === null || Array.isArray(response) ||
+      typeof response['ok'] !== 'boolean') {
+    throw conflict('Stock operation journal has no verifiable outcome', {
+      code: 'STOCK_OPERATION_JOURNAL_INVALID',
+    });
+  }
+  return response['ok'];
 }
 
 type StockOperationKind =
