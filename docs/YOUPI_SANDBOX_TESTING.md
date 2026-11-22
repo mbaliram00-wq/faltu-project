@@ -1,0 +1,84 @@
+# YouPI-PG sandbox test runbook
+
+**Scope:** Local or isolated staging only. Do not use production customer money, bank
+accounts, real merchant credentials, or real orders. This is not a live payment
+acceptance approval.
+
+## Prerequisites
+
+1. Run the Faltu monolith, PostgreSQL and Redis using the existing repo setup.
+2. Run a trusted local YouPI-PG instance in its own test environment. Verify
+   its actual API contract and legal terms before connecting. The Faltu adapter
+   assumes `POST /api/v1/payments` and a specific response format; do not
+   assume compatibility without an integration test.
+3. Use dummy/test-only YouPI merchant credentials. Never commit secrets.
+4. Keep `NODE_ENV=development` or `test`. The backend refuses to start with
+   YouPI enabled when `NODE_ENV=production`.
+
+## Local environment (example only)
+
+Set these values in an ignored local environment file or a secret manager:
+
+```dotenv
+NODE_ENV=development
+YOUPI_SANDBOX_ENABLED=1
+YOUPI_API_URL=http://127.0.0.1:6100
+YOUPI_CHECKOUT_ORIGIN=http://127.0.0.1:7000
+YOUPI_MERCHANT_ID=<test-merchant-id>
+YOUPI_MERCHANT_API_KEY=<test-only-secret>
+YOUPI_WEBHOOK_SECRET=<independent-random-test-secret>
+YOUPI_RETURN_URL=http://localhost:5173/orders
+```
+
+The addresses are illustrative. Set them to the *actual* listening addresses
+and origin of the isolated YouPI instance. The backend requires all six YouPI
+settings when the flag is enabled. Never point this configuration at a public
+YouPI instance without explicit authorization.
+
+## Test execution
+
+From the repository root, after installing dependencies with the pinned pnpm
+version, run:
+
+```sh
+pnpm --filter @faltu/modules/payment test
+pnpm --filter @faltu/modules/payment build
+```
+
+Also run the repository's documented backend, buyer-web and CI validation
+commands. The commands above are instructions, **not evidence of passing tests**.
+
+Use a test buyer and a test-only order:
+
+1. Start with COD checkout; verify the normal COD path still works.
+2. Select prepaid in the development buyer web and create a YouPI test
+   checkout. Verify the returned amount equals the authoritative order total,
+   currency INR and checkout URL belongs to the allowlisted origin.
+3. Retry the same checkout idempotency key; verify it does not create an
+   additional internal payment or charge.
+4. Deliver a valid, signed YouPI observer notification; verify the endpoint
+   acknowledges it but **does not** mark the payment CONFIRMED, advance the
+   order, decrement/release inventory or mark any refund complete.
+5. Deliver an invalid signature, wrong order ID, wrong amount, wrong currency,
+   expired timestamp and duplicate webhook. Verify rejection or safe replay,
+   with no payment-state mutation.
+6. Attempt direct payment confirmation and YouPI refund: both must fail closed.
+7. With `YOUPI_SANDBOX_ENABLED=0`, verify prepaid checkout returns
+   `ONLINE_PAYMENT_UNAVAILABLE` while COD remains usable.
+8. Verify `NODE_ENV=production` plus `YOUPI_SANDBOX_ENABLED=1` refuses
+   startup. Never bypass this guard for testing.
+
+## Acceptance evidence to capture
+
+Record git SHA, pnpm/node versions, YouPI revision, isolated URLs (no secrets),
+test commands, exit codes, backend and web logs with PII redacted, test payment
+IDs, expected vs observed outcomes, and screenshots. Android physical-device
+UAT is separate and not covered by buyer-web sandbox tests.
+
+## Stop conditions
+
+Stop immediately if a test webhook confirms an order, inventory changes without
+an independently verified payment, a refund is reported as paid without an
+actual transfer, or a production credential/account is involved. Do not merge
+the draft PR until backend order-level prepaid gates and Android checkout are
+verified and CI is green.
