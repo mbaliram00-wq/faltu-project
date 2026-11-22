@@ -20,8 +20,9 @@ export function parseCityPatch(body: unknown): UpdateCityInput {
   for (const f of ['deliveryFeePaisa', 'freeDeliveryAbovePaisa'] as const) {
     if (f in o) {
       const n = o[f];
-      if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) {
-        throw badRequest(`${f} must be a non-negative safe integer (paisa)`);
+      if (typeof n !== 'number' || !Number.isSafeInteger(n) ||
+          n < 0 || n > service.MAX_CITY_FEE_PAISA) {
+        throw badRequest(`${f} must be a non-negative PostgreSQL Int32 integer (paisa)`);
       }
       patch[f] = n;
     }
