@@ -1,10 +1,10 @@
 # Contributing to Faltu
 
-**Last Updated:** 2026-11-14
+**Last Updated:** 2026-11-21
 **Status: Partial**
 
 > Rules for code and docs. Prefer linked live contracts when describing runtime behavior.
-> Gate: `pnpm verify` (typecheck, test, lint, build, `check:api-contract`, `check:docs`).
+> Repository gate: `pnpm verify` (see the root `package.json` for the exact command chain). The separate CI workflow also runs PostgreSQL/Redis integration tests and Docker builds; the Expo Android matrix is conditional on the SDK58 upgrade branch pattern. A workflow definition is not a passing result.
 
 ---
 
@@ -26,7 +26,7 @@ Faltu is a Bihar-first delivery product for restaurant food delivery and grocery
 
 **If you only remember four things:**
 
-1. **Always gate before push** — `pnpm verify`
+1. **Always gate before push** — run `pnpm verify` on the exact revision and retain its output; also check applicable CI jobs (integration and Docker are separate workflow jobs).
 2. **Never use `any`, `console.log`, or empty catch blocks** — these fail CI
 3. **Same PR for code + docs when a behavior surface changes** — see [Code and documentation](#code-and-documentation-same-pr)
 4. **Never claim Planned features as live** — label `**Status:**` in the first 40 lines; keep API.md aligned with mounts
@@ -73,7 +73,7 @@ template is only valid when no behavior surface changed.
 
 **Do not:** claim Planned as live, fill ceremony sections for refactors, or add a second documentation manifesto.
 
-Gate: `pnpm verify` (includes `check:workspace`, `check:api-contract`, and `check:docs`).
+Gate: `pnpm verify`. Its exact steps are defined by the root `package.json`; inspect that script before relying on this guide after toolchain or CI changes.
 
 ---
 
