@@ -173,8 +173,8 @@ Known limitations:
 - Webhook delivery may be delayed; UI shows "Payment submitted · awaiting
   confirmation" instead of PAID until authoritative evidence exists.
 - No sandbox/live payment evidence is claimed; verify with sandbox keys only.
-- Buyer-mobile retains its existing prepaid flow and has **not** been integrated with YouPI; the app must not present YouPI as verified paid.
-- Buyer-web redirects YouPI sandbox checkouts to a server-origin-validated hosted URL. It does not call the mock confirm endpoint for YouPI and still displays payment as pending.
+- Buyer-mobile has **not** been integrated with YouPI. UPI and card are disabled in its checkout; COD is the default and only enabled tender.
+- Cart quote and cart checkout reject PREPAID or missing tender with `ONLINE_PAYMENT_UNAVAILABLE` before creating orders/reserving stock when YouPI sandbox is not enabled. Buyer-web redirects YouPI sandbox checkouts to a server-origin-validated hosted URL. It does not call the mock confirm endpoint for YouPI and still displays payment as pending.
 
 ## Webhook lifecycle
 
