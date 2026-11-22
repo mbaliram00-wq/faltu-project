@@ -215,7 +215,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `cart-set-qty-bulk` | PATCH | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantities` | Stage 50 bulk qty |
 | `cart-set-qty` | PATCH | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantity` | Stage 22/41 qty + stock cap |
 | `cart-remove` | DELETE | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `removeCartItem` | Drop line |
-| `cart-checkout-quote` | POST | `/cart/quote` | `packages/modules/cart/src/routes.ts` | JWT | `quoteCheckout` | Read-only server price/fee/promo quote; buyer/cart/options bound; 120s expiry; no order/HARD stock reservation; `409 CITY_PRICING_UNAVAILABLE` if enabled fee lookup fails; no-store |
+| `cart-checkout-quote` | POST | `/cart/quote` | `packages/modules/cart/src/routes.ts` | JWT | `quoteCheckout` | Read-only server price/fee/promo quote; buyer/cart/options bound; 120s expiry; no order/HARD stock reservation; `409 STORE_CITY_MISMATCH` when selected city does not match the durable store, `409 CITY_PRICING_UNAVAILABLE` if enabled fee lookup fails; no-store |
 | `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | Requires valid buyer/cart/options-bound quoteId from `/cart/quote`; revalidates stock and current server pricing before order creation |
 | `cart-apply-promo` | POST | `/cart/apply-promo` | `packages/modules/cart/src/routes.ts` | JWT | `applyPromo` | Stage 15 preview promo discount |
 | `config-promos` | GET | `/config/promos` | `packages/modules/config/src/routes.ts` | JWT | `listPromos` | Stage 15–16 promo list |
