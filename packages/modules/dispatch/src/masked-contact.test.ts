@@ -4,7 +4,19 @@ import {
   deallocateExotelLeadAssistAllocation,
   normalizeIndiaE164,
   isValidMaskedIndiaNumber,
+  isMaskedContactOrderStatus,
 } from './masked-contact.js';
+
+describe('masked-contact eligibility', () => {
+  it('allows only active assigned or in-transit deliveries', () => {
+    for (const status of ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']) {
+      expect(isMaskedContactOrderStatus(status)).toBe(true);
+    }
+    for (const status of ['CREATED', 'PACKED', 'FAILED_DELIVERY', 'RE_ATTEMPT', 'DELIVERED', 'RETURNED', 'CANCELLED', 'SETTLED']) {
+      expect(isMaskedContactOrderStatus(status)).toBe(false);
+    }
+  });
+});
 
 describe('isValidMaskedIndiaNumber', () => {
   it('accepts a +91 virtual number and rejects escaped or malformed text', () => {
