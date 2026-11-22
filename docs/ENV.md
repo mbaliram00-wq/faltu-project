@@ -1,6 +1,6 @@
 # Environment Variables
 
-**Last Updated:** 2026-08-14
+**Last Updated:** 2026-11-22
 **Status: Partial** — Stage 1 runtime vars are validated in `@faltu/utils/env`; the long table below includes many
 Planned / client / historical entries.
 
@@ -68,7 +68,7 @@ Copy [`.env.example`](../.env.example) to `.env` for local development.
 
 <!-- AUTO-GENERATED:BEGIN env-vars -->
 
-> Historical auto-generated inventory. Prefer the Stage 1 table above for running the monolith.
+> Historical variable examples, NOT an inventory of deployed services. Source paths listed in this table are existing example files. The legacy standalone service URLs below are compatibility/architecture history; they do not indicate independent backend deployments. Prefer the Stage 1 monolith table above.
 
 **Categories:** Auth / Identity, Cache / Messaging, Database, Expo / Client, Firebase, General, Payment (Razorpay),
 Runtime / Security, Service Ports & URLs
@@ -76,15 +76,15 @@ Runtime / Security, Service Ports & URLs
 | Variable | Required | Source | Example |
 | --- | --- | --- | --- |
 | `ADAPTIVE_RISK_ENABLED` | No | .env.example | `false` |
-| `ANALYTICS_SERVICE_URL` | No | .env.example, apps/backend/catalog/.env.example | `http://localhost:3006` |
+| `ANALYTICS_SERVICE_URL` | No | .env.example | `http://localhost:3006` |
 | `AUTH_SERVICE_URL` | No | .env.example | `http://localhost:3000` |
 | `BFF_ENABLED` | No | .env.example | `false` |
 | `BFF_SESSION_TTL_SECONDS` | No | .env.example | `86400` |
 | `BFF_IDLE_TIMEOUT_SECONDS` | No | .env.example | `1800` |
-| `CATALOG_SERVICE_URL` | No | .env.example, apps/backend/catalog/.env.example | `http://localhost:3001` |
+| `CATALOG_SERVICE_URL` | No | .env.example | `http://localhost:3001` |
 | `DATABASE_URL` | No | .env.example | `postgresql://faltu:werpassword@localhost:5434/faltudb?schema=public` (host port 5434; `docker compose exec` inside container uses 5432) |
 | `DEV_PUSH_TOKENS` | Yes | .env.example | `...` |
-| `DISPATCH_SERVICE_URL` | No | .env.example, apps/backend/order/.env.example, apps/backend/catalog/.env.example | `http://localhost:3007` |
+| `DISPATCH_SERVICE_URL` | No | .env.example | `http://localhost:3007` |
 | `DPOP_ENABLED` | No | .env.example | `false` |
 | `DPOP_PROOF_TTL_SECONDS` | No | .env.example | `60` |
 | `EXPO_PUBLIC_API_URL` | No | .env.example, apps/buyer-mobile/.env.example, apps/dark-store-mobile/.env.example, apps/delivery-mobile/.env.example, apps/picker-mobile/.env.example, apps/restaurant-mobile/.env.example | `http://localhost:3000` |
@@ -97,31 +97,31 @@ Runtime / Security, Service Ports & URLs
 | `EXPO_PUBLIC_VAPID_KEY` | Yes | .env.example | `...` |
 | `EXPO_PUBLIC_ENABLE_COD_PROOF` | No | .env.example | `false` (Rider app: show proof-of-delivery + COD surfaces) |
 | `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` | No | apps/buyer-mobile/.env.example | `""` (buyer-mobile live rider map and native address-pin adjustment — Google Maps Android tiles injected by `app.config.ts` at prebuild; iOS uses Apple Maps, no key. If missing on Android, address pin adjustment shows an explicit unavailable state and GPS/manual entry remains usable). **Create it restricted:** Google Cloud → enable *Maps SDK for Android* only → API restriction "Maps SDK for Android" → Application restriction "Android apps" with package `app.faltu.buyer` + SHA-1 of the signing cert (`./gradlew signingReport` in `apps/buyer-mobile/android` or Play App Signing). `apps/buyer-mobile/android/` is committed, so run `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=<key> npx expo prebuild -p android` once and commit the regenerated manifest — a restriction key is a public client id, safe to commit. Never ship the key unrestricted; without restrictions it is a billable secret. |
-| `FIREBASE_PROJECT_ID` | Yes | .env.example, apps/backend/catalog/.env.example | `faltu-dev` |
-| `FIREBASE_SERVICE_ACCOUNT_KEY` | Yes | .env.example, apps/backend/catalog/.env.example | `...` |
+| `FIREBASE_PROJECT_ID` | Yes | .env.example | `faltu-dev` |
+| `FIREBASE_SERVICE_ACCOUNT_KEY` | Yes | .env.example | `...` |
 | `OTP_HMAC_SECRET` | Yes | .env.example | `<set in CI/CD — do not commit>` |
 | `KAFKA_BROKER` | No | .env.example | `localhost:19092` (Redpanda) |
-| `LOGISTICS_SERVICE_URL` | No | .env.example, apps/backend/catalog/.env.example | `http://localhost:3003` |
-| `NODE_ENV` | No | .env.example, apps/backend/payment/.env.example, apps/backend/payout/.env.example, apps/backend/dispatch/.env.example, apps/backend/logistics/.env.example, apps/backend/order/.env.example, apps/backend/catalog/.env.example, apps/backend/notification/.env.example, apps/backend/support/.env.example | `development` |
-| `NOTIFICATION_SERVICE_URL` | No | .env.example, apps/backend/order/.env.example, apps/backend/catalog/.env.example | `http://localhost:3005` |
-| `ORDER_SERVICE_URL` | No | .env.example, apps/backend/catalog/.env.example | `http://localhost:3002` |
+| `LOGISTICS_SERVICE_URL` | No | .env.example | `http://localhost:3003` |
+| `NODE_ENV` | No | .env.example | `development` |
+| `NOTIFICATION_SERVICE_URL` | No | .env.example | `http://localhost:3005` |
+| `ORDER_SERVICE_URL` | No | .env.example | `http://localhost:3002` |
 | `PASSKEY_RP_ID` | No | .env.example | `faltu.app` |
 | `PASSKEY_ALLOWED_ORIGINS` | No | .env.example | `https://faltu.app,https://admin.faltu.app,https://partner.faltu.app` |
 | `PASSKEY_ENABLED` | No | .env.example | `false` |
-| `PAYMENT_SERVICE_URL` | No | .env.example, apps/backend/catalog/.env.example | `http://localhost:3004` |
-| `PAYOUT_SERVICE_URL` | No | .env.example, apps/backend/catalog/.env.example | `http://localhost:3008` |
+| `PAYMENT_SERVICE_URL` | No | .env.example | `http://localhost:3004` |
+| `PAYOUT_SERVICE_URL` | No | .env.example | `http://localhost:3008` |
 | `PAYOUT_WEEKLY_SCHEDULE_DAY` | No | .env.example | `Monday` | Weekly payout batch day |
 | `PAYOUT_WEEKLY_SCHEDULE_HOUR` | No | .env.example | `8` | Weekly payout batch hour |
 | `PAYOUT_DAILY_SCHEDULE_HOUR` | No | .env.example | `8` | (Future — daily payout, not yet active. Weekly is the current schedule) |
 | `PAYOUT_DAILY_SCHEDULE_MINUTE` | No | .env.example | `0` | (Future — daily payout, not yet active) |
 | `PLATFORM_MAINTENANCE` | No | .env.example | `false` |
-| `PORT` | No | apps/backend/payment/.env.example, apps/backend/payout/.env.example, apps/backend/dispatch/.env.example, apps/backend/logistics/.env.example, apps/backend/order/.env.example, apps/backend/catalog/.env.example, apps/backend/notification/.env.example, apps/backend/support/.env.example | `3004` |
+| `PORT` | No | .env.example | `3004` |
 | `RATE_LIMIT_MAX` | No | .env.example | `"200"` (Max requests per rate-limit window) |
 | `RAZORPAY_API_BASE` | No | .env.example | `https://api.razorpay.com/v1` |
 | `RAZORPAY_KEY_ID` | No* | .env.example | Razorpay key id — wires real refunds (A3.5) + payout PSP; absent = mock PSP (dev) |
 | `RAZORPAY_KEY_SECRET` | No* | .env.example | Razorpay key secret (**set in production**) |
 | `RAZORPAY_WEBHOOK_SECRET` | No* | .env.example | Razorpay webhook secret for `x-razorpay-signature`; falls back to `PAYMENT_WEBHOOK_SECRET` |
-| `REDIS_URL` | No | .env.example, apps/backend/logistics/.env.example, apps/backend/catalog/.env.example | `redis://localhost:6379` |
+| `REDIS_URL` | No | .env.example | `redis://localhost:6379` |
 | `EXPERIMENT_SERVICE_URL` | No | AB_TESTING.md | `http://localhost:3030` |
 | `SCHEMA_REGISTRY_URL` | No (Stage 2) | .env.example | `http://schema-registry.faltu.internal:8081` |
 | `SCIM_RATE_LIMIT` | No | .env.example | `100` |
@@ -131,7 +131,7 @@ Runtime / Security, Service Ports & URLs
 | `SMS_PROVIDER_URL` | No | .env.example | `https://api.sms-provider.com/v1/send` |
 | `SMS_SENDER_ID` | No | .env.example | `FALTU` |
 | `STORE_ACCEPT_SLA_SWEEP_MS` | No | .env.example | `15000` |
-| `SUPPORT_SERVICE_URL` | No | .env.example, apps/backend/catalog/.env.example | `http://localhost:3009` |
+| `SUPPORT_SERVICE_URL` | No | .env.example | `http://localhost:3009` |
 | `SEARCH_SERVICE_URL` | No | .env.example | `http://localhost:3010` |
 | `PICKER_SERVICE_URL` | No | .env.example | `http://localhost:3011` |
 | `INVENTORY_SERVICE_URL` | No | .env.example | `http://localhost:3012` |
