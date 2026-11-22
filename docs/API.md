@@ -1190,7 +1190,8 @@ print(r.status_code, r.json())
 | `status` | `"PENDING"` \| `"CONFIRMED"` \| `"FAILED"` \| `"REFUNDED"` | Lifecycle status |
 | `amountPaisa` | integer | Amount in paisa |
 | `provider` | string | PSP identifier |
-| `gatewayTxId` | string, optional | Set after confirm |
+| `gatewayTxId` | string, optional | Set only after authorized confirmation |
+| `youpiPaymentId` | string or null, optional | Unique provider session ID linked in PostgreSQL before the hosted URL is returned; not proof of settlement |
 | `createdAt` | string | ISO timestamp |
 | `updatedAt` | string | ISO timestamp |
 
@@ -1201,7 +1202,7 @@ Success response `200` — same `Payment` shape (idempotent replay of an existin
 The gateway's signed `POST /payments/youpi/webhook` is advisory and returns 202; neither a UTR, bank
 notification nor an operator-uploaded statement triggers payment confirmation in Faltu. Refunds for
 `provider=youpi` are blocked until independent bank settlement and refund reconciliation exist.
-The existing Razorpay production path and COD remain unchanged.
+Razorpay new checkouts and production online payments are disabled; COD remains enabled. A successful YouPI sandbox checkout response is recorded against `Payment.youpiPaymentId` before the URL is returned. Signed callbacks that name another gateway session fail with 409; callbacks arriving before session persistence receive retryable 503.
 
 #### Errors
 
@@ -1212,6 +1213,7 @@ The existing Razorpay production path and COD remain unchanged.
 | 400 | `BAD_REQUEST` | Invalid `Idempotency-Key` (not 8–128 chars of `[A-Za-z0-9._:-]`) | Send a well-formed key |
 | 409 | `CONFLICT` (`details.code`: `IDEMPOTENCY_KEY_CONFLICT`) | Same `Idempotency-Key` reused with a different request body | Reuse the original request or a new key |
 | 409 | `CONFLICT` (`details.code`: `ORDER_NOT_PAYABLE` / `PAYMENT_EXISTS`) | Order not payable, or a payment already exists for the order | Get existing payment |
+| 409 | `CONFLICT` (`details.code`: `YOUPI_SESSION_CONFLICT` / `YOUPI_SESSION_INVALID`) | Gateway returned a reused, changed or malformed hosted-session ID | Stop and review provider idempotency; do not redirect buyer |
 
 #### Examples
 
