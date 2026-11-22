@@ -380,7 +380,7 @@ function render() {
       // before the server claim becomes visible.
       const retryReceiptId = (btn as HTMLElement).dataset['receiptId'];
       const request = replenishments.find((row) => row.id === requestId);
-      if (!canConfirmReceipt(request, storeId(), qty, retryReceiptId)) {
+      if (!request || !canConfirmReceipt(request, storeId(), qty, retryReceiptId)) {
         setStatus('This receipt is no longer available. Reload the queue before receiving stock.');
         return;
       }
