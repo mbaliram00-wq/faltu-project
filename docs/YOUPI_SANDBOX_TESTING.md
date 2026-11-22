@@ -65,8 +65,12 @@ Use a test buyer and a test-only order:
    expired timestamp and duplicate webhook. Verify rejection or safe replay,
    with no payment-state mutation.
 6. Attempt direct payment confirmation and YouPI refund: both must fail closed.
-7. With `YOUPI_SANDBOX_ENABLED=0`, verify prepaid checkout returns
-   `ONLINE_PAYMENT_UNAVAILABLE` while COD remains usable.
+7. With `YOUPI_SANDBOX_ENABLED=0`, verify both `/cart/quote` and
+   `/cart/checkout` refuse PREPAID and an omitted paymentMethod with
+   `ONLINE_PAYMENT_UNAVAILABLE`; direct `POST /orders` must also refuse them
+   before creating an order or reserving stock. Verify COD remains usable on
+   buyer-web and buyer-mobile (which intentionally disables UPI/card).
+   Confirm COD buyer-web does not create a Payment row.
 8. Verify `NODE_ENV=production` plus `YOUPI_SANDBOX_ENABLED=1` refuses
    startup. Never bypass this guard for testing.
 
