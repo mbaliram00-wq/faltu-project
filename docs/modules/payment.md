@@ -39,7 +39,8 @@ bank evidence and approved accounting controls.
 packages/modules/payment/src/
   routes.ts           checkout / get / confirm / refund / refund-ledger (+ Zod inline)
   service.ts          createCheckout, getPayment, confirmPayment, markRefunded, reconcileRefundFromWebhook, listRefunds
-  repository.ts       Prisma Payment, advisory YouPI inbox, ProcessedWebhook and Refund ledger
+  repository.ts       Prisma Payment, unique YouPI session binding, advisory inbox, ProcessedWebhook and Refund ledger
+  youpi-session.test.ts checkout session CAS, replay and hijack tests
   youpi.ts            sandbox hosted checkout + raw-body webhook signature verification
   youpi-inbox.test.ts  advisory replay, conflict and DB-outage checks
   routes.youpi.test.ts signed HTTP webhook/no-money-transition tests
@@ -156,20 +157,25 @@ verification; callbacks cannot change financial or fulfillment state.
 
 ## Payment/provider correlation
 
-- Internal `Payment.id` is generated first; the Razorpay provider order is created
-  afterwards with notes `{ paymentId, orderId }`.
-- `Payment.razorpayOrderId` durably stores the Razorpay order id (additive,
-  nullable, unique).
-- `Payment.gatewayTxId` stores the Razorpay payment transaction id after capture.
-- Webhook resolution uses the internal `paymentId` from provider notes; invalid
-  or unknown correlation is rejected.
+- Internal `Payment.id` is created before the YouPI request; it becomes the
+  gateway's immutable merchant `orderId` and `Idempotency-Key`.
+- The YouPI response's `paymentId` is conditionally persisted to
+  `Payment.youpiPaymentId` under a unique constraint while status is PENDING.
+  Replays must return that exact session ID; a different one fails closed.
+- Signed webhook `orderId` must equal internal `Payment.id`; signed webhook
+  `paymentId` must equal the persisted `Payment.youpiPaymentId`.
+  A webhook racing the initial database link gets retryable HTTP 503;
+  a mismatched session gets HTTP 409 before receipt insertion.
+- Historical `razorpayOrderId` and `gatewayTxId` columns are retained to
+  investigate original charges and refund obligations.
 
 ## Idempotency and buyer checkout
 
 - Checkout `Idempotency-Key` replay returns the existing internal payment.
   Repeated YouPI session requests reuse internal `Payment.id` as their gateway
-  idempotency key. Provider-session persistence and real integration validation
-  remain unverified.
+  idempotency key. Provider-session persistence is committed as an additive
+  PostgreSQL migration and must be confirmed by disposable-database integration
+  tests. Real YouPI merchant compatibility remains unverified.
 - A reused idempotency key with different payment inputs fails with
   `IDEMPOTENCY_KEY_CONFLICT`. PostgreSQL enforces the payment key uniqueness.
 - Buyer-web: COD is enabled; YouPI hosted checkout is **test only** on
@@ -179,9 +185,9 @@ verification; callbacks cannot change financial or fulfillment state.
 
 ## Webhook lifecycle
 
-- For each YouPI event: check signature, signed V2 headers if present, internal
-  payment ID, INR, and authoritative paisa amount; then insert one advisory
-  receipt in PostgreSQL. Exactly repeated deliveries get `duplicate: true`.
+- For each YouPI event: check signature, signed V2 headers if present,
+  internal Payment.id, exact stored YouPI session ID, INR and authoritative
+  paisa amount; then insert one advisory receipt in PostgreSQL. Exactly repeated deliveries get `duplicate: true`.
 - `YoupiWebhookDelivery.deliveryKey` uses the stable signed delivery ID when
   available, otherwise a hash of the exact signed V1 body. A conflicting reuse
   returns 409; DB failure returns a retryable error, not HTTP 202.
@@ -231,9 +237,10 @@ Ordinary client-confirm and Razorpay webhook paths reject `provider=youpi` payme
 YouPI refund execution is blocked, not simulated as money returned.
 
 **Still missing for actual replacement:** independently authenticated bank reconciliation,
-durable YouPI event/outbox and session mapping, reversals/refunds, settlement operations,
-merchant-of-record/legal review, licensing, hosted web/mobile checkout adoption, support
-workflow and independent security/physical-device testing. No live-money release is allowed.
+settlement and refund execution, completed and verified DB migrations, merchant-of-record/
+legal review, licensing, Android hosted checkout adoption, support workflows and independent
+security/physical-device testing. A durable advisory inbox and session mapping now exist
+in code but are not a bank settlement engine. No live-money release is allowed.
 See https://github.com/mbaliram00-wq/faltu-project/issues/306.
 
 ## Cross-module behavior
