@@ -13,6 +13,8 @@ export interface DirectOrderPricingDeps {
   listCities: () => Promise<DirectOrderCity[]>;
   cityDeliveryFeesEnabled: () => Promise<boolean>;
   getSurgeMultiplier: () => Promise<number>;
+  serviceabilityEnforced: () => Promise<boolean>;
+  assertCheckoutAllowed: (input: { citySlug: string; storeId: string; lat?: number; lng?: number }) => Promise<void>;
 }
 
 /**
@@ -23,6 +25,7 @@ export interface DirectOrderPricingDeps {
 export async function resolveDirectOrderPricing(
   storeId: string,
   deps: DirectOrderPricingDeps,
+  delivery: { lat?: number; lng?: number } = {},
 ): Promise<{
   citySlug: string;
   deliveryFeePaisa: number;
@@ -39,6 +42,17 @@ export async function resolveDirectOrderPricing(
     ? cities.find((candidate) => candidate.slug === store.citySlug)
     : cities.find((candidate) => candidate.defaultStoreId === storeId);
   if (!city) throw conflict('Store city is not configured for checkout', { code: 'STORE_CITY_NOT_CONFIGURED' });
+
+  // Match cart checkout's serviceability and require_pin flags before any
+  // order or inventory mutation. An idempotent replay bypasses this check.
+  if (await deps.serviceabilityEnforced()) {
+    await deps.assertCheckoutAllowed({
+      citySlug: city.slug,
+      storeId,
+      lat: delivery.lat,
+      lng: delivery.lng,
+    });
+  }
 
   const enabled = await deps.cityDeliveryFeesEnabled();
   const baseFee = enabled ? city.deliveryFeePaisa : 0;
