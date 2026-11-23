@@ -12297,7 +12297,9 @@ paths:
       summary: Rider accepts an open offer (first wins, rivals withdrawn)
       description: >-
         Rider-only. Offer must be OFFERED and unexpired; persists the
-        assignment and transitions order → ASSIGNED.
+        assignment and transitions order → ASSIGNED. Production rechecks
+        current online heartbeat, persisted rider identity and real coordinates
+        before claiming the offer; offline/stale accept cannot assign.
       operationId: acceptDispatchOffer
       security:
       - bearerAuth: []
