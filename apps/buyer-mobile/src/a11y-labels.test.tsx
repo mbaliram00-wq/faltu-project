@@ -68,6 +68,14 @@ vi.mock('./theme/ThemeProvider', () => ({
   useTheme: () => fakeTheme,
 }));
 
+// EmptyStateView now uses LocaleProvider. Keep this direct-tree contract test
+// independent of React context, while resolving copy from the actual English
+// dictionary so accessibility assertions catch missing/mismatched translations.
+vi.mock('./i18n/LocaleProvider', async () => {
+  const { t } = await vi.importActual<typeof import('./i18n/account')>('./i18n/account');
+  return { useLocale: () => ({ locale: 'en', t: (key: string) => t('en', key) }) };
+});
+
 vi.mock('@expo/vector-icons', () => {
   const Feather = () => null;
   (Feather as { __host?: boolean }).__host = true;
