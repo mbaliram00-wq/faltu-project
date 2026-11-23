@@ -9,6 +9,8 @@
 
 | Method | Path | Auth | Behavior |
 | --- | --- | --- | --- |
+| `POST` | `/config/city-launch-drafts` | admin | Save a validated **inactive** DRAFT-only city proposal, without guessed defaults |
+| `GET` | `/config/city-launch-drafts/:slug` | admin | Read draft + `readiness` (required settings, validation blockers and `publishAllowed:false`); never activates a city |
 | `GET` | `/config/cities` | opaque session | List built-in cities (merged with Redis if set) |
 | `GET` | `/config/cities/:slug` | opaque session | One city (`gurgaon`, `bangalore`) |
 | `GET` | `/config/serviceability` | opaque session | `?lat=&lng=` (+ optional `citySlug`, `storeId`) |
