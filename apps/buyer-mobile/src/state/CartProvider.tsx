@@ -640,7 +640,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       // Cart refresh must not delay the hosted UPI handoff on a slow network.
       void api.getCart().then((refreshedCart) => {
         if (isCurrentBuyer(buyerId)) setCart(refreshedCart);
-      }).catch(() => undefined);
+      }).catch(() => {
+        // Preserve the prior fail-closed empty-cart behavior if reconciliation
+        // fails rather than showing the old cart as ready for a second order.
+        if (isCurrentBuyer(buyerId)) setCart(null);
+      });
       logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
       return { order, ...(hostedCheckoutUrl ? { hostedCheckoutUrl } : {}) };
     } catch (e) {
