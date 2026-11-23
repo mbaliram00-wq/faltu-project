@@ -1,7 +1,7 @@
 # API Contract Matrix — Faltu Monolith
 
-**Last Updated:** 2026-11-13
-**Status:** Evolving route inventory; verify against mounted handlers and OpenAPI
+**Last Updated:** 2026-11-23
+**Status: Partial** — evolving route inventory; verify against mounted handlers and OpenAPI.
 **Human reference:** [API.md](./API.md)
 **Machine contract:** [openapi.yml](./openapi.yml)
 **Standard:** [standards/api-documentation.md](./standards/api-documentation.md)
