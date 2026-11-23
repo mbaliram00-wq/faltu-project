@@ -3416,9 +3416,13 @@ const cartDeps = {
       });
     }
   },
-  createOrder: (input: Parameters<typeof createOrder>[0], expectedPricingFingerprint?: string) => {
+  createOrder: (
+    input: Parameters<typeof createOrder>[0],
+    expectedPricingFingerprint?: string,
+    creationIdempotency?: { key: string; payloadHash: string },
+  ) => {
     incCounter('orders_total', {});
-    return createOrder(input, orderStock, expectedPricingFingerprint);
+    return createOrder(input, orderStock, expectedPricingFingerprint, creationIdempotency);
   },
   listRecentOrdersForReorder: async (buyerId: string, limit: number) => {
     const history = await listOrders(buyerId);
