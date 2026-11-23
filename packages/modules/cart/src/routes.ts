@@ -490,7 +490,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
     asyncHandler(async (req, res) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const body = (req.body ?? {}) as Parameters<typeof service.quoteCheckout>[2];
-      assertTenderAvailable(body.paymentMethod, deps.prepaidCheckoutEnabled === true);
+      assertTenderAvailable(body?.paymentMethod, deps.prepaidCheckoutEnabled === true);
       res.setHeader('Cache-Control', 'private, no-store');
       res.setHeader('Pragma', 'no-cache');
       res.json(await service.quoteCheckout(user.sub, deps, body));
