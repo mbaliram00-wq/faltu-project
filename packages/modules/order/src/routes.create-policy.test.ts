@@ -80,6 +80,35 @@ describe('POST /orders production order-creation policy', () => {
     expect(prisma.order.create).not.toHaveBeenCalled();
   });
 
+  it('rejects a partial delivery pin before claiming order creation', async () => {
+    const response = await fetch(`${base}/orders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': 'create-partial-pin-001' },
+      body: JSON.stringify({ ...body, deliveryLat: 25.61, paymentMethod: 'COD' }),
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { details: { code: 'PIN_REQUIRED' } } });
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('fails closed if the production pricing/serviceability dependency is missing', async () => {
+    const response = await fetch(`${base}/orders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': 'create-without-guard-001' },
+      body: JSON.stringify({
+        ...body,
+        paymentMethod: 'COD',
+        deliveryLat: 25.61,
+        deliveryLng: 85.13,
+      }),
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: { details: { code: 'DIRECT_ORDER_PRICING_UNAVAILABLE' } },
+    });
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
   it('rejects a rider identity creating a buyer order before business side effects', async () => {
     role = 'rider';
     const response = await fetch(`${base}/orders`, {
