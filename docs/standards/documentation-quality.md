@@ -1,11 +1,11 @@
 # Documentation Quality Standard (Checklist)
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-11-23
 **Status: Implemented**
 **Effective:** 2026-07-24
 **Normative framework:** [documentation-excellence.md](./documentation-excellence.md)
 **API specialty:** [api-documentation.md](./api-documentation.md)
-**Status enum:** `Implemented` · `Partial` · `Planned` · `Historical` · `Superseded` (avoid free-form “Design proposal”)
+**Status enum:** `Implemented` · `Partial` · `Planned` · `Historical`. Mark superseded documents `Historical`, with an explicit replacement link. Never invent free-form values.
 
 This page is the short operational checklist. The full mission, philosophy, lifecycle, and definition of done live in the excellence framework.
 
