@@ -2,6 +2,11 @@ import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { createYoupiProvider, paisaToInr } from './youpi.js';
 
+const gatewayReply = (body: unknown): Response => new Response(JSON.stringify(body), {
+  status: 200,
+  headers: { 'content-type': 'application/json' },
+});
+
 const gateway = () => createYoupiProvider({
   apiBase: 'http://127.0.0.1:6100',
   checkoutOrigin: 'http://127.0.0.1:7000',
@@ -22,16 +27,13 @@ describe('YouPI experimental adapter', () => {
   });
 
   it('creates a server-authoritative, idempotent checkout session', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
+    const fetchMock = vi.fn().mockResolvedValue(gatewayReply({
         paymentId: 'external-session-1',
         orderId: 'internal-payment-1',
         amountPaise: '9000',
         currency: 'INR',
         checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session-1',
-      }),
-    });
+      }));
     vi.stubGlobal('fetch', fetchMock);
     try {
       const result = await gateway().createPayment({
@@ -69,8 +71,8 @@ describe('YouPI experimental adapter', () => {
       checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session-1',
     };
     const mockFetch = vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, amountPaise: '9001' }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, checkoutUrl: 'https://attacker.example/checkout' }) });
+      .mockResolvedValueOnce(gatewayReply({ ...base, amountPaise: '9001' }))
+      .mockResolvedValueOnce(gatewayReply({ ...base, checkoutUrl: 'https://attacker.example/checkout' }));
     vi.stubGlobal('fetch', mockFetch);
     try {
       const input = { paymentId: 'internal-payment-1', orderId: 'faltu-order-1', amountPaisa: 9000 };
@@ -82,16 +84,13 @@ describe('YouPI experimental adapter', () => {
   });
 
   it('accepts the documented REST response variant with only exact INR amount', async () => {
-    const mockFetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
+    const mockFetch = vi.fn().mockResolvedValue(gatewayReply({
         paymentId: 'external-session-2',
         orderId: 'internal-payment-1',
         amount: '90.00',
         status: 'ACTIVE',
         checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session-2',
-      }),
-    });
+      }));
     vi.stubGlobal('fetch', mockFetch);
     try {
       await expect(gateway().createPayment({
@@ -113,10 +112,10 @@ describe('YouPI experimental adapter', () => {
       checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session-1',
     };
     const mockFetch = vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, amount: '90.01' }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, status: 'SUCCESS' }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, checkoutUrl: 'http://127.0.0.1:7000/admin' }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, checkoutUrl: 'http://127.0.0.1:7000/checkout/other-session' }) });
+      .mockResolvedValueOnce(gatewayReply({ ...base, amount: '90.01' }))
+      .mockResolvedValueOnce(gatewayReply({ ...base, status: 'SUCCESS' }))
+      .mockResolvedValueOnce(gatewayReply({ ...base, checkoutUrl: 'http://127.0.0.1:7000/admin' }))
+      .mockResolvedValueOnce(gatewayReply({ ...base, checkoutUrl: 'http://127.0.0.1:7000/checkout/other-session' }));
     vi.stubGlobal('fetch', mockFetch);
     try {
       const input = { paymentId: 'internal-payment-1', orderId: 'order-1', amountPaisa: 9000 };
@@ -124,6 +123,30 @@ describe('YouPI experimental adapter', () => {
       await expect(gateway().createPayment(input)).rejects.toThrow('does not match');
       await expect(gateway().createPayment(input)).rejects.toThrow('direct hosted checkout');
       await expect(gateway().createPayment(input)).rejects.toThrow('matching its payment ID');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('rejects oversized gateway HTTP JSON bodies and malformed response JSON before parsing checkout', async () => {
+    const valid = {
+      paymentId: 'external-session-1',
+      orderId: 'internal-payment-1',
+      amountPaise: '9000',
+      currency: 'INR',
+      checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session-1',
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(gatewayReply({ ...valid, padding: 'x'.repeat(20_000) }))
+      .mockResolvedValueOnce(new Response('{not valid JSON', { status: 200 }))
+      .mockResolvedValueOnce(new Response('', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const input = { paymentId: 'internal-payment-1', orderId: 'order-1', amountPaisa: 9000 };
+      await expect(gateway().createPayment(input)).rejects.toThrow('response too large');
+      await expect(gateway().createPayment(input)).rejects.toThrow('Invalid YouPI checkout JSON');
+      await expect(gateway().createPayment(input)).rejects.toThrow('Invalid YouPI checkout JSON');
+      expect(fetchMock).toHaveBeenCalledTimes(3);
     } finally {
       vi.unstubAllGlobals();
     }
