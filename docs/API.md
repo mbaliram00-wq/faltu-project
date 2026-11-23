@@ -628,7 +628,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line |
 | `DELETE` | `/cart` | Yes | Clear cart |
-| `POST` | `/cart/checkout` | Yes | Requires a current `quoteId` from `POST /cart/quote`; revalidates cart and server prices before order creation; Stage 28 pin; optional `paymentMethod: COD`; forwards cooking instructions and cutlery preference |
+| `POST` | `/cart/checkout` | Yes | Requires a buyer/cart/options-bound `quoteId`; order and durable quote claim commit atomically (PostgreSQL); Redis replay is supplemental; changed-intent 409 `CHECKOUT_QUOTE_USED`, missing claim adapter 409 `CHECKOUT_IDEMPOTENCY_UNAVAILABLE`, cleared-cart replay 409 `CHECKOUT_ALREADY_PLACED` with buyer-owned `orderId` for order-tracking recovery; Stage 28 pin, optional COD, cooking instructions and cutlery preference |
 | `GET` | `/config/promos` | Yes | Promos; filters · Stage 164 percent · Stage 175 codePrefix |
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |
