@@ -1,3 +1,17 @@
+## Post-merge cleanup reconciliation — 2026-11-23
+
+**Status:** Partial — GitHub source/metadata reviewed; release acceptance remains open.
+**Inspected master:** `196661a3d361af8202dbc3f424e7d0b3ba93ff65` (GitHub branch ref, not a locally tested revision).
+
+- **Source integration:** [PR #295](https://github.com/mbaliram00-wq/faltu-project/pull/295) merged 2026-11-22; source retains seven web apps, five Expo mobile apps and two shared app-domain libraries. Six standalone clients were removed, but independent operational role-parity, browser and physical-device acceptance remain unverified.
+- **Architecture enforcement:** [PR #303](https://github.com/mbaliram00-wq/faltu-project/pull/303) merged 2026-11-22; `check:module-boundaries` is wired into workspace verification. A merged checker is not evidence that `pnpm check:workspace` or `pnpm verify` passed on the current head.
+- **Supplier safety:** Current `apps/supplier-web/src/main.ts` includes reconnect and stale-response sequencing changes documented in [the portfolio cleanup audit](audit/APP_CLEANUP_REVIEW_2026-11-22.md). Receipt replay, role/store isolation and inventory reconciliation still require database/browser execution.
+- **Release blockers:** GitHub Actions runner execution ([issue #54](https://github.com/mbaliram00-wq/faltu-project/issues/54)), auth/receipt integration, removed-client parity, five retained Android app builds and physical-device checks. This source-only review did not run install, test, migration, build or device commands.
+
+Earlier dated updates below are historical snapshots, not statements about the present PR state.
+
+---
+
 ## Current execution update — 2026-11-20
 
 **Exact inspected master:** `176a4eb9ed4a7ae9dc2c6829425e8d4dfe89b2c7`. This is a GitHub source/metadata reconciliation, not a local build or runtime audit.
