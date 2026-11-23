@@ -138,7 +138,7 @@ Mount prefix: `/payments`
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
 | `payment-list` | GET | `/payments` | `packages/modules/payment/src/routes.ts` | admin/support | `listPayments` | Optional `?status=` |
-| `payment-checkout` | POST | `/payments/checkout` | `packages/modules/payment/src/routes.ts` | JWT; `userId` = `sub` | `createPaymentCheckout` | Create `PENDING` YouPI-only payment and persist unique `youpiPaymentId` before returning hosted URL; optional `Idempotency-Key` → same key+body reuses existing payment and provider session (200), different body → `409 IDEMPOTENCY_KEY_CONFLICT`; `cardToken` is rejected (UPI-only). Production prepaid is disabled. |
+| `payment-checkout` | POST | `/payments/checkout` | `packages/modules/payment/src/routes.ts` | JWT; `userId` = `sub` | `createPaymentCheckout` | Require authoritative order owner/total/status validation; create `PENDING` YouPI-only payment and persist unique `youpiPaymentId`, recheck after provider I/O, and withhold hosted URL if cancelled or repriced; optional `Idempotency-Key` → same key+body reuses existing payment and provider session (200), different body → `409 IDEMPOTENCY_KEY_CONFLICT`; `cardToken` is rejected (UPI-only). Production prepaid is disabled. |
 | `payment-get` | GET | `/payments/:id` | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `getPayment` | Read payment; `404` if missing/unauthorized |
 | `payment-confirm` | POST | `/payments/:id/confirm` 🔑 | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `confirmPayment` | Always 403 in deployed monolith; provider payments cannot be confirmed directly, even with no PSP configured |
 | `payment-webhook` | POST | `/payments/webhook` 🔑 | `packages/modules/payment/src/routes.ts` | disabled in monolith | `paymentWebhook` | Retired gateway callback handler returns 404 in deployed monolith; no financial state mutation |
@@ -152,7 +152,7 @@ Mount prefix: `/payments`
 
 | Schema | Fields |
 | --- | --- |
-| Checkout | `orderId` (uuid); optional `amountPaisa`, `provider` (defaults YouPI; rejects Razorpay/mock; refuses with ONLINE_PAYMENT_UNAVAILABLE outside sandbox; amount from order when wired) |
+| Checkout | `orderId` (uuid); optional `amountPaisa`, `provider` (defaults YouPI; rejects Razorpay/mock; refuses with ONLINE_PAYMENT_UNAVAILABLE outside sandbox; authoritative order lookup required (missing lookup returns 503); validates owner, amount (positive Int32) and status before and after gateway I/O) |
 | Webhook | `paymentId` (uuid), `gatewayTxId` (string); header `x-webhook-secret` |
 | Confirm | `gatewayTxId` (string, min 1) — `validate(confirmSchema)` → 400 on failure |
 
