@@ -620,14 +620,27 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       if (!isCurrentBuyer(buyerId)) {
         throw new Error('Account changed while checkout was in progress. Reopen Orders in the original account.');
       }
-      // G2: persist pending order for recovery
+      // Persist the order/quote identity before sending the buyer out to an
+      // external payment page. A process death must never erase the recovery
+      // pointer or trigger another cart checkout for the same quoted order.
       setPendingOrderId(order.id);
       pendingQuoteIdRef.current = opts.quoteId;
       const pendingKey = pendingOrderKeyForBuyer(buyerId);
-      void AsyncStorage.multiSet([[pendingKey, order.id], [pendingKey + ':quote', opts.quoteId]]);
+      try {
+        await AsyncStorage.multiSet([[pendingKey, order.id], [pendingKey + ':quote', opts.quoteId]]);
+      } catch (error) {
+        if (hostedCheckoutUrl) throw new PendingOnlinePaymentError(order.id, error);
+        // A confirmed COD order is already durable server-side. Storage failure
+        // must not turn its successful order into an ambiguous payment retry.
+      }
+      if (!isCurrentBuyer(buyerId)) {
+        throw new Error('Account changed after order creation. Check Orders in the original account.');
+      }
       setCheckoutState({ phase: hostedCheckoutUrl ? 'PAYMENT_PENDING' : 'SUCCESS', orderId: order.id, error: null });
-      const refreshedCart = await api.getCart().catch(() => null);
-      if (isCurrentBuyer(buyerId)) setCart(refreshedCart);
+      // Cart refresh must not delay the hosted UPI handoff on a slow network.
+      void api.getCart().then((refreshedCart) => {
+        if (isCurrentBuyer(buyerId)) setCart(refreshedCart);
+      }).catch(() => undefined);
       logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
       return { order, ...(hostedCheckoutUrl ? { hostedCheckoutUrl } : {}) };
     } catch (e) {
