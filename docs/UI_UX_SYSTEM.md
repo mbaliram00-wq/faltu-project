@@ -1,18 +1,14 @@
 # Design System & UI/UX
 
-**Last Updated:** 2026-08-18 (senior review: AA contrast fixes, teal/emerald split, focus-ring + scrim + z-index + destructive tokens, density reconciliation, layout/formatting/domain-pattern sections)
-**Status: Design Reference — Stage 2+**
+**Last Updated:** 2026-11-23
+**Status: Partial** — design reference and acceptance targets; implementation varies by app.
 
 > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
 
 
-Faltu uses a unified design system across all ten apps (buyer, delivery, partner, admin, picker-packer, kitchen,
-support-agent, manager, rider-onboarding, supplier) plus the ad-platform surface to ensure visual consistency and
-development speed. (ARCHITECTURE.md §5.7 lists the 8 Stage 1–2 apps; rider-onboarding and supplier are ecosystem
-surfaces shipping Phase 3+, and the ad-platform is Stage 3 — the design system defines their tokens up front so they
-launch on-brand.)
+Faltu supports **restaurant food delivery and grocery / quick commerce only**. The current retained portfolio is **seven web apps** (`buyer-web`, `admin-web`, `dark-store-web`, `support-web`, `manager-web`, `supplier-web`, `restaurant-web`) and **five Expo mobile apps** (`buyer-mobile`, `delivery-mobile`, `picker-mobile`, `dark-store-mobile`, `restaurant-mobile`). `buyer-app` and `delivery-app` are shared TypeScript domain packages, not deployable apps. [APP_PORTFOLIO.md](./APP_PORTFOLIO.md) is the maintained application inventory.
 
----
+**Runtime token sources to inspect:** `packages/modules/web-tokens/tokens.css`, `components.css`, `rn-tokens.ts`, and `apps/buyer-mobile/src/theme/`. This document is a **design target**, not a claim that every proposed component or feature is shipped. Retired rider-onboarding and advertising platforms are not in scope.
 
 ## Color System Architecture
 
@@ -450,13 +446,13 @@ const WButton = ({ children, variant }) => {
 > **Live note (2026-08):** Web UIs consume `@faltu/web-tokens` (`tokens.css` — slate neutrals + teal
 > `#0f766e` accent, light `:root` + `html.dark` blocks; `components.css` — shared component classes: `.wrap`, `.card`,
 > `.badge`, `.status`, buttons (`.ghost`/`.danger`), forms, tables; light base + `html.dark` ops overrides) compiled into
-> each `*-web` app. All 9 apps migrated 2026-08: ops apps set `class="dark"` on `<html>`, buyer-web stays light. The JS
-> component library below (`@faltu/ui`) remains the target when componentized interactivity lands.
+> the relevant web clients. The current portfolio has seven web clients, not nine; verify each entry point before claiming theme integration. The JS
+> component library below (`@faltu/ui`) remains an unverified target, not a known installed dependency.
 
 **Known drift:** live tokens use slate neutrals, this document specifies zinc; the accent (`#0F766E` = primary/700)
 already matches. Reconcile = swap the neutral scale in one sweep (visual churn with no user value — deferred).
 
-Shared components are exported from `@faltu/ui` and must follow these rules:
+Proposed shared components (not verified exports of `@faltu/ui`) should follow these rules:
 
 1. **Zero Side Effects**: Components must be presentational only. No Firestore calls, no `fetch`.
 2. **Prop-Driven**: All states (loading, error, empty) must be controlled via props.
@@ -498,8 +494,7 @@ Faltu-specific composites built from the shared primitives. Each is a candidate 
 
 ## Loading / Error / Empty (LEE) States
 
-Every screen across all 11 app surfaces (10 apps + ad-platform) must handle three non-ideal states. These are enforced
-as a PR requirement — any new screen without documented LEE handling is rejected.
+Every retained app needs explicit loading, empty, error, offline, timeout, retry, permission and accessibility behavior. The matrix below is an acceptance **target**, not evidence of existing implementation.
 
 ### Loading States
 
@@ -538,23 +533,24 @@ as a PR requirement — any new screen without documented LEE handling is reject
 
 ---
 
-## LEE Matrix — Per App
+## LEE Matrix — Retained client acceptance targets
 
-| App                        | Loading                                                                                     | Error                                                                                                                                    | Empty                                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| **buyer-app**              | Skeleton cards for catalog, product grid, order history. Full-screen spinner on auth check. | Inline error for section load failures. Toast for add-to-cart/failed payment. Error boundary. Offline banner.                            | First-use empty for no orders. No-results for search. Not-available for out-of-area. |
-| **delivery-app**           | Skeleton row for dispatch offers. Full-screen spinner on app init.                          | Inline error for dispatch offer load failure. Toast for failed dispatch accept. Offline banner critical — rider depends on connectivity. | No-offers empty state with "Go online to receive offers" CTA.                        |
-| **picker-packer-app**      | Skeleton card for picklist, packing queue.                                                  | Inline error for picklist load. Toast for barcode scan failure, QR handoff failure.                                                      | No-orders empty: "No orders assigned. Waiting for next batch."                       |
-| **kitchen-app**            | Skeleton card for order queue.                                                              | Inline error for station load. Toast for ingredient scan failure.                                                                        | Queue empty: "No incoming orders. Kitchen is clear."                                 |
-| **support-agent-app**      | Skeleton row for ticket queue.                                                              | Inline error for ticket load. Toast for refund processing failure.                                                                       | No-tickets empty: "No open tickets. Queue is clear."                                 |
-| **manager-app**            | Skeleton cards for multi-store dashboard, financial reports.                                | Inline error for per-section failures. Toast for action failure.                                                                         | No-data for analytics period. No-staff on day off.                                   |
-| **admin-app**              | Skeleton cards for live dashboard, fleet map.                                               | Full-page error for critical dashboard failure. Toast for dispatch override failure.                                                     | No-alerts: "No incidents. All stores healthy."                                       |
-| **partner-app** | Skeleton cards for sales dashboard, order queue.                                            | Inline error for order acceptance/stock update. Toast for menu update failure.                                                           | No-orders: "No orders today. Share your store link to drive sales."                  |
-| **rider-onboarding-app** | Skeleton form sections for document upload, training video.                                 | Inline error for document upload failure. Toast for background check status.                                                             | No-application: "Start your application to become a rider."                          |
-| **supplier-app** | Skeleton cards for inventory dashboard, delivery schedule.                                  | Inline error for stock update/report load.                                                                                               | No-supplies: "No active supply orders. Create your first listing."                   |
-| **ad-platform** | WSkeleton for campaign lists, charts, billing data. Full-screen spinner on app init. | Inline error for campaign/data load failures. Toast for save failures. WOfflineBanner. | No-campaigns: "Create your first campaign to start advertising." No-data: empty analytics period. |
+| Retained app | Loading | Failure, offline, permissions and retry | Empty or recovery |
+| --- | --- | --- | --- |
+| `buyer-mobile` | Product/order skeletons | Retry with same order intent after timeout or process death; denied location; pending checkout; TalkBack | No results, no serviceability, stock unavailable; explicit COD choice |
+| `buyer-web` | Progressive catalog/search | Auth/address expiry, offline cart, safe idempotent checkout retry, keyboard focus | No local stores/products and clear address prompt |
+| `delivery-mobile` | Offer/active job loading | GPS/notification denial, proof upload retry, stale offers, low-end Android | No assigned jobs or offers |
+| `restaurant-mobile` | Menu/order queue | Expired session, offline accept/prep, outlet pause state | No orders; safe refresh |
+| `restaurant-web` | Menu/order skeletons | Outlet change invalidates stale data; session expiry; keyboard actions | Empty order queue |
+| `picker-mobile` | Picklist/packing queue | Camera/scan denial, out-of-stock substitution, offline stock conflict | No assigned picklist |
+| `dark-store-mobile` | Store-scoped tasks | Wrong-store access, offline scan/receipt, inventory uncertainty | No tasks at selected store |
+| `dark-store-web` | Inventory and queue | Tenant-safe reconnect, timeout, stock reconciliation conflict | No orders or stock alerts |
+| `support-web` | Case timeline | Permission, delayed order data, refund uncertainty | No cases; clear filters |
+| `admin-web` | Health dashboards | Missing telemetry, privileged action failure, accessible confirmation | No incidents; don't infer healthy from no data |
+| `manager-web` | Facility/staff lists | Store switching, stale responses, role expiry | No assignments |
+| `supplier-web` | Receiving and receipts | Auth/store isolation, duplicate receipt retry, delayed stock reconciliation | No pending receipts |
 
----
+These are **review criteria**, not claims of shipped screens. Confirm on actual browser/device, including TalkBack/keyboard navigation and interrupted low-end Android network conditions.
 
 ## LEE Implementation Rules
 
