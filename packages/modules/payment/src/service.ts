@@ -113,7 +113,7 @@ export interface CheckoutResult {
  * Replay guard for a caller-supplied Idempotency-Key: the key must map to
  * exactly one payment, so a retried request with the same key but a different
  * body is a client bug, not a new checkout. Compares the RESOLVED request
- * (amountPaisa defaulted from the order, provider defaulted to razorpay) —
+ * (amountPaisa defaulted from the order, provider defaulted to youpi) —
  * that is what the stored row was created from.
  */
 function assertReplayMatches(
@@ -134,6 +134,33 @@ function assertReplayMatches(
   }
 }
 
+
+/**
+ * Check payable status again on a pending retry (and before the first PSP
+ * request). A stale idempotency key must not issue a new hosted checkout URL
+ * for an order that has since been cancelled, rejected, or repriced.
+ * This is a guard, not a substitute for the order state machine.
+ */
+async function assertPendingYoupiCheckoutPayable(
+  payment: Payment,
+  getOrder?: PaymentServiceDeps['getOrder'],
+): Promise<void> {
+  if (!getOrder) return;
+  const order = await getOrder(payment.orderId);
+  if (!order) throw notFound('Order');
+  if (order.buyerId !== payment.userId) throw forbidden('Not order owner');
+  if (!CHECKOUT_STATUSES.has(order.status)) {
+    throw conflict('Order is no longer payable for a YouPI checkout session', {
+      code: 'ORDER_NOT_PAYABLE',
+      status: order.status,
+    });
+  }
+  if (order.totalPaisa !== payment.amountPaisa) {
+    throw conflict('Order total changed after payment creation', {
+      code: 'PAYMENT_AMOUNT_MISMATCH',
+    });
+  }
+}
 
 /**
  * Retryable provider initiation: YouPI's idempotency key is the immutable
@@ -225,6 +252,7 @@ export async function createCheckout(
     if (existing) {
       assertReplayMatches(existing, expected);
       if (existing.provider === 'youpi' && existing.status === 'PENDING') {
+        await assertPendingYoupiCheckoutPayable(existing, deps.getOrder);
         const result = await createBoundYoupiSession(existing, deps.youpi);
         return { ...result, replayed: true };
       }
@@ -254,6 +282,7 @@ export async function createCheckout(
       if (winner) {
         assertReplayMatches(winner, expected);
         if (winner.provider === 'youpi' && winner.status === 'PENDING') {
+          await assertPendingYoupiCheckoutPayable(winner, deps.getOrder);
           const result = await createBoundYoupiSession(winner, deps.youpi);
           return { ...result, replayed: true };
         }
@@ -278,6 +307,7 @@ export async function createCheckout(
   // A returned checkout URL must have a durable binding to its exact
   // gateway session. A lost DB write leaves checkout pending and retryable,
   // never a buyer-visible URL that cannot be correlated later.
+  await assertPendingYoupiCheckoutPayable(payment, deps.getOrder);
   const result = await createBoundYoupiSession(payment, deps.youpi);
   return { ...result, replayed: false };
 }
