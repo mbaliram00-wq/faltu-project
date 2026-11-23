@@ -1571,8 +1571,11 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
         listCities: () => listCities({ kv: configKv }),
         cityDeliveryFeesEnabled: () => isFeatureEnabled('city_delivery_fees'),
         serviceabilityEnforced: () => isFeatureEnabled('serviceability_enforcement'),
+        // The current fleet is still demo-only. Never charge production
+        // demand surge from synthetic rider counts before real capacity
+        // and zone attribution are independently verified.
         getSurgeMultiplier: async () =>
-          (await currentSurgeStatus(await surgeDeps())).multiplier,
+          env.NODE_ENV === 'production' ? 1 : (await currentSurgeStatus(await surgeDeps())).multiplier,
         // This callback runs after application initialization, when cartDeps
         // is built. Reuse its authoritative guard instead of duplicating it.
         assertCheckoutAllowed: (input) => cartDeps.assertCheckoutAllowed(input),
