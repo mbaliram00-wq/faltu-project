@@ -520,7 +520,7 @@ async function awaitDurableOrderWinner(
   buyerId: string,
   key: string,
   payloadHash: string,
-): Promise<{ id: string; buyerId: string } | null> {
+): Promise<Awaited<ReturnType<typeof service.getOrder>>> {
   for (let i = 0; i < 20; i++) {
     const row = await repo.findOrderCreationIdempotency(buyerId, key);
     if (row && row.payloadHash !== payloadHash) {
@@ -656,6 +656,18 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
   orderRoutes.post('/', requireAuth, validate(createOrderSchema), asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const input = { ...req.body, buyerId: user.sub };
+    // Replays after a committed COD INSERT may need to resume the post-commit
+    // PAYMENT_CONFIRMED transition. Never create a new order for that retry.
+    const respondWithRecoveredOrder = async (
+      recovered: Awaited<ReturnType<typeof service.getOrder>>,
+    ): Promise<boolean> => {
+      if (!recovered || recovered.buyerId !== user.sub) return false;
+      const order = recovered.paymentMethod === 'COD' && recovered.status === 'CREATED'
+        ? (await service.advanceToPaymentConfirmed(recovered.id, user.sub, deps)) ?? recovered
+        : recovered;
+      res.status(200).json(order);
+      return true;
+    };
     // Durable order-creation idempotency (P0): the (buyerId, key) unique
     // index in Postgres is the authority; Redis is no longer on this path.
     // X-Idempotency-Key accepted as legacy alias (architecture §12.1).
@@ -682,18 +694,11 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
           });
         }
         if (existing.orderId) {
-          const order = await service.getOrder(existing.orderId);
-          if (order && order.buyerId === user.sub) {
-            res.status(200).json(order);
-            return;
-          }
+          if (await respondWithRecoveredOrder(await service.getOrder(existing.orderId))) return;
         }
         // In flight (or just committed) — wait briefly for the winner.
         const winner = await awaitDurableOrderWinner(user.sub, key, payloadHash);
-        if (winner) {
-          res.status(200).json(winner);
-          return;
-        }
+        if (await respondWithRecoveredOrder(winner)) return;
         throw conflict('Concurrent same-key create still in flight — retry', {
           code: 'IDEMPOTENCY_IN_FLIGHT',
         });
@@ -709,17 +714,10 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
           });
         }
         if (row.orderId) {
-          const order = await service.getOrder(row.orderId);
-          if (order && order.buyerId === user.sub) {
-            res.status(200).json(order);
-            return;
-          }
+          if (await respondWithRecoveredOrder(await service.getOrder(row.orderId))) return;
         }
         const winner = await awaitDurableOrderWinner(user.sub, key, payloadHash);
-        if (winner) {
-          res.status(200).json(winner);
-          return;
-        }
+        if (await respondWithRecoveredOrder(winner)) return;
         throw conflict('Concurrent same-key create still in flight — retry', {
           code: 'IDEMPOTENCY_IN_FLIGHT',
         });
@@ -728,7 +726,12 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
 
     let order;
     try {
-      order = await service.createOrder(input, deps);
+      order = await service.createOrder(
+        input,
+        deps,
+        undefined,
+        claimedKey && payloadHash ? { key: claimedKey, payloadHash } : undefined,
+      );
     } catch (err) {
       if (claimedKey) {
         try {
@@ -739,9 +742,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       }
       throw err;
     }
-    if (claimedKey && payloadHash) {
-      await repo.commitOrderCreationIdempotency(user.sub, claimedKey, order.id);
-    }
+    // The order row and claim pointer were committed in one PostgreSQL transaction.
     res.status(201).json(order);
   }));
 
