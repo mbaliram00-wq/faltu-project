@@ -150,7 +150,11 @@ export function CheckoutScreen() {
     }),
     [addresses, locLat, locLng, locLabel],
   );
-  const placing = checkoutState.phase === 'CHECKING_OUT' || checkoutState.phase === 'PAYMENT_PENDING';
+  // PAYMENT_PENDING is the state of a *previous* order awaiting independent
+  // settlement review, not an active mutation lock. New, explicitly reviewed
+  // quotes must remain actionable; payStarting and the provider's inFlight
+  // guard already prevent rapid duplicate submissions.
+  const placing = checkoutState.phase === 'CHECKING_OUT';
   const submitting = placing || payStarting;
 
   const quoteOptions = useMemo(() => ({
