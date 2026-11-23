@@ -844,8 +844,19 @@ async function prepareCheckout(
 
   const enforce = process.env['NODE_ENV'] === 'production' ||
     !deps.isFeatureEnabled || (await deps.isFeatureEnabled('serviceability_enforcement'));
-  if (enforce && deps.assertCheckoutAllowed) {
-    await deps.assertCheckoutAllowed({ citySlug, storeId: serviceabilityStoreId, lat, lng });
+  if (enforce) {
+    // A disabled/missing serviceability injection is not an authorization to
+    // place live orders outside a store's delivery area or operating hours.
+    // In non-production test/dev, preserve the legacy optional seam.
+    if (!deps.assertCheckoutAllowed) {
+      if (process.env['NODE_ENV'] === 'production') {
+        throw conflict('Checkout serviceability guard is not configured', {
+          code: 'SERVICEABILITY_GUARD_UNAVAILABLE',
+        });
+      }
+    } else {
+      await deps.assertCheckoutAllowed({ citySlug, storeId: serviceabilityStoreId, lat, lng });
+    }
   }
 
   let deliveryFeePaisa = 0;
