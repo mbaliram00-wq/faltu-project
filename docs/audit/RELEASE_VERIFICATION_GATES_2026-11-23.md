@@ -136,3 +136,13 @@ No feature branches were merged and no production payment or GitHub repository g
 **New sample readback (same date):** #325 CI run `45129488177`, #307 CI run `45130622489`, #318 CI run `45105153170` and #326 Mobile CI run `45130036581` all failed; explicit job-step queries for gate/mobile selected jobs returned `[]`. This supports **no executed-step evidence for the sampled jobs**; it is not a TypeScript, dependency or security test verdict.
 
 **Local OpenCode execution:** [Six-phase PR verification and conditional merge prompts](../qa/OPENCODE_PR_VERIFICATION_MERGE_2026-11-23.md). The prompts are instructions, not executable evidence; the status of every PR remains gated by actual tests and reviews.
+
+## 9. New dispatch integration test remediation — 2026-11-23, local OpenCode report
+
+The owner's OpenCode screenshot (13:54 IST) reported Node `v26.7.0`, pnpm `10.33.0`, local HEAD `c17ee298`, package build/typecheck passes, **61/3,906 failed unit tests**, **179/180 passing integration tests**, and 2 failing buyer-mobile TSX suites (14/17 files reported passing). The integration failure was `dispatch-assignment-recovery.integration.test.ts` expecting 1 reoffer but receiving 2. This is *reported local evidence*, not logs independently re-executed from GitHub; reconcile the missing TSX file disposition and obtain full failure identities.
+
+- New [draft PR #327](https://github.com/mbaliram00-wq/faltu-project/pull/327) (`1dd86a0f6adbaf452bc837c852d06ac4fe3a6137`) narrows that global-count assertion to fixture-owned row assertions. Source inspection confirms `reofferStuckOrders` scans the shared integration DB and returns a global count; another test fixture can increase the count without duplicated offers for this order. The new test asserts exactly two unique rider offer rows, both OFFERED, no assignment and PACKED order. **This is a source-only hypothesis and fix, NOT a passing test.** Independent Dispatch + QA must run targeted and repeated full guarded PostgreSQL integration before merge.
+- PRs #320/#325 lint/worktree changes and #322 AsyncStorage TSX harness still require executable verification. Do not treat local source-only diagnoses or a GitHub zero-step run as an approval.
+- Release remains **BLOCKED** by #54 runner access, #154 branch governance, current local unit/TSX failures and #304/#319/#323/#307/#324/#326 unresolved checkout/payment integration. Keep YouPI production prepaid disabled.
+
+The snapshot in section 8 enumerates the **original 20 PRs**; PR #327 is a subsequent additional draft. Refresh the PR inventory before acting.
