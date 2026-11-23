@@ -48,6 +48,12 @@ describe('legacy direct order server pricing', () => {
     expect(priced.citySlug).toBe('patna');
   });
 
+  it('does not interpret an empty explicit city slug as a legacy association', async () => {
+    await expect(resolveDirectOrderPricing('default-store', deps({
+      findStore: vi.fn().mockResolvedValue({ citySlug: '' }),
+    }))).rejects.toMatchObject({ details: { code: 'STORE_CITY_NOT_CONFIGURED' } });
+  });
+
   it('fails closed for a missing store or an invalid explicit city', async () => {
     await expect(resolveDirectOrderPricing('missing', deps({
       findStore: vi.fn().mockResolvedValue(null),
