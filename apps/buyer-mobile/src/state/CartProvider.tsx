@@ -8,6 +8,7 @@ import { useAuth } from '../hooks/useAuth';
 import { logEvent } from '../observability/logger';
 import { enqueueCartOp, replayCartQueue, cartQueueLength, isRetryableCartError } from '../infrastructure/cartQueue';
 import { PendingOnlinePaymentError, runCheckoutCart, type CartCheckoutOutcome } from '../domain/checkout';
+import { matchesPendingCheckoutQuote } from '../utils/checkoutGate';
 import type { CheckoutOptions } from '../domain/checkout';
 
 // PG-22: time-to-cart-add SLO — captured once, logged on first cart addition
@@ -579,7 +580,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
       // A legacy/missing quote association is NOT evidence that a different
       // checkout request created this order. Require an exact quote match.
-      if (pendingOrderId && pendingQuoteIdRef.current === opts.quoteId) {
+      if (pendingOrderId && matchesPendingCheckoutQuote(pendingQuoteIdRef.current, opts.quoteId)) {
         const existing = await api.getOrder(pendingOrderId).catch(() => null);
         if (existing) {
           const paymentPending = existing.status === 'PENDING_PAYMENT' ||
