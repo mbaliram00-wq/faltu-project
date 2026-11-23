@@ -1,20 +1,24 @@
 import { conflict } from '@faltu/utils/error';
 
+export interface CheckoutStoreCityDeps {
+  findStore: (id: string) => Promise<{ citySlug: string | null } | null>;
+  listCities: () => Promise<{ slug: string; defaultStoreId?: string | null }[]>;
+}
+
 /**
- * Bind a cart's durable store to its configured city before any quote, fee
- * lookup or HARD reservation. The city slug in the request is untrusted.
+ * The persisted store chooses the city used for checkout fees, hours and
+ * serviceability. A buyer-supplied citySlug is a hint, never a pricing authority.
  *
- * Keep this helper free of Prisma/config module imports; the monolith owns
- * the cross-domain dependency wiring.
+ * Legacy null Store.citySlug is supported only for a configured defaultStoreId.
+ * Explicit invalid/empty slugs do not inherit a different city's configuration.
+ *
+ * Module-agnostic helper: cross-domain Prisma/config reads remain injected by
+ * the monolith; no cart -> config/order module import is introduced.
  */
-export async function assertCheckoutStoreCityMatch(
+export async function resolveCheckoutStoreCity(
   storeId: string,
-  citySlug: string,
-  deps: {
-    findStore: (id: string) => Promise<{ citySlug: string | null } | null>;
-    listCities: () => Promise<{ slug: string; defaultStoreId?: string | null }[]>;
-  },
-): Promise<void> {
+  deps: CheckoutStoreCityDeps,
+): Promise<string> {
   const [store, cities] = await Promise.all([
     deps.findStore(storeId),
     deps.listCities(),
@@ -28,11 +32,24 @@ export async function assertCheckoutStoreCityMatch(
   if (!configuredCity) {
     throw conflict('Store city is not configured for checkout', { code: 'STORE_CITY_NOT_CONFIGURED' });
   }
-  if (configuredCity.slug !== citySlug) {
+  return configuredCity.slug;
+}
+
+/**
+ * A client-supplied or saved city must agree with the store's durable mapping.
+ * Called on both quote and checkout before server pricing or HARD reservation.
+ */
+export async function assertCheckoutStoreCityMatch(
+  storeId: string,
+  citySlug: string,
+  deps: CheckoutStoreCityDeps,
+): Promise<void> {
+  const storeCitySlug = await resolveCheckoutStoreCity(storeId, deps);
+  if (storeCitySlug !== citySlug) {
     throw conflict('The selected delivery city does not match this store', {
       code: 'STORE_CITY_MISMATCH',
       citySlug,
-      storeCitySlug: configuredCity.slug,
+      storeCitySlug,
     });
   }
 }
