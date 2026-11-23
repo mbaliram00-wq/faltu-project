@@ -1129,6 +1129,38 @@ describe('StockOperation journal (real PG)', () => {
     expect(await svc.getLevel(storeId, productId)).toEqual(before);
   });
 
+  it('rejects an invalid journal kind/status rather than treating it as reserved stock proof', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'invalid-reservation-journal-' + randomUUID();
+    const operationKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    await prisma.orderCreationIdempotency.create({
+      data: {
+        buyerId: buyer.id, key, payloadHash: 'invalid-operation-kind',
+        createdAt: new Date(Date.now() - 40 * 60_000),
+      },
+    });
+    await svc.restock(productId, storeId, 2);
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 1 }], buyer.id, operationKey)).toBe(true);
+    await prisma.stockOperation.update({
+      where: { operationKey },
+      data: { kind: 'release', status: 'pending', createdAt: new Date(Date.now() - 30 * 60_000) },
+    });
+    const before = await svc.getLevel(storeId, productId);
+
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies).toContainEqual(expect.objectContaining({
+      kind: 'unlinked_create_reservation_journal_invalid',
+      detail: expect.stringContaining(operationKey),
+    }));
+    expect(report.stuckOperations.filter((row) => row.operationKey === operationKey)).toEqual([]);
+    expect(await svc.getLevel(storeId, productId)).toEqual(before);
+  });
+
   it('does not correlate another store\'s reservation with this store\'s report', async () => {
     const { prisma, svc } = await load();
     const original = await seedStoreProduct();
