@@ -16906,7 +16906,7 @@
           "Dispatch"
         ],
         "summary": "Assign rider to packed order",
-        "description": "Upserts DispatchAssignment and transitions order PACKED → ASSIGNED when applicable.\nDefault seed rider if riderId omitted.\n",
+        "description": "Upserts DispatchAssignment and transitions order PACKED → ASSIGNED when applicable.\nDefault seed rider if riderId omitted (development only).\nProduction requires explicit riderId, a persisted rider-role identity, live online heartbeat and real pickup/drop-off coordinates; no default assignment is made without them.\n",
         "operationId": "assignDispatch",
         "security": [
           {
@@ -16971,7 +16971,7 @@
           "Dispatch"
         ],
         "summary": "Auto-assign all PACKED orders (load + optional distance)",
-        "description": "Stage 2 lite. Assigns every PACKED order in store scope (FIFO).\nWith body.riderId: all go to that rider. Without: score = load×10 + km\nto store anchor when rider GPS known (else large distance penalty);\nfalls back to least-load only when no locations.\n",
+        "description": "Stage 2 lite. Assigns every PACKED order in store scope (FIFO).\nWith body.riderId: all go to that rider. Without: score = load×10 + km\nto store anchor when rider GPS known (else large distance penalty);\nfalls back to least-load only when no locations.\nProduction refuses auto-assignment with FEATURE_DISABLED until verified store-scoped rider supply and capacity are available.\n",
         "operationId": "autoAssignDispatch",
         "security": [
           {
@@ -17038,7 +17038,7 @@
           "Dispatch"
         ],
         "summary": "Open offers on a PACKED order for the best rider candidates",
-        "description": "Stage B3. Top-N pool riders ranked by load×10 + km-to-anchor (first-wins on accept); withdraws prior open offers for the order; each offer expires after 30s (lazy sweep on read). Does NOT assign the order.\n",
+        "description": "Stage B3. Top-N pool riders ranked by load×10 + km-to-anchor (first-wins on accept); withdraws prior open offers for the order; each offer expires after 30s (lazy sweep on read). Does NOT assign the order.\nProduction filters on persisted rider-role identity and current online heartbeat even for forced riders; missing live pickup/drop-off points escalate without creating any offers. Demo riders never enter the pool.\n",
         "operationId": "createDispatchOffers",
         "security": [
           {
