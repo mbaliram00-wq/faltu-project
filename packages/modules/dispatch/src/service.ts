@@ -729,6 +729,34 @@ export async function listMyAssignments(
   }));
 }
 
+/** Validate immediately before BOTH manual assignment and offer acceptance.
+ * An offer may become stale while the rider loses presence or permissions.
+ * No write to DispatchAssignment/DispatchOffer is allowed before this check.
+ */
+async function assertLiveAssignmentCandidate(
+  riderId: string,
+  order: { storeId: string; deliveryLat: number | null; deliveryLng: number | null },
+  deps: DispatchServiceDeps,
+): Promise<void> {
+  if (!deps.requireLiveRiderSignals) return;
+  if (!deps.isPersistedRiderIdentity || !(await deps.isPersistedRiderIdentity(riderId))) {
+    throw conflict('Rider identity is not authorized for dispatch', { code: 'RIDER_NOT_ELIGIBLE' });
+  }
+  if (!deps.availabilityKv || !(await isRiderAvailable(deps.availabilityKv, riderId))) {
+    throw conflict('Rider has no current online heartbeat', { code: 'RIDER_NOT_AVAILABLE' });
+  }
+  const storePoint = deps.getStoreLocation ? await deps.getStoreLocation(order.storeId) : null;
+  if (
+    !storePoint || !Number.isFinite(storePoint.lat) || !Number.isFinite(storePoint.lng) ||
+    order.deliveryLat == null || order.deliveryLng == null ||
+    !Number.isFinite(order.deliveryLat) || !Number.isFinite(order.deliveryLng)
+  ) {
+    throw conflict('Store and delivery coordinates are required for live assignment', {
+      code: 'DELIVERY_COORDINATES_MISSING',
+    });
+  }
+}
+
 /**
  * Upsert DispatchAssignment and transition order to ASSIGNED when still PACKED.
  * Stage 1: no batching / scoring — partner picks rider (or seed default).
@@ -757,24 +785,7 @@ export async function assignOrder(
     ? riderId
     : (riderId ?? deps.defaultRiderId ?? FALLBACK_RIDER);
   if (!resolvedRider) throw badRequest('riderId required');
-  if (deps.requireLiveRiderSignals) {
-    if (!deps.isPersistedRiderIdentity || !(await deps.isPersistedRiderIdentity(resolvedRider))) {
-      throw conflict('Rider identity is not authorized for dispatch', { code: 'RIDER_NOT_ELIGIBLE' });
-    }
-    if (!deps.availabilityKv || !(await isRiderAvailable(deps.availabilityKv, resolvedRider))) {
-      throw conflict('Rider has no current online heartbeat', { code: 'RIDER_NOT_AVAILABLE' });
-    }
-    const storePoint = deps.getStoreLocation ? await deps.getStoreLocation(order.storeId) : null;
-    if (
-      !storePoint || !Number.isFinite(storePoint.lat) || !Number.isFinite(storePoint.lng) ||
-      order.deliveryLat == null || order.deliveryLng == null ||
-      !Number.isFinite(order.deliveryLat) || !Number.isFinite(order.deliveryLng)
-    ) {
-      throw conflict('Store and delivery coordinates are required for live assignment', {
-        code: 'DELIVERY_COORDINATES_MISSING',
-      });
-    }
-  }
+  await assertLiveAssignmentCandidate(resolvedRider, order, deps);
 
   const row = await prisma.dispatchAssignment.upsert({
     where: { orderId },
@@ -1789,6 +1800,13 @@ export async function acceptOffer(
       data: { status: 'EXPIRED' },
     });
     throw conflict('Offer expired', { code: 'OFFER_EXPIRED' });
+  }
+  if (deps.requireLiveRiderSignals) {
+    if (!offer.order) {
+      throw conflict('Offer has no persisted order to verify', { code: 'DELIVERY_COORDINATES_MISSING' });
+    }
+    // Check presence/identity again at accept time, BEFORE claiming the offer.
+    await assertLiveAssignmentCandidate(riderId, offer.order, deps);
   }
   // Claim own offer with a status CAS so a duplicate tap cannot double-accept.
   const claim = await prisma.dispatchOffer.updateMany({
