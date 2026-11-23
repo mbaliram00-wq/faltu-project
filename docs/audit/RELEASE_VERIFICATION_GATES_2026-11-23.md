@@ -33,6 +33,10 @@ The changed-file inventories of #304, #307 and #319 have **18 paths changed by a
 
 These are changed-file overlaps, **not** a claim that every path has an unresolved Git merge conflict. Do not approve independent merges. The integration candidate must preserve all three feature contracts and review the combined diff as a new revision.
 
+**Observed policy collision requiring a deliberate decision:** #304's draft and tests still reference initiating Razorpay for new quick-buy payments, while #307 retires Razorpay **new checkout** and explicitly disables production prepaid. In the integrated candidate, preserve #304's per-intent key, server-priced fees, pin and safe retry behavior, but do **not** revive the Razorpay new-checkout/native path. Update tests to assert production COD-only and sandbox YouPI-only new prepaid checkout. Historic Razorpay charge/refund reconciliation remains a separate liability and must not be erased or silently marked paid.
+
+**Integration dependency ordering (planning only):** establish #304 serviceability/pricing and #319 atomic idempotency as the order-side baseline, then reconcile #307 payment-tender and webhook semantics in a single isolated integration branch. Resolve individual hunks against domain ownership, not by taking an entire file from the newest branch. Do not write a merge commit before exact-head build/integration capability and independent review are available.
+
 ## 4. Reconciliation protocol — one writer, multiple independent reviewers
 
 **Owner:** `faltu-lead` integrates only after domain-owner approval; available repository agent profiles are delegation contracts, **not processes executed** in this audit.
