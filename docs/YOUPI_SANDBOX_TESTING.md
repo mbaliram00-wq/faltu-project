@@ -118,6 +118,12 @@ Use a test buyer and a test-only order:
     historical Razorpay capture may use the provider-scoped reconciliation
     path. Unauthenticated or direct customer confirmation must be rejected.
     Production's retired `/payments/webhook` endpoint remains disabled.
+18. Between the initial checkout ownership/amount lookup and the second
+    pre-insert lookup, simulate an order disappearing, transferring to another
+    buyer, changing its total, or being cancelled. Assert HTTP 404/403/409/409
+    respectively, with **zero** internal Payment inserts and **zero** YouPI
+    create-session calls. This pre-write guard complements (but does not replace)
+    the post-provider check against an in-flight order cancellation or reprice.
 
 ## New checkout gateway replacement boundary
 
