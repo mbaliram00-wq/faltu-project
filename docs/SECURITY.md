@@ -1,9 +1,9 @@
 # Security Architecture
 
-**Last Updated:** 2026-11-16
+**Last Updated:** 2026-11-23
 **Status: Partial — static source review and remediation branch; production deployment is not certified.**
 
-> **Live Stage 1 summary (verified against the current source tree):** Express monolith on `:3000`; Helmet; exact CORS allowlist (`API_URL` + `CORS_ORIGINS`); JSON body cap 7 MB for base64 image upload; global and endpoint rate limits using Redis with an in-process memory fallback; random opaque bearer sessions resolved from Redis; keyed HMAC-SHA256 OTP digests; database-backed account, ownership and Staff/store entitlement checks; cookie-authenticated unsafe requests use a CSRF double-submit guard; payment webhooks use shared-secret and/or provider HMAC verification.
+> **Live Stage 1 summary (verified against the current source tree):** Express monolith on `:3000`; Helmet; exact CORS allowlist (`API_URL` + `CORS_ORIGINS`); JSON body cap 7 MB for base64 image upload; global and endpoint rate limits using Redis with an in-process memory fallback; random opaque bearer sessions resolved from Redis; keyed HMAC-SHA256 OTP digests; database-backed account, ownership and Staff/store entitlement checks; cookie-authenticated unsafe requests use a CSRF double-submit guard; legacy PSP callback and direct buyer confirmation are disabled; sandbox-only YouPI HMAC receipts cannot prove bank settlement.
 >
 > **Credential semantics:** `OTP_HMAC_SECRET` is an OTP digest key, **not** a JWT signing key. Stage 1 API access credentials are opaque random session tokens, not JWTs. Planned JWT, Firebase, Vault, mTLS and passkey designs below must not be represented as shipped until marked Live in [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
 >
@@ -22,12 +22,12 @@
 | AuthN | Random opaque access-session tokens; Redis stores SHA-256 token-keyed session records. `OTP_HMAC_SECRET` protects HMAC-SHA256 OTP digests only. |
 | AuthZ | Route/service guards enforce buyer ownership, role/lifecycle rules, partner store ownership and active Staff assignments; current account status is revalidated. |
 | Browser sessions | Production `__Host-faltu_session`, HttpOnly/Secure/SameSite; refresh cookie HttpOnly; CSRF double-submit check for cookie-authenticated unsafe methods. |
-| Webhooks | Shared webhook secret and/or Razorpay signature verified with HMAC over the captured raw body; constant-time comparisons. |
+| Payment callbacks | Legacy PSP webhook disabled (404); direct confirm disabled (403); signed YouPI sandbox receipt is advisory only (no financial state mutation). |
 | Rate limiting | Global + endpoint limiters; Redis when healthy and per-process memory fallback during Redis unavailability. Multi-replica fallback is not globally coordinated. |
 | Secrets | Environment validation rejects weak production secrets, development defaults, loopback DB/Redis, plaintext Redis, missing DB TLS and non-HTTPS origins. |
 | Error leakage / logging | Generic unhandled errors; Pino JSON logging and configured sensitive-field redaction. |
 
-Public endpoints without an interactive user session include `GET /health`, `GET /openapi.json` and `GET /openapi.yaml`. `POST /payments/webhook` is not an open anonymous action: it requires the configured provider/shared-secret verification.
+Public endpoints without an interactive user session include `GET /health`, `GET /openapi.json` and `GET /openapi.yaml`. Legacy `POST /payments/webhook` is disabled (404). Sandbox-only `POST /payments/youpi/webhook` authenticates a signed provider notification, not a buyer session, and has no settlement authority.
 
 ---
 
@@ -75,9 +75,9 @@ Public endpoints without an interactive user session include `GET /health`, `GET
 
 ## Authentication
 
-### Stage 1 payment webhook
+### Stage 1 payment callback boundary
 
-`POST /payments/webhook` requires the configured shared webhook secret and/or a valid provider-specific HMAC signature over the raw request body. Use unique production secrets; do not reuse local demo values.
+The composed monolith disables legacy `POST /payments/webhook` and client `POST /payments/:id/confirm`. The optional isolated YouPI sandbox accepts HMAC-authenticated advisory receipts only; they cannot confirm payment, release inventory or advance an order. See [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
 
 
 ### Auth Flow (Stage 2+)
@@ -648,7 +648,9 @@ Implementation: `pgcrypto` extension with application-level key derivation. Decr
 
 ## Webhook Security
 
-### Razorpay Webhook Verification
+### Historical Razorpay webhook design (inactive)
+
+> This example is a historical/target design, **not** an active endpoint. The current monolith rejects legacy callbacks. Do not activate `/v1/payments/webhook` or reuse this template for YouPI.
 
 ```
 POST /v1/payments/webhook
@@ -662,7 +664,9 @@ Verification:
   4. Dedup via processed_webhooks table (unique constraint on event_id)
 ```
 
-### Other Webhooks
+### Other Webhooks — target integrations
+
+> These SDK/provider examples and retry schedules are not proof of mounted production endpoints.
 
 | Provider              | Verification                | Implementation                                |
 | --------------------- | --------------------------- | --------------------------------------------- |
