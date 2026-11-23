@@ -88,6 +88,7 @@ export {
   commitCheckoutOrder,
   releaseCheckoutOrder,
   recoverCheckoutOrder,
+  lookupCommittedCheckoutOrder,
 } from './checkout-idem.js';
 export type { CheckoutClaimResult } from './checkout-idem.js';
 
