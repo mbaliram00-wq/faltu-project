@@ -14,6 +14,16 @@ This skill is a workflow, not a permission grant. Root AGENTS.md and the relevan
 3. Read docs/IMPLEMENTATION_STATUS.md, module docs, ADRs and API contracts, but prefer actual code and executed evidence when they disagree.
 4. Classify each capability as implemented, partial, prototype, planned or absent. An existing file, screen or PR is not evidence of production readiness.
 
+## Source-backed implementation map
+
+For domain work, prefer concrete entry points over broad target diagrams in `docs/ARCHITECTURE.md`:
+
+- Backend HTTP composition and cross-domain injection: `apps/backend/monolith/src/server.ts`; WebSocket authorization: `apps/backend/ws-gateway/src/authorization.ts`.
+- Inventory operations: `packages/modules/inventory/src/service.ts`; canonical order states/history: `packages/modules/order/src/state-machine.ts` and `repository.ts`.
+- Pre-order quote and checkout: `packages/modules/cart/src/routes.ts`; payment and inbound callbacks: `packages/modules/payment/src/routes.ts`; rider assignment: `packages/modules/dispatch/src/service.ts`.
+- Durable schema: `packages/db/prisma/schema.prisma` and migrations; app scripts and implementations: `apps/*/package.json`.
+- Use `docs/IMPLEMENTATION_STATUS.md` as an index and inspect code at the exact head. Old reports may describe past commits, locked devices, planned infrastructure or historical PSP behavior.
+
 ## Bounded task contract
 
 | Field | Required content |
