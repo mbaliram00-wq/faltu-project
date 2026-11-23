@@ -16,7 +16,7 @@
     "@faltu/web-tokens": "workspace:*",
     "react": "19.3.1",
     "react-dom": "18.3.1",
-    "react-router-dom": "^7.0.0"
+    "react-router-dom": "^7.18.6"
   },
   "devDependencies": {
     "@types/react": "~19.3.0",

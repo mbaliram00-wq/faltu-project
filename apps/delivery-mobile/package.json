@@ -20,7 +20,7 @@
     "@faltu/api-client": "workspace:*",
     "@faltu/delivery-app": "workspace:*",
     "@faltu/web-tokens": "workspace:*",
-    "expo": "~58.0.25",
+    "expo": "~58.0.26",
     "expo-asset": "~58.0.21",
     "expo-blur": "~58.0.6",
     "expo-image-picker": "~58.0.10",
