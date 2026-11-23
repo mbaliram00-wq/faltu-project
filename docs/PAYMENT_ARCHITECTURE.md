@@ -1,53 +1,50 @@
 # Payment Architecture & Multi-PSP Resilience
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-11-23
 **Status: Partial**
 
-> **Stage 1 (implemented):** TypeScript module `@faltu/modules/payment` mounted at `/payments` on the monolith.
-> Endpoints: `POST /payments/checkout`, `GET /payments/:id`, `POST /payments/:id/confirm`.
-> Confirm is idempotent on `gatewayTxId` (and `ProcessedWebhook` table). Money in **paisa** integers.
-> Live HTTP contract: [API.md](./API.md). Code: `packages/modules/payment/`.
-> Webhooks catalog: [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
+> **Current source authority:** [API.md](./API.md), [API_CONTRACT_MATRIX.md](./API_CONTRACT_MATRIX.md), `packages/modules/payment/src/routes.ts`, `service.ts` and `apps/backend/monolith/src/server.ts`. Source-verified 2026-11-23; exact-head CI, bank settlement and Android acceptance remain unverified.
 >
-> **Below:** Target multi-PSP / Rust trait / circuit-breaker design is **Planned** unless cross-checked against Stage 1.
+> **Production checkout is COD-only.** Experimental YouPI hosted checkout is non-production only: `YOUPI_SANDBOX_ENABLED=1` is rejected in production. New Razorpay and mock online checkout are retired. Preserve historic Razorpay records and outstanding refund/reconciliation liabilities.
 
 ## Stage 1 — Live payment flow
 
+| Boundary | Current monolith behavior |
+| --- | --- |
+| New online session | `POST /payments/checkout` accepts optional `provider: 'youpi'` only; without approved sandbox it fails `ONLINE_PAYMENT_UNAVAILABLE` |
+| Price and owner | Validated against the authoritative order, in **integer paisa**, before and after gateway I/O |
+| Retry | Optional `Idempotency-Key` and database uniqueness prevent duplicate sessions; mismatched replay conflicts |
+| Session link | Hosted URL returned only after provider session is durably linked to the internal payment and order remains payable |
+| Buyer confirmation | `POST /payments/:id/confirm` is **disabled (403)** in the composed monolith |
+| Legacy callback | `POST /payments/webhook` is **disabled (404)** in the composed monolith |
+| YouPI webhook | `POST /payments/youpi/webhook` is sandbox-only: verifies raw-body HMAC, IDs and amount, deduplicates in PostgreSQL and responds `confirmed: false` |
+| Refunds | YouPI and disconnected historic Razorpay refund execution fail closed, not marked paid |
+
+A signed callback, browser success, UTR or `202` advisory receipt **does not** prove bank settlement, authorize an order state transition or consume inventory. Current source sets `razorpayProvider = undefined`, `disableClientConfirm: true`, and `disableLegacyWebhook: true`.
+
 ```mermaid
 sequenceDiagram
-  participant Client
-  participant API as Monolith /payments
+  participant Buyer
+  participant API as Monolith
   participant DB as PostgreSQL
-  Client->>API: POST /checkout (JWT)
-  API->>DB: INSERT Payment PENDING
-  API-->>Client: payment id
-  Note over Client: External PSP (out of band)
-  Client->>API: POST /:id/confirm { gatewayTxId }
-  alt new gatewayTxId
-    API->>DB: CONFIRMED + record processed id
-  else duplicate gatewayTxId
-    API->>DB: idempotent no-op / same result
+  participant PSP as YouPI sandbox
+  Buyer->>API: COD order
+  API-->>Buyer: COD workflow
+  opt Authorized isolated sandbox
+    Buyer->>API: POST /payments/checkout
+    API->>DB: Create PENDING payment
+    API->>PSP: Create hosted session
+    API->>DB: Persist session correlation
+    API-->>Buyer: Hosted URL (if still payable)
+    PSP->>API: Signed advisory callback
+    API->>DB: Deduplicate receipt only
+    API-->>PSP: 202 confirmed=false
   end
-  API-->>Client: Payment CONFIRMED
 ```
 
-```text
-Client (JWT)
-  → POST /payments/checkout { orderId, amountPaisa, provider }
-  → Payment row status=PENDING
-  → (PSP out of band; sim webhook POST /payments/webhook or POST /payments/:id/confirm { gatewayTxId })
-  → POST /payments/:id/confirm { gatewayTxId }
-  → Payment status=CONFIRMED (idempotent if gatewayTxId already seen)
-```
+**Historical design boundary:** Everything below about Rust traits, multi-PSP registry, Razorpay as the primary new provider, automatic capture/reconciliation, payout failover, 3DS and BNPL is an **unimplemented/obsolete proposal**. Do not execute the legacy confirmation, payout or webhook examples as operational runbooks. [YOUPI_SANDBOX_TESTING.md](./YOUPI_SANDBOX_TESTING.md) contains isolated testing prerequisites; the [current release gates](./audit/RELEASE_VERIFICATION_GATES_2026-11-23.md) remain blocking.
 
-| Topic | Stage 1 reality |
-| --- | --- |
-| Language | TypeScript (not Rust payment-rs) |
-| Providers | Free-form `provider` string on checkout (e.g. `razorpay`) |
-| Webhook HTTP | Mounted on monolith: `POST /payments/webhook` (`x-webhook-secret` shared secret **or** `x-razorpay-signature` HMAC) |
-| Multi-PSP failover | Not implemented |
-
-## Design Principles (target)
+## Design Principles (historical target; not deployed)
 
 1. **Multi-PSP by default** — No single provider is a single point of failure.
 2. **Idempotence is absolute** — Every payment event is idempotent at the application and database level.
@@ -265,7 +262,7 @@ mismatch records | | status | ENUM | `matched`, `mismatch`, `investigating` | | 
 
 ## Future Payment Methods (Phase 4+)
 
-### COD (Cash on Delivery)
+### COD (Cash on Delivery) — historical provider-trait proposal; COD itself is currently supported
 
 - **PaymentProvider trait extension:** new `CODProvider` implements `PaymentProvider` with `capture()` = rider collects cash at delivery
 - **Reconciliation:** Rider deposits cash at store → store confirms → amount credited to platform
