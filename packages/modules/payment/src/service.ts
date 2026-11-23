@@ -272,14 +272,22 @@ export async function createCheckout(
     }
   }
 
-  if (deps.getOrder) {
-    const order = await deps.getOrder(input.orderId);
-    if (order && !CHECKOUT_STATUSES.has(order.status)) {
-      throw conflict(`Order not payable in status ${order.status}`, {
-        code: 'ORDER_NOT_PAYABLE',
-        status: order.status,
-      });
-    }
+  // Revalidate the authoritative order immediately before writing the
+  // payment row. A vanished, transferred or repriced order must not create an
+  // orphan payment attempt even if the initial lookup was still valid.
+  const currentOrder = await deps.getOrder(input.orderId);
+  if (!currentOrder) throw notFound('Order');
+  if (currentOrder.buyerId !== input.userId) throw forbidden('Not order owner');
+  if (currentOrder.totalPaisa !== amountPaisa) {
+    throw conflict('Order total changed before payment creation', {
+      code: 'PAYMENT_AMOUNT_MISMATCH',
+    });
+  }
+  if (!CHECKOUT_STATUSES.has(currentOrder.status)) {
+    throw conflict(`Order not payable in status ${currentOrder.status}`, {
+      code: 'ORDER_NOT_PAYABLE',
+      status: currentOrder.status,
+    });
   }
 
   // Establish the internal payment row BEFORE creating the provider order so the
