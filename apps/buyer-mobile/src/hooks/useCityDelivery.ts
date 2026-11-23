@@ -28,9 +28,11 @@ export interface CityDelivery {
 }
 
 export function useCityDelivery(): CityDelivery {
-  const { citySlug } = useLocation();
+  const { citySlug, serviceable } = useLocation();
   const { token } = useAuth();
-  const slug = citySlug?.trim() || null;
+  // A stale slug may survive a failed or out-of-zone serviceability check.
+  // Only a positively verified location may drive a fee preview.
+  const slug = serviceable === true ? (citySlug?.trim() || null) : null;
   const [snapshot, setSnapshot] = useState<CitySnapshot>(() => ({
     slug,
     city: slug ? (cache.get(slug) ?? null) : null,
