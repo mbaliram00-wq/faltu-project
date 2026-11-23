@@ -190,6 +190,34 @@ describe('YouPI sandbox integration invariants', () => {
     expect(onConfirmed).not.toHaveBeenCalled();
   });
 
+  it('refuses to expose a linked provider session if the order lookup switches identity after gateway I/O', async () => {
+    const original = {
+      id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'PENDING_PAYMENT',
+    };
+    const getOrder = vi.fn()
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce({ ...original, id: 'different-order' });
+    const createPayment = vi.fn().mockResolvedValue({
+      paymentId: 'external-session',
+      checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session',
+    });
+    const onConfirmed = vi.fn();
+    await expect(createCheckout(
+      { orderId: 'order-1', userId: 'buyer-1', amountPaisa: 9000 },
+      { getOrder, youpi: { createPayment, verifyWebhook: vi.fn() } as any, onConfirmed },
+    )).rejects.toMatchObject({ statusCode: 404 });
+
+    expect(getOrder).toHaveBeenCalledTimes(4);
+    expect(createPayment).toHaveBeenCalledOnce();
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'pay-1', provider: 'youpi', status: 'PENDING', youpiPaymentId: null },
+      data: { youpiPaymentId: 'external-session' },
+    });
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
   it.each([2_147_483_648, Number.MAX_SAFE_INTEGER])(
     'rejects an out-of-PostgreSQL-Int32 checkout paisa amount (%s) before DB and gateway calls',
     async (amountPaisa) => {
@@ -204,6 +232,7 @@ describe('YouPI sandbox integration invariants', () => {
   );
 
   it.each([
+    ['a mismatched order ID', { id: 'a-different-order', status: 'CREATED' }, 404],
     ['another buyer', { buyerId: 'other-buyer', status: 'CREATED' }, 403],
     ['a cancelled order', { buyerId: 'buyer-1', status: 'CANCELLED' }, 409],
   ])('refuses checkout for %s before any provider or payment creation', async (_reason, change, statusCode) => {
