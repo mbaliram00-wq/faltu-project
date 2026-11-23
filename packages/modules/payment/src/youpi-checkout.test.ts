@@ -103,6 +103,16 @@ describe('YouPI sandbox integration invariants', () => {
     expect(createPayment).not.toHaveBeenCalled();
   });
 
+  it('rejects a missing authoritative order lookup before creating a real checkout row', async () => {
+    const createPayment = vi.fn();
+    await expect(createCheckout(
+      { orderId: 'order-1', userId: 'buyer-1', amountPaisa: 9000 },
+      { youpi: { createPayment, verifyWebhook: vi.fn() } as any },
+    )).rejects.toMatchObject({ statusCode: 503, code: 'ORDER_LOOKUP_UNAVAILABLE' });
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
   it('fails closed if a database error prevents linking the gateway session', async () => {
     vi.mocked(prisma.payment.updateMany).mockRejectedValue(new Error('PostgreSQL unavailable'));
     const createPayment = vi.fn().mockResolvedValue({
@@ -110,7 +120,12 @@ describe('YouPI sandbox integration invariants', () => {
     });
     await expect(createCheckout(
       { orderId: 'order-1', userId: 'buyer-1', amountPaisa: 9000 },
-      { youpi: { createPayment, verifyWebhook: vi.fn() } as any },
+      {
+        youpi: { createPayment, verifyWebhook: vi.fn() } as any,
+        getOrder: vi.fn().mockResolvedValue({
+          id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'PENDING_PAYMENT',
+        }),
+      },
     )).rejects.toThrow('PostgreSQL unavailable');
     expect(createPayment).toHaveBeenCalledOnce();
   });
@@ -125,7 +140,12 @@ describe('YouPI sandbox integration invariants', () => {
     } as never);
     await expect(createCheckout(
       { orderId: 'order-1', userId: 'buyer-1', amountPaisa: 9000 },
-      { youpi: { createPayment, verifyWebhook: vi.fn() } as any },
+      {
+        youpi: { createPayment, verifyWebhook: vi.fn() } as any,
+        getOrder: vi.fn().mockResolvedValue({
+          id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'PENDING_PAYMENT',
+        }),
+      },
     )).rejects.toMatchObject({
       code: 'CONFLICT', details: { code: 'YOUPI_SESSION_CONFLICT' },
     });
