@@ -90,9 +90,12 @@ describe('lifecycle integration (optional)', () => {
       }),
     });
     expect(orderRes.status).toBe(201);
-    const order = (await orderRes.json()) as { id: string; totalPaisa: number; status: string };
+    const order = (await orderRes.json()) as { id: string; totalPaisa: number; deliveryFeePaisa: number; status: string };
     expect(order.status).toBe('CREATED');
-    expect(order.totalPaisa).toBe(SEED.productPricePaisa);
+    // Exact amount decomposition: no tips/discounts in this seed purchase.
+    expect(Number.isSafeInteger(order.deliveryFeePaisa)).toBe(true);
+    expect(order.deliveryFeePaisa).toBeGreaterThanOrEqual(0);
+    expect(order.totalPaisa).toBe(SEED.productPricePaisa + order.deliveryFeePaisa);
 
     const payRes = await fetch(`${BASE}/payments/checkout`, {
       method: 'POST',
@@ -433,8 +436,10 @@ describe('lifecycle integration (optional)', () => {
       body: JSON.stringify(body),
     });
     expect(firstRes.status).toBe(201);
-    const first = (await firstRes.json()) as { id: string; totalPaisa: number };
-    expect(first.totalPaisa).toBe(SEED.productPricePaisa);
+    const first = (await firstRes.json()) as { id: string; totalPaisa: number; deliveryFeePaisa: number };
+    expect(Number.isSafeInteger(first.deliveryFeePaisa)).toBe(true);
+    expect(first.deliveryFeePaisa).toBeGreaterThanOrEqual(0);
+    expect(first.totalPaisa).toBe(SEED.productPricePaisa + first.deliveryFeePaisa);
 
     // Same key + same body → 200 with the SAME order.
     const replayRes = await fetch(`${BASE}/orders`, {

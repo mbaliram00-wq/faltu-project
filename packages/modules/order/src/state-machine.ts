@@ -25,11 +25,12 @@ const TRANSITIONS: Record<string, string[]> = {
 };
 
 export function canTransition(from: string, to: string): boolean {
+  // Reject inherited Object.prototype keys, not just absent status strings.
+  if (!Object.hasOwn(TRANSITIONS, from)) return false;
   const allowed = TRANSITIONS[from];
-  if (!allowed) return false;
-  return allowed.includes(to);
+  return Array.isArray(allowed) && allowed.includes(to);
 }
 
 export function isValidStatus(s: string): boolean {
-  return s in TRANSITIONS;
+  return Object.hasOwn(TRANSITIONS, s);
 }

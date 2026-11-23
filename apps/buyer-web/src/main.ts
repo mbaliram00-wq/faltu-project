@@ -53,6 +53,7 @@ import {
   isTerminalAddItemsError,
 } from './lib/add-items-idempotency.js';
 import { productBadges } from './lib/product-badges';
+import { getOrCreateQuickBuyKey, clearQuickBuyKey } from './lib/quick-buy-idempotency.js';
 import { statusLabel } from './lib/labels';
 import { friendlyError } from './lib/errors';
 import { trapFocus } from './lib/focus';
@@ -94,6 +95,7 @@ const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://loca
 
 let root: HTMLElement | null = null;
 const addItemsInFlight = new Set<string>();
+const quickBuyInFlight = new Set<string>();
 
 /** Mount point setter — called by React VanillaHost before init(). */
 export function setRootElement(el: HTMLElement | null): void {
@@ -1388,13 +1390,20 @@ async function loadMoreSearchProducts(): Promise<void> {
 
 async function placeAndPay(productId: string) {
   if (!selectedStoreId) return;
+  const storeId = selectedStoreId;
+  const inFlightKey = `${storeId}:${productId}`;
+  if (quickBuyInFlight.has(inFlightKey)) return;
   if (addressBookError || addressBookLoading) {
     setStatus('Could not verify saved delivery locations. Retry loading your addresses before placing this order.', 'error');
     return;
   }
+  quickBuyInFlight.add(inFlightKey);
   setStatus('Creating order…');
   try {
     const api = client();
+    // Scope the persisted retry key to the actual authenticated principal.
+    const buyerId = String((await api.me()).sub ?? '');
+    if (!buyerId) throw new Error('Sign in again before placing an order');
     // Buy-now must use a verified saved delivery address, never a city/demo anchor.
     if (!pinLoaded && !selectedDeliveryAddress()) await loadDeliveryPin();
     const deliveryAddress = selectedDeliveryAddress();
@@ -1409,34 +1418,91 @@ async function placeAndPay(productId: string) {
     }
     const lat = Number(deliveryAddress.lat);
     const lng = Number(deliveryAddress.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
+        lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      setStatus('The selected address has no valid delivery pin. Choose another saved address.', 'error');
+      return;
+    }
+    const requestKey = getOrCreateQuickBuyKey(localStorage, buyerId, storeId, productId, { lat, lng });
     const order = await api.createOrder(
       {
-        storeId: selectedStoreId,
+        storeId,
         items: [{ productId, quantity: 1 }],
-        ...(Number.isFinite(lat) && Number.isFinite(lng) ? { deliveryLat: lat, deliveryLng: lng } : {}),
+        deliveryLat: lat,
+        deliveryLng: lng,
       },
-      { idempotencyKey: `order_${selectedStoreId}_${productId}:1` },
+      { idempotencyKey: requestKey },
     );
+    // The same key survives a failed PSP attempt; clear only on confirmed payment.
+    let keyClearFailed = false;
+    const clearCompletedKey = () => {
+      try { clearQuickBuyKey(localStorage, buyerId, storeId, productId); }
+      catch { keyClearFailed = true; }
+    };
+    // The same order may be replayed after an ambiguous network/payment
+    // response. Check its durable payment before initiating any new PSP flow.
+    let existingPayment: Awaited<ReturnType<typeof api.getPaymentByOrder>> | null = null;
+    try {
+      existingPayment = await api.getPaymentByOrder(order.id);
+    } catch (error) {
+      if ((error as { status?: number } | null)?.status !== 404) throw error;
+    }
+    if (existingPayment) {
+      if (!Number.isSafeInteger(existingPayment.amountPaisa) ||
+          existingPayment.amountPaisa !== order.totalPaisa) {
+        throw new Error('Existing payment amount differs from the server order. Check Orders.');
+      }
+      if (existingPayment.status === 'PENDING') {
+        setStatus('Previous payment is still pending. Check Orders before paying again.');
+        await loadOrders();
+        return;
+      }
+      if (existingPayment.status === 'CONFIRMED') {
+        lastOrder = await api.getOrder(order.id);
+        const orderPending = ['CREATED', 'PENDING_PAYMENT'].includes(lastOrder.status);
+        if (!orderPending) clearCompletedKey();
+        await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
+        setStatus(keyClearFailed
+          ? 'Payment confirmed. Check Orders before buying this item again.'
+          : orderPending
+            ? 'Payment captured; order confirmation is still pending. Check Orders.'
+            : `Payment confirmed · order ${statusLabel(lastOrder.status)}`);
+        return;
+      }
+      throw new Error('Previous payment requires review. Check Orders before retrying.');
+    }
     const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: `checkout_${order.id}` });
     const rz = (payment as { razorpay?: { orderId: string; keyId: string } }).razorpay;
     if (rz?.orderId && rz?.keyId) {
       await openRazorpayWebCheckout({ key: rz.keyId, amount: payment.amountPaisa, order_id: rz.orderId, name: 'Faltu' });
       const { confirmed } = await waitForServerPaymentConfirmation(api, payment.id, order.id);
       lastOrder = await api.getOrder(order.id);
+      const orderConfirmed = confirmed && !['CREATED', 'PENDING_PAYMENT'].includes(lastOrder.status);
+      if (orderConfirmed) clearCompletedKey();
       await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
       loadReturns();
-      setStatus(confirmed
-        ? `Paid ${fmtPaisa(payment.amountPaisa)} · order ${statusLabel(lastOrder.status)}`
-        : `Payment submitted · awaiting confirmation · order ${statusLabel(lastOrder.status)}`);
+      setStatus(keyClearFailed
+        ? 'Order paid. Check Orders before buying this item again.'
+        : orderConfirmed
+          ? `Paid ${fmtPaisa(payment.amountPaisa)} · order ${statusLabel(lastOrder.status)}`
+          : `Payment submitted · awaiting order confirmation · order ${statusLabel(lastOrder.status)}`);
     } else {
       const confirmed = await api.confirmPayment(payment.id, `confirm_${order.id}`);
       lastOrder = await api.getOrder(order.id);
+      const orderConfirmed = !['CREATED', 'PENDING_PAYMENT'].includes(lastOrder.status);
+      if (orderConfirmed) clearCompletedKey();
       await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
       loadReturns();
-      setStatus(`Paid ${fmtPaisa(confirmed.amountPaisa)} · order ${statusLabel(lastOrder.status)}`);
+      setStatus(keyClearFailed
+        ? 'Order paid. Check Orders before buying this item again.'
+        : orderConfirmed
+          ? `Paid ${fmtPaisa(confirmed.amountPaisa)} · order ${statusLabel(lastOrder.status)}`
+          : 'Payment accepted; order confirmation pending. Check Orders.');
     }
   } catch (e) {
     setStatus(friendlyError(e));
+  } finally {
+    quickBuyInFlight.delete(inFlightKey);
   }
 }
 

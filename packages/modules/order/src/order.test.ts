@@ -15,7 +15,7 @@ vi.mock('@faltu/db', () => {
   const orderEvent = { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() };
   const orderItem = { create: vi.fn(), update: vi.fn(), updateMany: vi.fn() };
   const product = { findFirst: vi.fn(), findMany: vi.fn() };
-  // Server-priced add-ons (default: none — unpriced modifiers fold zero).
+  // Active server-catalogued add-ons only; unknown modifiers are rejected.
   const addon = { findMany: vi.fn().mockResolvedValue([]) };
   const store = { findUnique: vi.fn().mockResolvedValue({ isOpen: true, intakeMode: 'OPEN' }) };
   const picklist = { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() };
@@ -355,6 +355,57 @@ describe('createOrder (service)', () => {
     expect(prisma.order.create).not.toHaveBeenCalled();
   });
 
+  it('rejects unlisted add-ons rather than silently making them free', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.addon.findMany).mockResolvedValue([]);
+    await expect(quoteOrderPricing({
+      buyerId,
+      storeId,
+      items: [{
+        productId,
+        quantity: 1,
+        customizations: [{ name: 'Extra cheese', value: 'yes', pricePaisa: 0 }],
+      }],
+    })).rejects.toMatchObject({
+      statusCode: 400,
+      details: { code: 'ADDON_NOT_AVAILABLE', productId, name: 'Extra cheese' },
+    });
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('fails closed on duplicate active add-on names rather than picking a random price', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.addon.findMany).mockResolvedValue([
+      { name: 'Extra cheese', pricePaisa: 500 },
+      { name: 'Extra cheese', pricePaisa: 1500 },
+    ] as never);
+    await expect(quoteOrderPricing({
+      buyerId,
+      storeId,
+      items: [{ productId, quantity: 1, customizations: [{ name: 'Extra cheese', value: 'yes' }] }],
+    })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'ADDON_CONFIGURATION_INVALID' },
+    });
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('fails closed on a negative server-configured add-on price', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.addon.findMany).mockResolvedValue([
+      { name: 'Extra cheese', pricePaisa: -500 },
+    ] as never);
+    await expect(quoteOrderPricing({
+      buyerId,
+      storeId,
+      items: [{ productId, quantity: 1, customizations: [{ name: 'Extra cheese', value: 'yes' }] }],
+    })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'ADDON_CONFIGURATION_INVALID' },
+    });
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
   it('changes the pricing fingerprint when catalogue price changes', async () => {
     vi.mocked(prisma.product.findFirst)
       .mockResolvedValueOnce({ pricePaisa: 4500 } as never)
@@ -628,17 +679,14 @@ describe('createOrder (service)', () => {
         {
           productId,
           quantity: 2,
-          // Client-sent pricePaisa (-99999 / +99999) is ignored — the server's
-          // own Addon price (1500) is what charges.
+          // Only active server-catalogued add-ons are accepted and priced.
           customizations: [
             { name: 'Extra cheese', value: '', pricePaisa: -99_999 },
-            { name: 'Bogus addon', value: '', pricePaisa: 99_999 },
-            { name: 'Spice', value: 'Medium' },
           ],
         },
       ],
     });
-    // 4500 base + 1500 server add-on = 6000/unit × 2 = 12_000 (unknown names fold zero).
+    // 4500 base + 1500 server add-on = 6000/unit × 2 = 12_000.
     expect(order.totalPaisa).toBe(12_000);
     const created = vi.mocked(prisma.order.create).mock.lastCall?.[0] as { data: { items: { create: { unitPricePaisa: number }[] } } };
     expect(created?.data?.items?.create?.[0]?.unitPricePaisa).toBe(6000);
@@ -1420,8 +1468,6 @@ describe('addItemsToPaidOrder', () => {
         customizations: [
           // A caller cannot waive a priced add-on by submitting zero.
           { name: 'Extra cheese', value: '', pricePaisa: 0 },
-          // Nor can an unknown add-on name inject a caller-selected charge.
-          { name: 'Bogus addon', value: '', pricePaisa: 99_999 },
         ],
       }],
       buyerId,
@@ -1449,8 +1495,46 @@ describe('addItemsToPaidOrder', () => {
     expect(created.data.unitPricePaisa).toBe(6_000);
     expect(created.data.customizations).toEqual([
       { name: 'Extra cheese', value: '', pricePaisa: 1_500 },
-      { name: 'Bogus addon', value: '', pricePaisa: 0 },
     ]);
+  });
+
+  it('rejects unknown post-checkout add-ons before stock or payment effects', async () => {
+    const addonOrderId = crypto.randomUUID();
+    const paidAt = new Date();
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: addonOrderId,
+      buyerId,
+      storeId,
+      status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500,
+      createdAt: paidAt,
+      updatedAt: paidAt,
+      items: [{ id: 'original', productId, quantity: 1, unitPricePaisa: 4500 }],
+    } as never);
+    vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: paidAt } as never);
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 4500 } as never);
+    vi.mocked(prisma.addon.findMany).mockResolvedValue([]);
+
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const onOrderTotalIncreased = vi.fn();
+    await expect(addItemsToPaidOrder(
+      addonOrderId,
+      [{
+        productId,
+        quantity: 1,
+        customizations: [{ name: 'Unlisted paid topping', value: 'yes', pricePaisa: 0 }],
+      }],
+      buyerId,
+      'add-items-unlisted-addon-0001',
+      { reserveLines, onOrderTotalIncreased, isFeatureEnabled: async () => true },
+      new Date(paidAt.getTime() + 1000),
+    )).rejects.toMatchObject({
+      statusCode: 400,
+      details: { code: 'ADDON_NOT_AVAILABLE' },
+    });
+    expect(reserveLines).not.toHaveBeenCalled();
+    expect(onOrderTotalIncreased).not.toHaveBeenCalled();
+    expect(prisma.orderItem.create).not.toHaveBeenCalled();
   });
 
   it('fails closed when the add-items feature gate is not wired', async () => {

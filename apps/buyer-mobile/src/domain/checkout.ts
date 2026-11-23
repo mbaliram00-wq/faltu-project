@@ -144,30 +144,108 @@ export async function runCheckoutCart(
   return { order };
 }
 
+/** A successful PSP checkout can still be waiting on the authoritative webhook. */
+export interface QuickBuyResult {
+  order: Order;
+  paymentPending: boolean;
+}
+
 export async function runBuy(
   api: {
     createOrder: (
-      input: { storeId: string; items: { productId: string; quantity: number }[] },
+      input: { storeId: string; items: { productId: string; quantity: number }[]; deliveryLat?: number; deliveryLng?: number },
       opts: { idempotencyKey: string },
     ) => Promise<Order>;
     createPaymentCheckout: (orderId: string, opts: { idempotencyKey: string }) => Promise<Payment>;
     confirmPayment: (paymentId: string, gatewayTxId: string) => Promise<Payment>;
     getOrder: (orderId: string) => Promise<Order>;
+    getPaymentByOrder?: (orderId: string) => Promise<Payment>;
+    openRazorpay?: (opts: {
+      key: string;
+      amount: number;
+      currency: string;
+      order_id: string;
+      name?: string;
+    }) => Promise<{ razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string }>;
   },
   storeId: string,
   productId: string,
-): Promise<Order> {
+  idempotencyKey: string,
+  delivery?: { lat: number; lng: number },
+): Promise<QuickBuyResult> {
+  if (!/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
+    throw new Error('A durable purchase request key is required');
+  }
   const order = await withRetry(() =>
     api.createOrder(
-      { storeId, items: [{ productId, quantity: 1 }] },
-      { idempotencyKey: `order_${storeId}_${productId}:1` },
+      {
+        storeId,
+        items: [{ productId, quantity: 1 }],
+        ...(delivery ? { deliveryLat: delivery.lat, deliveryLng: delivery.lng } : {}),
+      },
+      { idempotencyKey },
     ),
   );
   assertServerOrderTotal(order);
+  if (api.getPaymentByOrder) {
+    // A retried order might already have a PSP attempt. Do not launch a new
+    // payment flow until the existing payment has been reconciled.
+    let existing: Payment | null = null;
+    try {
+      existing = await api.getPaymentByOrder(order.id);
+    } catch (error) {
+      if ((error as { status?: number } | null)?.status !== 404) throw error;
+    }
+    if (existing) {
+      assertPaymentMatchesOrder(order, existing);
+      if (existing.status === 'CONFIRMED') {
+        const latest = await api.getOrder(order.id).catch(() => null);
+        // Captured money is not proof that the order lifecycle advanced.
+        return {
+          order: latest ?? order,
+          paymentPending: latest == null || ['CREATED', 'PENDING_PAYMENT'].includes(latest.status),
+        };
+      }
+      if (existing.status === 'PENDING') {
+        return { order, paymentPending: true };
+      }
+      // A failed or refunded attempt needs explicit recovery via Orders,
+      // never automatic payment replay under a stale intent.
+      throw new Error('A previous payment requires review. Check Orders before retrying.');
+    }
+  }
   const payment = await api.createPaymentCheckout(order.id, {
     idempotencyKey: `checkout_${order.id}`,
   });
   assertPaymentMatchesOrder(order, payment);
+
+  const razorpay = (payment as { razorpay?: { orderId: string; keyId: string } }).razorpay;
+  if (razorpay?.orderId && razorpay?.keyId) {
+    // Live capture must be performed by Razorpay and verified by the server.
+    // Never call mock confirmPayment for a real PSP checkout.
+    if (!api.openRazorpay) {
+      throw new Error('Razorpay checkout is unavailable in this build');
+    }
+    await api.openRazorpay({
+      key: razorpay.keyId,
+      amount: payment.amountPaisa,
+      currency: 'INR',
+      order_id: razorpay.orderId,
+      name: 'Faltu',
+    });
+    // A client callback is not a payment confirmation. Polling/reconciliation
+    // belongs to the order-status flow, not an optimistic success toast.
+    const updated = await api.getOrder(order.id).catch(() => null);
+    if (updated && ['CANCELLED', 'REFUNDED'].includes(updated.status)) {
+      throw new Error('Order was cancelled or refunded. Check Orders before retrying.');
+    }
+    return {
+      order: updated ?? order,
+      paymentPending: updated == null || ['CREATED', 'PENDING_PAYMENT'].includes(updated.status),
+    };
+  }
+
+  // Development-only mock PSP: the production monolith disables this path.
   await api.confirmPayment(payment.id, `confirm_${order.id}`);
-  return api.getOrder(order.id);
+  return { order: await api.getOrder(order.id), paymentPending: false };
 }

@@ -499,11 +499,19 @@ export async function quoteOrderPricing(input: CreateOrderInput): Promise<OrderP
       if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
       // Client add-on prices are never trusted. Resolve active add-ons from DB.
       const addonPrices = await repo.lookupAddonPrices(input.storeId, item.productId);
-      const customizations = (item.customizations ?? []).map((c) => ({
-        name: c.name,
-        value: c.value,
-        pricePaisa: addonPrices.get(c.name) ?? 0,
-      }));
+      const customizations = (item.customizations ?? []).map((c) => {
+        const pricePaisa = addonPrices.get(c.name);
+        // Unknown/inactive add-ons are not free kitchen requests. Use the
+        // separate cookingInstructions field for unpriced free text.
+        if (pricePaisa === undefined) {
+          throw badRequest('Unknown or unavailable add-on', {
+            code: 'ADDON_NOT_AVAILABLE',
+            productId: item.productId,
+            name: c.name,
+          });
+        }
+        return { name: c.name, value: c.value, pricePaisa };
+      });
       const addonPaisa = customizations.reduce((sum, c) => sum + Math.round(c.pricePaisa), 0);
       return { ...item, customizations, unitPricePaisa: price + addonPaisa };
     }),
@@ -1120,11 +1128,17 @@ export async function addItemsToPaidOrder(
           const addonPrices = (item.customizations ?? []).length > 0
             ? await repo.lookupAddonPrices(order.storeId, item.productId)
             : new Map<string, number>();
-          const customizations = (item.customizations ?? []).map((choice) => ({
-            name: choice.name,
-            value: choice.value,
-            pricePaisa: addonPrices.get(choice.name) ?? 0,
-          }));
+          const customizations = (item.customizations ?? []).map((choice) => {
+            const pricePaisa = addonPrices.get(choice.name);
+            if (pricePaisa === undefined) {
+              throw badRequest('Unknown or unavailable add-on', {
+                code: 'ADDON_NOT_AVAILABLE',
+                productId: item.productId,
+                name: choice.name,
+              });
+            }
+            return { name: choice.name, value: choice.value, pricePaisa };
+          });
           const addonPaisa = customizations.reduce((sum, choice) => sum + choice.pricePaisa, 0);
           return { ...item, customizations, unitPricePaisa: price + addonPaisa };
         }),

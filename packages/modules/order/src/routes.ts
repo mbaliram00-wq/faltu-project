@@ -65,6 +65,17 @@ export type OrderRouteDeps = OrderServiceDeps & {
    * assignment). Injected at the composition root (order must not import dispatch).
    */
   assignedRiderOf?: (orderId: string) => Promise<string | null>;
+  /**
+   * Legacy POST /orders gets city fees from the monolith, never the buyer.
+   * The preferred buyer path remains POST /cart/quote → POST /cart/checkout.
+   */
+  resolveDirectOrderPricing?: (storeId: string, delivery: { lat?: number; lng?: number }) => Promise<{
+    citySlug: string;
+    deliveryFeePaisa: number;
+    freeDeliveryAbovePaisa: number;
+    surgeMultiplier: number;
+    surgeFeePaisa: number;
+  }>;
   /** Order-create idempotency (architecture §9.2): `Idempotency-Key` → orderId, 24h TTL. */
   idempotencyKv?: {
     get: (key: string) => Promise<string | null>;
@@ -655,7 +666,18 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
 
   orderRoutes.post('/', requireAuth, validate(createOrderSchema), asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    // Preserve existing admin-owned operational order creation while rejecting
+    // store, support and rider principals from buying as their staff identity.
+    if (user.role !== 'buyer' && user.role !== 'admin') {
+      throw forbidden('Only buyers or administrators may create orders');
+    }
     const input = { ...req.body, buyerId: user.sub };
+    // A live delivery order without an actual destination cannot be dispatched.
+    // Do not let feature-flag rollout or a legacy city-anchor fallback bypass this.
+    if (process.env['NODE_ENV'] === 'production' &&
+        (input.deliveryLat == null || input.deliveryLng == null)) {
+      throw badRequest('A delivery pin is required for live orders', { code: 'PIN_REQUIRED' });
+    }
     // Durable order-creation idempotency (P0): the (buyerId, key) unique
     // index in Postgres is the authority; Redis is no longer on this path.
     // X-Idempotency-Key accepted as legacy alias (architecture §12.1).
@@ -664,6 +686,11 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       req.headers['x-idempotency-key'];
     let claimedKey: string | null = null;
     let payloadHash: string | null = null;
+    if (idemKey === undefined && process.env['NODE_ENV'] === 'production') {
+      throw badRequest('Idempotency-Key is required for live order creation', {
+        code: 'IDEMPOTENCY_KEY_REQUIRED',
+      });
+    }
     if (idemKey !== undefined) {
       const key = String(idemKey);
       if (!IDEMPOTENCY_KEY_RE.test(key)) {
@@ -728,7 +755,18 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
 
     let order;
     try {
-      order = await service.createOrder(input, deps);
+      // Resolve dynamic fees only for the winning request. A same-key replay
+      // returns the existing order above even if city fees/surge have changed.
+      const directPricing = await deps.resolveDirectOrderPricing?.(input.storeId, {
+        lat: input.deliveryLat,
+        lng: input.deliveryLng,
+      });
+      if (!directPricing && process.env['NODE_ENV'] === 'production') {
+        throw conflict('Direct order checkout pricing is not configured', {
+          code: 'DIRECT_ORDER_PRICING_UNAVAILABLE',
+        });
+      }
+      order = await service.createOrder({ ...input, ...(directPricing ?? {}) }, deps);
     } catch (err) {
       if (claimedKey) {
         try {

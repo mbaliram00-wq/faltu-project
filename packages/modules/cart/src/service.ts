@@ -162,6 +162,8 @@ export interface CartServiceDeps {
   /** Roadmap 2.5 — AI reorder candidate source + picker. */
   listRecentOrdersForReorder?: ListRecentOrdersForReorder;
   pickReorderCandidate?: PickReorderCandidate;
+  /** Reject a client-selected city that does not own the durable cart store. */
+  assertStoreCityMatches?: (storeId: string, citySlug: string) => Promise<void>;
   /** Stage 3 lite — resolve city delivery fee for checkout. */
   getCityDeliveryFees?: GetCityDeliveryFees;
   /** DYNAMIC_PRICING.md — surge multiplier (≥1, capped 3) applied to the delivery fee. */
@@ -825,18 +827,58 @@ async function prepareCheckout(
   if (!serviceabilityStoreId) {
     throw conflict('Cart is empty', { code: 'EMPTY_CART' });
   }
+  // Production never books an order against a synthetic city-center pin,
+  // even when a serviceability feature flag is disabled for rollout/testing.
+  if (process.env['NODE_ENV'] === 'production' && (lat == null || lng == null)) {
+    throw badRequest('A delivery pin is required for live checkout', { code: 'PIN_REQUIRED' });
+  }
+  // Do not price a Patna outlet with a cheaper client-selected city.
+  // Check before serviceability, fee lookup, quote creation, or HARD stock reservation.
+  if (deps.assertStoreCityMatches) {
+    await deps.assertStoreCityMatches(serviceabilityStoreId, citySlug);
+  } else if (process.env['NODE_ENV'] === 'production') {
+    throw conflict('Checkout store-city guard is not configured', {
+      code: 'STORE_CITY_GUARD_UNAVAILABLE',
+    });
+  }
 
-  const enforce = !deps.isFeatureEnabled || (await deps.isFeatureEnabled('serviceability_enforcement'));
-  if (enforce && deps.assertCheckoutAllowed) {
-    await deps.assertCheckoutAllowed({ citySlug, storeId: serviceabilityStoreId, lat, lng });
+  const enforce = process.env['NODE_ENV'] === 'production' ||
+    !deps.isFeatureEnabled || (await deps.isFeatureEnabled('serviceability_enforcement'));
+  if (enforce) {
+    // A disabled/missing serviceability injection is not an authorization to
+    // place live orders outside a store's delivery area or operating hours.
+    // In non-production test/dev, preserve the legacy optional seam.
+    if (!deps.assertCheckoutAllowed) {
+      if (process.env['NODE_ENV'] === 'production') {
+        throw conflict('Checkout serviceability guard is not configured', {
+          code: 'SERVICEABILITY_GUARD_UNAVAILABLE',
+        });
+      }
+    } else {
+      await deps.assertCheckoutAllowed({ citySlug, storeId: serviceabilityStoreId, lat, lng });
+    }
   }
 
   let deliveryFeePaisa = 0;
   let freeDeliveryAbovePaisa = 0;
   const feesEnabled = !deps.isFeatureEnabled || (await deps.isFeatureEnabled('city_delivery_fees'));
-  if (feesEnabled && deps.getCityDeliveryFees) {
-    const fees = await deps.getCityDeliveryFees(citySlug);
-    if (fees) {
+  if (feesEnabled) {
+    if (!deps.getCityDeliveryFees && process.env['NODE_ENV'] === 'production') {
+      throw conflict('City fee resolver is not configured', {
+        code: 'CITY_PRICING_UNAVAILABLE',
+        citySlug,
+      });
+    }
+    if (deps.getCityDeliveryFees) {
+      const fees = await deps.getCityDeliveryFees(citySlug);
+      // A failed config lookup must never become a free-delivery promotion.
+      if (!fees || ![fees.deliveryFeePaisa, fees.freeDeliveryAbovePaisa]
+        .every((value) => Number.isSafeInteger(value) && value >= 0)) {
+        throw conflict('City delivery pricing is unavailable', {
+          code: 'CITY_PRICING_UNAVAILABLE',
+          citySlug,
+        });
+      }
       deliveryFeePaisa = fees.deliveryFeePaisa;
       freeDeliveryAbovePaisa = fees.freeDeliveryAbovePaisa;
     }

@@ -319,9 +319,9 @@ export function CheckoutScreen() {
         (navigation as any).replace('auth', { returnTo: 'checkout', promoCode: promoCode.trim() });
         return;
       }
-      // No delivery pin → refuse before biometric/network. The server's
-      // require_pin flag is off by default, so it would otherwise place the
-      // order against the city anchor with no delivery location.
+      // Refuse before biometric/network when no delivery destination is
+      // selected. Production checkout rejects missing coordinates at the
+      // server boundary, regardless of serviceability rollout flags.
       if (!pin) {
         setError(t('checkout.required'));
         return;

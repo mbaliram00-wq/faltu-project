@@ -1,10 +1,10 @@
 /**
  * checkoutBlocked — the single rule for whether "Pay" may place an order.
  *
- * A buyer-confirmed destination is part of the gate: the server's `require_pin`
- * flag is off by default, so checkout without coordinates can fall back to the
- * city anchor and create an order with no delivery location. A saved address
- * or the current GPS fix must be explicitly selected and serviceability checked.
+ * A buyer-confirmed destination is part of the gate. The production
+ * backend requires coordinates and real serviceability even if rollout flags
+ * are disabled; this client check prevents unnecessary payment/network work.
+ * A saved address or GPS fix must be selected and serviceability verified.
  */
 export interface CheckoutGate {
   /** Order submission in flight (CHECKING_OUT / PAYMENT_PENDING). */

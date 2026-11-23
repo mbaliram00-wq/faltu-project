@@ -1640,7 +1640,7 @@
           "Orders"
         ],
         "summary": "Create order",
-        "description": "Creates an order in CREATED status for the authenticated buyer.\nbuyerId is taken from the JWT `sub` claim and cannot be set by the client.\nUnit prices from Product.pricePaisa (missing/wrong store → 400). HARD-reserves stock before insert (insufficient → 409).\n",
+        "description": "Creates a legacy direct order for an authenticated buyer or administrator. Prefer POST /cart/quote and POST /cart/checkout. Server-side store-city pricing resolves the delivery fee, threshold, and bounded surge, and refuses missing/unavailable pricing instead of silently granting free delivery. Customer-provided add-on prices are ignored; unknown/inactive add-ons are rejected with 400 ADDON_NOT_AVAILABLE. Free-text kitchen notes use cookingInstructions. Product prices and stock remain server-owned. Direct orders now also enforce the shared cart serviceability and require_pin policies for the supplied delivery coordinates when those flags are enabled. In production, POST /orders rejects requests without a complete drop-off pin (400 PIN_REQUIRED) or an Idempotency-Key (400 IDEMPOTENCY_KEY_REQUIRED), regardless of serviceability rollout flags. Duplicate active add-on names or corrupt catalog pricing fail with 409 ADDON_CONFIGURATION_INVALID.",
         "operationId": "createOrder",
         "security": [
           {
@@ -1652,7 +1652,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "Optional idempotency key (8–128 chars of [A-Za-z0-9._:-]). A retry with the same key and same buyer returns the already-created order (200) instead of creating a duplicate. Key → orderId mapping held in Redis for 24h. Legacy alias `X-Idempotency-Key` accepted with identical semantics. ",
+            "description": "Required in production; optional in development (8–128 chars of [A-Za-z0-9._:-]). Same buyer, same key and same payload replays the existing order with 200; reused key with different payload returns 409. Durable PostgreSQL OrderCreationIdempotency is authoritative. X-Idempotency-Key is the legacy alias.",
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9._:-]{8,128}$"
@@ -1695,8 +1695,11 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "409": {
-            "description": "Insufficient stock for one or more line items",
+            "description": "Insufficient stock or unavailable store-city delivery pricing",
             "content": {
               "application/json": {
                 "schema": {
@@ -11015,7 +11018,7 @@
           "Cart"
         ],
         "summary": "Create a server-priced checkout quote",
-        "description": "Read-only checkout preview for the authenticated buyer and current cart. Returns server catalogue/add-on prices, delivery fee and surge, promo discount, rider tip and final payable amount. Quote is bound to the cart and checkout options, expires after 120 seconds, and creates neither an order nor a HARD inventory reservation. The buyer must submit quoteId to POST /cart/checkout. Cart, options, stock, promo, fee and catalogue pricing are revalidated before order creation. The response is private and no-store.",
+        "description": "Read-only checkout preview for the authenticated buyer and current cart. Returns server catalogue/add-on prices, delivery fee and surge, promo discount, rider tip and final payable amount. Quote is bound to the cart and checkout options, expires after 120 seconds, and creates neither an order nor a HARD inventory reservation. The buyer must submit quoteId to POST /cart/checkout. Cart, options, stock, promo, fee and catalogue pricing are revalidated before order creation. The response is private and no-store. The selected city must match the durable cart store (409 STORE_CITY_MISMATCH); enabled city fees must resolve (409 CITY_PRICING_UNAVAILABLE).",
         "operationId": "quoteCheckout",
         "security": [
           {
@@ -11055,7 +11058,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "409": {
-            "description": "Empty cart, store closed, pin not serviceable, invalid promo, or insufficient stock"
+            "description": "Empty cart, store-city mismatch, missing city pricing, store closed, pin not serviceable, invalid promo, or insufficient stock"
           }
         }
       }
@@ -11066,7 +11069,7 @@
           "Cart"
         ],
         "summary": "Checkout cart to order",
-        "description": "Requires quoteId from POST /cart/quote. Revalidates the buyer-bound cart/options/pricing quote before\ncreating the order (stock reserve) and clearing the unchanged cart.\nOptional `citySlug` applies Stage 3 lite delivery fee from city config\n(waived when subtotal ≥ freeDeliveryAbovePaisa). Fee is included in order.totalPaisa.\nStage 8 lite: when flag `serviceability_enforcement` is on, rejects if city is closed\n(`STORE_CLOSED`) or if `lat`/`lng` are outside city radius (`NOT_SERVICEABLE`).\nOmitting pin still enforces open hours (uses city anchor for distance).\nStage 14 lite: optional `tipPaisa` (0–50000) added to order total when `tips_enabled`.\nStage 15 lite: optional `promoCode` (FREEDEL, SAVE50, WELCOME20) when `promos_enabled`.\nStage 20 lite: optional `deliveryNote` (max 200 chars) stored in Redis for ops/timeline.\nStage 38 lite: optional `deliveryNoteCode` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).\nStage 25 lite: when `cart_stock_check` is on, rejects if AVAILABLE stock cannot cover lines\n(`CART_INSUFFICIENT_STOCK`).\nStage 46 lite: optional `trimStock: true` auto-trims short lines then retries stock check\n(`pricing.stockTrimmed` / `stockRemoved` when applied).\nStage 28 lite: if `lat`/`lng` (or city) omitted, uses saved `GET /cart/pin` when present;\nresponse `pricing.pinApplied` is true when pin filled missing fields.\n",
+        "description": "Requires quoteId from POST /cart/quote. Revalidates the buyer-bound cart/options/pricing quote before\ncreating the order (stock reserve) and clearing the unchanged cart.\nOptional `citySlug` applies Stage 3 lite delivery fee from city config\n(waived when subtotal ≥ freeDeliveryAbovePaisa). Fee is included in order.totalPaisa.\nStage 8 lite: when flag `serviceability_enforcement` is on, rejects if city is closed\n(`STORE_CLOSED`) or if `lat`/`lng` are outside city radius (`NOT_SERVICEABLE`).\nOmitting pin still enforces open hours (uses city anchor for distance).\nStage 14 lite: optional `tipPaisa` (0–50000) added to order total when `tips_enabled`.\nStage 15 lite: optional `promoCode` (FREEDEL, SAVE50, WELCOME20) when `promos_enabled`.\nStage 20 lite: optional `deliveryNote` (max 200 chars) stored in Redis for ops/timeline.\nStage 38 lite: optional `deliveryNoteCode` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).\nStage 25 lite: when `cart_stock_check` is on, rejects if AVAILABLE stock cannot cover lines\n(`CART_INSUFFICIENT_STOCK`).\nStage 46 lite: optional `trimStock: true` auto-trims short lines then retries stock check\n(`pricing.stockTrimmed` / `stockRemoved` when applied).\nStage 28 lite: if `lat`/`lng` (or city) omitted, uses saved `GET /cart/pin` when present;\nresponse `pricing.pinApplied` is true when pin filled missing fields.\n Checkout refuses a city that does not own the actual cart store (409 STORE_CITY_MISMATCH) and does not silently waive fees on a failed configured city-fee lookup (409 CITY_PRICING_UNAVAILABLE).",
         "operationId": "checkoutCart",
         "security": [
           {
@@ -21501,7 +21504,7 @@
           "Payouts"
         ],
         "summary": "Run weekly payout settlement calculation (admin)",
-        "description": "C1.2 \u2014 weekly settlement batch. If the selected ISO week contains DELIVERED rider assignments and no approved, effective-dated rider rate card is configured, returns 409 CONFLICT with details.code RIDER_RATE_CARD_NOT_CONFIGURED before any rider or partner settlement rows are written. No compensation rate is inferred or substituted. When no delivered rider assignments require an unapproved rate, calculates menu-store partner settlements at 15% of food gross; dark-store inventory is excluded. Existing READY/PAYOUT_CREATED settlements are never overwritten.",
+        "description": "C1.2 — weekly settlement batch. If the selected ISO week contains DELIVERED rider assignments and no approved, effective-dated rider rate card is configured, returns 409 CONFLICT with details.code RIDER_RATE_CARD_NOT_CONFIGURED before any rider or partner settlement rows are written. No compensation rate is inferred or substituted. When no delivered rider assignments require an unapproved rate, calculates menu-store partner settlements at 15% of food gross; dark-store inventory is excluded. Existing READY/PAYOUT_CREATED settlements are never overwritten.",
         "operationId": "calculateWeeklySettlements",
         "security": [
           {

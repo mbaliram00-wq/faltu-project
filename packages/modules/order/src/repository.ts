@@ -177,7 +177,27 @@ export async function lookupAddonPrices(
     where: { storeId, productId, active: true },
     select: { name: true, pricePaisa: true },
   });
-  return new Map(rows.map((r) => [r.name, r.pricePaisa]));
+  const prices = new Map<string, number>();
+  for (const row of rows) {
+    // Duplicate active names are ambiguous because the public request selects
+    // by name. Do not let database row order choose what a buyer is charged.
+    if (prices.has(row.name)) {
+      throw conflict('Multiple active add-ons share the same name', {
+        code: 'ADDON_CONFIGURATION_INVALID',
+        storeId,
+        productId,
+      });
+    }
+    if (!Number.isSafeInteger(row.pricePaisa) || row.pricePaisa < 0) {
+      throw conflict('Active add-on price is invalid', {
+        code: 'ADDON_CONFIGURATION_INVALID',
+        storeId,
+        productId,
+      });
+    }
+    prices.set(row.name, row.pricePaisa);
+  }
+  return prices;
 }
 
 export interface ProductForSubstitute {

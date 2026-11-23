@@ -50,6 +50,13 @@ describe('canTransition', () => {
   it('rejects unknown status', () => {
     expect(canTransition('UNKNOWN', 'CREATED')).toBe(false);
   });
+
+  it('rejects inherited prototype names without throwing', () => {
+    for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(canTransition(name, 'CREATED')).toBe(false);
+      expect(isValidStatus(name)).toBe(false);
+    }
+  });
 });
 
 describe('isValidStatus', () => {

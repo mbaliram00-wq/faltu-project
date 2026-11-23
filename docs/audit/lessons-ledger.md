@@ -895,3 +895,11 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Observed gap:** The Actions diagnostic's default `NO_RECORDED_FAILURE` classification could also describe an all-skipped run or a successful-looking run with no recorded steps. Such runs cannot certify a `pnpm verify` or security audit.
 - **Source fix:** Return `NO_EXECUTED_STEPS` when no failing jobs exist but none records a step, and return a non-zero CLI exit code as before for any non-`NO_RECORDED_FAILURE` classification. Add a Node built-in regression test and execute it from root `pnpm verify`.
 - **Verification status:** Authored on draft PR #320; neither the supported Node 24 check nor CI executed here. The known GitHub runner issue #54 still blocks exact-head evidence. Do not call the new assertions a pass.
+
+## 2026-11-23 — Missing live serviceability guard must fail closed
+
+- **Source-observed failure mode:** The cart checkout preparation in `packages/modules/cart/src/service.ts` forced `serviceability_enforcement` on for production, but still guarded the real check with `if (enforce && deps.assertCheckoutAllowed)`. If a composition-root injection was inadvertently omitted, quote and checkout could continue without delivery range/open-hours validation.
+- **Scoped correction:** In production, fail with `SERVICEABILITY_GUARD_UNAVAILABLE` when enforcement is required and the injected serviceability validator is absent. Keep the optional seam for existing non-production test/dev callers. This check occurs before city fee lookup, quote creation or order persistence.
+- **Prevention tests:** Two unit cases exercise live cart checkout and live checkout-quote behavior with a valid PIN/city, store-city guard present, feature flag disabled, and serviceability injection absent. Both require rejection before pricing/order callbacks.
+- **Evidence limitation:** Source-only change on draft PR #304, not yet executed in an approved Node/pnpm checkout. Run targeted cart tests and full exact-head verification with QA/security review. In production, also verify a correctly injected validator rejects closed/out-of-range outlets; a missing-injection test alone does not prove the whole location policy.
+
