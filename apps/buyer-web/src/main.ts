@@ -1786,6 +1786,7 @@ async function checkoutCartAndPay() {
       // Navigate to the existing order so payment can be checked separately.
       activeCheckoutQuote = null;
       setSharedState({ paymentStatus: 'idle' });
+      lastOrder = null;
       try { lastOrder = await client().getOrder(existingOrderId); } catch { /* route fetch can retry */ }
       setStatus('Order already placed. Check its payment status in Orders before paying again.', 'info');
       if (reactShell) navigate('/orders/' + encodeURIComponent(existingOrderId));
