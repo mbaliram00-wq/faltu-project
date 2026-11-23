@@ -3,7 +3,12 @@ import tseslint from 'typescript-eslint'
 import prettier from 'eslint-config-prettier'
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', 'packages/db/src/generated/**', 'node_modules/', '.opencode/', 'scripts/', '**/*.test.ts', 'vitest.integration.ts', '**/vite.config.ts', 'apps/dark-store-mobile/**', 'apps/delivery-mobile/**', 'apps/picker-mobile/**', 'apps/restaurant-mobile/**', 'apps/*-web/**', 'ECC/**',
+  { ignores: [
+    // Local Git worktree copies are not part of this workspace's lint gate.
+    // Match Vitest's worktree isolation to avoid duplicate scans and heap OOM.
+    '**/.worktrees/**', '**/.wt/**', '**/wt-*/**',
+    '**/faltu-verify/**', '**/faltu-worktrees/**', '**/faltu-pr-worktrees/**',
+    '**/dist/**', 'packages/db/src/generated/**', 'node_modules/', '.opencode/', 'scripts/', '**/*.test.ts', 'vitest.integration.ts', '**/vite.config.ts', 'apps/dark-store-mobile/**', 'apps/delivery-mobile/**', 'apps/picker-mobile/**', 'apps/restaurant-mobile/**', 'apps/*-web/**', 'ECC/**',
     // In-process seam modules + hot files with lint exemptions (see docs/PROTOTYPES.md)
     'packages/modules/config/src/routes.ts', 'packages/modules/dispatch/src/service.ts', 'packages/modules/images/**', 'packages/modules/moderation/**', 'packages/modules/risk-engine/**', 'packages/modules/supplier/**', 'packages/modules/webhooks/**', 'packages/modules/order/src/service.ts', 'apps/backend/monolith/src/server.ts',
     // tsc -b declaration output lands next to sources in some packages; it is
