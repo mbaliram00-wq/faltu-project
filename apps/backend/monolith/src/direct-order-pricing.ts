@@ -1,4 +1,4 @@
-import { conflict } from '@faltu/utils/error';
+import { badRequest, conflict } from '@faltu/utils/error';
 
 /** City fee truth for the legacy direct-order route. No client-provided fees. */
 export interface DirectOrderCity {
@@ -33,6 +33,14 @@ export async function resolveDirectOrderPricing(
   surgeMultiplier: number;
   surgeFeePaisa: number;
 }> {
+  // Belt-and-suspenders: neither a disabled flag nor an omitted route guard
+  // may convert a missing delivery pin into a synthetic city-center order.
+  if (process.env['NODE_ENV'] === 'production' &&
+      (!Number.isFinite(delivery.lat) || !Number.isFinite(delivery.lng))) {
+    throw badRequest('A complete delivery pin is required for live checkout', {
+      code: 'PIN_REQUIRED',
+    });
+  }
   const store = await deps.findStore(storeId);
   if (!store) throw conflict('Store not configured for checkout', { code: 'STORE_CITY_NOT_CONFIGURED' });
 
