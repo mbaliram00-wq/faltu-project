@@ -299,3 +299,37 @@ Do not merge PR #307 until:
 6. Require independent review of the exact-head diff, executable green CI, migration trial and release controls. Keep production COD only and the PR **draft/unmerged** until every gate is satisfied.
 
 **Updated decision:** **BLOCKED — source fixes committed; release verification has not passed.** Historical financial rows and mock/legacy reconciliation code were not deleted, and production prepaid was not enabled.
+
+
+---
+
+## 12. Priority execution follow-up — 2026-11-23 (connected GitHub source only)
+
+**Scope and evidence:** Compared the latest PR #307 source against the earlier locally executed verification report, confirmed the open PR #304 overlap and CI issue #54, inspected the monolith/Payment source and repository-generated document scripts, and committed bounded follow-up changes on this **draft** branch. All results in Sections 3 and 8 remain results of the earlier audited SHA and must **not** be interpreted as passing tests on the newer branch.
+
+### Applied follow-ups
+
+| Priority | Implemented source change | Evidence and limitation |
+|---|---|---|
+| P2 — OpenAPI artifact | Added `/payments/youpi/webhook` to `docs/openapi.json` in the YAML-defined position, retaining Python/PyYAML response-key order | JSON parses and lists 222 paths, matching the YAML's 222 path keys; `pnpm openapi:json` and `pnpm check:api-contract` **not executed** |
+| P2 — generated test catalog | Updated `docs/TEST_CATALOG.md` from the PR's changed `.test.ts` file inventory: removed the retired Razorpay browser test, added YouPI/cart tests, and adjusted changed declaration counts | 408 to 414 catalog rows; counts derived from changed test declarations, not an executed TypeScript AST generator. **Mandatory:** run `node scripts/sync-test-catalog.mjs --check` in a clean worktree and correct any drift |
+| P1 — support refund authorization order | `packages/modules/payment/src/service.ts`: reject a supplied Support case ID when the authorization gate is absent **before** revealing provider availability or touching the refund ledger. Preserve YouPI and disconnected Razorpay executor refusal | Existing `service.support-refund.test.ts` already asserts the missing-gate failure and no refund writes. Regression tests **not executed** |
+| P0 — CI runner diagnosis | Confirmed three exact-head workflows repeatedly terminate with job `steps: []`; sampled job log request returns `BlobNotFound` | Matches longstanding [runner issue #54](https://github.com/mbaliram00-wq/faltu-project/issues/54). No claim of a TypeScript/Vitest failure/pass from a zero-step run |
+
+### External gateway contract check — documented, not live-tested
+
+Reviewed the published [YOUPI PG V2 OpenAPI 2.0.0](https://github.com/youpi-pg/YouPI-PG/blob/main/openapi.yaml) and [README](https://github.com/youpi-pg/YouPI-PG/blob/main/README.md) at upstream `main` commit [`405327c27d78ae9d0dccdb1e2d2426cefc359477`](https://github.com/youpi-pg/YouPI-PG/commit/405327c27d78ae9d0dccdb1e2d2426cefc359477), authored **2026-11-01**. The documented `POST /api/v1/payments` uses the merchant order ID, exact INR-string amount and hosted `checkoutUrl`; these agree with the adapter's core request/response assumptions at source level. However, no authenticated test gateway call or webhook delivery was executed.
+
+**Crucial policy:** upstream describes this payment product as an **experimental research project**, not a certified, NPCI/bank-approved or production-ready payment service. Upstream event status, signed webhook, SMS/Gmail observation, UTR or browser callback is not independent bank settlement. Faltu production prepaid remains blocked until independent legal/bank review and authoritative settlement, refund, dispute and payout controls are established.
+
+### Current outstanding blockers
+
+1. **P0:** Owner/DevOps resolves GitHub Actions runner allocation or billing/permissions in issue #54; run exact-head CI, Security and Mobile jobs with recorded steps and artifacts. Do not turn off required checks as a workaround.
+2. **P1:** Execute clean-worktree build/typecheck, payment unit test suite, mobile/web builds and full verification; diagnose remaining historical test failures from actual logs rather than rewriting expected outcomes for green tests.
+3. **P1:** Reconcile overlapping PR #304 into #307 without dropping server-priced fees, serviceability, order idempotency, inventory/order states or COD/prepaid gating; then rerun exact-head regression and integration tests.
+4. **P1:** Historical Razorpay capture/refund obligations need approved reconciliation and an authenticated evidence-backed execution route. Do not turn the retired webhook back on without scoped, reviewed security and money-state authority.
+5. **Release gate:** Guarded disposable-PostgreSQL migrations, authenticated YouPI sandbox tests, buyer browser/Android offline and retry acceptance, and bank/legal refund/settlement approval.
+
+**Named review owners, not invoked autonomous agents:** Payments/Ledger (refund/security); Backend + Order + Inventory (monolith invariants); Web/Mobile (UX); QA/Security (negative suites); DevOps (runners and test evidence); Finance/Legal (settlement approval). No real-money, physical-device or autonomous-agent runtime was used.
+
+**Decision: BLOCKED.** Keep PR #307 draft/unmerged; keep production Cash on Delivery active and prepaid disabled. Preserve historical Razorpay ledger data.
