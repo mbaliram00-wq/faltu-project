@@ -124,6 +124,14 @@ Use a test buyer and a test-only order:
     respectively, with **zero** internal Payment inserts and **zero** YouPI
     create-session calls. This pre-write guard complements (but does not replace)
     the post-provider check against an in-flight order cancellation or reprice.
+19. Inject a deliberately miswired order lookup that returns an **order ID
+    different from the requested `orderId`**, while keeping the buyer,
+    amount and status identical. The first read must fail closed with 404
+    without a payment row or provider request. Repeat with the wrong ID on
+    only the pre-insert read (no write) and only the post-provider read:
+    a gateway session may be durably linked but the URL must not be returned,
+    nor payment confirmed or inventory touched. This tests order identity,
+    not merely equality of buyer and amount.
 
 ## New checkout gateway replacement boundary
 
