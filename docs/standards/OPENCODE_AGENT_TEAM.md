@@ -1,4 +1,5 @@
-**Status:** Partial
+**Last Updated:** 2026-11-23
+**Status: Partial** — human-readable ownership rules; executable permissions remain in agent profile frontmatter.
 
 # Faltu OpenCode Agent Team — Architecture and Role Contracts
 
