@@ -33,43 +33,33 @@ Public endpoints without an interactive user session include `GET /health`, `GET
 
 ## Threat Model
 
-### Assets
+### Assets and live trust boundaries
 
-| Asset                                       | Sensitivity | Location                                              |
-| ------------------------------------------- | ----------- | ----------------------------------------------------- |
-| User PII (phone, address, location history) | High        | PostgreSQL, Firestore, ScyllaDB (location)            |
-| Payment tokens                              | Critical    | Razorpay SDK only — never in app bundle               |
-| Rider earnings data                         | High        | PostgreSQL                                            |
-| Order history                               | Medium      | PostgreSQL, Firestore                                 |
-| Auth tokens                                 | Critical    | `expo-secure-store` (device), Redis (server sessions) |
-| API keys / secrets                          | Critical    | Vault / `.env` (never in source)                      |
-| Inventory data                              | Medium      | PostgreSQL, Redis                                     |
-| Fraud signals                               | Medium      | PostgreSQL, ML models                                 |
+This is a **source-backed Stage 1 boundary summary**; the later Firebase, API Gateway, multi-service and mTLS designs in this document are proposals, not deployed controls.
 
-### Actors & Trust Boundaries
+| Asset or boundary | Current source | Security consequence |
+| --- | --- | --- |
+| User identity, addresses, orders and payment/refund ledger | PostgreSQL via Prisma | Enforce ownership, role/store entitlement, transaction and audit controls in the monolith |
+| Access/refresh session state | Redis-backed opaque sessions | Do not mistake `OTP_HMAC_SECRET` for JWT signing material or treat Redis as durable order/payment truth |
+| Grocery stock/reservation | PostgreSQL inventory records | Reconcile reservation and release through authorized inventory operations, not callback claims |
+| Client ↔ HTTP API | Expo/Vite clients ↔ Express monolith | Treat every client request as untrusted; authenticate and authorize server-side |
+| Client ↔ real-time channel | Authenticated WebSocket gateway | Revalidate user, store and subscription scope; real-time signals are not a ledger |
+| Experimental external PSP | Isolated non-production YouPI provider | Signed callback enters an advisory inbox only; no automatic payment confirmation |
+| Credentials and sensitive evidence | Server configuration and approved storage surfaces | No real merchant credentials, tokens or customer data in client bundles, tests or logs |
 
-```
-┌──────────────┐     ┌──────────────┐     ┌──────────────┐
-│  Mobile App  │────▶│  API Gateway │────▶│  Backend Svc │
-│  (untrusted) │     │  (trusted)   │     │  (trusted)   │
-└──────────────┘     └──────────────┘     └──────────────┘
-       │                     │                     │
-       │ Firestore           │ Redis/PSQL          │ Internal
-       │ (untrusted)         │ (trusted)           │ mTLS
-       ▼                     ▼                     ▼
-┌──────────────┐     ┌──────────────┐     ┌──────────────┐
-│  Firestore   │     │   Redis      │     │  PostgreSQL  │
-│  (client)    │     │  (internal)  │     │  (internal)  │
-└──────────────┘     └──────────────┘     └──────────────┘
+```text
+Untrusted buyer / rider / partner / staff clients
+       |                           |
+       | authenticated HTTP        | authenticated real-time connection
+       v                           v
+Express modular monolith       WebSocket gateway
+       |                           |
+       +--> PostgreSQL (durable order/payment/inventory truth)
+       +--> Redis (session, cache, coordination; not a financial ledger)
+       +--> Optional YouPI sandbox (signed advisory receipt only)
 ```
 
-**Trust boundaries:**
-
-1. Mobile app → API: bearer token is resolved to a live Redis-backed opaque session and rate limited
-2. Mobile app → Firestore: Firebase Auth enforced (security rules)
-3. API Gateway → Backend services: mTLS (Stage 2+) + service account tokens
-4. Service → Service: internal network, API key or mTLS
-5. External webhooks (Razorpay): HMAC signature verification
+**Trust boundaries:** Clients never select authoritative prices, payment settlement or stock outcomes; the monolith enforces buyer ownership and active staff/store permissions. Persisted finance and order transitions require their respective domain authorization and verified evidence. Keep inbound PSP callbacks separate from outbound partner webhook delivery. See [AUTHENTICATION.md](./AUTHENTICATION.md), [AUTHORIZATION.md](./AUTHORIZATION.md), [PAYMENT_ARCHITECTURE.md](./PAYMENT_ARCHITECTURE.md) and [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
 
 ---
 
