@@ -644,10 +644,10 @@ export async function createOrder(
   items: { productId: string; quantity: number; unitPricePaisa: number }[],
   totalPaisa: number,
   appliedDeliveryFeePaisa: number,
+  idempotency?: { key: string; payloadHash: string },
 ): Promise<Order> {
   const method = input.paymentMethod === 'COD' ? 'COD' : 'PREPAID';
-  const row = await prisma.order.create({
-    data: {
+  const data = {
       buyerId: input.buyerId,
       storeId: input.storeId,
       totalPaisa,
@@ -667,9 +667,30 @@ export async function createOrder(
       codDuePaisa: method === 'COD' ? totalPaisa : 0,
       codStatus: method === 'COD' ? 'UNPAID' : 'NONE',
       items: { create: items },
-    },
-    include: ORDER_INCLUDE,
-  });
+  };
+
+  // Order and request-key pointer must commit together. A crash between two
+  // independent writes otherwise permits a second order on stale-key replay.
+  const row = idempotency
+    ? await prisma.$transaction(async (tx) => {
+        const created = await tx.order.create({ data, include: ORDER_INCLUDE });
+        const linked = await tx.orderCreationIdempotency.updateMany({
+          where: {
+            buyerId: input.buyerId,
+            key: idempotency.key,
+            payloadHash: idempotency.payloadHash,
+            orderId: null,
+          },
+          data: { orderId: created.id },
+        });
+        if (linked.count !== 1) {
+          throw conflict('Order creation claim was lost; retry the original Idempotency-Key', {
+            code: 'ORDER_CREATION_CLAIM_LOST',
+          });
+        }
+        return created;
+      })
+    : await prisma.order.create({ data, include: ORDER_INCLUDE });
   return toOrder(row);
 }
 
