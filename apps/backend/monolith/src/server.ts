@@ -16,6 +16,7 @@ import { createOrderStatusReaction } from './order-reactions.js';
 import { reserveWithFallback, whenStocked } from './fulfilment.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { ordersListFork } from './versioned-handlers.js';
+import { resolveDirectOrderPricing as resolveLegacyDirectOrderPricing } from './direct-order-pricing.js';
 import {
   parseOrderEventsCursor,
   serializeOrderEventsCursor,
@@ -1557,6 +1558,27 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
   ...orderStock,
   // Order routes mount before gateway creation; evaluate on each request.
   prepaidCheckoutEnabled: () => !!youpiProvider,
+  // The legacy POST /orders must use the same live city, pin, fee and
+  // serviceability authority as cart checkout; no demo-city price fallback.
+  resolveDirectOrderPricing: (storeId, delivery) =>
+    resolveLegacyDirectOrderPricing(
+      storeId,
+      {
+        findStore: (id) => prisma.store.findUnique({
+          where: { id },
+          select: { citySlug: true },
+        }),
+        listCities: () => listCities({ kv: configKv }),
+        cityDeliveryFeesEnabled: () => isFeatureEnabled('city_delivery_fees'),
+        serviceabilityEnforced: () => isFeatureEnabled('serviceability_enforcement'),
+        getSurgeMultiplier: async () =>
+          (await currentSurgeStatus(await surgeDeps())).multiplier,
+        // This callback runs after application initialization, when cartDeps
+        // is built. Reuse its authoritative guard instead of duplicating it.
+        assertCheckoutAllowed: (input) => cartDeps.assertCheckoutAllowed(input),
+      },
+      delivery,
+    ),
   // ETERNAL_SPLIT: true when the store is a restaurant (Store.cuisine set).
   // A menu store has no pick floor — no picklist row, no picker claim.
   isMenuStore,
