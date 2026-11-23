@@ -371,7 +371,7 @@
 | `packages/modules/payment/src/service.support-refund.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-auth.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-payload.test.ts` | payment | 5 tests |
-| `packages/modules/payment/src/youpi-checkout.test.ts` | payment | 16 tests |
+| `packages/modules/payment/src/youpi-checkout.test.ts` | payment | 17 tests |
 | `packages/modules/payment/src/youpi-inbox.test.ts` | payment | 7 tests |
 | `packages/modules/payment/src/youpi-session.test.ts` | payment | 7 tests |
 | `packages/modules/payment/src/youpi.test.ts` | payment | 12 tests |
