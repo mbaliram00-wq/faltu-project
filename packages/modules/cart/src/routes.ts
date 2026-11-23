@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { randomUUID } from 'node:crypto';
 import { requireAuth } from '@faltu/utils/auth';
 import { validate } from '@faltu/utils/validate';
 import { asyncHandler, badRequest, conflict, forbidden } from '@faltu/utils/error';
@@ -28,6 +29,8 @@ export interface IdempotencyKv {
   set(key: string, value: string, ttlSec: number): Promise<void>;
   setNx(key: string, value: string, ttlSec: number): Promise<boolean>;
   del(key: string): Promise<void>;
+  /** Atomic compare-and-delete; the caller must never unlock another attempt. */
+  compareAndDelete?: (key: string, expectedValue: string) => Promise<boolean>;
 }
 
 export interface CartRouteDeps extends CartServiceDeps {
@@ -518,20 +521,35 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
       const idemKey = `faltu:idem:cart-checkout:${user.sub}`;
       const useKey = body.quoteId ? `faltu:checkout-quote-use:${body.quoteId}` : null;
       const kv = deps.idempotencyKv;
+      const ownIdemMarker = `pending:${randomUUID()}`;
+      const ownQuoteMarker = `pending:${user.sub}:${randomUUID()}`;
+      let ownsQuoteMarker = false;
+      const existingCommittedOrderId = async () => body.quoteId && deps.lookupCommittedCheckoutOrder
+        ? deps.lookupCommittedCheckoutOrder(user.sub, body.quoteId)
+        : null;
+      const respondForExistingOrder = async (): Promise<boolean> => {
+        const orderId = await existingCommittedOrderId();
+        if (!orderId) return false;
+        res.status(409).json({
+          error: {
+            code: 'CHECKOUT_ALREADY_PLACED',
+            message: 'Checkout was already placed; open the existing order',
+            orderId,
+          },
+        });
+        return true;
+      };
+      // The durable Postgres claim is the authority. Short Redis locks only
+      // prevent double-taps; each lock has an owner token for safe release.
       if (kv) {
-        const existing = await kv.get(idemKey);
-        if (existing && existing !== 'pending') {
-          res.status(409).json({
-            error: {
-              code: 'CHECKOUT_IN_FLIGHT',
-              message: 'Checkout already in progress — retry shortly',
-              orderId: existing,
-            },
+        if (!kv.compareAndDelete) {
+          throw conflict('Atomic checkout lock release is unavailable', {
+            code: 'CHECKOUT_COORDINATION_UNAVAILABLE',
           });
-          return;
         }
-        const claimed = await kv.setNx(idemKey, 'pending', 30);
+        const claimed = await kv.setNx(idemKey, ownIdemMarker, 30);
         if (!claimed) {
+          if (await respondForExistingOrder()) return;
           res.status(409).json({
             error: {
               code: 'CHECKOUT_IN_FLIGHT',
@@ -547,11 +565,19 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         // durable claim layer inside service.checkout covers the post-commit
         // crash window even once this TTL'd marker is gone.
         const intent = {
+          // Include ALL buyer-mutable checkout inputs in the short-lived cache
+          // comparison. Durable order/quote hashes remain authoritative.
+          citySlug: body.citySlug ?? null,
+          lat: body.lat ?? null,
+          lng: body.lng ?? null,
+          tipPaisa: body.tipPaisa ?? 0,
+          promoCode: body.promoCode?.trim().toUpperCase() ?? null,
           deliveryNote: body.deliveryNote ?? null,
           deliveryNoteCode: body.deliveryNoteCode ?? null,
           cookingInstructions: body.cookingInstructions ?? null,
           noCutlery: body.noCutlery === true,
           paymentMethod: body.paymentMethod ?? 'PREPAID',
+          trimStock: body.trimStock === true,
         };
         if (kv && useKey) {
           const useRaw = await kv.get(useKey);
@@ -570,7 +596,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
                   code: 'CHECKOUT_QUOTE_USED',
                 });
               }
-              kv.del(idemKey).catch(() => undefined);
+              kv.compareAndDelete?.(idemKey, ownIdemMarker).catch(() => undefined);
               res.status(200).json(replay.result);
               return;
             } catch (err) {
@@ -579,18 +605,21 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
               if (err && typeof err === 'object' && 'statusCode' in err) throw err;
             }
           } else if (useRaw?.startsWith('pending:')) {
+            if (await respondForExistingOrder()) return;
             res.status(409).json({
               error: { code: 'CHECKOUT_QUOTE_USED', message: 'Checkout quote is already being used.' },
             });
             return;
           } else {
-            const useClaimed = await kv.setNx(useKey, `pending:${user.sub}`, 120);
+            const useClaimed = await kv.setNx(useKey, ownQuoteMarker, 120);
             if (!useClaimed) {
+              if (await respondForExistingOrder()) return;
               res.status(409).json({
                 error: { code: 'CHECKOUT_QUOTE_USED', message: 'Checkout quote is already being used.' },
               });
               return;
             }
+            ownsQuoteMarker = true;
           }
         }
         const result = await service.checkout(user.sub, deps, {
@@ -607,23 +636,30 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
           paymentMethod: body.paymentMethod,
           quoteId: body.quoteId,
         });
-        if (kv && useKey) {
-          kv.set(useKey, `completed:${JSON.stringify({ userId: user.sub, intent, result })}`, 120)
-            .catch(() => undefined);
+        if (kv && useKey && ownsQuoteMarker) {
+          // Cache is supplemental: publish only when this attempt still owns
+          // the marker. Never let a slow request overwrite a newer owner.
+          const owned = await kv.get(useKey);
+          if (owned === ownQuoteMarker) {
+            kv.set(useKey, `completed:${JSON.stringify({ userId: user.sub, intent, result })}`, 120)
+              .catch(() => undefined);
+          }
         }
         // Double-tap only: hold key while pending. On success clear it so a
         // deliberate next checkout is not 409'd for 30s (in-flight losers
         // already got their 409 via setNx miss above).
         if (kv) {
-          kv.del(idemKey).catch(() => undefined);
+          kv.compareAndDelete?.(idemKey, ownIdemMarker).catch(() => undefined);
         }
         res.status(201).json(result);
       } catch (err) {
-        // On failure, remove keys so the buyer can retry (a leaked pending
-        // quote-use marker would 409 the same quote for its whole TTL).
+        // Never delete a different buyer's (or newer retry's) quote marker.
+        // On ambiguity the durable claim remains the source of truth.
         if (kv) {
-          if (useKey) kv.del(useKey).catch(() => undefined);
-          kv.del(idemKey).catch(() => { /* best-effort */ });
+          if (useKey && ownsQuoteMarker) {
+            kv.compareAndDelete?.(useKey, ownQuoteMarker).catch(() => undefined);
+          }
+          kv.compareAndDelete?.(idemKey, ownIdemMarker).catch(() => undefined);
         }
         throw err;
       }
