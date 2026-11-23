@@ -146,3 +146,13 @@ The owner's OpenCode screenshot (13:54 IST) reported Node `v26.7.0`, pnpm `10.33
 - Release remains **BLOCKED** by #54 runner access, #154 branch governance, current local unit/TSX failures and #304/#319/#323/#307/#324/#326 unresolved checkout/payment integration. Keep YouPI production prepaid disabled.
 
 The snapshot in section 8 enumerates the **original 20 PRs**; PR #327 is a subsequent additional draft. Refresh the PR inventory before acting.
+
+## 10. CI verification integration candidate — 2026-11-23
+
+- [Draft PR #328](https://github.com/mbaliram00-wq/faltu-project/pull/328) head `af93b7054a5a2638935fc24d666cc968d38ac671` is a source-level consolidation of #320 + #325 on a separate branch, **not a verified replacement or merged change**.
+- It starts from #325 and retains the five workflow pnpm 10.33.0 pins, worktree lint exclusions, order repository `$queryRaw<T[]>` syntax and CI runner evidence. It adds #320's `NO_EXECUTED_STEPS` classifier, Node diagnostics tests in `pnpm verify`, the worktree regression file, CI documentation and the lessons ledger. The generated test catalog preserves #325's existing counts and includes the #320 test-file entry. The identical ESLint ignore change was not duplicated.
+- The new head triggered [CI run 45140555678](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45140555678), [Security 45140555690](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45140555690) and [Mobile CI 45140555724](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45140555724). The sampled gate, integration, dependency-audit and buyer-mobile test jobs all returned **zero steps** on explicit API readback. Thus exact-head executable acceptance is absent; keep #54 open and #328 draft.
+- #327's scoped dispatch integration test remains independently unverified. The reported 61 unit failures, buyer TSX failures and checkout integration conflicts remain blockers. No live prepaid, production migration, application source merge or direct master push was performed.
+- **Next gates:** owner restores a runner-backed job, local approved Node/pnpm worktree reproduces failing tests, combined #328 passes `pnpm verify`/lint/docs/monorepo checks, #327 passes guarded disposable-db integration, and only then consider ordering the checkout/payment stack. Do not auto-close #320/#325 before approved validated supersession.
+
+The original section 8 inventory predates #327 and #328: the current open-PR count was 21 before #328 was created, so it is now 22 assuming no concurrent merge/closure. Re-query GitHub before making any decisions.
