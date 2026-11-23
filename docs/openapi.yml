@@ -4660,10 +4660,14 @@ paths:
       tags:
       - Inventory
       summary: Reconcile store inventory (read-only)
-      description: 'Read-only consistency check: negative balances, inconsistent
-        reservation totals, and order hooks (cancel/release/consume/restock) that
-        never recorded a StockOperation. Never mutates stock; unresolved cases
-        surface as discrepancies/stuckOperations for an operator.
+      description: 'Read-only stock consistency check: negative buckets,
+        open grocery-order aggregate HARD shortfalls, SOFT expiration,
+        missing or inconsistent order-hook journals, and potential unlinked
+        order-create HARD reservations. The latter require an aged pending
+        claim and a matching committed reserve journal with valid effect hash.
+        The scan is capped at 500 mature claims across stores and does not
+        establish that the reservation still needs compensation.
+        Never mutates stock, reclaims a claim, or releases HARD reservations.
 
         '
       operationId: reconcileStoreInventory
