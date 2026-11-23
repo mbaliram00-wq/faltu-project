@@ -231,9 +231,6 @@ export async function createCheckout(
     amountPaisa,
     provider,
     ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
-    ...(input.cardToken
-      ? { cardFingerprint: (deps.cardFingerprint ?? mockCardFingerprint)(input.cardToken) }
-      : {}),
   };
   const expected = {
     orderId: input.orderId,
@@ -297,11 +294,6 @@ export async function createCheckout(
       });
     }
     throw err;
-  }
-
-  if (full.cardFingerprint && deps.onCardUse) {
-    // Card velocity input (FRAUD_DETECTION.md) — best-effort, never breaks checkout.
-    await deps.onCardUse(full.cardFingerprint, payment.orderId).catch(() => undefined);
   }
 
   // A returned checkout URL must have a durable binding to its exact
