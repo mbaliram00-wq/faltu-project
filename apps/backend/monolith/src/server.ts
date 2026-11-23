@@ -249,6 +249,15 @@ const idempotencyKv = {
   setNx: async (key: string, value: string, ttlSec: number) =>
     (await redis.set(key, value, 'EX', ttlSec, 'NX')) === 'OK',
   del: (key: string) => redis.del(key).then(() => undefined),
+  // Reuse the existing OTP/session lock-ownership pattern. A failed request
+  // cannot delete another buyer's quote marker or a newer retry's lock.
+  compareAndDelete: async (key: string, expectedValue: string): Promise<boolean> =>
+    Number(await redis.eval(
+      "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end",
+      1,
+      key,
+      expectedValue,
+    )) === 1,
 };
 // Lazy store: pick Redis when it is ready, otherwise per-process memory.
 // Built lazily so a slow Redis at boot does not permanently downgrade limits.
