@@ -77,14 +77,14 @@ describe('runCheckoutCart', () => {
     expect(api.checkoutCart).toHaveBeenCalledTimes(2);
   });
 
-  it('throws on payment creation failure (G1: no silent swallowing)', async () => {
+  it('release build blocks prepaid before any payment-provider creation', async () => {
     const api = {
       checkoutCart: vi.fn().mockResolvedValue({ order: mockOrder }),
       createPaymentCheckout: vi.fn().mockRejectedValue(new Error('payment provider error')),
       confirmPayment: vi.fn(),
     };
     try {
-      await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1' });
+      await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1', paymentMethod: 'PREPAID' });
     } catch (e) {
       expect((e as Error).message).toContain('Online payments are unavailable');
       expect(api.confirmPayment).not.toHaveBeenCalled();
@@ -93,14 +93,14 @@ describe('runCheckoutCart', () => {
     expect('should have thrown').toBe(false);
   });
 
-  it('throws on payment confirmation failure (G1: no silent swallowing)', async () => {
+  it('release build cannot reach mock client-side payment confirmation', async () => {
     const api = {
       checkoutCart: vi.fn().mockResolvedValue({ order: mockOrder }),
       createPaymentCheckout: vi.fn().mockResolvedValue({ id: 'pay_1', amountPaisa: ORDER_TOTAL }),
       confirmPayment: vi.fn().mockRejectedValue(new Error('confirm error')),
     };
     try {
-      await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1' });
+      await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1', paymentMethod: 'PREPAID' });
     } catch (e) {
       expect((e as Error).message).toContain('Online payments are unavailable');
       return;
@@ -186,7 +186,7 @@ describe('payment integrity (server totals only)', () => {
       openRazorpay: vi.fn(),
     };
     await expect(
-      runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'q' } as any),
+      runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'q', paymentMethod: 'PREPAID' } as any),
     ).rejects.toThrow('Online payments are unavailable in this app. Choose Cash on Delivery.');
     expect(api.openRazorpay).not.toHaveBeenCalled();
     expect(api.confirmPayment).not.toHaveBeenCalled();
@@ -198,7 +198,7 @@ describe('payment integrity (server totals only)', () => {
       openRazorpay: vi.fn(),
     };
     await expect(
-      runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'q' } as any),
+      runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'q', paymentMethod: 'PREPAID' } as any),
     ).rejects.toThrow('Online payments are unavailable in this app. Choose Cash on Delivery.');
     expect(api.openRazorpay).not.toHaveBeenCalled();
     expect(api.confirmPayment).not.toHaveBeenCalled();
