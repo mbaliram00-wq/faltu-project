@@ -3,7 +3,7 @@
 **Status:** Partial — runbook only; no test or merge evidence.
 **Date:** 2026-11-23.
 **Repository:** `mbaliram00-wq/faltu-project`.
-**Current inventory:** 20 open PRs; `master` is the default branch. Inventory and exact heads change; rediscover on every invocation. See [the PR release-gates register](../audit/RELEASE_VERIFICATION_GATES_2026-11-23.md).
+**Inventory snapshot (2026-11-23):** 23 open PRs; `master` is the default branch. Re-query before each action. Inventory and exact heads change; rediscover on every invocation. See [the PR release-gates register](../audit/RELEASE_VERIFICATION_GATES_2026-11-23.md).
 
 This is a set of **paste-ready prompts for local OpenCode**. Paste one numbered prompt into the root project's OpenCode session at a time. Begin with Prompt 1. The profiles in `.opencode/agents/` define authority; these prompts do not grant permissions. No OpenCode or specialist session was launched to produce this document.
 
@@ -179,3 +179,16 @@ Output SHA, commands, exit codes, failure names, changed-file diff, exact-head a
 ## Current owner-side governance blocker
 
 As of 2026-11-23 the GitHub repository `master` branch API returns `protected=false`, required checks disabled. Branch-protection endpoint is inaccessible to this GitHub App (HTTP 403), and rulesets endpoint explicitly responds that private repository rulesets require an eligible plan (HTTP 403). This is not fixable through a source-only PR. An owner must inspect the account plan/Actions billing, run a one-step hosted-runner smoke test with recorded logs, and establish equivalent reviewed merge controls before approving a PR. Do not silently make the repo public or disable required checks.
+
+## Prompt 8 — exact-head checkout serviceability and inventory claim fault injection
+
+```text
+Act as faltu-lead. First inspect latest PR #304 and #319 GitHub heads, AGENTS.md, the monolith route injections, cart/order services, Prisma schema, the supported pnpm scripts and scripts/test-db-guard.ts. Do not merge.
+
+1. Verify the new #304 fail-closed production injection check: even when serviceability_enforcement feature flag is false, absent assertCheckoutAllowed must reject both quote and cart checkout with SERVICEABILITY_GUARD_UNAVAILABLE before pricing/stock/order writes. Confirm the actual monolith has the injection and still rejects out-of-radius, closed, unapproved, wrong-city or missing-PIN cases. Review whether serviceability results are scoped to the requested store, not another nearby outlet.
+2. Verify the #319 stock/idempotency ambiguity: reserveLines occurs before PostgreSQL Order INSERT/claim linkage; keyed attempts do not blindly release on exception, so a *definite rollback* could strand a HARD reservation. Do not replace that with unconditional release (a committed order may be awaiting response). Have order-lifecycle-engineer + commerce-fulfillment-engineer + backend-data-engineer design an operation-owned, durable, idempotent reconciliation after checking DB claim/order state. Include a fault injection for definite rollback and one for commit-then-response-loss, with no double decrement, double release, phantom order, stock oversell or unjustified cancellation.
+3. Run exact-head package tests: pnpm --filter @faltu/modules/cart test; pnpm --filter @faltu/modules/order test; pnpm check:module-boundaries; pnpm check:api-contract; pnpm check:monorepo; pnpm verify. Run pnpm test:integration ONLY after confirming dedicated disposable TEST_DATABASE_URL with the fail-closed test-db guard and isolated Redis. Record exit codes, test totals and failure stack traces, with independent QA and Security review.
+4. Compare #304 + #319 + #323 against the eventual integrated head. No merge while any required job is zero-step, the 61 reported unit failures/TSX gaps remain unclassified, or issue #54/#154 is unresolved. Keep production YouPI PREPAID disabled, do not change money/stock semantics just to silence tests.
+
+Source-only correction committed to #304 on 2026-11-23: a1ea7125995a674f73dd8e8b328adfb5da2fdc77. Associated CI 45143091178, Security 45143091003, Mobile CI 45143091008 failed with zero sampled executed steps. This is NOT a passing test result. Re-query the head before execution.
+```
