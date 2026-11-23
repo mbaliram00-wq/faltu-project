@@ -726,14 +726,21 @@ export async function bumpRefundRetry(id: string): Promise<number | null> {
  * CONFIRMED (under any tx id) or when another payment claimed the tx id
  * (P2002 on the @unique gatewayTxId) — callers re-fetch by tx id then.
  */
-export async function confirmById(id: string, gatewayTxId: string): Promise<Payment | null> {
+export async function confirmById(
+  id: string,
+  gatewayTxId: string,
+  allowedProvider?: 'mock',
+): Promise<Payment | null> {
   try {
     const row = await prisma.$transaction(async (tx) => {
       await tx.processedWebhook
         .upsert({ where: { gatewayTxId }, create: { gatewayTxId }, update: {} })
         .catch(() => undefined);
       const res = await tx.payment.updateMany({
-        where: { id, status: 'PENDING' },
+        // For the direct confirmation test seam, provider identity must be
+        // checked atomically with PENDING status. Legacy signed webhooks use
+        // the separate provider-verified service path, without this mock gate.
+        where: { id, status: 'PENDING', ...(allowedProvider ? { provider: allowedProvider } : {}) },
         data: { status: 'CONFIRMED', gatewayTxId },
       });
       if (res.count === 0) return null;
