@@ -7,7 +7,7 @@
  * or the current GPS fix must be explicitly selected and serviceability checked.
  */
 export interface CheckoutGate {
-  /** Order submission in flight (CHECKING_OUT / PAYMENT_PENDING). */
+  /** A checkout request actively mutating the order (not a prior payment awaiting settlement). */
   placing: boolean;
   /** Cart lines — empty cart has nothing to pay for. */
   lineCount: number;
@@ -49,4 +49,22 @@ export function checkoutBlocked(gate: CheckoutGate): boolean {
   if (!gate.hasPin) return true;
   // Fail closed: null means the range check never finished (throw / no coords).
   return gate.serviceable !== true;
+}
+
+/**
+ * A previous prepaid payment awaiting settlement is not an in-flight request
+ * lock. The local payStarting guard remains responsible for new double taps.
+ */
+export function isCheckoutSubmissionBusy(phase: string): boolean {
+  return phase === 'CHECKING_OUT';
+}
+
+/**
+ * Persisted orders may be replayed only for their exact original quote.
+ * Missing legacy quote metadata must not hijack a different new checkout.
+ */
+export function matchesPendingCheckoutQuote(persistedQuoteId: string | null, requestedQuoteId: string): boolean {
+  return typeof persistedQuoteId === 'string' &&
+    persistedQuoteId.length > 0 &&
+    persistedQuoteId === requestedQuoteId;
 }
