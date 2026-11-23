@@ -934,6 +934,12 @@ export async function markRefunded(
 ): Promise<Payment> {
   const payment = await repo.findById(id);
   if (!payment) throw notFound('Payment');
+  // A Support-initiated refund must have its authorization gate wired before
+  // revealing provider/executor availability or touching the refund ledger.
+  // The case itself is still checked under the gate's transaction below.
+  if (supportCaseId && !deps.supportRefunds) {
+    throw forbidden('Support refund authorization is not configured');
+  }
   if (payment.provider === 'youpi') {
     throw conflict('YouPI does not provide an approved refund execution and reconciliation flow', {
       code: 'YOUPI_REFUND_UNAVAILABLE',
