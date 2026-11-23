@@ -1677,6 +1677,9 @@ describe('checkout promo edge cases', () => {
 });
 
 describe('durable order claims (checkout quote idempotency)', () => {
+  beforeEach(() => {
+    _resetCartsForTests();
+  });
   const storeId = '22222222-2222-4222-8222-222222222222';
   const productId = '33333333-3333-4333-8333-333333333333';
   const opts = { citySlug: 'patna', lat: 25.6, lng: 85.1, tipPaisa: 100, paymentMethod: 'PREPAID' as const };
