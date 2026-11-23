@@ -1,6 +1,6 @@
 # Lessons Ledger
 
-**Last Updated:** 2026-11-22
+**Last Updated:** 2026-11-23
 **Status: Implemented** — failure-response ledger for the implementation loop.
 
 > The self-improving half of the loop. Every fix that taught the codebase something
@@ -873,3 +873,17 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Failure mode:** The console checked only the account/store epoch after awaiting `/me`, allowing an older response to become the apparent current identity. **Prevention:** advance a per-request sequence **before** the first asynchronous identity fetch; ignore older completions, clear prior tenant data and drop an old WebSocket bearer when a new account scope appears.
 - **Failure mode:** Historical environment inventory listed deleted non-existent standalone-service example paths. **Prevention:** the env documentation check now verifies existing referenced example paths, not just the variable names.
 - **Verification:** These fixes and regression suites were authored in draft PR #295. GitHub Actions remains blocked at runner allocation (zero executed steps), so they are **not** treated as passing without an exact-head CI or local test log.
+
+## 2026-11-23 — ESLint worktree isolation
+
+- **Observed failure (2026-11-21 local assessment):** `pnpm lint` exhausted the V8 heap after traversing local `.worktrees` copies. A restricted command excluding those copies reported zero errors, but the default lint script was not reliable.
+- **Root cause:** `vitest.config.ts` already excluded the verification worktree directories, while the global `eslint.config.js` ignore list did not. The default `eslint .` can recursively inspect numerous duplicate checkouts.
+- **Source fix:** match the existing Vitest exclusions in ESLint global ignores, and add a regression test that checks the ignored worktree paths alongside an actively linted order source file. Do not exclude genuine source packages.
+- **Verification:** source changes authored in draft branch `fix/lint-worktree-isolation-20261123`. An executable Node 24/pnpm 10.33 `pnpm lint`, targeted Vitest run, and `pnpm verify` are **not yet evidenced**; CI runner issue #54 remains unresolved. Do not convert this source fix into a passing-test claim.
+- **Prevention:** run the canonical lint/test gates from a clean revision even if temporary Git worktrees exist under the repository root; keep tool-discovery exclusions in sync.
+
+### 2026-11-23 — Zero-step success is not verification
+
+- **Observed gap:** The Actions diagnostic's default `NO_RECORDED_FAILURE` classification could also describe an all-skipped run or a successful-looking run with no recorded steps. Such runs cannot certify a `pnpm verify` or security audit.
+- **Source fix:** Return `NO_EXECUTED_STEPS` when no failing jobs exist but none records a step, and return a non-zero CLI exit code as before for any non-`NO_RECORDED_FAILURE` classification. Add a Node built-in regression test and execute it from root `pnpm verify`.
+- **Verification status:** Authored on draft PR #320; neither the supported Node 24 check nor CI executed here. The known GitHub runner issue #54 still blocks exact-head evidence. Do not call the new assertions a pass.
