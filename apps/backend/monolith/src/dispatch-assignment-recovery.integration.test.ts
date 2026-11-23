@@ -347,11 +347,19 @@ describe('dispatch assignment fault injection (real PostgreSQL)', () => {
       expect(assignmentsBefore).toHaveLength(0);
 
       const reoffered = await dispatch.reofferStuckOrders(f.deps, { thresholdMs: 1000 });
-      expect(reoffered).toBe(1);
+      // The sweep is global: another eligible order in the shared integration DB
+      // may also be re-offered. Its return value is not scoped to this fixture.
+      // Verify the actual recovery effects on this order instead of expecting a
+      // global count of exactly one.
+      expect(reoffered).toBeGreaterThanOrEqual(1);
       const assignments = await prisma.dispatchAssignment.findMany({ where: { orderId: f.orderId } });
       expect(assignments).toHaveLength(0); // the sweep only re-offers; no rider is invented
       const offers = await prisma.dispatchOffer.findMany({ where: { orderId: f.orderId } });
-      expect(offers.some((o) => o.status === 'OFFERED')).toBe(true);
+      // Strict fixture assertions still catch duplicate offer rows, a lost
+      // rider, or failure to revive the interrupted ACCEPTED offer.
+      expect(offers).toHaveLength(2);
+      expect(new Set(offers.map((o) => o.riderId))).toEqual(new Set([f.riderA, f.riderB]));
+      expect(offers.filter((o) => o.status === 'OFFERED')).toHaveLength(2);
       const fresh = await prisma.order.findUnique({ where: { id: f.orderId }, select: { status: true } });
       expect(fresh?.status).toBe('PACKED');
     } finally {
