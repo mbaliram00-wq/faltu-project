@@ -244,7 +244,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       if (!orderId || !live || buyerIdFromAccessToken(tokenRef.current) !== buyerId) return;
       void api.getOrder(orderId).then((order) => {
         if (!live || buyerIdFromAccessToken(tokenRef.current) !== buyerId) return;
-        if (order.status === 'PENDING_PAYMENT') {
+        if (order.status === 'PENDING_PAYMENT' ||
+          (order.paymentMethod === 'PREPAID' && order.status === 'CREATED')) {
           setPendingOrderId(orderId);
           setCheckoutState({ phase: 'PAYMENT_PENDING', orderId, error: null });
         } else {
