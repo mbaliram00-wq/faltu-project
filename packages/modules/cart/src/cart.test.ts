@@ -910,6 +910,60 @@ describe('cart store', () => {
     }
   });
 
+  it('live checkout fails closed without serviceability injection before pricing or order mutation', async () => {
+    const originalEnv = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = 'production';
+    try {
+      const storeId = '22222222-2222-4222-8222-222222222222';
+      const productId = '33333333-3333-4333-8333-333333333333';
+      await addItem('u1', storeId, productId, 1);
+      const createOrder = vi.fn();
+      const assertStoreCityMatches = vi.fn().mockResolvedValue(undefined);
+      const getCityDeliveryFees = vi.fn();
+      await expect(checkout('u1', {
+        createOrder,
+        assertStoreCityMatches,
+        getCityDeliveryFees,
+        // A rollout flag must never disable live serviceability enforcement.
+        isFeatureEnabled: async () => false,
+      }, { citySlug: 'patna', lat: 25.6, lng: 85.1 })).rejects.toMatchObject({
+        statusCode: 409,
+        details: { code: 'SERVICEABILITY_GUARD_UNAVAILABLE' },
+      });
+      expect(assertStoreCityMatches).toHaveBeenCalledWith(storeId, 'patna');
+      expect(getCityDeliveryFees).not.toHaveBeenCalled();
+      expect(createOrder).not.toHaveBeenCalled();
+    } finally {
+      if (originalEnv === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = originalEnv;
+    }
+  });
+
+  it('live checkout quote also refuses missing serviceability injection', async () => {
+    const originalEnv = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = 'production';
+    try {
+      const storeId = '22222222-2222-4222-8222-222222222222';
+      const productId = '33333333-3333-4333-8333-333333333333';
+      await addItem('u1', storeId, productId, 1);
+      const quoteOrderPricing = vi.fn();
+      const assertStoreCityMatches = vi.fn().mockResolvedValue(undefined);
+      await expect(quoteCheckout('u1', {
+        quoteOrderPricing,
+        checkoutQuoteKv: checkoutQuoteKv(),
+        assertStoreCityMatches,
+        isFeatureEnabled: async () => false,
+      }, { citySlug: 'patna', lat: 25.6, lng: 85.1 })).rejects.toMatchObject({
+        statusCode: 409,
+        details: { code: 'SERVICEABILITY_GUARD_UNAVAILABLE' },
+      });
+      expect(quoteOrderPricing).not.toHaveBeenCalled();
+    } finally {
+      if (originalEnv === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = originalEnv;
+    }
+  });
+
   it('refuses another city\'s fee schedule for the selected store', async () => {
     const storeId = '22222222-2222-4222-8222-222222222222';
     const productId = '33333333-3333-4333-8333-333333333333';
