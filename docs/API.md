@@ -1176,7 +1176,7 @@ print(r.status_code, r.json())
 #### Idempotency semantics (with `Idempotency-Key`)
 
 - **First call with a key**: creates the payment → `201`.
-- **Replay — same key + same request body**: returns the existing payment → `200` (no new row; the key is stored on the Payment row and the unique constraint is the race guard for concurrent double-taps — exactly one payment per key).
+- **Replay — same key + same request body**: returns the existing payment → `200` (no new row; the key is stored on the Payment row and the unique constraint is the race guard for concurrent double-taps — exactly one payment per key). For pending YouPI payments, the service rechecks that the order is payable and its price has not changed before requesting another hosted session; a cancelled or repriced order is rejected.
 - **Replay — same key + different request body** (`orderId`, `userId`, `amountPaisa`, or `provider` differs): `409 IDEMPOTENCY_KEY_CONFLICT`.
 - **No key**: legacy behavior unchanged — each call creates a new payment (a second checkout for the same `orderId` still fails `409 PAYMENT_EXISTS`).
 
