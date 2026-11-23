@@ -101,7 +101,11 @@ export async function runCheckoutCart(
   }
   const { order } = await withRetry(() => api.checkoutCart(opts));
   assertServerOrderTotal(order);
-  if (signal?.aborted) throw new Error('Checkout cancelled');
+  // The server already inserted the order. A local abort cannot roll it back;
+  // preserve its identity instead of allowing another checkout request.
+  if (signal?.aborted && online) {
+    throw new PendingOnlinePaymentError(order.id, new Error('Checkout cancelled after order creation'));
+  }
   if (!online) return { order };
 
   try {
