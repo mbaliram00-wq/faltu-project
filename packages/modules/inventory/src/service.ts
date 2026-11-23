@@ -768,6 +768,125 @@ function inspectTerminalStockOperation(
 }
 
 /**
+ * An order:create:reserve journal is committed before the commercial Order
+ * INSERT. A crash between those commits can leave HARD stock held while the
+ * buyer's durable claim still has orderId=null. The operation key hashes the
+ * exact (buyerId,key) pair; it must never be guessed from a product or cart.
+ *
+ * Scan only mature, unlinked claims. A journal plus a pending claim is
+ * `potential` orphan evidence, not proof that it is safe to release stock:
+ * a retry, competing transaction or delayed commit may still be in progress.
+ * No stock mutation, claim deletion, or automatic compensation is performed.
+ */
+const STALE_CREATE_CLAIM_MIN_AGE_MS = 15 * 60_000;
+// One store reconciliation must be bounded, including the unavoidable legacy
+// global pending-claim correlation (claims have no storeId foreign key).
+const MAX_CREATE_RESERVATION_AUDIT_ROWS = 500;
+
+async function inspectStaleCreateReservations(
+  storeId: string,
+  checkedAt: Date,
+  discrepancies: ReconciliationDiscrepancy[],
+  stuckOperations: ReconciliationReport['stuckOperations'],
+): Promise<void> {
+  const cutoff = new Date(checkedAt.getTime() - STALE_CREATE_CLAIM_MIN_AGE_MS);
+
+  // Start with THIS store's durable effects. Most stores have no mature
+  // keyed-create journals; avoid scanning every buyer's pending claims for
+  // those stores. A recently committed reserve must NOT be called stale
+  // merely because a claim was first created long ago and just retried.
+  const journalRows = await prisma.stockOperation.findMany({
+    where: {
+      storeId,
+      operationKey: { startsWith: 'order:create:reserve:' },
+      createdAt: { lt: cutoff },
+    },
+    select: {
+      operationKey: true,
+      kind: true,
+      status: true,
+      requestHash: true,
+      response: true,
+      createdAt: true,
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: MAX_CREATE_RESERVATION_AUDIT_ROWS + 1,
+  });
+  if (journalRows.length === 0) return;
+  if (journalRows.length > MAX_CREATE_RESERVATION_AUDIT_ROWS) {
+    discrepancies.push({
+      kind: 'unlinked_create_reservation_scan_capped',
+      detail: 'Store ' + storeId + ': only the newest ' +
+        MAX_CREATE_RESERVATION_AUDIT_ROWS +
+        ' mature keyed-create journals were inspected; older store effects need a paged audit',
+    });
+  }
+  const journals = journalRows.slice(0, MAX_CREATE_RESERVATION_AUDIT_ROWS);
+  const journalByKey = new Map(journals.map((journal) => [journal.operationKey, journal]));
+
+  // Legacy OrderCreationIdempotency has no storeId. The only sound read-only
+  // correlation is the deterministic buyer/key -> operationKey hash. The
+  // bounded global query may omit a relevant claim; disclose incomplete
+  // correlation rather than reporting a falsely clean store.
+  const pendingRows = await prisma.orderCreationIdempotency.findMany({
+    where: { orderId: null, createdAt: { lt: cutoff } },
+    select: { buyerId: true, key: true, createdAt: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: MAX_CREATE_RESERVATION_AUDIT_ROWS + 1,
+  });
+  if (pendingRows.length > MAX_CREATE_RESERVATION_AUDIT_ROWS) {
+    discrepancies.push({
+      kind: 'unlinked_create_reservation_scan_capped',
+      detail: 'Store ' + storeId +
+        ': pending-claim correlation reached its safe page limit. This store report is incomplete; ' +
+        'continue with a paged, admin-controlled audit before declaring reservations reconciled',
+    });
+  }
+
+  for (const claim of pendingRows.slice(0, MAX_CREATE_RESERVATION_AUDIT_ROWS)) {
+    const operationKey = 'order:create:reserve:' + sha256(JSON.stringify({
+      buyerId: claim.buyerId,
+      key: claim.key,
+    }));
+    const operation = journalByKey.get(operationKey);
+    if (!operation) continue;
+
+    if (operation.kind !== 'reserve' || operation.status !== 'committed') {
+      discrepancies.push({
+        kind: 'unlinked_create_reservation_journal_invalid',
+        detail: operationKey + ': aged unlinked claim has journal kind=' +
+          operation.kind + ', status=' + operation.status +
+          '; operator must verify actual stock effect',
+      });
+      continue;
+    }
+    const lines = readEffectSnapshot(operation.response);
+    if (!lines || operation.requestHash !== sha256(JSON.stringify({
+      storeId,
+      lines: [...lines.entries()],
+    }))) {
+      discrepancies.push({
+        kind: 'unlinked_create_reservation_effect_unverifiable',
+        detail: operationKey +
+          ': committed reserve journal effect snapshot or hash is unverifiable; inspect ledger and physical stock',
+      });
+      continue;
+    }
+    stuckOperations.push({
+      operationKey,
+      kind: 'potential_unlinked_create_reservation',
+      createdAt: claim.createdAt.toISOString(),
+    });
+    discrepancies.push({
+      kind: 'potential_unlinked_create_reservation',
+      detail: operationKey + ': aged pending claim and mature committed HARD reservation journal; ' +
+        'this is a read-only snapshot, not proof the claim is still unlinked or the stock can be released. ' +
+        'Review the Order, claim, journal and physical stock before manual intervention',
+    });
+  }
+}
+
+/**
  * Read-only reconciliation:
  * - detects negative stock buckets and expired/missing-TTL SOFT holds;
  * - compares open grocery-order demand with aggregate HARD stock and reports
@@ -1270,6 +1389,8 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         inspectExpected(rollbackKey, 'release', mergedLines, mutation.updatedAt);
       }
     }
+
+    await inspectStaleCreateReservations(storeId, reconciliationNow, discrepancies, stuckOperations);
 
     // Current OrderItem rows preserve the original product after substitution.
     // The Order substitution service updates all commercial lines for a source

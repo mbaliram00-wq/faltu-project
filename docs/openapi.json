@@ -6623,7 +6623,7 @@
           "Inventory"
         ],
         "summary": "Reconcile store inventory (read-only)",
-        "description": "Read-only consistency check: negative balances, inconsistent reservation totals, and order hooks (cancel/release/consume/restock) that never recorded a StockOperation. Never mutates stock; unresolved cases surface as discrepancies/stuckOperations for an operator.\n",
+        "description": "Read-only stock consistency check: negative buckets, open grocery-order aggregate HARD shortfalls, SOFT expiry, missing/inconsistent order-hook journals, and potential unlinked order-create HARD reservations. For the last category both a pending claim and a store-scoped keyed reserve journal must be at least 15 minutes old, with verifiable committed effect/hash. First examine this store's mature journals, then correlate pending claims by deterministic key. Both queries cap at 500 newest candidates and may return an incomplete audit. Never auto-releases stock or reclaims a claim; an audit snapshot does not prove compensability.",
         "operationId": "reconcileStoreInventory",
         "security": [
           {
