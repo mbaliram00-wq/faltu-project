@@ -23,6 +23,13 @@ describe('checkout quote recovery', () => {
     expect(source).toContain("quoteRequestId");
   });
 
+  it('opens existing order tracking on a durable already-placed response', () => {
+    expect(source).toContain('getAlreadyPlacedCheckoutOrderId(e)');
+    expect(source).toContain("nav.navigate('orders')");
+    expect(source).toContain("screen: 'orderTracking', params: { orderId: existingOrderId }");
+    expect(source).toContain("Order already placed. Opening tracking; check payment status.");
+  });
+
   it('keeps address, quote and payment recovery states accessible', () => {
     expect(source).toContain("t('checkout.checkingAddress')");
     expect(source).toContain("t('checkout.addressVerificationFailed')");

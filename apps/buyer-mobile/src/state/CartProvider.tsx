@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
-import type { Cart, Order } from '@faltu/api-client';
+import { getAlreadyPlacedCheckoutOrderId, type Cart, type Order } from '@faltu/api-client';
 import { buyerIdFromAccessToken, cartCacheKeyForBuyer, pendingOrderKeyForBuyer } from '../utils/buyerIdentity';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -610,6 +610,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
       return order;
     } catch (e) {
+      const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);
+      if (existingOrderId && buyerId && isCurrentBuyer(buyerId)) {
+        // The order exists, but payment may not be settled. Keep the order ID
+        // for the screen without setting a sticky pending-order latch: doing so
+        // could wrongly intercept a later, deliberate new checkout.
+        setCheckoutState({ phase: 'UNKNOWN', orderId: existingOrderId, error: null });
+        throw e; // checkout screen opens the existing order
+      }
       const msg = e instanceof Error ? e.message : String(e);
       const phase = abort?.signal.aborted || msg.includes('network') || msg.includes('timeout') || msg.includes('fetch') || msg.includes('abort')
         ? 'UNKNOWN'
@@ -622,7 +630,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       checkoutAbortRef.current = null;
       checkoutRef.current = false;
     }
-  }, [api, pendingOrderId, replayQueue, queueScope]);
+  }, [api, pendingOrderId, replayQueue, queueScope, buyerId, isCurrentBuyer]);
 
   return (
     <CartCtx.Provider value={{ cart, cartCount, cartItems, cartSubtotalPaisa, pendingOrderId, checkoutState, loadError, hydrated, loading, loadCart, addToCart, setQty, adjustQty, removeFromCart, clearCart, reorder, checkout }}>
