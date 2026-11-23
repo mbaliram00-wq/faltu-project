@@ -20,6 +20,15 @@ This is a checklist, not new authority. Read AGENTS.md, relevant .opencode/agent
 
 Cart and returns are mixed seams: coordinate owners before changing either. Restaurant menu 86/unlist is not a grocery StockSlot; kitchen preparation is not dark-store picking.
 
+## Verified code touchpoints (recheck at task head)
+
+- `packages/modules/cart/src/routes.ts` enforces tender availability and quote/order replay; trace checkout through `apps/backend/monolith/src/server.ts` before changing quote-id or idempotency behavior.
+- `packages/modules/order/src/state-machine.ts` is the actual transition graph. `packages/modules/order/src/repository.ts` and OrderEvent records govern durable status/history; do not derive allowed transitions from a UI label or a target document.
+- `packages/modules/inventory/src/service.ts` uses a durable `StockOperation` journal for operation-key replay. Its recorded `kind`, request hash and verifiable success response must agree; reserve/release/consume must not replay one another under a reused key. Multi-item writes use consistent lock ordering.
+- `packages/modules/dispatch/src/service.ts` exposes an injected order transition callback; preserve that boundary rather than importing the order domain into dispatch.
+- **YouPI is experimental, not a settlement authority.** `packages/modules/payment/src/routes.ts` stores verified, deduplicated YouPI notifications in an advisory inbox and responds with HTTP 202 / `confirmed: false` / `requiresBankReview: true`. Even a `RECONCILED` callback is not independent bank proof. `apps/backend/monolith/src/server.ts` installs a narrow raw-body parser for that endpoint before generic JSON parsing. Preserve both the signed-raw-bytes boundary and independent reconciliation requirements.
+- Historical Razorpay/legacy PSP records and code can remain necessary for refunds and audit even when new checkout is YouPI-only or COD-only. Verify deployment configuration and actual feature gates before claiming prepaid is live or deleting old ledger data.
+
 ## Change design
 
 1. Trace request, authoritative server quote, store/tenant authorization, current stock/serviceability, persisted order and payment facts, outbox/event or side effects and buyer/read model. Distinguish what is implemented from target design.
