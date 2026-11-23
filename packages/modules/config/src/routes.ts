@@ -3,7 +3,7 @@ import { requireAuth, requireRole } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, forbidden } from '@faltu/utils/error';
 import * as service from './service.js';
 import type { ConfigServiceDeps } from './service.js';
-import { parseCityLaunchDraft, createCityLaunchDraft, getCityLaunchDraft } from './city-launch.js';
+import { parseCityLaunchDraft, createCityLaunchDraft, getCityLaunchDraft, assessCityLaunchReadiness } from './city-launch.js';
 import type { PromoKind, UpdateCityInput, UpdateFlagInput, UpdatePromoInput } from './types.js';
 
 export type ConfigRouteDeps = ConfigServiceDeps;
@@ -238,7 +238,8 @@ export function createConfigRoutes(deps: ConfigRouteDeps = {}): ReturnType<typeo
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req, res) => {
-      res.json(await getCityLaunchDraft(req.params['slug'] as string, deps.prisma));
+      const draft = await getCityLaunchDraft(req.params['slug'] as string, deps.prisma);
+      res.json({ ...draft, readiness: assessCityLaunchReadiness(draft) });
     }),
   );
 
