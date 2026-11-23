@@ -13052,7 +13052,8 @@
         "tags": [
           "Config"
         ],
-        "summary": "Read inactive city launch draft (admin)",
+        "summary": "Read inactive city launch draft and safety readiness (admin)",
+        "description": "Read-only completeness assessment. Even fully configured drafts are not approved or serviceable. publishAllowed is always false; legal/finance approval, outlet/rider capacity and city publication must be verified independently. No live city registry mutation.",
         "operationId": "getCityLaunchDraft",
         "security": [
           {
@@ -13072,7 +13073,77 @@
         ],
         "responses": {
           "200": {
-            "description": "Inactive DRAFT details"
+            "description": "Inactive DRAFT details with readiness blockers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "slug",
+                    "name",
+                    "state",
+                    "proposedConfig",
+                    "readiness"
+                  ],
+                  "properties": {
+                    "slug": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "DRAFT"
+                      ]
+                    },
+                    "proposedConfig": {
+                      "type": "object"
+                    },
+                    "readiness": {
+                      "type": "object",
+                      "required": [
+                        "configComplete",
+                        "missingFields",
+                        "validationIssues",
+                        "publishAllowed",
+                        "blockers"
+                      ],
+                      "properties": {
+                        "configComplete": {
+                          "type": "boolean"
+                        },
+                        "missingFields": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "validationIssues": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "publishAllowed": {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ]
+                        },
+                        "blockers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
