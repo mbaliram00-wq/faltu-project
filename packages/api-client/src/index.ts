@@ -31,6 +31,26 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * A checkout can have committed before its HTTP response was lost. Only a
+ * server-provided conflict with a persisted order ID authorizes recovery.
+ * This does not prove that any prepaid tender has been captured.
+ */
+export function getAlreadyPlacedCheckoutOrderId(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 409 || error.code !== 'CONFLICT') {
+    return null;
+  }
+  const details = error.details;
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return null;
+  const value = details as { code?: unknown; orderId?: unknown };
+  if (value.code !== 'CHECKOUT_ALREADY_PLACED' || typeof value.orderId !== 'string') {
+    return null;
+  }
+  // Order IDs are UUIDs; reject arbitrary strings before constructing a route.
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  return uuid.test(value.orderId) ? value.orderId : null;
+}
+
 export interface ReplenishmentRecord {
   id: string;
   storeId: string;
