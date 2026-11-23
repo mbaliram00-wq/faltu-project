@@ -175,8 +175,15 @@ verification; callbacks cannot change financial or fulfillment state.
 
 ## Idempotency and buyer checkout
 
-- Pending YouPI replays revalidate the current order status and total before
-  another hosted URL is offered; closed or repriced orders fail closed.
+- The monolith must inject an authoritative `getOrder` dependency. A missing
+  order lookup returns 503 before any new payment row/session can be created,
+  instead of trusting a client-supplied order ID and amount.
+- New sessions and pending replays verify the order's buyer/status/total before
+  provider I/O **and again after session correlation is persisted**. If the
+  buyer cancels or the total changes while YouPI responds, the hosted URL is
+  withheld (409) while the unique session ID remains available for callbacks.
+- Amounts must be positive integer paisa within PostgreSQL Int32 range
+  before a payment row is inserted.
 - Gateway checkout responses are stream-limited to 16 KB before JSON parsing
   to prevent untrusted remote responses from consuming unbounded memory.
 - Checkout `Idempotency-Key` replay returns the existing internal payment.
