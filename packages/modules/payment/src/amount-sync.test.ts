@@ -63,9 +63,37 @@ describe('syncAmountToOrderTotal', () => {
     const out = await syncAmountToOrderTotal('ord-1', 9000);
     expect(out?.amountPaisa).toBe(9000);
     expect(prisma.payment.updateMany).toHaveBeenCalledWith({
-      where: { id: 'pay-1', status: 'CONFIRMED', amountPaisa: { lt: 9000 } },
+      where: { id: 'pay-1', status: 'CONFIRMED', provider: 'mock', amountPaisa: { lt: 9000 } },
       data: { amountPaisa: 9000 },
     });
+  });
+
+  it('rejects a concurrent provider change between the initial mock read and the database update', async () => {
+    prisma.payment.findUnique
+      .mockResolvedValueOnce(row({ provider: 'mock', amountPaisa: 4500 }))
+      .mockResolvedValueOnce(row({ provider: 'razorpay', amountPaisa: 4500 }));
+    prisma.payment.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(syncAmountToOrderTotal('ord-1', 9000)).rejects.toMatchObject({
+      details: { code: 'PAYMENT_AMOUNT_SYNC_CONFLICT' },
+    });
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'pay-1', status: 'CONFIRMED', provider: 'mock', amountPaisa: { lt: 9000 } },
+      data: { amountPaisa: 9000 },
+    });
+  });
+
+  it('refuses a simulated production mock ledger increase without a separate charge', async () => {
+    prisma.payment.findUnique.mockResolvedValue(row({ provider: 'mock', amountPaisa: 4500 }));
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      await expect(syncAmountToOrderTotal('ord-1', 9000)).rejects.toMatchObject({
+        details: { code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE' },
+      });
+      expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('preserves every non-CONFIRMED payment state', async () => {
