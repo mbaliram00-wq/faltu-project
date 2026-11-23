@@ -37,7 +37,7 @@ import {
 import { computeSurgeMultiplier, type PeakBand } from './surge.js';
 import type { WeatherProvider, WeatherReading } from './weather.js';
 import type { TtlStringKv } from '@faltu/utils/kv';
-import { filterAvailableRiders, type AvailabilityKv } from './availability.js';
+import { filterAvailableRiders, isRiderAvailable, type AvailabilityKv } from './availability.js';
 
 /** Plain string-KV for 5-min zone surge cache (Redis in monolith). */
 export type SurgeCacheKv = TtlStringKv;
@@ -130,6 +130,10 @@ export interface DispatchServiceDeps {
   transitionOrder?: TransitionOrder;
   /** Default rider when body omits riderId and pool is empty (demo seed). */
   defaultRiderId?: string;
+  /** When true, no synthetic rider, offline rider, or unknown identity may be assigned. */
+  requireLiveRiderSignals?: boolean;
+  /** Persisted rider-role identity check injected by the composition root. */
+  isPersistedRiderIdentity?: (riderId: string) => Promise<boolean>;
   /**
    * Rider pool for least-load auto-assign when riderId is omitted.
    * Stage 2 lite — balances active jobs (+ distance when locations known).
@@ -747,8 +751,20 @@ export async function assignOrder(
     });
   }
 
-  const resolvedRider = riderId ?? deps.defaultRiderId ?? FALLBACK_RIDER;
+  // Demo identity is only acceptable in a local fixture. A live assignment
+  // needs an explicit, persisted rider-role user who is actively online.
+  const resolvedRider = deps.requireLiveRiderSignals
+    ? riderId
+    : (riderId ?? deps.defaultRiderId ?? FALLBACK_RIDER);
   if (!resolvedRider) throw badRequest('riderId required');
+  if (deps.requireLiveRiderSignals) {
+    if (!deps.isPersistedRiderIdentity || !(await deps.isPersistedRiderIdentity(resolvedRider))) {
+      throw conflict('Rider identity is not authorized for dispatch', { code: 'RIDER_NOT_ELIGIBLE' });
+    }
+    if (!deps.availabilityKv || !(await isRiderAvailable(deps.availabilityKv, resolvedRider))) {
+      throw conflict('Rider has no current online heartbeat', { code: 'RIDER_NOT_AVAILABLE' });
+    }
+  }
 
   const row = await prisma.dispatchAssignment.upsert({
     where: { orderId },
@@ -828,6 +844,7 @@ async function storeCellOf(
 function resolvePool(deps: DispatchServiceDeps, forcedRiderId?: string): string[] {
   if (forcedRiderId) return [forcedRiderId];
   if (deps.riderPool && deps.riderPool.length > 0) return [...deps.riderPool];
+  if (deps.requireLiveRiderSignals) return [];
   if (deps.defaultRiderId) return [deps.defaultRiderId];
   return [FALLBACK_RIDER];
 }
@@ -842,8 +859,10 @@ async function resolveAvailablePool(
   pool: string[],
   deps: DispatchServiceDeps,
 ): Promise<string[]> {
-  if (!deps.availabilityKv || pool.length === 0) return pool;
+  if (pool.length === 0) return [];
+  if (!deps.availabilityKv) return deps.requireLiveRiderSignals ? [] : pool;
   const { available, recorded } = await filterAvailableRiders(deps.availabilityKv, pool);
+  if (deps.requireLiveRiderSignals) return available;
   if (recorded === 0) return pool;
   return available;
 }
@@ -1587,8 +1606,19 @@ export async function createOffers(
   forcedRiderId?: string,
 ): Promise<DispatchOffer[]> {
   const hintedPool = _poolHint && _poolHint.length > 0 ? _poolHint : resolvePool(deps, forcedRiderId);
-  // Ops forcing a rider bypasses availability; auto offers respect it.
-  const pool = forcedRiderId ? hintedPool : await resolveAvailablePool(hintedPool, deps);
+  // Local/demo ops can force a rider, but live traffic requires a current
+  // presence heartbeat and a persisted rider-role identity for every offer.
+  const availablePool = forcedRiderId && !deps.requireLiveRiderSignals
+    ? hintedPool
+    : await resolveAvailablePool(hintedPool, deps);
+  const pool = deps.requireLiveRiderSignals
+    ? deps.isPersistedRiderIdentity
+      ? (await Promise.all(availablePool.map(async (id) => ({
+          id,
+          approved: await deps.isPersistedRiderIdentity!(id),
+        })))).filter((row) => row.approved).map((row) => row.id)
+      : []
+    : availablePool;
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     select: {
@@ -1654,6 +1684,13 @@ export async function createOffers(
     order.deliveryLat != null && order.deliveryLng != null
       ? { lat: order.deliveryLat, lng: order.deliveryLng }
       : null;
+  if (deps.requireLiveRiderSignals && (!storePoint || !dropoff)) {
+    if (deps.escalateToOps) {
+      await recordEscalation(deps, { orderId, reason: 'DELIVERY_COORDINATES_MISSING', bestScore: 0 });
+      await deps.escalateToOps(orderId, 'DELIVERY_COORDINATES_MISSING', 0);
+    }
+    return [];
+  }
   let ranked = rankCandidates(
     await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm, storePoint, dropoff),
     { surgeFactor, fleetUtilization, hour, timeoutPenalties },
