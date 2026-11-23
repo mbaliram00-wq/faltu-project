@@ -246,7 +246,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         if (!live || buyerIdFromAccessToken(tokenRef.current) !== buyerId) return;
         if (order.status === 'PENDING_PAYMENT') {
           setPendingOrderId(orderId);
-          setCheckoutState({ phase: 'SUCCESS', orderId, error: null });
+          setCheckoutState({ phase: 'PAYMENT_PENDING', orderId, error: null });
         } else {
           void AsyncStorage.removeItem(pendingKey);
         }
@@ -574,7 +574,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         const existing = await api.getOrder(pendingOrderId).catch(() => null);
         if (existing) {
           setCheckoutState({ phase: 'SUCCESS', orderId: pendingOrderId, error: null });
-          return existing;
+          return { order: existing, paymentPending: existing.paymentMethod === 'PREPAID' || existing.status === 'PENDING_PAYMENT' };
         }
         // G2: stale pending order — clear it
         void AsyncStorage.removeItem(pendingOrderKeyForBuyer(buyerId));
