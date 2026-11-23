@@ -71,6 +71,7 @@ import {
   commitCheckoutOrder,
   releaseCheckoutOrder,
   recoverCheckoutOrder,
+  lookupCommittedCheckoutOrder,
   quoteOrderPricing,
   getOrder,
   listOrders,
@@ -3316,6 +3317,7 @@ const cartDeps = {
   commitCheckoutOrder,
   releaseCheckoutOrder,
   recoverCheckoutOrder: recoverCheckoutOrder as (b: string, k: string, h: string) => Promise<unknown>,
+  lookupCommittedCheckoutOrder,
   isFeatureEnabled,
   getAvailableForCart: storeAvailableMap,
   /** SOFT hold on cart add (CONTEXT §4); AVAILABLE → per-holder SOFT w/ TTL. */
