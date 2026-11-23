@@ -147,7 +147,7 @@ async function assertPendingYoupiCheckoutPayable(
 ): Promise<void> {
   if (!getOrder) return;
   const order = await getOrder(payment.orderId);
-  if (!order) throw notFound('Order');
+  if (!order || order.id !== payment.orderId) throw notFound('Order');
   if (order.buyerId !== payment.userId) throw forbidden('Not order owner');
   if (!CHECKOUT_STATUSES.has(order.status)) {
     throw conflict('Order is no longer payable for a YouPI checkout session', {
@@ -214,7 +214,7 @@ export async function createCheckout(
 
   if (deps.getOrder) {
     const order = await deps.getOrder(input.orderId);
-    if (!order) throw notFound('Order');
+    if (!order || order.id !== input.orderId) throw notFound('Order');
     if (order.buyerId !== input.userId) throw forbidden('Not order owner');
     if (amountPaisa === undefined) {
       amountPaisa = order.totalPaisa;
@@ -276,7 +276,7 @@ export async function createCheckout(
   // payment row. A vanished, transferred or repriced order must not create an
   // orphan payment attempt even if the initial lookup was still valid.
   const currentOrder = await deps.getOrder(input.orderId);
-  if (!currentOrder) throw notFound('Order');
+  if (!currentOrder || currentOrder.id !== input.orderId) throw notFound('Order');
   if (currentOrder.buyerId !== input.userId) throw forbidden('Not order owner');
   if (currentOrder.totalPaisa !== amountPaisa) {
     throw conflict('Order total changed before payment creation', {
