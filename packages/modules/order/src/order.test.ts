@@ -80,6 +80,9 @@ vi.mock('@faltu/db', () => {
     leaseToken: string | null;
     leaseUntil: Date | null;
   } | null = null;
+  const orderCreationIdempotency = {
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+  };
   const orderMutationLease = {
     upsert: vi.fn(async (args: { where: { orderId: string } }) => {
       if (activeOrderMutationLease?.orderId !== args.where.orderId) {
@@ -152,6 +155,7 @@ vi.mock('@faltu/db', () => {
     returnRequest,
     orderMutationIdempotency,
     orderMutationLease,
+    orderCreationIdempotency,
     $queryRaw: vi.fn(async () => activeOrderMutationLease
       ? [{ leaseToken: activeOrderMutationLease.leaseToken, leaseUntil: activeOrderMutationLease.leaseUntil }]
       : []),
@@ -169,6 +173,7 @@ vi.mock('@faltu/db', () => {
       returnRequest,
       orderMutationIdempotency,
       orderMutationLease,
+      orderCreationIdempotency,
       __resetOrderMutationTestState: resetOrderMutationTestState,
       $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
     },
@@ -957,6 +962,91 @@ describe('createOrder (service)', () => {
     );
     expect(order.totalPaisa).toBe(100);
     expect(reserveLines).toHaveBeenCalledOnce();
+  });
+
+  it('atomically links the committed order to the buyer-scoped idempotency claim', async () => {
+    const id = crypto.randomUUID();
+    const key = 'order-intent-atomic-001';
+    const payloadHash = 'canonical-request-hash';
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 1200 } as never);
+    vi.mocked(prisma.order.create).mockResolvedValue({
+      id, buyerId, storeId, status: 'CREATED', totalPaisa: 1200,
+      createdAt: new Date(), updatedAt: new Date(),
+      items: [{ productId, quantity: 1, unitPricePaisa: 1200 }],
+    } as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+
+    const order = await createOrder(
+      { buyerId, storeId, items: [{ productId, quantity: 1 }] },
+      { reserveLines },
+      undefined,
+      { key, payloadHash },
+    );
+    expect(order.id).toBe(id);
+    expect(prisma.$transaction).toHaveBeenCalled();
+    expect(prisma.orderCreationIdempotency.updateMany).toHaveBeenCalledWith({
+      where: { buyerId, key, payloadHash, orderId: null },
+      data: { orderId: id },
+    });
+    expect(reserveLines).toHaveBeenCalledWith(
+      storeId, [{ productId, quantity: 1 }], buyerId,
+      expect.stringMatching(/^order:create:reserve:[a-f0-9]{64}$/),
+    );
+  });
+
+  it('rejects creation when the request claim was reclaimed before the transaction linked it', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 1200 } as never);
+    vi.mocked(prisma.order.create).mockResolvedValue({
+      id: crypto.randomUUID(), buyerId, storeId, status: 'CREATED', totalPaisa: 1200,
+      createdAt: new Date(), updatedAt: new Date(),
+      items: [{ productId, quantity: 1, unitPricePaisa: 1200 }],
+    } as never);
+    vi.mocked(prisma.orderCreationIdempotency.updateMany).mockResolvedValueOnce({ count: 0 } as never);
+    await expect(createOrder(
+      { buyerId, storeId, items: [{ productId, quantity: 1 }] },
+      {},
+      undefined,
+      { key: 'lost-claim-atomic-001', payloadHash: 'unchanged-request' },
+    )).rejects.toMatchObject({ statusCode: 409, details: { code: 'ORDER_CREATION_CLAIM_LOST' } });
+  });
+
+  it('never releases reserved stock when COD advancement fails after durable order creation', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 1200 } as never);
+    vi.mocked(prisma.order.create).mockResolvedValue({
+      id: crypto.randomUUID(), buyerId, storeId, status: 'CREATED', totalPaisa: 1200,
+      createdAt: new Date(), updatedAt: new Date(),
+      items: [{ productId, quantity: 1, unitPricePaisa: 1200 }],
+    } as never);
+    vi.mocked(prisma.order.findUnique).mockRejectedValueOnce(new Error('COD status DB unavailable'));
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const releaseLines = vi.fn().mockResolvedValue(true);
+    await expect(createOrder(
+      { buyerId, storeId, items: [{ productId, quantity: 1 }], paymentMethod: 'COD' },
+      { reserveLines, releaseLines },
+    )).rejects.toThrow('COD status DB unavailable');
+    expect(releaseLines).not.toHaveBeenCalled();
+  });
+
+  it('preserves a keyed stock reservation for same-key recovery on uncertain DB commit', async () => {
+    vi.mocked(prisma.product.findFirst).mockResolvedValue({ pricePaisa: 1200 } as never);
+    vi.mocked(prisma.$transaction).mockRejectedValueOnce(new Error('commit acknowledgement lost'));
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    const releaseLines = vi.fn().mockResolvedValue(true);
+    const input = { buyerId, storeId, items: [{ productId, quantity: 1 }] };
+    const identity = { key: 'retry-intent-atomic-001', payloadHash: 'same-request-hash' };
+    await expect(createOrder(input, { reserveLines, releaseLines }, undefined, identity))
+      .rejects.toThrow('commit acknowledgement lost');
+    expect(releaseLines).not.toHaveBeenCalled();
+    vi.mocked(prisma.order.create).mockResolvedValue({
+      id: crypto.randomUUID(), buyerId, storeId, status: 'CREATED', totalPaisa: 1200,
+      createdAt: new Date(), updatedAt: new Date(),
+      items: [{ productId, quantity: 1, unitPricePaisa: 1200 }],
+    } as never);
+    await createOrder(input, { reserveLines, releaseLines }, undefined, identity);
+    const firstKey = reserveLines.mock.calls[0]?.[3];
+    const secondKey = reserveLines.mock.calls[1]?.[3];
+    expect(firstKey).toMatch(/^order:create:reserve:[a-f0-9]{64}$/);
+    expect(secondKey).toBe(firstKey);
   });
 
   it('releases reserved stock when createOrder fails after reserve', async () => {

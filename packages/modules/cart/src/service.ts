@@ -42,6 +42,8 @@ export interface CartOrderPricingQuote {
 export type CreateOrderFromCart = (
   input: CreateOrderFromCartInput,
   expectedPricingFingerprint?: string,
+  /** Durable request identity, linked to the created Order in the same DB transaction. */
+  creationIdempotency?: { key: string; payloadHash: string },
 ) => Promise<{
   id: string;
   status: string;
@@ -158,6 +160,8 @@ export interface CartServiceDeps {
   commitCheckoutOrder?: (buyerId: string, key: string, orderId: string) => Promise<void>;
   releaseCheckoutOrder?: (buyerId: string, key: string) => Promise<void>;
   recoverCheckoutOrder?: (buyerId: string, key: string, payloadHash: string) => Promise<unknown>;
+  /** Read-only lookup; used when a reply is lost and the cart was already cleared. */
+  lookupCommittedCheckoutOrder?: (buyerId: string, key: string) => Promise<string | null>;
   getOrderLinesForReorder?: GetOrderLinesForReorder;
   /** Roadmap 2.5 — AI reorder candidate source + picker. */
   listRecentOrdersForReorder?: ListRecentOrdersForReorder;
@@ -1041,10 +1045,28 @@ export async function checkout(
   if (opts.quoteId && opts.trimStock) {
     throw badRequest('A quoted checkout cannot auto-trim stock; review the updated cart and request a new quote');
   }
-  const prepared = await prepareCheckout(userId, deps, opts, true);
+  let prepared: PreparedCheckout;
+  try {
+    prepared = await prepareCheckout(userId, deps, opts, true);
+  } catch (err) {
+    // The first request may have already committed and cleared the buyer's
+    // basket. A retry must identify the existing order, not tell the buyer
+    // to place another order or fabricate a fresh quote from an empty cart.
+    if (opts.quoteId && deps.lookupCommittedCheckoutOrder) {
+      const orderId = await deps.lookupCommittedCheckoutOrder(userId, opts.quoteId);
+      if (orderId) {
+        throw conflict('Checkout was already placed; open the existing order', {
+          code: 'CHECKOUT_ALREADY_PLACED',
+          orderId,
+        });
+      }
+    }
+    throw err;
+  }
   let expectedPricingFingerprint: string | undefined;
   let quoteKey: string | undefined;
   let durableClaimed = false;
+  let claimedPayloadHash: string | undefined;
   if (opts.quoteId) {
     if (!deps.checkoutQuoteKv || !deps.quoteOrderPricing) {
       throw conflict('Checkout quote is not configured', { code: 'CHECKOUT_QUOTE_NOT_CONFIGURED' });
@@ -1075,6 +1097,14 @@ export async function checkout(
         | { claimed: true }
         | { claimed: false; orderId: string; payloadHashMismatch: boolean };
       if (!claim.claimed && claim.orderId) {
+        // A quote belongs to its original immutable buyer intent. Replaying a
+        // different cart/pin/tender must not return the old order or clear the
+        // buyer's newly edited cart.
+        if (claim.payloadHashMismatch) {
+          throw conflict('Checkout quote was already used with different checkout details', {
+            code: 'CHECKOUT_QUOTE_USED',
+          });
+        }
         const placedOrder = await deps.recoverCheckoutOrder?.(userId, qid, payloadHash) as
           | { id: string; status: string; totalPaisa: number; deliveryFeePaisa?: number; surgeMultiplier?: number; surgeFeePaisa?: number; subtotalPaisa?: number; appliedDeliveryFeePaisa?: number; tipPaisa?: number; discountPaisa?: number; promoCode?: string | null; deliveryNote?: string | null; deliveryNoteCode?: string | null }
           | undefined;
@@ -1124,6 +1154,7 @@ export async function checkout(
         };
       }
       durableClaimed = true;
+      claimedPayloadHash = payloadHash;
     }
     if (!stored || !stored.quote ||
         !Number.isFinite(Date.parse(stored.quote.expiresAt)) ||
@@ -1174,19 +1205,22 @@ export async function checkout(
       code: 'CHECKOUT_QUOTE_CHANGED',
     });
   }
-  let order;
-  try {
-    // Legacy (non-quote) callers still see the one-argument call shape.
-    order = expectedPricingFingerprint === undefined
-      ? await deps.createOrder(prepared.orderInput)
-      : await deps.createOrder(prepared.orderInput, expectedPricingFingerprint);
-  } catch (err) {
-    if (durableClaimed && opts.quoteId) await deps.releaseCheckoutOrder?.(userId, opts.quoteId).catch(() => undefined);
-    throw err;
+  // The quote/order key is durable only if the Order INSERT and claim linkage
+  // happen together. Never fall back to the old commit-after-insert contract.
+  if (opts.quoteId && (!durableClaimed || !claimedPayloadHash)) {
+    throw conflict('Durable quoted checkout is unavailable', {
+      code: 'CHECKOUT_IDEMPOTENCY_UNAVAILABLE',
+    });
   }
-  if (durableClaimed && opts.quoteId) {
-    await deps.commitCheckoutOrder?.(userId, opts.quoteId, order.id).catch(() => undefined);
-  }
+  // Once order insertion has started, a network/COMMIT ambiguity means
+  // the request key MUST remain recoverable. Do not release it on error.
+  // Non-quote callers retain the legacy one-argument shape.
+  const order = expectedPricingFingerprint === undefined
+    ? await deps.createOrder(prepared.orderInput)
+    : await deps.createOrder(prepared.orderInput, expectedPricingFingerprint, {
+        key: opts.quoteId!,
+        payloadHash: claimedPayloadHash!,
+      });
   if (quoteKey && deps.checkoutQuoteKv) {
     await deps.checkoutQuoteKv.del(quoteKey).catch(() => undefined);
   }

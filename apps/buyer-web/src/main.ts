@@ -4,6 +4,7 @@
  */
 import {
   createApiClient,
+  getAlreadyPlacedCheckoutOrderId,
   type Store,
   type StoreProduct,
   type Order,
@@ -1843,9 +1844,19 @@ async function checkoutCartAndPay() {
     checkoutStep = null;
     if (reactShell && lastOrder?.id) navigate('/orders/' + lastOrder.id);
   } catch (e) {
+    const existingOrderId = checkoutSubmitted ? getAlreadyPlacedCheckoutOrderId(e) : null;
     const error = e as { code?: string; details?: { code?: string }; message?: string };
-    const code = error.code ?? error.details?.code ?? '';
-    if (checkoutSubmitted && (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED')) {
+    const code = error.details?.code ?? error.code ?? '';
+    if (existingOrderId) {
+      // The order is durable; do not open a second PSP checkout on HTTP retry.
+      // Navigate to the existing order so payment can be checked separately.
+      activeCheckoutQuote = null;
+      setSharedState({ paymentStatus: 'idle' });
+      lastOrder = null;
+      try { lastOrder = await client().getOrder(existingOrderId); } catch { /* route fetch can retry */ }
+      setStatus('Order already placed. Check its payment status in Orders before paying again.', 'info');
+      if (reactShell) navigate('/orders/' + encodeURIComponent(existingOrderId));
+    } else if (checkoutSubmitted && (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED')) {
       setSharedState({ paymentStatus: 'idle' });
       activeCheckoutQuote = null;
       await loadCart();

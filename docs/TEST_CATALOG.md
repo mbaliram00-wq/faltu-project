@@ -269,7 +269,6 @@
 | `docs/scripts/check-agents.test.mjs` | repo-checks | 14 tests |
 | `docs/scripts/check-module-boundaries.test.mjs` | repo-checks | 5 tests |
 | `docs/scripts/check-repo-hygiene.test.mjs` | repo-checks | 4 tests |
-| `docs/scripts/eslint-worktree-isolation.test.mjs` | repo-checks | 2 tests |
 | `docs/scripts/rea-harness-policy.test.mjs` | repo-checks | 3 tests |
 | `packages/ai-gateway/src/degraded.test.ts` | ai-gateway | 1 tests |
 | `packages/ai-gateway/src/eval-golden.test.ts` | ai-gateway | 4 tests |
@@ -281,8 +280,8 @@
 | `packages/db/prisma/seed-guard.test.ts` | db | 8 tests |
 | `packages/modules/ads/src/ads.test.ts` | ads | 8 tests |
 | `packages/modules/ads/src/routes.test.ts` | ads | 9 tests |
-| `packages/modules/cart/src/cart.test.ts` | cart | 99 tests |
-| `packages/modules/cart/src/routes-checkout-replay.test.ts` | cart | 6 tests |
+| `packages/modules/cart/src/cart.test.ts` | cart | 103 tests |
+| `packages/modules/cart/src/routes-checkout-replay.test.ts` | cart | 10 tests |
 | `packages/modules/catalog/src/catalog.test.ts` | catalog | 49 tests |
 | `packages/modules/catalog/src/feed.test.ts` | catalog | 4 tests |
 | `packages/modules/catalog/src/recommendations.test.ts` | catalog | 4 tests |
@@ -345,7 +344,7 @@
 | `packages/modules/order/src/cod-ledger.test.ts` | order | 3 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
-| `packages/modules/order/src/order.test.ts` | order | 178 tests |
+| `packages/modules/order/src/order.test.ts` | order | 182 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 28 tests |
 | `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
@@ -415,6 +414,7 @@
 | `apps/backend/monolith/src/auth-otp.integration.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/auth-partner.integration.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/auth-refresh.integration.test.ts` | monolith | 9 tests |
+| `apps/backend/monolith/src/cart-quote-atomic.integration.test.ts` | monolith | 1 tests |
 | `apps/backend/monolith/src/city-launch.integration.test.ts` | monolith | 3 tests |
 | `apps/backend/monolith/src/dispatch-assignment-recovery.integration.test.ts` | monolith | 14 tests |
 | `apps/backend/monolith/src/dispatch-store-access.integration.test.ts` | monolith | 1 tests |
@@ -429,6 +429,7 @@
 | `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 4 tests |
 | `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 21 tests |
 | `packages/modules/notification/src/device-token-ownership.integration.test.ts` | notification | 1 tests |
+| `packages/modules/order/src/order-create-idempotency.integration.test.ts` | order | 2 tests |
 | `packages/modules/order/src/order-mutation.integration.test.ts` | order | 7 tests |
 | `packages/modules/payment/src/amount-sync.integration.test.ts` | payment | 3 tests |
 | `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 4 tests |

@@ -602,6 +602,7 @@ export async function createOrder(
   input: CreateOrderInput,
   deps: CreateOrderDeps = {},
   expectedPricingFingerprint?: string,
+  creationIdempotency?: { key: string; payloadHash: string },
 ): Promise<CreatedOrder> {
   const pricing = await quoteOrderPricing(input);
   if (expectedPricingFingerprint && pricing.pricingFingerprint !== expectedPricingFingerprint) {
@@ -637,12 +638,23 @@ export async function createOrder(
   const dropoff = normalizeDropoff(input.deliveryLat, input.deliveryLng);
   const lines = input.items.map((i) => ({ productId: i.productId, quantity: i.quantity }));
   let reserved = false;
+  // A retry must never decrement stock twice after an ambiguous timeout.
+  // The same buyer/key is already bound to the same canonical payload hash.
+  const reservationOperationKey = creationIdempotency
+    ? `order:create:reserve:${createHash('sha256').update(JSON.stringify({
+        buyerId: input.buyerId,
+        key: creationIdempotency.key,
+      })).digest('hex')}`
+    : undefined;
   if (deps.reserveLines) {
-    const ok = await deps.reserveLines(input.storeId, lines, input.buyerId);
+    const ok = reservationOperationKey
+      ? await deps.reserveLines(input.storeId, lines, input.buyerId, reservationOperationKey)
+      : await deps.reserveLines(input.storeId, lines, input.buyerId);
     if (!ok) throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK', storeId: input.storeId });
     reserved = true;
   }
 
+  let orderPersisted = false;
   try {
     const { subtotalPaisa, appliedDeliveryFeePaisa, tipPaisa, discountPaisa, totalPaisa, items } = pricing;
     const order = await repo.createOrder(
@@ -654,7 +666,9 @@ export async function createOrder(
       items,
       totalPaisa,
       appliedDeliveryFeePaisa,
+      creationIdempotency,
     );
+    orderPersisted = true;
     if (deps.recordFraudScore) {
       try {
         await deps.recordFraudScore({
@@ -694,8 +708,11 @@ export async function createOrder(
       deliveryNoteCode,
     };
   } catch (err) {
-    // Compensating release so HARD stock does not leak when DB create fails after reserve.
-    if (reserved && deps.releaseLines) {
+    // A failed COD transition after a committed INSERT must not unreserve
+    // inventory from an existing order. For durable keyed attempts, an unknown
+    // commit outcome is recovered via the original key/journal, not a blind
+    // stock release that could leave a paid or valid order unreserved.
+    if (reserved && !orderPersisted && !creationIdempotency && deps.releaseLines) {
       try {
         await deps.releaseLines(input.storeId, lines);
       } catch {

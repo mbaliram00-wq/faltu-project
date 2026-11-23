@@ -1,0 +1,80 @@
+/**
+ * PostgreSQL verification of the atomic direct-order creation / idempotency
+ * claim transaction. Run only with the root guarded integration suite and a
+ * disposable TEST_DATABASE_URL. Unit mocks cannot establish DB rollback.
+ */
+import { randomUUID } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { prisma } from '@faltu/db';
+import { claimOrderCreationIdempotency, createOrder as insertOrder, findOrderCreationIdempotency, reclaimStaleOrderCreationIdempotency } from './repository.js';
+
+async function fixture() {
+  const buyerId = randomUUID();
+  const storeId = randomUUID();
+  const productId = randomUUID();
+  await prisma.user.create({ data: { id: buyerId, role: 'buyer' } });
+  await prisma.store.create({ data: { id: storeId, name: 'atomic-idempotency-' + storeId } });
+  await prisma.product.create({
+    data: { id: productId, storeId, name: 'Test rice', pricePaisa: 1200, category: 'Grocery' },
+  });
+  return {
+    buyerId, storeId, productId,
+    async cleanup() {
+      await prisma.orderCreationIdempotency.deleteMany({ where: { buyerId } });
+      await prisma.orderEvent.deleteMany({ where: { order: { buyerId } } });
+      await prisma.orderItem.deleteMany({ where: { order: { buyerId } } });
+      await prisma.order.deleteMany({ where: { buyerId } });
+      await prisma.product.deleteMany({ where: { storeId } });
+      await prisma.store.deleteMany({ where: { id: storeId } });
+      await prisma.user.deleteMany({ where: { id: buyerId } });
+    },
+  };
+}
+
+describe('direct order creation claim (guarded real PostgreSQL)', () => {
+  it('links an order to the claim atomically and cannot reclaim committed keys', async () => {
+    const f = await fixture();
+    const key = 'pg-create-intent-0001';
+    const payloadHash = 'a'.repeat(64);
+    const input = { buyerId: f.buyerId, storeId: f.storeId, items: [{ productId: f.productId, quantity: 1 }] };
+    const priced = [{ productId: f.productId, quantity: 1, unitPricePaisa: 1200 }];
+    try {
+      const claim = await claimOrderCreationIdempotency(f.buyerId, key, payloadHash);
+      expect(claim.claimed).toBe(true);
+      const order = await insertOrder(input, priced, 1200, 0, { key, payloadHash });
+      expect((await findOrderCreationIdempotency(f.buyerId, key))?.orderId).toBe(order.id);
+      expect(await reclaimStaleOrderCreationIdempotency(f.buyerId, key, 0)).toBe(false);
+
+      await expect(insertOrder(input, priced, 1200, 0, { key, payloadHash }))
+        .rejects.toMatchObject({ details: { code: 'ORDER_CREATION_CLAIM_LOST' } });
+      expect(await prisma.order.count({ where: { buyerId: f.buyerId } })).toBe(1);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it('rolls back an inserted order if the matching claim cannot be linked', async () => {
+    const f = await fixture();
+    const key = 'pg-create-intent-0002';
+    const payloadHash = 'b'.repeat(64);
+    const input = { buyerId: f.buyerId, storeId: f.storeId, items: [{ productId: f.productId, quantity: 1 }] };
+    try {
+      await claimOrderCreationIdempotency(f.buyerId, key, payloadHash);
+      await prisma.orderCreationIdempotency.update({
+        where: { buyerId_key: { buyerId: f.buyerId, key } },
+        data: { payloadHash: 'c'.repeat(64) },
+      });
+      await expect(insertOrder(
+        input,
+        [{ productId: f.productId, quantity: 1, unitPricePaisa: 1200 }],
+        1200,
+        0,
+        { key, payloadHash },
+      )).rejects.toMatchObject({ details: { code: 'ORDER_CREATION_CLAIM_LOST' } });
+      expect(await prisma.order.count({ where: { buyerId: f.buyerId } })).toBe(0);
+      expect((await findOrderCreationIdempotency(f.buyerId, key))?.orderId).toBeNull();
+    } finally {
+      await f.cleanup();
+    }
+  });
+});

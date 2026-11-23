@@ -15,7 +15,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Feather } from '@expo/vector-icons';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
-import type { CheckoutQuote } from '@faltu/api-client';
+import { getAlreadyPlacedCheckoutOrderId, type CheckoutQuote } from '@faltu/api-client';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
@@ -356,7 +356,20 @@ export function CheckoutScreen() {
       toast('success', 'Order placed');
       (navigation as any).navigate('orderSuccess', { orderId: order.id, totalPaisa: order.totalPaisa ?? subtotalPaisa, eta });
     } catch (e) {
-      const code = (e as { code?: string } | null)?.code;
+      const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);
+      if (existingOrderId) {
+        // The quote already created an order; do not start another PSP attempt.
+        // Tracking displays the real payment state rather than guessing success.
+        setError('');
+        void loadCart().catch(() => undefined);
+        toast('info', 'Order already placed. Opening tracking; check payment status.');
+        const nav = navigation as any;
+        nav.navigate('orders');
+        setTimeout(() => nav.navigate('orders', { screen: 'orderTracking', params: { orderId: existingOrderId } }), 0);
+        return;
+      }
+      const error = e as { code?: string; details?: { code?: string } } | null;
+      const code = error?.details?.code ?? error?.code;
       if (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED') {
         setCheckoutQuote(null);
         const refreshed = await refreshQuote();
