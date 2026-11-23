@@ -580,7 +580,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       if (pendingOrderId && (!pendingQuoteIdRef.current || pendingQuoteIdRef.current === opts.quoteId)) {
         const existing = await api.getOrder(pendingOrderId).catch(() => null);
         if (existing) {
-          const paymentPending = existing.paymentMethod === 'PREPAID' || existing.status === 'PENDING_PAYMENT';
+          const paymentPending = existing.status === 'PENDING_PAYMENT' ||
+            (existing.paymentMethod === 'PREPAID' && existing.status === 'CREATED');
           setCheckoutState({ phase: paymentPending ? 'PAYMENT_PENDING' : 'SUCCESS', orderId: pendingOrderId, error: null });
           return { order: existing, paymentPending };
         }
