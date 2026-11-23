@@ -1,6 +1,6 @@
 # Lessons Ledger
 
-**Last Updated:** 2026-11-23
+**Last Updated:** 2026-11-22
 **Status: Implemented** — failure-response ledger for the implementation loop.
 
 > The self-improving half of the loop. Every fix that taught the codebase something
@@ -874,32 +874,19 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Failure mode:** Historical environment inventory listed deleted non-existent standalone-service example paths. **Prevention:** the env documentation check now verifies existing referenced example paths, not just the variable names.
 - **Verification:** These fixes and regression suites were authored in draft PR #295. GitHub Actions remains blocked at runner allocation (zero executed steps), so they are **not** treated as passing without an exact-head CI or local test log.
 
-## 2026-11-23 — Dispatch integration: global sweep counts are not fixture-local
+## 2026-11-23 — Payment-gateway migration review exposed cross-app build drift and false CI confidence
 
-- **Reported failure:** OpenCode's local disposable-database integration run (179/180 passed) reported `dispatch-assignment-recovery.integration.test.ts` returning two reoffered orders where the test expected one.
-- **Source cause identified:** `reofferStuckOrders` queries eligible `PACKED` orders across the shared test PostgreSQL database and returns a **global** count. The test's `toBe(1)` silently assumed no other eligible fixture existed. This count alone is not evidence of two offers for the same order.
-- **Source-only fix:** Assert the global count is at least one, then strictly check the fixture has **exactly two unique rider offer rows, both OFFERED**, no assignment and a still-PACKED order. This retains single-order uniqueness and recovery requirements rather than masking a duplicate-dispatch defect.
-- **Prevention:** For shared-database worker/sweep tests, assert fixture-owned rows and uniqueness; do not couple an expected global sweep count to unrelated fixtures. Record and investigate any additional fixture-owned duplicate records as product bugs.
-- **Verification:** GitHub-only edit in a separate draft fix branch. No supported local `pnpm test:integration`, reproduction, CI or Android execution was available in this environment. Require a guarded disposable database and repeat targeted plus full integration, including concurrent runs, before merge.
+- **Symptom:** An exact-SHA local audit of YouPI draft PR #307 found a cart quote optional-body type error, duplicate keys in a payment fixture, a dark-store merge marker/duplicate callback and buyer-mobile type/test fixtures out of sync. Earlier GitHub Actions had failed with zero recorded steps.
+- **Root cause:** Payment and checkout changes span the monolith and multiple clients; source patches without clean, executable app-level gates and merge-conflict inspection are not proof of checkout safety.
+- **Fix (source-level, pending execution):** Correct the cart quote guard, payment test fixture, dark-store outlet switch state reset, notification translation calls and buyer-mobile test types/fixtures. Updated `docs/qa/YOUPI_PAYMENT_VERIFICATION_REPORT.md` to preserve the original exact-SHA failures and track unresolved integration and historical-money obligations.
+- **Prevention rule:** Every money/checkout PR requires a clean worktree, exact-head TypeScript and per-app builds, payment unit/integration suites on a guarded disposable database, provider-correlation/replay tests, and an explicit historical refund settlement gate. A zero-step Actions failure is **blocked**, never a passing or failing code test.
+- **Promoted:** Existing `AGENTS.md` financial, verification and reporting rules; targeted test/source edits authored, but no new executable enforcement was added or run in this follow-up. **Do not merge until verified.**
 
-## 2026-11-23 — ESLint worktree isolation
+### 2026-11-23 — checkout race test observed preflight, not postflight
 
-- **Observed failure (2026-11-21 local assessment):** `pnpm lint` exhausted the V8 heap after traversing local `.worktrees` copies. A restricted command excluding those copies reported zero errors, but the default lint script was not reliable.
-- **Root cause:** `vitest.config.ts` already excluded the verification worktree directories, while the global `eslint.config.js` ignore list did not. The default `eslint .` can recursively inspect numerous duplicate checkouts.
-- **Source fix:** match the existing Vitest exclusions in ESLint global ignores, and add a regression test that checks the ignored worktree paths alongside an actively linted order source file. Do not exclude genuine source packages.
-- **Verification:** source changes authored in draft branch `fix/lint-worktree-isolation-20261123`. An executable Node 24/pnpm 10.33 `pnpm lint`, targeted Vitest run, and `pnpm verify` are **not yet evidenced**; CI runner issue #54 remains unresolved. Do not convert this source fix into a passing-test claim.
-- **Prevention:** run the canonical lint/test gates from a clean revision even if temporary Git worktrees exist under the repository root; keep tool-discovery exclusions in sync.
-
-### 2026-11-23 — Zero-step success is not verification
-
-- **Observed gap:** The Actions diagnostic's default `NO_RECORDED_FAILURE` classification could also describe an all-skipped run or a successful-looking run with no recorded steps. Such runs cannot certify a `pnpm verify` or security audit.
-- **Source fix:** Return `NO_EXECUTED_STEPS` when no failing jobs exist but none records a step, and return a non-zero CLI exit code as before for any non-`NO_RECORDED_FAILURE` classification. Add a Node built-in regression test and execute it from root `pnpm verify`.
-- **Verification status:** Authored on draft PR #320; neither the supported Node 24 check nor CI executed here. The known GitHub runner issue #54 still blocks exact-head evidence. Do not call the new assertions a pass.
-
-## 2026-11-23 — Missing live serviceability guard must fail closed
-
-- **Source-observed failure mode:** The cart checkout preparation in `packages/modules/cart/src/service.ts` forced `serviceability_enforcement` on for production, but still guarded the real check with `if (enforce && deps.assertCheckoutAllowed)`. If a composition-root injection was inadvertently omitted, quote and checkout could continue without delivery range/open-hours validation.
-- **Scoped correction:** In production, fail with `SERVICEABILITY_GUARD_UNAVAILABLE` when enforcement is required and the injected serviceability validator is absent. Keep the optional seam for existing non-production test/dev callers. This check occurs before city fee lookup, quote creation or order persistence.
-- **Prevention tests:** Two unit cases exercise live cart checkout and live checkout-quote behavior with a valid PIN/city, store-city guard present, feature flag disabled, and serviceability injection absent. Both require rejection before pricing/order callbacks.
-- **Evidence limitation:** Source-only change on draft PR #304, not yet executed in an approved Node/pnpm checkout. Run targeted cart tests and full exact-head verification with QA/security review. In production, also verify a correctly injected validator rejects closed/out-of-range outlets; a missing-injection test alone does not prove the whole location policy.
-
+- **Symptom (source review):** a YouPI checkout test labeled “order becomes cancelled or repriced during remote gateway I/O” asserted that `createPayment` was never called. Its three sequential order mocks returned the invalid order at the third *pre-gateway* lookup, so the test never exercised the post-provider validation boundary.
+- **Root cause:** no accounting of all order-view reads around the asynchronous payment initiation. A name/description for a race test is not evidence the race actually takes place at the intended boundary.
+- **Fix:** supply three payable order reads (initial ownership/amount, pre-insert, pre-provider), then an invalid fourth read after remote provider session creation and durable session link. Assert one provider call and session link, a rejected checkout promise, and zero payment confirmation. The gateway session remains advisory-only.
+- **Prevention rule:** for every async money/order race test, explicitly count and assert each authoritative state read and external side-effect before and after the injected race. Do not mark the test as passed until `pnpm vitest run packages/modules/payment/src/youpi-checkout.test.ts` executes on its exact SHA.
+- **Verification:** source patch on draft PR #307; Node 24/pnpm 10 tests, database, sandbox and Android **not run** in this GitHub-only session. CI #54 still prevents exact-head evidence.
+- **Promoted:** no new rule in AGENTS.md; payment tests already required and this assertion now guards the precise race.

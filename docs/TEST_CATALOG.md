@@ -66,6 +66,7 @@
 | `apps/buyer-mobile/src/components/TrackingTimelineView.test.ts` | buyer-mobile | 16 tests |
 | `apps/buyer-mobile/src/config/apiBaseUrl.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/domain/addItemsIdempotency.test.ts` | buyer-mobile | 5 tests |
+| `apps/buyer-mobile/src/domain/checkout-youpi.test.ts` | buyer-mobile | 8 tests |
 | `apps/buyer-mobile/src/domain/checkout.test.ts` | buyer-mobile | 14 tests |
 | `apps/buyer-mobile/src/hooks/useAI.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/i18n/account.test.ts` | buyer-mobile | 5 tests |
@@ -81,7 +82,7 @@
 | `apps/buyer-mobile/src/screens/BuyerRemainingScreens.locale.test.ts` | buyer-mobile | 8 tests |
 | `apps/buyer-mobile/src/screens/BuyerReturnReasons.contract.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/screens/CartScreen.stock.test.ts` | buyer-mobile | 4 tests |
-| `apps/buyer-mobile/src/screens/CheckoutScreen.quote-recovery.test.ts` | buyer-mobile | 4 tests |
+| `apps/buyer-mobile/src/screens/CheckoutScreen.quote-recovery.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/screens/ProductDetailScreen.serviceability.test.ts` | buyer-mobile | 4 tests |
 | `apps/buyer-mobile/src/screens/RestaurantDetailScreen.delivery.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/screens/SearchScreen.serviceability.test.ts` | buyer-mobile | 6 tests |
@@ -99,6 +100,7 @@
 | `apps/buyer-mobile/src/screens/restaurant-menu-refresh.test.ts` | buyer-mobile | 4 tests |
 | `apps/buyer-mobile/src/screens/seed-copy.test.ts` | buyer-mobile | 1 tests |
 | `apps/buyer-mobile/src/screens/store-detail-media.test.ts` | buyer-mobile | 1 tests |
+| `apps/buyer-mobile/src/state/CartProvider.payment-recovery.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/state/SearchContext.concurrency.test.ts` | buyer-mobile | 20 tests |
 | `apps/buyer-mobile/src/state/deepLinkRoute.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/state/recentSearches.test.ts` | buyer-mobile | 6 tests |
@@ -113,7 +115,7 @@
 | `apps/buyer-mobile/src/utils/categoryIcon.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/utils/checkout-auth-continuation.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/utils/checkoutError.test.ts` | buyer-mobile | 7 tests |
-| `apps/buyer-mobile/src/utils/checkoutGate.test.ts` | buyer-mobile | 11 tests |
+| `apps/buyer-mobile/src/utils/checkoutGate.test.ts` | buyer-mobile | 13 tests |
 | `apps/buyer-mobile/src/utils/deliveryFee.test.ts` | buyer-mobile | 9 tests |
 | `apps/buyer-mobile/src/utils/email.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/utils/etaCountdown.test.ts` | buyer-mobile | 6 tests |
@@ -141,8 +143,8 @@
 | `apps/buyer-mobile/src/voice/locale.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/voice/useVoiceSession.test.ts` | buyer-mobile | 16 tests |
 | `apps/buyer-web/src/checkout-payment-interaction.test.ts` | buyer-web | 7 tests |
-| `apps/buyer-web/src/checkout-razorpay-web.test.ts` | buyer-web | 8 tests |
 | `apps/buyer-web/src/checkout-tender.test.ts` | buyer-web | 5 tests |
+| `apps/buyer-web/src/checkout-youpi-web.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/components/HomePage.catalog-bound.test.ts` | buyer-web | 4 tests |
 | `apps/buyer-web/src/components/address-book-load-state.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/components/cart-stock-trim.test.ts` | buyer-web | 3 tests |
@@ -280,8 +282,9 @@
 | `packages/db/prisma/seed-guard.test.ts` | db | 8 tests |
 | `packages/modules/ads/src/ads.test.ts` | ads | 8 tests |
 | `packages/modules/ads/src/routes.test.ts` | ads | 9 tests |
-| `packages/modules/cart/src/cart.test.ts` | cart | 103 tests |
-| `packages/modules/cart/src/routes-checkout-replay.test.ts` | cart | 10 tests |
+| `packages/modules/cart/src/cart.test.ts` | cart | 99 tests |
+| `packages/modules/cart/src/routes-checkout-replay.test.ts` | cart | 6 tests |
+| `packages/modules/cart/src/tender-availability.test.ts` | cart | 4 tests |
 | `packages/modules/catalog/src/catalog.test.ts` | catalog | 49 tests |
 | `packages/modules/catalog/src/feed.test.ts` | catalog | 4 tests |
 | `packages/modules/catalog/src/recommendations.test.ts` | catalog | 4 tests |
@@ -344,7 +347,7 @@
 | `packages/modules/order/src/cod-ledger.test.ts` | order | 3 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
-| `packages/modules/order/src/order.test.ts` | order | 182 tests |
+| `packages/modules/order/src/order.test.ts` | order | 178 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 28 tests |
 | `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
@@ -355,8 +358,8 @@
 | `packages/modules/order/src/routes.proof-privacy.test.ts` | order | 12 tests |
 | `packages/modules/order/src/routes.status-idempotent.test.ts` | order | 27 tests |
 | `packages/modules/order/src/state-machine.test.ts` | order | 6 tests |
-| `packages/modules/payment/src/amount-sync.test.ts` | payment | 10 tests |
-| `packages/modules/payment/src/checkout.test.ts` | payment | 45 tests |
+| `packages/modules/payment/src/amount-sync.test.ts` | payment | 13 tests |
+| `packages/modules/payment/src/checkout.test.ts` | payment | 49 tests |
 | `packages/modules/payment/src/mock-psp.test.ts` | payment | 2 tests |
 | `packages/modules/payment/src/payment.test.ts` | payment | 13 tests |
 | `packages/modules/payment/src/psp-env.test.ts` | payment | 3 tests |
@@ -366,9 +369,14 @@
 | `packages/modules/payment/src/repository.refund-webhook.test.ts` | payment | 16 tests |
 | `packages/modules/payment/src/routes.refund-case.test.ts` | payment | 2 tests |
 | `packages/modules/payment/src/routes.webhook-event.test.ts` | payment | 9 tests |
+| `packages/modules/payment/src/routes.youpi.test.ts` | payment | 9 tests |
 | `packages/modules/payment/src/service.support-refund.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-auth.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-payload.test.ts` | payment | 5 tests |
+| `packages/modules/payment/src/youpi-checkout.test.ts` | payment | 17 tests |
+| `packages/modules/payment/src/youpi-inbox.test.ts` | payment | 7 tests |
+| `packages/modules/payment/src/youpi-session.test.ts` | payment | 7 tests |
+| `packages/modules/payment/src/youpi.test.ts` | payment | 12 tests |
 | `packages/modules/payout-settlement/src/payout-settlement.test.ts` | payout-settlement | 58 tests |
 | `packages/modules/returns/src/metrics.test.ts` | returns | 3 tests |
 | `packages/modules/returns/src/returns.test.ts` | returns | 21 tests |
@@ -414,7 +422,6 @@
 | `apps/backend/monolith/src/auth-otp.integration.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/auth-partner.integration.test.ts` | monolith | 8 tests |
 | `apps/backend/monolith/src/auth-refresh.integration.test.ts` | monolith | 9 tests |
-| `apps/backend/monolith/src/cart-quote-atomic.integration.test.ts` | monolith | 1 tests |
 | `apps/backend/monolith/src/city-launch.integration.test.ts` | monolith | 3 tests |
 | `apps/backend/monolith/src/dispatch-assignment-recovery.integration.test.ts` | monolith | 14 tests |
 | `apps/backend/monolith/src/dispatch-store-access.integration.test.ts` | monolith | 1 tests |
@@ -429,9 +436,8 @@
 | `packages/modules/inventory/src/inventory-stress.integration.test.ts` | inventory | 4 tests |
 | `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 21 tests |
 | `packages/modules/notification/src/device-token-ownership.integration.test.ts` | notification | 1 tests |
-| `packages/modules/order/src/order-create-idempotency.integration.test.ts` | order | 2 tests |
 | `packages/modules/order/src/order-mutation.integration.test.ts` | order | 7 tests |
-| `packages/modules/payment/src/amount-sync.integration.test.ts` | payment | 3 tests |
+| `packages/modules/payment/src/amount-sync.integration.test.ts` | payment | 4 tests |
 | `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 4 tests |
 | `packages/modules/payout-settlement/src/payout-settlement.integration.test.ts` | payout-settlement | 3 tests |
 | `packages/modules/supplier/supplier.receipts.integration.test.ts` | supplier | 5 tests |

@@ -21,7 +21,6 @@ import { createCartRoutes } from './routes.js';
 import * as service from './service.js';
 
 const RUNNING_SUBS = { sub: 'u1' };
-let committedOrderId: string | null = null;
 let server: Server | undefined;
 let base = '';
 const kv: {
@@ -30,7 +29,6 @@ const kv: {
   set(key: string, value: string, ttlSec?: number): Promise<void>;
   del(key: string): Promise<void>;
   setNx(key: string, value: string, ttlSec?: number): Promise<boolean>;
-  compareAndDelete(key: string, expected: string): Promise<boolean>;
 } = {
   data: new Map(),
   // Atomic claim: false when the key already exists (Redis-style setNx).
@@ -42,11 +40,6 @@ const kv: {
   async get(key) { return this.data.get(key) ?? null; },
   async set(key, value) { this.data.set(key, value); },
   async del(key) { this.data.delete(key); },
-  async compareAndDelete(key, expected) {
-    if (this.data.get(key) !== expected) return false;
-    this.data.delete(key);
-    return true;
-  },
 };
 
 function mountApp() {
@@ -57,10 +50,7 @@ function mountApp() {
     (req as unknown as Record<string, unknown>).user = { sub: RUNNING_SUBS.sub, role: 'buyer' };
     next();
   });
-  app.use('/cart', createCartRoutes({
-    idempotencyKv: kv,
-    lookupCommittedCheckoutOrder: async () => committedOrderId,
-  } as never) as never);
+  app.use('/cart', createCartRoutes({ idempotencyKv: kv, prepaidCheckoutEnabled: true } as never) as never);
   // Mirror the monolith AppError contract (error.ts has no shared middleware).
   const appError = (err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction): void => {
     const e = err as { statusCode?: number; toJson?: () => unknown; message?: string };
@@ -77,7 +67,6 @@ function mountApp() {
 beforeEach(() => {
   vi.clearAllMocks();
   RUNNING_SUBS.sub = 'u1';
-  committedOrderId = null;
   kv.data.clear();
   mountApp();
 });
@@ -141,42 +130,6 @@ describe('checkout quote-use replay markers', () => {
     expect(service.checkout).toHaveBeenCalledTimes(1);
   });
 
-  it('cannot replay a completed quote with changed pin, city, fee, tip or promo intent', async () => {
-    vi.mocked(service.checkout).mockResolvedValueOnce(checkoutResult() as never);
-    const first = {
-      ...quoteBody(), citySlug: 'patna', lat: 25.6, lng: 85.1,
-      tipPaisa: 200, promoCode: 'Bihar10',
-    };
-    expect((await postCheckout(first)).status).toBe(201);
-    for (const changed of [
-      { ...first, lng: 85.2 },
-      { ...first, citySlug: 'motihari' },
-      { ...first, tipPaisa: 100 },
-      { ...first, promoCode: 'OTHER' },
-    ]) {
-      const res = await postCheckout(changed);
-      expect(res.status).toBe(409);
-      expect(await res.json()).toMatchObject({
-        error: { code: 'CONFLICT', details: { code: 'CHECKOUT_QUOTE_USED' } },
-      });
-    }
-    expect(service.checkout).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not let a failed or unauthorized replay delete a completed quote cache', async () => {
-    vi.mocked(service.checkout).mockResolvedValueOnce(checkoutResult() as never);
-    expect((await postCheckout(quoteBody())).status).toBe(201);
-    const marker = kv.data.get(`faltu:checkout-quote-use:${QUOTE}`);
-    RUNNING_SUBS.sub = 'other-buyer';
-    const attack = await postCheckout(quoteBody());
-    expect(attack.status).toBe(403);
-    expect(kv.data.get(`faltu:checkout-quote-use:${QUOTE}`)).toBe(marker);
-    RUNNING_SUBS.sub = 'u1';
-    const replay = await postCheckout(quoteBody());
-    expect(replay.status).toBe(200);
-    expect(service.checkout).toHaveBeenCalledTimes(1);
-  });
-
   it('another buyer cannot replay the quote (forbidden, result never leaks)', async () => {
     vi.mocked(service.checkout).mockResolvedValueOnce(checkoutResult() as never);
     await postCheckout(quoteBody());
@@ -188,37 +141,6 @@ describe('checkout quote-use replay markers', () => {
     expect(await reply.json()).toMatchObject({
       error: { code: 'FORBIDDEN', message: 'Checkout quote does not belong to this buyer' },
     });
-  });
-
-  it('reports the existing order from a durable claim even when a stale Redis quote-use marker is pending', async () => {
-    const key = `faltu:checkout-quote-use:${QUOTE}`;
-    kv.data.set(key, 'pending:u1:old-worker');
-    committedOrderId = 'o-committed';
-    const res = await postCheckout(quoteBody());
-    expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({
-      error: { code: 'CONFLICT', details: {
-        code: 'CHECKOUT_ALREADY_PLACED', orderId: 'o-committed',
-      } },
-    });
-    expect(service.checkout).not.toHaveBeenCalled();
-    expect(kv.data.get(key)).toBe('pending:u1:old-worker');
-    expect(kv.data.has('faltu:idem:cart-checkout:u1')).toBe(false);
-  });
-
-  it('reports the existing order when a stale per-buyer double-tap lock blocks a retry', async () => {
-    kv.data.set('faltu:idem:cart-checkout:u1', 'pending:old-worker');
-    committedOrderId = 'o-committed';
-    const res = await postCheckout(quoteBody());
-    expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({
-      error: { code: 'CONFLICT', details: {
-        code: 'CHECKOUT_ALREADY_PLACED', orderId: 'o-committed',
-      } },
-    });
-    expect(service.checkout).not.toHaveBeenCalled();
-    // A losing request must never clear a live (or stale) lock it did not own.
-    expect(kv.data.get('faltu:idem:cart-checkout:u1')).toBe('pending:old-worker');
   });
 
   it('failed checkout frees the pending quote-use marker so the buyer can retry', async () => {

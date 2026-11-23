@@ -68,6 +68,14 @@ const envSchema = z.object({
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_API_BASE: z.string().url().default('https://api.razorpay.com/v1'),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  /** Experimental YouPI gateway is disabled in production and by default. */
+  YOUPI_SANDBOX_ENABLED: z.enum(['0', '1']).default('0'),
+  YOUPI_API_URL: z.string().url().optional(),
+  YOUPI_CHECKOUT_ORIGIN: z.string().url().optional(),
+  YOUPI_MERCHANT_ID: z.string().optional(),
+  YOUPI_MERCHANT_API_KEY: z.string().optional(),
+  YOUPI_WEBHOOK_SECRET: z.string().optional(),
+  YOUPI_RETURN_URL: z.string().url().optional(),
   /**
    * Explicit opt-in for `POST /auth/dev-login` (mints a local session for an existing userId).
    * May be enabled only with NODE_ENV=development; test and production
@@ -216,6 +224,9 @@ const envSchema = z.object({
       }
     }
 
+    if (env.YOUPI_SANDBOX_ENABLED === '1') {
+      addIssue('YOUPI_SANDBOX_ENABLED', 'Experimental YouPI checkout must never be enabled in production');
+    }
     if (env.RAZORPAY_KEY_ID || env.RAZORPAY_KEY_SECRET || env.RAZORPAY_WEBHOOK_SECRET) {
       if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET || !env.RAZORPAY_WEBHOOK_SECRET) {
         addIssue('RAZORPAY_KEY_ID', 'Configure the Razorpay key id, key secret and webhook secret together');

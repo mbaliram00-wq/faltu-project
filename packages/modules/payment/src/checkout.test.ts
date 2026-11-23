@@ -142,6 +142,43 @@ describe('createCheckout (service)', () => {
     refundDbMocks.refundLedger.clear();
   });
 
+  it.each([
+    { scenario: 'disappears', latest: null, statusCode: 404 },
+    {
+      scenario: 'returns a different order ID',
+      latest: { id: 'another-order', buyerId: 'user-1', totalPaisa: 9000, status: 'CREATED' },
+      statusCode: 404,
+    },
+    {
+      scenario: 'changes buyer',
+      latest: { id: 'ord-1', buyerId: 'other-buyer', totalPaisa: 9000, status: 'CREATED' },
+      statusCode: 403,
+    },
+    {
+      scenario: 'is repriced',
+      latest: { id: 'ord-1', buyerId: 'user-1', totalPaisa: 9001, status: 'CREATED' },
+      statusCode: 409,
+    },
+    {
+      scenario: 'is cancelled',
+      latest: { id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'CANCELLED' },
+      statusCode: 409,
+    },
+  ])('does not write a YouPI payment if the order $scenario between reads', async ({ latest, statusCode }) => {
+    const initial = { id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'CREATED' };
+    const getOrder = vi.fn().mockResolvedValueOnce(initial).mockResolvedValueOnce(latest);
+    const youpi = { createPayment: vi.fn(), verifyWebhook: vi.fn() } as any;
+
+    await expect(createCheckout(
+      { orderId: 'ord-1', userId: 'user-1', amountPaisa: 9000, provider: 'youpi' },
+      { getOrder, youpi },
+    )).rejects.toMatchObject({ statusCode });
+
+    expect(getOrder).toHaveBeenCalledTimes(2);
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(youpi.createPayment).not.toHaveBeenCalled();
+  });
+
   it('rejects amount mismatch when getOrder wired', async () => {
     const getOrder = vi.fn().mockResolvedValue({
       id: 'ord-1',
@@ -151,8 +188,8 @@ describe('createCheckout (service)', () => {
     });
     await expect(
       createCheckout(
-        { orderId: 'ord-1', userId: 'user-1', amountPaisa: 1, provider: 'razorpay' },
-        { getOrder },
+        { orderId: 'ord-1', userId: 'user-1', amountPaisa: 1, provider: 'youpi' },
+        { getOrder, youpi: { createPayment: vi.fn(), verifyWebhook: vi.fn() } as any },
       ),
     ).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST' });
     expect(prisma.payment.create).not.toHaveBeenCalled();
@@ -171,141 +208,129 @@ describe('createCheckout (service)', () => {
       userId: 'user-1',
       amountPaisa: 9000,
       status: 'PENDING',
-      provider: 'razorpay',
+      provider: 'youpi',
       gatewayTxId: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     } as never);
 
+    const youpi = {
+      createPayment: vi.fn().mockResolvedValue({
+        paymentId: 'gateway-session-1', checkoutUrl: 'http://127.0.0.1:7000/checkout/gateway-session-1',
+      }), verifyWebhook: vi.fn(),
+    } as any;
     const { payment } = await createCheckout(
-      { orderId: 'ord-1', userId: 'user-1', amountPaisa: 9000, provider: 'razorpay' },
-      { getOrder },
+      { orderId: 'ord-1', userId: 'user-1', amountPaisa: 9000, provider: 'youpi' },
+      { getOrder, youpi },
     );
     expect(payment.status).toBe('PENDING');
     expect(payment.amountPaisa).toBe(9000);
   });
 });
 
-describe('confirmPayment (service)', () => {
+describe('confirmPayment (service): non-production mock-only seam', () => {
+  const mockPayment = {
+    id: 'pay-1',
+    orderId: 'ord-1',
+    userId: 'user-1',
+    amountPaisa: 100,
+    refundedAmountPaisa: null,
+    status: 'PENDING',
+    provider: 'mock',
+    gatewayTxId: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+
   beforeEach(() => {
     vi.clearAllMocks();
     refundDbMocks.refundLedger.clear();
+    vi.mocked(prisma.payment.findUnique).mockReset();
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue(mockPayment as never);
+    vi.mocked(prisma.payment.findFirst).mockResolvedValue(null);
   });
 
-  it('calls onConfirmed after confirm', async () => {
-    vi.mocked(prisma.payment.findFirst).mockResolvedValue(null);
-    const onConfirmed = vi.fn().mockResolvedValue(undefined);
-    const payment = await confirmPayment('pay-1', 'gw-1', 'user-1', { onConfirmed });
-    expect(payment?.status).toBe('CONFIRMED');
-    expect(onConfirmed).toHaveBeenCalledWith('ord-1', 'user-1');
-  });
-
-  it('late payment for a cancelled order -> refunded, not advanced (F3)', async () => {
-    vi.mocked(prisma.payment.findFirst).mockResolvedValue(null);
-    vi.mocked(prisma.payment.findUnique)
-      .mockResolvedValueOnce({
-        id: 'pay-1',
-        orderId: 'ord-1',
-        userId: 'user-1',
-        amountPaisa: 1000,
-        refundedAmountPaisa: null,
-        status: 'CONFIRMED',
-        provider: 'razorpay',
-        gatewayTxId: 'gw-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      } as never)
-      .mockResolvedValue({
-        id: 'pay-1',
-        orderId: 'ord-1',
-        userId: 'user-1',
-        amountPaisa: 1000,
-        refundedAmountPaisa: 1000,
-        status: 'REFUNDED',
-        provider: 'razorpay',
-        gatewayTxId: 'gw-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      } as never);
-    vi.mocked(prisma.payment.updateMany).mockResolvedValue({ count: 1 } as never);
-    const onConfirmed = vi.fn().mockResolvedValue(undefined);
-    const onRefunded = vi.fn().mockResolvedValue(undefined);
-    const payment = await confirmPayment('pay-1', 'gw-1', 'user-1', {
-      onConfirmed,
-      onRefunded,
-      // The order was cancelled while the payment was in flight.
-      getOrder: async () => ({
-        id: 'ord-1',
-        buyerId: 'user-1',
-        totalPaisa: 1000,
-        status: 'CANCELLED',
-      }),
-    });
-    expect(payment?.status).toBe('REFUNDED');
+  it('does not confirm a missing payment or manufacture a transaction record', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue(null);
+    const onConfirmed = vi.fn();
+    await expect(confirmPayment('missing', 'gw-1', 'user-1', { onConfirmed }))
+      .resolves.toBeNull();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(onConfirmed).not.toHaveBeenCalled();
-    expect(onRefunded).toHaveBeenCalledWith('ord-1', 'system:late-payment');
-    // The refund is on the ledger, keyed like any other refund.
-    expect(prisma.refund.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { idempotencyKey: 'refund_pay-1' },
-        create: expect.objectContaining({ status: 'PROCESSED', actorId: 'system:late-payment' }),
-      }),
-    );
   });
 
-  it('late payment stays confirmed when the order is still payable', async () => {
-    vi.mocked(prisma.payment.findFirst).mockResolvedValue(null);
-    const onConfirmed = vi.fn().mockResolvedValue(undefined);
-    const payment = await confirmPayment('pay-1', 'gw-1', 'user-1', {
-      onConfirmed,
-      getOrder: async () => ({
-        id: 'ord-1',
-        buyerId: 'user-1',
-        totalPaisa: 100,
-        status: 'PENDING_PAYMENT',
-      }),
-    });
-    expect(payment?.status).toBe('CONFIRMED');
-    expect(onConfirmed).toHaveBeenCalledWith('ord-1', 'user-1');
-  });
+  it.each(['youpi', 'razorpay', 'stripe'])(
+    'refuses direct confirmation of real provider %s even when its adapter is disconnected',
+    async (provider) => {
+      vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+        ...mockPayment, provider,
+      } as never);
+      const onConfirmed = vi.fn();
+      await expect(confirmPayment('pay-1', 'untrusted-buyer-ref', 'buyer-1', { onConfirmed }))
+        .rejects.toMatchObject({ statusCode: 403 });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(onConfirmed).not.toHaveBeenCalled();
+    },
+  );
 
-  it('a missing order view never turns a good payment into a refund', async () => {
-    vi.mocked(prisma.payment.findFirst).mockResolvedValue(null);
-    const onConfirmed = vi.fn().mockResolvedValue(undefined);
-    const payment = await confirmPayment('pay-1', 'gw-1', 'user-1', {
-      onConfirmed,
-      getOrder: async () => null,
-    });
-    expect(payment?.status).toBe('CONFIRMED');
-    expect(onConfirmed).toHaveBeenCalledWith('ord-1', 'user-1');
-  });
-
-  it('double-confirm race: loser re-fetches winner, onConfirmed fires once', async () => {
-    const winner = {
-      id: 'pay-1',
-      orderId: 'ord-1',
-      userId: 'user-1',
-      amountPaisa: 100,
-      status: 'CONFIRMED',
-      provider: 'razorpay',
-      gatewayTxId: 'gw-1',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    } as never;
-    vi.mocked(prisma.payment.findFirst)
-      .mockResolvedValueOnce(null) // both requests miss
-      .mockResolvedValueOnce(winner); // loser re-fetch after losing the update
-    const txCb = (fn: (tx: unknown) => Promise<unknown>) =>
-      fn({
-        payment: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-        processedWebhook: { upsert: vi.fn().mockResolvedValue({}) },
+  it('refuses to treat a failed transaction with the same ID as a confirmed payment', async () => {
+    vi.mocked(prisma.payment.findFirst).mockResolvedValue({
+      ...mockPayment,
+      status: 'FAILED',
+      gatewayTxId: 'gw-failed',
+    } as never);
+    const onConfirmed = vi.fn();
+    await expect(confirmPayment('pay-1', 'gw-failed', 'user-1', { onConfirmed }))
+      .rejects.toMatchObject({
+        statusCode: 409,
+        details: { code: 'GATEWAY_TX_NOT_CONFIRMED' },
       });
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.$transaction).mockImplementationOnce(txCb as any);
-    const onConfirmed = vi.fn().mockResolvedValue(undefined);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
+  it('confirms an explicit development mock with an atomic provider=mock condition', async () => {
+    const onConfirmed = vi.fn();
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    vi.mocked(prisma.$transaction).mockImplementationOnce((async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        processedWebhook: { upsert: vi.fn().mockResolvedValue({}) },
+        payment: {
+          updateMany,
+          findUnique: vi.fn().mockResolvedValue({
+            ...mockPayment, status: 'CONFIRMED', gatewayTxId: 'gw-1',
+          }),
+        },
+      })) as never);
     const payment = await confirmPayment('pay-1', 'gw-1', 'user-1', { onConfirmed });
     expect(payment?.status).toBe('CONFIRMED');
-    // Loser of the race must not re-fire the side effect; the winner owns it.
+    expect(payment?.provider).toBe('mock');
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 'pay-1', status: 'PENDING', provider: 'mock' },
+      data: { status: 'CONFIRMED', gatewayTxId: 'gw-1' },
+    });
+    expect(onConfirmed).toHaveBeenCalledWith('ord-1', 'user-1');
+  });
+
+  it('loses a concurrent mock confirmation race without repeating the fulfillment effect', async () => {
+    const winner = {
+      ...mockPayment, status: 'CONFIRMED', gatewayTxId: 'gw-1',
+    };
+    vi.mocked(prisma.payment.findFirst)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(winner as never);
+    const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const recordWebhook = vi.fn().mockResolvedValue({});
+    vi.mocked(prisma.$transaction).mockImplementationOnce((async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({ processedWebhook: { upsert: recordWebhook }, payment: { updateMany } })) as never);
+    const onConfirmed = vi.fn();
+    const payment = await confirmPayment('pay-1', 'gw-1', 'user-1', { onConfirmed });
+    expect(payment?.status).toBe('CONFIRMED');
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 'pay-1', status: 'PENDING', provider: 'mock' },
+      data: { status: 'CONFIRMED', gatewayTxId: 'gw-1' },
+    });
+    expect(recordWebhook).not.toHaveBeenCalled();
     expect(onConfirmed).not.toHaveBeenCalled();
   });
 });
@@ -331,18 +356,27 @@ describe('createCheckout amount optional', () => {
       userId: 'user-1',
       amountPaisa: 4500,
       status: 'PENDING',
-      provider: 'razorpay',
+      provider: 'youpi',
       gatewayTxId: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     } as never);
 
+    const youpi = {
+      createPayment: vi.fn().mockResolvedValue({
+        paymentId: 'gateway-session-2', checkoutUrl: 'http://127.0.0.1:7000/checkout/gateway-session-2',
+      }),
+      verifyWebhook: vi.fn(),
+    } as any;
     const { payment } = await createCheckoutAgain(
       { orderId: 'ord-1', userId: 'user-1' },
-      { getOrder },
+      { getOrder, youpi },
     );
     expect(payment.amountPaisa).toBe(4500);
-    expect(payment.provider).toBe('razorpay');
+    expect(payment.provider).toBe('youpi');
+    expect(youpi.createPayment).toHaveBeenCalledWith({
+      paymentId: 'pay-2', orderId: 'ord-1', amountPaisa: 4500,
+    });
   });
 });
 
@@ -360,6 +394,12 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     totalPaisa: 9000,
     status: 'CREATED',
   });
+  const youpi = {
+    createPayment: vi.fn().mockResolvedValue({
+      paymentId: 'gateway-session-1', checkoutUrl: 'http://127.0.0.1:7000/checkout/gateway-session-1',
+    }),
+    verifyWebhook: vi.fn(),
+  } as any;
 
   const pendingRow = {
     id: 'pay-1',
@@ -367,7 +407,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     userId: 'user-1',
     amountPaisa: 9000,
     status: 'PENDING',
-    provider: 'razorpay',
+    provider: 'youpi',
     gatewayTxId: null,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -377,7 +417,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     vi.mocked(prisma.payment.create).mockResolvedValue(pendingRow);
     const { payment, replayed } = await createCheckout(
       { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
-      { getOrder },
+      { getOrder, youpi },
     );
     expect(replayed).toBe(false);
     expect(prisma.payment.create).toHaveBeenCalledWith(
@@ -392,19 +432,58 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     vi.mocked(prisma.payment.findUnique).mockResolvedValue(pendingRow);
     const { payment, replayed } = await createCheckout(
       { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
-      { getOrder },
+      { getOrder, youpi },
     );
     expect(replayed).toBe(true);
     expect(payment.id).toBe('pay-1');
     expect(prisma.payment.create).not.toHaveBeenCalled();
   });
 
+  it('does not issue a hosted URL when the original order was cancelled before an idempotent retry', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue(pendingRow);
+    const getCancelledOrder = vi.fn().mockResolvedValue({
+      id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'CANCELLED',
+    });
+    await expect(createCheckout(
+      { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
+      { getOrder: getCancelledOrder, youpi },
+    )).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'ORDER_NOT_PAYABLE', status: 'CANCELLED' },
+    });
+    expect(youpi.createPayment).not.toHaveBeenCalled();
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a hosted URL when order total changes between owner check and replay', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue(pendingRow);
+    const getRepricedOrder = vi.fn()
+      .mockResolvedValueOnce({
+        id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'PENDING_PAYMENT',
+      })
+      .mockResolvedValueOnce({
+        id: 'ord-1', buyerId: 'user-1', totalPaisa: 9001, status: 'PENDING_PAYMENT',
+      });
+    await expect(createCheckout(
+      { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
+      { getOrder: getRepricedOrder, youpi },
+    )).rejects.toMatchObject({
+      statusCode: 409, details: { code: 'PAYMENT_AMOUNT_MISMATCH' },
+    });
+    expect(youpi.createPayment).not.toHaveBeenCalled();
+  });
+
   it('rejects same key + different body with 409 IDEMPOTENCY_KEY_CONFLICT', async () => {
     vi.mocked(prisma.payment.findUnique).mockResolvedValue(pendingRow);
     await expect(
       createCheckout(
-        { orderId: 'ord-1', userId: 'user-1', provider: 'stripe', idempotencyKey: 'checkout_ord-1' },
-        { getOrder },
+        { orderId: 'ord-1', userId: 'user-2', idempotencyKey: 'checkout_ord-1' },
+        {
+          youpi,
+          getOrder: vi.fn().mockResolvedValue({
+            id: 'ord-1', buyerId: 'user-2', totalPaisa: 9000, status: 'CREATED',
+          }),
+        },
       ),
     ).rejects.toMatchObject({
       statusCode: 409,
@@ -418,7 +497,12 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     await expect(
       createCheckout(
         { orderId: 'ord-2', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
-        { getOrder },
+        {
+          youpi,
+          getOrder: vi.fn().mockResolvedValue({
+            id: 'ord-2', buyerId: 'user-1', totalPaisa: 9000, status: 'CREATED',
+          }),
+        },
       ),
     ).rejects.toMatchObject({
       statusCode: 409,
@@ -438,7 +522,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     });
     const { payment, replayed } = await createCheckout(
       { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
-      { getOrder },
+      { getOrder, youpi },
     );
     expect(replayed).toBe(true);
     expect(payment.id).toBe('pay-1');
@@ -454,8 +538,13 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     });
     await expect(
       createCheckout(
-        { orderId: 'ord-1', userId: 'user-1', provider: 'stripe', idempotencyKey: 'checkout_ord-1' },
-        { getOrder },
+        { orderId: 'ord-1', userId: 'user-2', idempotencyKey: 'checkout_ord-1' },
+        {
+          youpi,
+          getOrder: vi.fn().mockResolvedValue({
+            id: 'ord-1', buyerId: 'user-2', totalPaisa: 9000, status: 'CREATED',
+          }),
+        },
       ),
     ).rejects.toMatchObject({
       statusCode: 409,
@@ -466,12 +555,12 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
   it('no key → legacy behavior: create, never a replay, no key lookup', async () => {
     vi.mocked(prisma.payment.create).mockResolvedValue(pendingRow);
     const { payment, replayed } = await createCheckout(
-      { orderId: 'ord-1', userId: 'user-1', amountPaisa: 9000, provider: 'razorpay' },
-      { getOrder },
+      { orderId: 'ord-1', userId: 'user-1', amountPaisa: 9000, provider: 'youpi' },
+      { getOrder, youpi },
     );
     expect(replayed).toBe(false);
     expect(payment.id).toBe('pay-1');
-    expect(prisma.payment.findUnique).not.toHaveBeenCalled();
+    // YouPI checkout persistence may read the row for a concurrent CAS retry.
     expect(prisma.payment.create).toHaveBeenCalledWith(
       expect.not.objectContaining({
         data: expect.objectContaining({ idempotencyKey: expect.any(String) }),
@@ -487,7 +576,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     await expect(
       createCheckout(
         { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
-        { getOrder },
+        { getOrder, youpi },
       ),
     ).rejects.toMatchObject({ statusCode: 409, details: { code: 'PAYMENT_EXISTS' } });
   });
@@ -529,6 +618,10 @@ describe('confirmFromWebhook', () => {
       },
     );
     expect(payment.status).toBe('CONFIRMED');
+    expect(refundDbMocks.paymentUpdateMany).toHaveBeenCalledWith({
+      where: { id: 'pay-1', status: 'PENDING', provider: 'razorpay' },
+      data: { status: 'CONFIRMED', gatewayTxId: 'gw-1' },
+    });
     expect(onConfirmed).toHaveBeenCalledWith('ord-1', 'webhook');
   });
 
@@ -888,13 +981,11 @@ describe('markRefunded', () => {
         updatedAt: new Date(),
       } as never);
     const onRefunded = vi.fn().mockResolvedValue(undefined);
-    const payment = await markRefunded('pay-1', 'support-1', { onRefunded }, 300);
-    expect(payment.status).toBe('CONFIRMED');
-    expect(payment.refundedAmountPaisa).toBe(300);
-    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
-      where: { id: 'pay-1', orderId: 'ord-1', status: 'CONFIRMED', amountPaisa: 1000, refundedAmountPaisa: null },
-      data: { status: 'CONFIRMED', refundedAmountPaisa: 300, refundRetryCount: 0 },
+    await expect(markRefunded('pay-1', 'support-1', { onRefunded }, 300)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'REFUND_EXECUTOR_UNAVAILABLE' },
     });
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
     expect(onRefunded).not.toHaveBeenCalled();
   });
 
@@ -912,7 +1003,7 @@ describe('markRefunded', () => {
     } as never);
     await expect(markRefunded('pay-1', 'support-1', {}, 0)).rejects.toMatchObject({
       statusCode: 409,
-      details: { code: 'INVALID_REFUND_AMOUNT' },
+      details: { code: 'REFUND_EXECUTOR_UNAVAILABLE' },
     });
     expect(prisma.payment.update).not.toHaveBeenCalled();
   });
@@ -1119,16 +1210,11 @@ describe('refund ledger (Stage 1 R4)', () => {
       ...confirmedRow, status: 'REFUNDED', refundedAmountPaisa: 1000,
       createdAt: new Date(), updatedAt: new Date(),
     } as never);
-    await markRefunded('pay-1', 'admin-1');
-    expect(prisma.refund.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { idempotencyKey: 'refund_pay-1' },
-        create: expect.objectContaining({
-          paymentId: 'pay-1', orderId: 'ord-1', amountPaisa: 1000,
-          status: 'PROCESSED', actorId: 'admin-1',
-        }),
-      }),
-    );
+    await expect(markRefunded('pay-1', 'admin-1')).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'REFUND_EXECUTOR_UNAVAILABLE' },
+    });
+    expect(prisma.refund.upsert).not.toHaveBeenCalled();
   });
 
   it('partial refund → distinct key per amount, amount recorded', async () => {
@@ -1136,14 +1222,11 @@ describe('refund ledger (Stage 1 R4)', () => {
       .mockResolvedValueOnce(confirmedRow as never)
       .mockResolvedValue({ ...confirmedRow, status: 'CONFIRMED', refundedAmountPaisa: 300, createdAt: new Date(), updatedAt: new Date() } as never);
     vi.mocked(prisma.payment.updateMany).mockResolvedValue({ count: 1 } as never);
-    await markRefunded('pay-1', 'support-1', {}, 300);
-    expect(prisma.refund.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { idempotencyKey: 'refund_pay-1_300' },
-        create: expect.objectContaining({ amountPaisa: 300 }),
-      }),
-    );
-    expect(prisma.refund.upsert).toHaveBeenCalledTimes(1);
+    await expect(markRefunded('pay-1', 'support-1', {}, 300)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'REFUND_EXECUTOR_UNAVAILABLE' },
+    });
+    expect(prisma.refund.upsert).not.toHaveBeenCalled();
   });
 
   it('PSP pending → PENDING row, then processed retry finalizes the SAME row', async () => {
@@ -1213,12 +1296,11 @@ describe('refund ledger (Stage 1 R4)', () => {
       ...confirmedRow, status: 'REFUNDED', refundedAmountPaisa: 1000,
       createdAt: new Date(), updatedAt: new Date(),
     } as never);
-    await markRefunded('pay-1', 'support-1', {}, undefined, 'Support case case-7');
-    expect(prisma.refund.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        create: expect.objectContaining({ reason: 'Support case case-7' }),
-      }),
-    );
+    await expect(markRefunded('pay-1', 'support-1', {}, undefined, 'Support case case-7')).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'REFUND_EXECUTOR_UNAVAILABLE' },
+    });
+    expect(prisma.refund.upsert).not.toHaveBeenCalled();
   });
 
   it('listRefunds is staff-only', async () => {
@@ -1248,69 +1330,40 @@ describe('adviseRefund', () => {
   });
 });
 
-describe('mock PSP card fingerprint (card velocity seam)', () => {
+describe('retired card checkout (YouPI UPI-only)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     refundDbMocks.refundLedger.clear();
   });
 
-  function pendingRow() {
-    return {
-      id: 'pay-2',
-      orderId: 'ord-2',
-      userId: 'user-1',
-      amountPaisa: 9000,
-      status: 'PENDING',
-      provider: 'card',
-      gatewayTxId: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-  }
-
-  it('derives a deterministic mock fingerprint and fires onCardUse', async () => {
-    vi.mocked(prisma.payment.create).mockImplementation((async (args: unknown) =>
-      ({ ...pendingRow(), cardFingerprint: (args as { data: { cardFingerprint?: string } }).data.cardFingerprint })) as never);
-    const onCardUse = vi.fn(async () => {});
-    const { payment } = await createCheckout(
-      { orderId: 'ord-2', userId: 'user-1', amountPaisa: 9000, provider: 'card', cardToken: 'tok_visa_123' },
-      { onCardUse },
-    );
-    const args = vi.mocked(prisma.payment.create).mock.calls[0]![0] as {
-      data: { cardFingerprint?: string };
-    };
-    expect(args.data.cardFingerprint).toMatch(/^[0-9a-f]{16}$/);
-    expect(payment.cardFingerprint).toBe(args.data.cardFingerprint);
-    expect(onCardUse).toHaveBeenCalledWith(args.data.cardFingerprint, 'ord-2');
-    // deterministic: same token → same fingerprint
+  it('retains deterministic legacy mock-card fingerprints for historical investigations', () => {
     expect(mockCardFingerprint('tok_visa_123')).toBe(mockCardFingerprint('tok_visa_123'));
     expect(mockCardFingerprint('tok_other')).not.toBe(mockCardFingerprint('tok_visa_123'));
   });
 
-  it('an injected cardFingerprint dep wins over the mock; no token → no hook', async () => {
-    vi.mocked(prisma.payment.create).mockClear();
-    vi.mocked(prisma.payment.create).mockResolvedValue(pendingRow() as never);
-    const cardFingerprint = vi.fn(() => 'psp_fp_1');
-    const onCardUse = vi.fn(async () => {});
-    await createCheckout(
-      { orderId: 'ord-3', userId: 'user-1', amountPaisa: 9000, provider: 'card', cardToken: 'tok' },
-      { cardFingerprint, onCardUse },
-    );
-    expect(cardFingerprint).toHaveBeenCalledWith('tok');
-    const withTok = vi.mocked(prisma.payment.create).mock.calls[0]![0] as {
-      data: { cardFingerprint?: string };
-    };
-    expect(withTok.data.cardFingerprint).toBe('psp_fp_1');
+  it('rejects card tokens on a YouPI checkout without creating a payment or calling the token hook', async () => {
+    const onCardUse = vi.fn();
+    const cardFingerprint = vi.fn();
+    const youpi = { createPayment: vi.fn(), verifyWebhook: vi.fn() } as any;
+    await expect(createCheckout(
+      { orderId: 'ord-2', userId: 'user-1', amountPaisa: 9000, provider: 'youpi', cardToken: 'tok_visa_123' },
+      { youpi, onCardUse, cardFingerprint },
+    )).rejects.toThrow('Card tokens are not accepted');
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(onCardUse).not.toHaveBeenCalled();
+    expect(cardFingerprint).not.toHaveBeenCalled();
+    expect(youpi.createPayment).not.toHaveBeenCalled();
+  });
 
-    vi.mocked(prisma.payment.create).mockClear();
-    await createCheckout(
-      { orderId: 'ord-4', userId: 'user-1', amountPaisa: 9000, provider: 'razorpay' },
-      { cardFingerprint, onCardUse },
-    );
-    const withoutTok = vi.mocked(prisma.payment.create).mock.calls[0]![0] as {
-      data: Record<string, unknown>;
-    };
-    expect(withoutTok.data.cardFingerprint).toBeUndefined();
-    expect(onCardUse).toHaveBeenCalledTimes(1); // only the card checkout fired it
+  it('rejects deprecated card provider before any money or inventory side effect', async () => {
+    const onCardUse = vi.fn();
+    const youpi = { createPayment: vi.fn(), verifyWebhook: vi.fn() } as any;
+    await expect(createCheckout(
+      { orderId: 'ord-2', userId: 'user-1', amountPaisa: 9000, provider: 'card', cardToken: 'token-1' },
+      { youpi, onCardUse },
+    )).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(onCardUse).not.toHaveBeenCalled();
+    expect(youpi.createPayment).not.toHaveBeenCalled();
   });
 });

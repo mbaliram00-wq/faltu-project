@@ -35,4 +35,6 @@ export type { MockPspCheckout } from './mock-psp.js';
 export { createRazorpayProvider } from './razorpay.js';
 export type { RazorpayConfig, RazorpayOrder, RazorpayPayment, RazorpayRefund, RazorpayProvider } from './razorpay.js';
 export { assertLivePspInProduction } from './psp-env.js';
+export { createYoupiProvider, paisaToInr } from './youpi.js';
+export type { YoupiConfig, YoupiCheckout, YoupiProvider, YoupiWebhookEvent } from './youpi.js';
 

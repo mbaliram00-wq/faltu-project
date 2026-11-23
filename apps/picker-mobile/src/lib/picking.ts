@@ -460,7 +460,7 @@ export function scanVerdict(
  * the order quantity. Short quantities remain an explicit picker decision.
  */
 export function scannedQty(need: number, alreadyPicked = 0): number {
-  const max = Number.isFinite(need) ? Math.max(0, Math.floor(need)) : 0;
+  const max = Number.isFinite(need) ? Math.max(0, Math.floor(need)) : 1;
   const current = Number.isFinite(alreadyPicked) ? Math.max(0, Math.floor(alreadyPicked)) : 0;
   return Math.min(max, current + 1);
 }

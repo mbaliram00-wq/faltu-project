@@ -63,9 +63,37 @@ describe('syncAmountToOrderTotal', () => {
     const out = await syncAmountToOrderTotal('ord-1', 9000);
     expect(out?.amountPaisa).toBe(9000);
     expect(prisma.payment.updateMany).toHaveBeenCalledWith({
-      where: { id: 'pay-1', status: 'CONFIRMED', amountPaisa: { lt: 9000 } },
+      where: { id: 'pay-1', status: 'CONFIRMED', provider: 'mock', amountPaisa: { lt: 9000 } },
       data: { amountPaisa: 9000 },
     });
+  });
+
+  it('rejects a concurrent provider change between the initial mock read and the database update', async () => {
+    prisma.payment.findUnique
+      .mockResolvedValueOnce(row({ provider: 'mock', amountPaisa: 4500 }))
+      .mockResolvedValueOnce(row({ provider: 'razorpay', amountPaisa: 4500 }));
+    prisma.payment.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(syncAmountToOrderTotal('ord-1', 9000)).rejects.toMatchObject({
+      details: { code: 'PAYMENT_AMOUNT_SYNC_CONFLICT' },
+    });
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'pay-1', status: 'CONFIRMED', provider: 'mock', amountPaisa: { lt: 9000 } },
+      data: { amountPaisa: 9000 },
+    });
+  });
+
+  it('refuses a simulated production mock ledger increase without a separate charge', async () => {
+    prisma.payment.findUnique.mockResolvedValue(row({ provider: 'mock', amountPaisa: 4500 }));
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      await expect(syncAmountToOrderTotal('ord-1', 9000)).rejects.toMatchObject({
+        details: { code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE' },
+      });
+      expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('preserves every non-CONFIRMED payment state', async () => {
@@ -79,7 +107,7 @@ describe('syncAmountToOrderTotal', () => {
   });
 
   it('refuses to raise a captured real-PSP payment without a second charge', async () => {
-    prisma.payment.findUnique.mockResolvedValue(row({ amountPaisa: 4500 }));
+    prisma.payment.findUnique.mockResolvedValue(row({ amountPaisa: 4500, provider: 'razorpay' }));
     await expect(syncAmountToOrderTotal('ord-1', 9000, { razorpay })).rejects.toMatchObject({
       statusCode: 409,
       details: { code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE', capturedPaisa: 4500, requestedPaisa: 9000 },
@@ -98,6 +126,20 @@ describe('syncAmountToOrderTotal', () => {
     });
     expect(prisma.payment.updateMany).not.toHaveBeenCalled();
   });
+
+  it.each(['razorpay', 'youpi'])(
+    'rejects raising a confirmed %s ledger amount when the provider adapter is absent',
+    async (provider) => {
+      prisma.payment.findUnique.mockResolvedValue(row({
+        provider, amountPaisa: 4500, gatewayTxId: null,
+      }));
+      await expect(syncAmountToOrderTotal('ord-1', 9000)).rejects.toMatchObject({
+        statusCode: 409,
+        details: { code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE' },
+      });
+      expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+    },
+  );
 
   it('rejects lowering a confirmed amount in both mock and real PSP modes', async () => {
     for (const deps of [{}, { razorpay }]) {

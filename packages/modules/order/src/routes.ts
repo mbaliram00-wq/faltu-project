@@ -46,6 +46,8 @@ import type { DeliveryOtpNotice } from './proof.js';
 import { collectCod, failCod, getCod, getCodCollectionAttempt } from './cod.js';
 import type { OrderServiceDeps } from './service.js';
 export type OrderRouteDeps = OrderServiceDeps & {
+  /** Prepaid order creation is allowed only with an explicitly configured online PSP. */
+  prepaidCheckoutEnabled?: () => boolean;
   /** ROADMAP 150: per-actor policy enforcer (role matrix); nil → legacy access only. */
   enforce?: (user: AuthPayload) => (resource: string, action: string) => boolean;
   /**
@@ -520,7 +522,7 @@ async function awaitDurableOrderWinner(
   buyerId: string,
   key: string,
   payloadHash: string,
-): Promise<Awaited<ReturnType<typeof service.getOrder>>> {
+): Promise<{ id: string; buyerId: string } | null> {
   for (let i = 0; i < 20; i++) {
     const row = await repo.findOrderCreationIdempotency(buyerId, key);
     if (row && row.payloadHash !== payloadHash) {
@@ -656,18 +658,13 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
   orderRoutes.post('/', requireAuth, validate(createOrderSchema), asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const input = { ...req.body, buyerId: user.sub };
-    // Replays after a committed COD INSERT may need to resume the post-commit
-    // PAYMENT_CONFIRMED transition. Never create a new order for that retry.
-    const respondWithRecoveredOrder = async (
-      recovered: Awaited<ReturnType<typeof service.getOrder>>,
-    ): Promise<boolean> => {
-      if (!recovered || recovered.buyerId !== user.sub) return false;
-      const order = recovered.paymentMethod === 'COD' && recovered.status === 'CREATED'
-        ? (await service.advanceToPaymentConfirmed(recovered.id, user.sub, deps)) ?? recovered
-        : recovered;
-      res.status(200).json(order);
-      return true;
-    };
+    // Direct POST /orders also creates stock reservations. Default prepaid
+    // cannot silently bypass the cart/payment gateway availability gate.
+    if ((input.paymentMethod ?? 'PREPAID') === 'PREPAID' && deps.prepaidCheckoutEnabled?.() !== true) {
+      throw conflict('Online payments are temporarily unavailable; choose Cash on Delivery', {
+        code: 'ONLINE_PAYMENT_UNAVAILABLE',
+      });
+    }
     // Durable order-creation idempotency (P0): the (buyerId, key) unique
     // index in Postgres is the authority; Redis is no longer on this path.
     // X-Idempotency-Key accepted as legacy alias (architecture §12.1).
@@ -694,11 +691,18 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
           });
         }
         if (existing.orderId) {
-          if (await respondWithRecoveredOrder(await service.getOrder(existing.orderId))) return;
+          const order = await service.getOrder(existing.orderId);
+          if (order && order.buyerId === user.sub) {
+            res.status(200).json(order);
+            return;
+          }
         }
         // In flight (or just committed) — wait briefly for the winner.
         const winner = await awaitDurableOrderWinner(user.sub, key, payloadHash);
-        if (await respondWithRecoveredOrder(winner)) return;
+        if (winner) {
+          res.status(200).json(winner);
+          return;
+        }
         throw conflict('Concurrent same-key create still in flight — retry', {
           code: 'IDEMPOTENCY_IN_FLIGHT',
         });
@@ -714,10 +718,17 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
           });
         }
         if (row.orderId) {
-          if (await respondWithRecoveredOrder(await service.getOrder(row.orderId))) return;
+          const order = await service.getOrder(row.orderId);
+          if (order && order.buyerId === user.sub) {
+            res.status(200).json(order);
+            return;
+          }
         }
         const winner = await awaitDurableOrderWinner(user.sub, key, payloadHash);
-        if (await respondWithRecoveredOrder(winner)) return;
+        if (winner) {
+          res.status(200).json(winner);
+          return;
+        }
         throw conflict('Concurrent same-key create still in flight — retry', {
           code: 'IDEMPOTENCY_IN_FLIGHT',
         });
@@ -726,12 +737,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
 
     let order;
     try {
-      order = await service.createOrder(
-        input,
-        deps,
-        undefined,
-        claimedKey && payloadHash ? { key: claimedKey, payloadHash } : undefined,
-      );
+      order = await service.createOrder(input, deps);
     } catch (err) {
       if (claimedKey) {
         try {
@@ -742,7 +748,9 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       }
       throw err;
     }
-    // The order row and claim pointer were committed in one PostgreSQL transaction.
+    if (claimedKey && payloadHash) {
+      await repo.commitOrderCreationIdempotency(user.sub, claimedKey, order.id);
+    }
     res.status(201).json(order);
   }));
 

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '@faltu/utils/validate';
 import { requireAuth } from '@faltu/utils/auth';
-import { asyncHandler, badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/utils/error';
+import { AppError, asyncHandler, badRequest, conflict, forbidden, notFound, unauthorized } from '@faltu/utils/error';
 import * as service from './service.js';
 import * as repo from './repository.js';
 import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
@@ -16,6 +16,8 @@ export type PaymentRouteDeps = PaymentServiceDeps & {
   /** Audit C2: disable the client-callable POST /:id/confirm when a real PSP
    * is configured — only the HMAC-verified webhook path may confirm. */
   disableClientConfirm?: boolean;
+  /** Retired gateway callbacks must not mutate financial state in production. */
+  disableLegacyWebhook?: boolean;
 };
 
 export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typeof Router> {
@@ -25,7 +27,7 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
   const checkoutSchema = z.object({
     orderId: z.string().uuid(),
     amountPaisa: z.number().int().positive().optional(),
-    provider: z.string().min(1).optional(),
+    provider: z.literal('youpi').optional(),
     /** Opaque tokenized-card handle (mock PSP fingerprint seam for card velocity). */
     cardToken: z.string().min(6).max(200).optional(),
   });
@@ -61,12 +63,76 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
       }
       input.idempotencyKey = key;
     }
-    const { payment, replayed, razorpay } = await service.createCheckout(input, deps);
-    res.status(replayed ? 200 : 201).json(razorpay ? { ...payment, razorpay } : payment);
+    const { payment, replayed, youpi } = await service.createCheckout(input, deps);
+    res.status(replayed ? 200 : 201).json({
+      ...payment,
+      ...(youpi ? { youpi } : {}),
+    });
+  }));
+
+  // Experimental, signed YouPI notifications never grant payment authority.
+  // OBSERVED_SUCCESS, SUCCESS, MANUAL_REVIEW and even RECONCILED are advisory:
+  // Faltu requires independently verified official bank settlement evidence.
+  paymentRoutes.post('/youpi/webhook', asyncHandler(async (req, res) => {
+    if (!deps.youpi) throw notFound('YouPI webhook');
+    const raw = (req as unknown as { rawBody?: Buffer }).rawBody?.toString('utf8');
+    const signature = req.headers['x-gateway-signature'];
+    const v2Signature = req.headers['x-gateway-signature-v2'];
+    const timestamp = req.headers['x-gateway-timestamp'];
+    const deliveryId = req.headers['x-gateway-delivery-id'];
+    const gatewayEvent = req.headers['x-gateway-event'];
+    let event;
+    try {
+      event = deps.youpi.verifyWebhook(
+        raw ?? '',
+        typeof signature === 'string' ? signature : undefined,
+        {
+          signatureV2: typeof v2Signature === 'string' ? v2Signature : undefined,
+          timestamp: typeof timestamp === 'string' ? timestamp : undefined,
+          deliveryId: typeof deliveryId === 'string' ? deliveryId : undefined,
+          event: typeof gatewayEvent === 'string' ? gatewayEvent : undefined,
+        },
+      );
+    } catch {
+      throw unauthorized('Invalid YouPI webhook');
+    }
+    const payment = await repo.findById(event.orderId);
+    if (!payment || payment.provider !== 'youpi') throw notFound('YouPI payment');
+    if (String(event.amountPaise) !== String(payment.amountPaisa) || event.currency !== 'INR') {
+      throw badRequest('YouPI webhook amount or currency does not match internal payment');
+    }
+    // The callback's signed orderId is our internal Payment.id; its paymentId
+    // must independently equal the provider session we durably linked during
+    // checkout. A webhook that raced the DB link is retryable, not authoritative.
+    if (!payment.youpiPaymentId) {
+      throw new AppError(503, 'YOUPI_SESSION_NOT_LINKED', 'YouPI checkout session is not yet linked; retry');
+    }
+    if (payment.youpiPaymentId !== event.paymentId) {
+      throw conflict('YouPI webhook session does not match internal payment', {
+        code: 'YOUPI_SESSION_MISMATCH',
+      });
+    }
+    // Persist before acknowledging: if PostgreSQL is down, fail instead of
+    // losing a signed callback. This inbox has NO financial authority.
+    const { duplicate } = await repo.recordYoupiWebhookDelivery({
+      paymentId: payment.id,
+      gatewayPaymentId: event.paymentId,
+      eventName: event.event,
+      rawBody: raw ?? '',
+      ...(event.deliveryId ? { deliveryId: event.deliveryId } : {}),
+    });
+    res.status(202).json({
+      received: true,
+      duplicate,
+      confirmed: false,
+      paymentStatus: payment.status,
+      requiresBankReview: true,
+    });
   }));
 
   // Static paths before /:id — body may be Stage 1 flat or Razorpay-like envelope
   paymentRoutes.post('/webhook', asyncHandler(async (req, res) => {
+    if (deps.disableLegacyWebhook) throw notFound('Legacy PSP webhook');
     const sharedSecret = (req.headers['x-webhook-secret'] as string | undefined) ?? undefined;
     const razorpaySignature =
       (req.headers['x-razorpay-signature'] as string | undefined) ?? undefined;

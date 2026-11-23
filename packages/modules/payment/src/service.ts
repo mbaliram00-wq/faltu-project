@@ -6,6 +6,7 @@ import { AppError, badRequest, conflict, forbidden, notFound, unauthorized } fro
 import { assessRefund, type RefundAssessment } from './refund-engine.js';
 import { authorizeWebhook, type WebhookAuthInput } from './webhook-auth.js';
 import { type RazorpayProvider } from './razorpay.js';
+import type { YoupiProvider, YoupiCheckout } from './youpi.js';
 import type { Payment, CreateCheckoutInput, Refund } from './types.js';
 
 export interface OrderCheckoutView {
@@ -39,6 +40,8 @@ export interface PaymentServiceDeps {
   razorpayWebhookSecret?: string;
   /** Razorpay provider for real refunds (A3.5). When provided, refunds call Razorpay API. */
   razorpay?: RazorpayProvider;
+  /** Experimental checkout only. Never permits paid/fulfilled state. */
+  youpi?: YoupiProvider;
   /**
    * Support→refund case gate (Stage 1 R7). Injected by the monolith composition
    * root (backed by the support module) so payment stays sibling-free.
@@ -102,15 +105,15 @@ export interface CheckoutResult {
   payment: Payment;
   /** true when the caller's Idempotency-Key replayed an existing payment (route → 200). */
   replayed: boolean;
-  /** Razorpay checkout handle — present only when a live PSP is configured. */
-  razorpay?: { orderId: string; keyId: string };
+  /** Hosted checkout for sandbox-only YouPI experiments. */
+  youpi?: YoupiCheckout;
 }
 
 /**
  * Replay guard for a caller-supplied Idempotency-Key: the key must map to
  * exactly one payment, so a retried request with the same key but a different
  * body is a client bug, not a new checkout. Compares the RESOLVED request
- * (amountPaisa defaulted from the order, provider defaulted to razorpay) —
+ * (amountPaisa defaulted from the order, provider defaulted to youpi) —
  * that is what the stored row was created from.
  */
 function assertReplayMatches(
@@ -132,75 +135,59 @@ function assertReplayMatches(
 }
 
 
-async function recoverRazorpayOrderByReceipt(
+/**
+ * Check payable status again on a pending retry (and before the first PSP
+ * request). A stale idempotency key must not issue a new hosted checkout URL
+ * for an order that has since been cancelled, rejected, or repriced.
+ * This is a guard, not a substitute for the order state machine.
+ */
+async function assertPendingYoupiCheckoutPayable(
   payment: Payment,
-  amountPaisa: number,
-  rz: NonNullable<PaymentServiceDeps['razorpay']>,
-): Promise<string | null> {
-  let orders: Awaited<ReturnType<typeof rz.fetchOrdersByReceipt>>;
-  try {
-    orders = await rz.fetchOrdersByReceipt(payment.id);
-  } catch {
-    return null;
+  getOrder?: PaymentServiceDeps['getOrder'],
+): Promise<void> {
+  if (!getOrder) return;
+  const order = await getOrder(payment.orderId);
+  if (!order || order.id !== payment.orderId) throw notFound('Order');
+  if (order.buyerId !== payment.userId) throw forbidden('Not order owner');
+  if (!CHECKOUT_STATUSES.has(order.status)) {
+    throw conflict('Order is no longer payable for a YouPI checkout session', {
+      code: 'ORDER_NOT_PAYABLE',
+      status: order.status,
+    });
   }
-  const match = orders.find((o) => {
-    if (o.amount !== amountPaisa) return false;
-    if (o.currency !== 'INR') return false;
-    const notes = o.notes ?? {};
-    const pid = notes['paymentId'] ?? notes['faltuPaymentId'];
-    const oid = notes['orderId'] ?? notes['faltuOrderId'];
-    if (pid !== undefined && pid !== payment.id) return false;
-    if (oid !== undefined && oid !== payment.orderId) return false;
-    return true;
-  });
-  return match?.id ?? null;
+  if (order.totalPaisa !== payment.amountPaisa) {
+    throw conflict('Order total changed after payment creation', {
+      code: 'PAYMENT_AMOUNT_MISMATCH',
+    });
+  }
 }
 
-async function ensureRazorpayCheckout(
+/**
+ * Retryable provider initiation: YouPI's idempotency key is the immutable
+ * internal Payment.id. Persist the returned provider session BEFORE giving
+ * its checkout URL to any buyer. Conflicting provider sessions fail closed.
+ */
+async function createBoundYoupiSession(
   payment: Payment,
-  amountPaisa: number,
-  deps: PaymentServiceDeps,
-): Promise<{ orderId: string; keyId: string }> {
-  const rz = deps.razorpay!;
-  if (payment.razorpayOrderId) {
-    return { orderId: payment.razorpayOrderId, keyId: rz.keyId };
+  youpiProvider: YoupiProvider,
+  getOrder?: PaymentServiceDeps['getOrder'],
+): Promise<{ payment: Payment; youpi: YoupiCheckout }> {
+  if (payment.provider !== 'youpi' || payment.status !== 'PENDING') {
+    throw conflict('Only pending YouPI payments can start hosted checkout', {
+      code: 'YOUPI_CHECKOUT_NOT_PAYABLE',
+    });
   }
-
-  // Recovery before creation: an earlier ambiguous timeout may have created
-  // a provider order whose response never reached us.
-  const recovered = await recoverRazorpayOrderByReceipt(payment, amountPaisa, rz);
-  if (recovered) {
-    const claimed = await repo.claimRazorpayOrderId(payment.id, recovered);
-    const finalId = claimed?.razorpayOrderId ?? recovered;
-    if (finalId !== recovered && claimed?.razorpayOrderId) {
-      // Another worker claimed a different order; trust the durable row.
-      return { orderId: claimed.razorpayOrderId, keyId: rz.keyId };
-    }
-    return { orderId: finalId, keyId: rz.keyId };
-  }
-
-  // Create with a deterministic receipt (the internal payment id) so retries
-  // can recover the same provider order instead of creating a second one.
-  let rzOrder;
-  try {
-    rzOrder = await rz.createOrder(
-      amountPaisa,
-      payment.id,
-      { paymentId: payment.id, orderId: payment.orderId },
-    );
-  } catch (err) {
-    // Ambiguous failure: try to recover by receipt before propagating.
-    const retryRecovered = await recoverRazorpayOrderByReceipt(payment, amountPaisa, rz);
-    if (retryRecovered) {
-      const claimed = await repo.claimRazorpayOrderId(payment.id, retryRecovered);
-      return { orderId: claimed?.razorpayOrderId ?? retryRecovered, keyId: rz.keyId };
-    }
-    throw err;
-  }
-
-  const claimed = await repo.claimRazorpayOrderId(payment.id, rzOrder.id);
-  const finalId = claimed?.razorpayOrderId ?? rzOrder.id;
-  return { orderId: finalId, keyId: rz.keyId };
+  const youpi = await youpiProvider.createPayment({
+    paymentId: payment.id,
+    orderId: payment.orderId,
+    amountPaisa: payment.amountPaisa,
+  });
+  await repo.linkYoupiCheckout(payment.id, youpi.paymentId);
+  // Payment creation is remote I/O. The buyer may have cancelled or the order
+  // total may have changed while awaiting YouPI. Preserve session correlation
+  // for subsequent advisory callbacks, but never hand out an obsolete URL.
+  await assertPendingYoupiCheckoutPayable(payment, getOrder);
+  return { payment: { ...payment, youpiPaymentId: youpi.paymentId }, youpi };
 }
 
 export async function createCheckout(
@@ -208,11 +195,26 @@ export async function createCheckout(
   deps: PaymentServiceDeps = {},
 ): Promise<CheckoutResult> {
   let amountPaisa = input.amountPaisa;
-  const provider = input.provider?.trim() || 'razorpay';
+  // YouPI is the sole new online provider. Production prepaid is disabled
+  // until an independently reconciled YouPI settlement/refund workflow exists.
+  const provider = input.provider?.trim() || 'youpi';
+  if (provider !== 'youpi') {
+    throw badRequest('Razorpay and mock prepaid checkout are retired; only YouPI sandbox is permitted');
+  }
+  if (!deps.youpi) {
+    throw conflict('Online payments are temporarily unavailable; choose Cash on Delivery', {
+      code: 'ONLINE_PAYMENT_UNAVAILABLE',
+    });
+  }
+  // The YouPI test adapter is UPI-only. Never ingest card tokens or feed
+  // a card fingerprint/velocity path for a provider that cannot tokenize cards.
+  if (input.cardToken) {
+    throw badRequest('Card tokens are not accepted by YouPI sandbox checkout');
+  }
 
   if (deps.getOrder) {
     const order = await deps.getOrder(input.orderId);
-    if (!order) throw notFound('Order');
+    if (!order || order.id !== input.orderId) throw notFound('Order');
     if (order.buyerId !== input.userId) throw forbidden('Not order owner');
     if (amountPaisa === undefined) {
       amountPaisa = order.totalPaisa;
@@ -224,8 +226,18 @@ export async function createCheckout(
     }
   }
 
-  if (amountPaisa === undefined || !Number.isInteger(amountPaisa) || amountPaisa <= 0) {
-    throw badRequest('amountPaisa is required when order lookup is not available');
+  if (amountPaisa === undefined || !Number.isSafeInteger(amountPaisa) ||
+      amountPaisa <= 0 || amountPaisa > 2_147_483_647) {
+    throw badRequest('amountPaisa must be a positive PostgreSQL Int32 value');
+  }
+
+  // Never allow a client-supplied orderId + amount to initiate a real provider
+  // session without the order module's authoritative buyer/total/status view.
+  // The monolith injects getOrder; a missing composition dependency is an
+  // unavailable checkout, not permission to skip ownership validation.
+  if (!deps.getOrder) {
+    throw new AppError(503, 'ORDER_LOOKUP_UNAVAILABLE',
+      'Unable to validate this order for online checkout');
   }
 
   const full: CreateCheckoutInput = {
@@ -234,9 +246,6 @@ export async function createCheckout(
     amountPaisa,
     provider,
     ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
-    ...(input.cardToken
-      ? { cardFingerprint: (deps.cardFingerprint ?? mockCardFingerprint)(input.cardToken) }
-      : {}),
   };
   const expected = {
     orderId: input.orderId,
@@ -254,22 +263,31 @@ export async function createCheckout(
     const existing = await repo.findByIdempotencyKey(input.idempotencyKey);
     if (existing) {
       assertReplayMatches(existing, expected);
-      let razorpay: { orderId: string; keyId: string } | undefined;
-      if (deps.razorpay) {
-        razorpay = await ensureRazorpayCheckout(existing, amountPaisa, deps);
+      if (existing.provider === 'youpi' && existing.status === 'PENDING') {
+        await assertPendingYoupiCheckoutPayable(existing, deps.getOrder);
+        const result = await createBoundYoupiSession(existing, deps.youpi, deps.getOrder);
+        return { ...result, replayed: true };
       }
-      return { payment: existing, replayed: true, razorpay };
+      return { payment: existing, replayed: true };
     }
   }
 
-  if (deps.getOrder) {
-    const order = await deps.getOrder(input.orderId);
-    if (order && !CHECKOUT_STATUSES.has(order.status)) {
-      throw conflict(`Order not payable in status ${order.status}`, {
-        code: 'ORDER_NOT_PAYABLE',
-        status: order.status,
-      });
-    }
+  // Revalidate the authoritative order immediately before writing the
+  // payment row. A vanished, transferred or repriced order must not create an
+  // orphan payment attempt even if the initial lookup was still valid.
+  const currentOrder = await deps.getOrder(input.orderId);
+  if (!currentOrder || currentOrder.id !== input.orderId) throw notFound('Order');
+  if (currentOrder.buyerId !== input.userId) throw forbidden('Not order owner');
+  if (currentOrder.totalPaisa !== amountPaisa) {
+    throw conflict('Order total changed before payment creation', {
+      code: 'PAYMENT_AMOUNT_MISMATCH',
+    });
+  }
+  if (!CHECKOUT_STATUSES.has(currentOrder.status)) {
+    throw conflict(`Order not payable in status ${currentOrder.status}`, {
+      code: 'ORDER_NOT_PAYABLE',
+      status: currentOrder.status,
+    });
   }
 
   // Establish the internal payment row BEFORE creating the provider order so the
@@ -283,11 +301,12 @@ export async function createCheckout(
       const winner = await repo.findByIdempotencyKey(input.idempotencyKey);
       if (winner) {
         assertReplayMatches(winner, expected);
-        let razorpay: { orderId: string; keyId: string } | undefined;
-        if (deps.razorpay) {
-          razorpay = await ensureRazorpayCheckout(winner, amountPaisa, deps);
+        if (winner.provider === 'youpi' && winner.status === 'PENDING') {
+          await assertPendingYoupiCheckoutPayable(winner, deps.getOrder);
+          const result = await createBoundYoupiSession(winner, deps.youpi, deps.getOrder);
+          return { ...result, replayed: true };
         }
-        return { payment: winner, replayed: true, razorpay };
+        return { payment: winner, replayed: true };
       }
     }
     const p2002 = (err as { code?: string })?.code === 'P2002';
@@ -300,20 +319,12 @@ export async function createCheckout(
     throw err;
   }
 
-  if (full.cardFingerprint && deps.onCardUse) {
-    // Card velocity input (FRAUD_DETECTION.md) — best-effort, never breaks checkout.
-    await deps.onCardUse(full.cardFingerprint, payment.orderId).catch(() => undefined);
-  }
-
-  // Real PSP: create the Razorpay order server-side (amount in paise, taken
-  // from the order total — never from the client). Failures here propagate and
-  // leave the internal payment PENDING; retry recovers via ensureRazorpayCheckout.
-  let razorpay: { orderId: string; keyId: string } | undefined;
-  if (deps.razorpay) {
-    razorpay = await ensureRazorpayCheckout(payment, amountPaisa, deps);
-  }
-
-  return { payment, replayed: false, razorpay };
+  // A returned checkout URL must have a durable binding to its exact
+  // gateway session. A lost DB write leaves checkout pending and retryable,
+  // never a buyer-visible URL that cannot be correlated later.
+  await assertPendingYoupiCheckoutPayable(payment, deps.getOrder);
+  const result = await createBoundYoupiSession(payment, deps.youpi, deps.getOrder);
+  return { ...result, replayed: false };
 }
 
 export async function getPayment(id: string): Promise<Payment | null> {
@@ -354,14 +365,13 @@ export async function syncAmountToOrderTotal(
       requestedPaisa: orderTotalPaisa,
     });
   }
-  // When a real PSP is configured, a CONFIRMED payment amount is capture
-  // truth. Never raise it without a second charge. Do not use gatewayTxId
-  // presence as a mock/live discriminator: a missing id on a confirmed row is
-  // inconsistent payment data and must fail closed too. Dev-only mock mode is
-  // identified by the absence of the real PSP dependency at composition time.
+  // A historical PSP may be disconnected during migration. Payment provider
+  // identity (the persisted ledger fact), not the presence of a runtime
+  // adapter, determines whether its captured amount is immutable.
+  // A non-mock CONFIRMED amount cannot increase without another verified charge.
   const raisesCapturedAmount =
     orderTotalPaisa > payment.amountPaisa &&
-    !!deps.razorpay;
+    (payment.provider !== 'mock' || process.env.NODE_ENV === 'production');
   if (raisesCapturedAmount) {
     throw conflict('Cannot raise a captured amount — the delta needs a new charge', {
       code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE',
@@ -378,10 +388,50 @@ export async function confirmPayment(
   actorId: string,
   deps: PaymentServiceDeps = {},
 ): Promise<Payment | null> {
+  const target = await repo.findById(id);
+  // A missing/temporarily invisible payment must NEVER fall through into a
+  // provider-agnostic database confirmation. Do not create a transaction ID
+  // claim for an unknown row.
+  if (!target) return null;
+  if (target.provider === 'youpi') {
+    throw forbidden('YouPI settlements require independent bank reconciliation; client/manual confirmation is disabled');
+  }
+  // Direct confirmation is a test-only seam for explicit mock payments.
+  // Provider-backed and historical payments must never be promoted with a
+  // buyer-supplied transaction ID, even if their PSP is disconnected.
+  if (target.provider !== 'mock' || process.env.NODE_ENV === 'production') {
+    throw forbidden('Only explicit non-production mock payments can use direct confirmation');
+  }
+  return confirmAuthorizedPayment(id, gatewayTxId, actorId, deps, 'mock');
+}
+
+/**
+ * Only callers that have independently authorized the payment origin may
+ * perform a provider-scoped confirmation. The direct seam is mock-only;
+ * retired signed webhooks have their own authenticated historical path.
+ * A non-YouPI payment still requires a matching DB provider at the CAS.
+ */
+async function confirmAuthorizedPayment(
+  id: string,
+  gatewayTxId: string,
+  actorId: string,
+  deps: PaymentServiceDeps,
+  authorizedProvider: 'mock' | 'razorpay',
+): Promise<Payment | null> {
   const existing = await repo.findByGatewayTxId(gatewayTxId);
   if (existing) {
+    if (existing.provider !== authorizedProvider) {
+      throw conflict('Gateway transaction belongs to another payment provider', {
+        code: 'GATEWAY_TX_PROVIDER_CONFLICT',
+      });
+    }
     if (existing.id === id) {
-      // Replay for the same payment + transaction: idempotent, no re-fire.
+      if (existing.status !== 'CONFIRMED') {
+        throw conflict('Gateway transaction was recorded without payment confirmation', {
+          code: 'GATEWAY_TX_NOT_CONFIRMED',
+        });
+      }
+      // Replay for the same confirmed payment + transaction: no re-fire.
       return existing;
     }
     throw conflict('Gateway transaction already linked to another payment', {
@@ -392,7 +442,7 @@ export async function confirmPayment(
     });
   }
 
-  const confirmed = await repo.confirmById(id, gatewayTxId);
+  const confirmed = await repo.confirmById(id, gatewayTxId, authorizedProvider);
   if (confirmed) {
     // F3 — late payment: the money arrived for an order that is no longer
     // payable (buyer cancelled, store rejected, …). Advancing a dead order
@@ -416,6 +466,16 @@ export async function confirmPayment(
   // Lost a race (already CONFIRMED under this tx id or a different one) — re-fetch.
   const byTx = await repo.findByGatewayTxId(gatewayTxId);
   if (byTx) {
+    if (byTx.provider !== authorizedProvider || byTx.id !== id) {
+      throw conflict('Gateway transaction belongs to a different provider or payment', {
+        code: 'GATEWAY_TX_CONFLICT',
+      });
+    }
+    if (byTx.status !== 'CONFIRMED') {
+      throw conflict('Gateway transaction is linked to a non-confirmed payment', {
+        code: 'GATEWAY_TX_NOT_CONFIRMED',
+      });
+    }
     // The winning transition already fired onConfirmed; do not re-fire on a
     // lost race (would duplicate notifications / picklist creation).
     return byTx;
@@ -439,6 +499,7 @@ export async function confirmFromWebhook(
   }
   const payment = await repo.findById(paymentId);
   if (!payment) throw notFound('Payment');
+  if (payment.provider === 'youpi') throw forbidden('YouPI webhook cannot confirm payment');
   if (payment.status === 'REFUNDED') return payment;
 
   if (payment.status === 'FAILED') {
@@ -542,7 +603,15 @@ export async function confirmFromWebhook(
     }
     return payment;
   }
-  const confirmed = await confirmPayment(paymentId, gatewayTxId, 'webhook', deps);
+  // Historical signed PSP events are not client confirmations. They must
+  // retain their own authenticated, provider-scoped CAS so a disconnected
+  // Razorpay adapter cannot accidentally re-enable direct customer writes.
+  if (payment.provider !== 'razorpay' && payment.provider !== 'mock') {
+    throw forbidden('Unsupported historical payment provider');
+  }
+  const confirmed = await confirmAuthorizedPayment(
+    paymentId, gatewayTxId, 'webhook', deps, payment.provider,
+  );
   if (!confirmed) throw notFound('Payment');
   return confirmed;
 }
@@ -568,6 +637,7 @@ export async function markFailedFromWebhook(
   }
   const payment = await repo.findById(paymentId);
   if (!payment) throw notFound('Payment');
+  if (payment.provider === 'youpi') throw forbidden('YouPI webhook cannot change the payment state');
   if (payment.status === 'FAILED') {
     if (payment.gatewayTxId !== gatewayTxId) {
       throw conflict('Failed webhook transaction does not match the stored payment entity', {
@@ -864,6 +934,30 @@ export async function markRefunded(
 ): Promise<Payment> {
   const payment = await repo.findById(id);
   if (!payment) throw notFound('Payment');
+  // A Support-initiated refund must have its authorization gate wired before
+  // revealing provider/executor availability or touching the refund ledger.
+  // The case itself is still checked under the gate's transaction below.
+  if (supportCaseId && !deps.supportRefunds) {
+    throw forbidden('Support refund authorization is not configured');
+  }
+  if (payment.provider === 'youpi') {
+    throw conflict('YouPI does not provide an approved refund execution and reconciliation flow', {
+      code: 'YOUPI_REFUND_UNAVAILABLE',
+    });
+  }
+  // During Razorpay retirement the provider is intentionally not instantiated.
+  // Never fall through to the historical dev-only ledger mutation: that would
+  // mark a real refund PROCESSED without returning any customer funds.
+  if (
+    (payment.provider === 'razorpay' && payment.status !== 'REFUNDED' &&
+      (!deps.razorpay || !payment.gatewayTxId)) ||
+    (payment.provider === 'mock' && process.env.NODE_ENV === 'production') ||
+    (payment.provider !== 'mock' && payment.provider !== 'razorpay')
+  ) {
+    throw conflict('Refund provider unavailable; manual reconciliation is required', {
+      code: 'REFUND_EXECUTOR_UNAVAILABLE',
+    });
+  }
 
   // Cumulative accounting: a payment may be refunded in several slices. The
   // refundable balance is what is left of the charged amount after prior slices.
@@ -972,7 +1066,7 @@ export async function markRefunded(
 
   // Call Razorpay refund API if provider is configured (production).
   let pspRefundId: string | undefined;
-  if (deps.razorpay && payment.gatewayTxId) {
+  if (payment.provider === 'razorpay' && deps.razorpay && payment.gatewayTxId) {
     const razorpayRefund = await deps.razorpay.createRefund(
       payment.gatewayTxId,
       amount,

@@ -20,6 +20,7 @@ import {
 import type { CartServiceDeps } from './service.js';
 import * as pin from './pin.js';
 import * as pinBook from './pin-book.js';
+import { assertTenderAvailable } from './tender-availability.js';
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -35,6 +36,8 @@ export interface IdempotencyKv {
 
 export interface CartRouteDeps extends CartServiceDeps {
   idempotencyKv?: IdempotencyKv;
+  /** Explicitly enabled only when an isolated test PSP is configured. Default: no prepaid. */
+  prepaidCheckoutEnabled?: boolean;
 }
 
 export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Router> {
@@ -490,6 +493,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
     asyncHandler(async (req, res) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const body = (req.body ?? {}) as Parameters<typeof service.quoteCheckout>[2];
+      assertTenderAvailable(body?.paymentMethod, deps.prepaidCheckoutEnabled === true);
       res.setHeader('Cache-Control', 'private, no-store');
       res.setHeader('Pragma', 'no-cache');
       res.json(await service.quoteCheckout(user.sub, deps, body));
@@ -516,6 +520,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         paymentMethod?: 'PREPAID' | 'COD';
         quoteId: string;
       };
+      assertTenderAvailable(body.paymentMethod, deps.prepaidCheckoutEnabled === true);
       // ponytail: idempotency guard — prevent double-tap creating duplicate orders.
       // Key scope: per-buyer, 30s TTL (long enough for checkout, short enough to free on crash).
       const idemKey = `faltu:idem:cart-checkout:${user.sub}`;

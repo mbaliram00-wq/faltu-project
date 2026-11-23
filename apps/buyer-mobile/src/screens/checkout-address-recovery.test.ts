@@ -19,12 +19,12 @@ describe('checkout address verification recovery', () => {
     expect(source).toContain('pinsLoaded && !pinsLoadError && !pin');
     expect(source).toContain('pinsLoaded && !pinsLoadError && pin && serviceable === null');
     expect(source).toContain('checkout-address-error');
-    expect(source).toContain('Verifying delivery address and availability…');
+    expect(source).toContain("t('checkout.checkingAddress')");
   });
 
   it('provides a retry for address and serviceability verification', () => {
     expect(source).toContain('onPress={() => void loadPins()}');
     expect(source).toContain('testID="checkout-address-retry"');
-    expect(source).toContain('Retry delivery address verification');
+    expect(source).toContain("t('checkout.retryAddress')");
   });
 });

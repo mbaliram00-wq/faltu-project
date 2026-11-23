@@ -83,7 +83,7 @@ Mount prefix: `/orders`
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` | JWT; `buyerId` = `sub` | `createOrder` | Price + HARD reserve; create `CREATED`. Optional `Idempotency-Key` header (8–128 chars; legacy alias `X-Idempotency-Key` accepted) → same key + same buyer returns existing order (200); Redis `faltu:idem:orders:*` 24h. Zomato parity: body may carry `cookingInstructions` (≤500) + `noCutlery`, persisted on the order. Optional `deliveryLat`/`deliveryLng` (both or neither, range-checked) persist the drop-off pin for travel-time scoring + live ETA |
+| `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` | JWT; `buyerId` = `sub` | `createOrder` | Price + HARD reserve; create `CREATED`. Rejects PREPAID and missing tender when no YouPI sandbox is active; COD allowed (`ONLINE_PAYMENT_UNAVAILABLE`). Optional `Idempotency-Key` header (8–128 chars; legacy alias `X-Idempotency-Key` accepted) → same key + same buyer returns existing order (200); Redis `faltu:idem:orders:*` 24h. Zomato parity: body may carry `cookingInstructions` (≤500) + `noCutlery`, persisted on the order. Optional `deliveryLat`/`deliveryLng` (both or neither, range-checked) persist the drop-off pin for travel-time scoring + live ETA |
 | `order-list` | GET | `/orders` | `packages/modules/order/src/routes.ts` | JWT; role-scoped; `?status=` / Stage 52 `?limit=` | `listOrders` | Newest-first; cap 200. Partner: all owned outlets ("All Outlets"), narrowed by `?storeIds=` |
 | `order-get` | GET | `/orders/:id` | `packages/modules/order/src/routes.ts` | JWT; owner or admin | `getOrder` | Full order + items; `404` if missing/unauthorized |
 | `order-substitute` | POST | `/orders/:id/substitute` | `packages/modules/order/src/routes.ts` | picker | `substituteOrderItem` | PICKING only; same category, ≤1.3× price; total unchanged |
@@ -138,10 +138,11 @@ Mount prefix: `/payments`
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
 | `payment-list` | GET | `/payments` | `packages/modules/payment/src/routes.ts` | admin/support | `listPayments` | Optional `?status=` |
-| `payment-checkout` | POST | `/payments/checkout` | `packages/modules/payment/src/routes.ts` | JWT; `userId` = `sub` | `createPaymentCheckout` | Create `PENDING` payment; optional `Idempotency-Key` → replay same key+body returns existing (200), different body → `409 IDEMPOTENCY_KEY_CONFLICT`; no key = legacy; optional `cardToken` → mock-PSP fingerprint stored + card-velocity window (same card >3 orders/10min escalates FraudScore to REVIEW) |
+| `payment-checkout` | POST | `/payments/checkout` | `packages/modules/payment/src/routes.ts` | JWT; `userId` = `sub` | `createPaymentCheckout` | Require authoritative order owner/total/status validation; create `PENDING` YouPI-only payment and persist unique `youpiPaymentId`, recheck after provider I/O, and withhold hosted URL if cancelled or repriced; optional `Idempotency-Key` → same key+body reuses existing payment and provider session (200), different body → `409 IDEMPOTENCY_KEY_CONFLICT`; `cardToken` is rejected (UPI-only). Production prepaid is disabled. |
 | `payment-get` | GET | `/payments/:id` | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `getPayment` | Read payment; `404` if missing/unauthorized |
-| `payment-confirm` | POST | `/payments/:id/confirm` 🔑 | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `confirmPayment` | Confirm with `gatewayTxId`; advances order; 403 when client-confirm disabled (real PSP) |
-| `payment-webhook` | POST | `/payments/webhook` 🔑 | `packages/modules/payment/src/routes.ts` | shared secret or Razorpay HMAC | `paymentWebhook` | Confirm without JWT |
+| `payment-confirm` | POST | `/payments/:id/confirm` 🔑 | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `confirmPayment` | Always 403 in deployed monolith; provider payments cannot be confirmed directly, even with no PSP configured |
+| `payment-webhook` | POST | `/payments/webhook` 🔑 | `packages/modules/payment/src/routes.ts` | disabled in monolith | `paymentWebhook` | Retired gateway callback handler returns 404 in deployed monolith; no financial state mutation |
+| `payment-youpi-webhook` | POST | `/payments/youpi/webhook` | `packages/modules/payment/src/routes.ts` | YouPI raw-body HMAC; V2 timestamp + delivery ID when supplied | `youpiPaymentWebhook` | Non-production advisory; requires signed `orderId=Payment.id` and signed `paymentId=Payment.youpiPaymentId`; missing session link returns retryable 503, session mismatch or delivery ID collision returns 409; signed receipts dedupe before 202 (`duplicate` flag). Never changes Payment, Order, Inventory or Refund states |
 | `payment-by-order` | GET | `/payments/by-order/:orderId` | `packages/modules/payment/src/routes.ts` | owner/admin/support | `getPaymentByOrder` | Lookup by order |
 | `payment-refund` | POST | `/payments/:id/refund` | `packages/modules/payment/src/routes.ts` | admin/support | `refundPayment` | Admin omits `caseId`; Support requires exact-order buyer-owned non-rider refund-intent OPEN/RESOLVED case. Durable PENDING ledger claim before bounded PSP I/O; Support audit note/stamp after processing. Non-Support `caseId` rejected (R7) |
 | `listRefunds` | GET | `/payments/refunds` | `packages/modules/payment/src/routes.ts` | admin/support | `listRefunds` | Refund ledger rows + window rollup (total/processed amounts) (R4) |
@@ -151,7 +152,7 @@ Mount prefix: `/payments`
 
 | Schema | Fields |
 | --- | --- |
-| Checkout | `orderId` (uuid); optional `amountPaisa`, `provider` (default razorpay; amount from order when wired) |
+| Checkout | `orderId` (uuid); optional `amountPaisa`, `provider` (defaults YouPI; rejects Razorpay/mock; refuses with ONLINE_PAYMENT_UNAVAILABLE outside sandbox; authoritative order lookup required (missing lookup returns 503); validates owner, amount (positive Int32) and status before and after gateway I/O) |
 | Webhook | `paymentId` (uuid), `gatewayTxId` (string); header `x-webhook-secret` |
 | Confirm | `gatewayTxId` (string, min 1) — `validate(confirmSchema)` → 400 on failure |
 
@@ -215,8 +216,8 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `cart-set-qty-bulk` | PATCH | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantities` | Stage 50 bulk qty |
 | `cart-set-qty` | PATCH | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantity` | Stage 22/41 qty + stock cap |
 | `cart-remove` | DELETE | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `removeCartItem` | Drop line |
-| `cart-checkout-quote` | POST | `/cart/quote` | `packages/modules/cart/src/routes.ts` | JWT | `quoteCheckout` | Read-only server price/fee/promo quote; buyer/cart/options bound; 120s expiry; no order/HARD stock reservation; no-store |
-| `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | Buyer/cart/options-bound quoteId; atomic order+claim PostgreSQL transaction; Redis cache never authorizes changed intent; 409 `CHECKOUT_QUOTE_USED` / `CHECKOUT_IDEMPOTENCY_UNAVAILABLE` / `CHECKOUT_ALREADY_PLACED` (includes buyer-owned orderId); revalidates stock, pricing and serviceability |
+| `cart-checkout-quote` | POST | `/cart/quote` | `packages/modules/cart/src/routes.ts` | JWT | `quoteCheckout` | Read-only server price/fee/promo quote; PREPAID and omitted tender refused when sandbox PSP disabled; 120s expiry; no order/HARD stock reservation; no-store |
+| `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | Requires valid buyer/cart/options-bound quoteId; rejects unavailable PREPAID (including omitted tender) before order/stock changes; COD remains usable; revalidates stock/prices |
 | `cart-apply-promo` | POST | `/cart/apply-promo` | `packages/modules/cart/src/routes.ts` | JWT | `applyPromo` | Stage 15 preview promo discount |
 | `config-promos` | GET | `/config/promos` | `packages/modules/config/src/routes.ts` | JWT | `listPromos` | Stage 15–16 promo list |
 | `config-promo` | GET | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | JWT | `getPromo` | One promo |

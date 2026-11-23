@@ -11,8 +11,8 @@ describe('cross-store favourites', () => {
     expect(source).not.toContain('items.filter((f: any) => products.some');
   });
   it('preserves entries and links them to product detail when another store is active', () => {
-    expect(source).toContain('Open in original store');
+    expect(source).toContain("t('favorites.openOriginalStore')");
     expect(source).toContain("navigate('productDetail', { productId: id, storeId })");
-    expect(source).toContain("item.name || 'Saved item'");
+    expect(source).toContain("item.name || t('favorites.savedItem')");
   });
 });

@@ -290,6 +290,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setToken('');
     setTokenDraft('');
     setMe(null);
+    setLoading(false);
+    setStoreId('');
     loadRequestId.current += 1;
     scanRequestId.current += 1;
     stockMutationAttempts.clear();
@@ -444,46 +446,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     clearSession();
     say('Signed out');
   }, [clearSession, say]);
-
-  const switchToStore = useCallback(
-    async (sid: string) => {
-      const r = await api.switchStore(sid);
-      // Never leave the previous outlet's operational data actionable while
-      // the newly-scoped token is loading, or let its late requests win.
-      loadRequestId.current += 1;
-      setLoading(true);
-      setStoreId('');
-      setStore(null);
-      setOrders([]);
-      setProducts([]);
-      setInventory([]);
-      setDispatchQueue([]);
-      setRiderLoads([]);
-      setDispatchReadError('');
-      setRiderLoadReadError('');
-      setNotifications([]);
-      setSupplyOrders([]);
-      setSupplyAvailable(null);
-      setStatements([]);
-      setStatementsAvailable(null);
-      setLastSyncAt(null);
-      setSelected(null);
-      setPicklist(null);
-      setPicklistError('');
-      setPicklistLoading(false);
-      setTimeline(null);
-      setTimelineLoading(false);
-      setPickupHandoverCodes({});
-      setCountMode(false);
-      setCountDraft({});
-      setDegraded(false);
-      setToken(r.token);
-      setTokenDraft(r.token);
-      await SecureStore.setItemAsync(TOKEN_KEY, r.token);
-      say(`Switched to ${r.storeName}`, 'success');
-    },
-    [api, say],
-  );
 
   /* ── Data loading ────────────────────────────────────────────────────── */
 
@@ -714,7 +676,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setStatementsAvailable(null);
       setSelected(null);
       setTimeline(null);
+      setTimelineLoading(false);
       setPicklist(null);
+      setPicklistLoading(false);
+      setPicklistError('');
+      setLastSyncAt(null);
       setPickupHandoverCodes({});
       setCountDraft({});
       setCountMode(false);
@@ -762,7 +728,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     [api, load, say, clearSession],
   );
 
->>>>>>> theirs
   useEffect(() => {
     const requestId = ++productSearchRequestId.current;
     if (!storeId) {
@@ -1864,7 +1829,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 Search and counts apply only to pages loaded so far.
               </Text>
             </View>
-          ) : null}
+          ) : undefined}
           renderItem={({ item }) => orderCard(item)}
         />
       </View>
@@ -3258,7 +3223,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           onChangeText={setTokenDraft}
           placeholder="eyJ…"
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Partner session token token"
           accessibilityLabel="Partner JWT token"
           testID="dev-jwt"
         />

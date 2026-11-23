@@ -1218,7 +1218,8 @@ paths:
         cookingInstructions for free text.
 
         Unit prices from Product.pricePaisa (missing/wrong store → 400). HARD-reserves stock before insert (insufficient →
-        409).
+        409). PREPAID and omitted paymentMethod are rejected with ONLINE_PAYMENT_UNAVAILABLE
+        unless the isolated YouPI test provider is configured. COD is permitted.
 
         '
       operationId: createOrder
@@ -3735,7 +3736,12 @@ paths:
 
         amountPaisa optional (defaults to order totalPaisa); must match if sent.
 
-        Order must be CREATED or PENDING_PAYMENT and owned by caller.
+        An authoritative order lookup is required (503 ORDER_LOOKUP_UNAVAILABLE
+        if not injected). Order must be CREATED or PENDING_PAYMENT and owned by
+        caller; the total must match and fit positive integer Int32 paisa.
+        Following remote YouPI I/O, checkout revalidates order owner/status/total
+        before returning a hosted link. Cancelled or repriced orders get 409
+        even when the provider session correlation was stored.
 
         Duplicate orderId → 409 PAYMENT_EXISTS.
 
@@ -3784,7 +3790,104 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: 'Conflict — payment already exists for order (PAYMENT_EXISTS), order not payable (ORDER_NOT_PAYABLE), or Idempotency-Key reused with a different request (IDEMPOTENCY_KEY_CONFLICT)'
+          description: 'Conflict — payment already exists for order (PAYMENT_EXISTS), order not payable (ORDER_NOT_PAYABLE), repriced (PAYMENT_AMOUNT_MISMATCH), or Idempotency-Key reused with a different request (IDEMPOTENCY_KEY_CONFLICT)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          description: Required authoritative order lookup unavailable; no new payment initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+  /payments/youpi/webhook:
+    post:
+      tags:
+      - Payments
+      summary: Durable signed YouPI advisory webhook inbox (non-production only)
+      description: 'Non-production advisory only. Requires signed raw-body HMAC and optional V2 timestamp-bound signatures. The signed orderId is Faltu Payment.id and the signed paymentId MUST equal the persisted Payment.youpiPaymentId. A webhook before the session is linked gets retryable 503; mismatched sessions or reused delivery IDs with conflicting signed bodies get 409. Persists only a minimal signed-body hash receipt before HTTP 202. Never updates financial, fulfillment, inventory or refund state.'
+      operationId: youpiPaymentWebhook
+      parameters:
+      - name: x-gateway-signature
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: '^sha256=[a-fA-F0-9]{64}$'
+      - name: x-gateway-signature-v2
+        in: header
+        required: false
+        description: Required alongside timestamp and delivery ID when any V2 header is sent.
+        schema:
+          type: string
+          pattern: '^sha256=[a-fA-F0-9]{64}$'
+      - name: x-gateway-timestamp
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-gateway-delivery-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-gateway-event
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event, orderId, paymentId, amountPaise, currency]
+              properties:
+                event: { type: string }
+                orderId: { type: string }
+                paymentId: { type: string }
+                amountPaise:
+                  oneOf:
+                  - { type: string }
+                  - { type: integer }
+                currency: { type: string, enum: [INR] }
+                method: { type: string }
+                settlementState: { type: string }
+                deliveryId: { type: string, description: Signed stable webhook delivery ID, if supplied }
+                timestamp: { type: integer, format: int64, description: Millisecond timestamp, if supplied }
+      responses:
+        '202':
+          description: Authenticated advisory event; payment remains pending
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received: { type: boolean }
+                  duplicate: { type: boolean, description: True only for an exact previously stored signed delivery }
+                  confirmed: { type: boolean, enum: [false] }
+                  paymentStatus: { type: string }
+                  requiresBankReview: { type: boolean }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Delivery identifier collision or signed gateway session mismatches the stored YouPI session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '413':
+          description: YouPI request body exceeds the 16 KB parser limit
+        '503':
+          description: Checkout session correlation not yet persisted (retry callback later)
           content:
             application/json:
               schema:
@@ -3795,18 +3898,9 @@ paths:
     post:
       tags:
       - Payments
-      summary: Payment webhook (Stage 1 sim)
-      description: 'Confirms a payment without JWT. Auth: header `x-webhook-secret` **or** `x-razorpay-signature` (HMAC-SHA256
-        of raw body) using PAYMENT_WEBHOOK_SECRET.
-
-        Advances order to PAYMENT_CONFIRMED (same side effects as confirm). Idempotent for already-CONFIRMED payments.
-
-        '
+      summary: Retired legacy PSP webhook (disabled in deployed monolith)
+      description: 'Disabled by disableLegacyWebhook=true in the monolith; returns 404 and cannot confirm payments or process refunds. Historical route implementation remains for migration compatibility only.'
       operationId: paymentWebhook
-      description: 'Accepts sim webhook bodies: flat {paymentId, gatewayTxId} or a
-        Razorpay-like {payload.payment.entity} envelope (entity.id = gatewayTxId,
-        entity.notes.paymentId). Auth: either x-webhook-secret (shared secret) or
-        x-razorpay-signature (HMAC of raw body) — at least one required.'
       parameters:
       - name: x-webhook-secret
         in: header
@@ -4087,16 +4181,8 @@ paths:
     post:
       tags:
       - Payments
-      summary: Confirm payment
-      description: 'Marks payment CONFIRMED with gatewayTxId (idempotent if already seen).
-
-        Owner, admin, or support only. Advances order CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED via monolith inject.
-
-        Returns 403 FORBIDDEN when client-side confirm is disabled (real PSP provider configured — confirmation arrives via the verified webhook only).
-
-        Invalid body → 400 VALIDATION_ERROR.
-
-        '
+      summary: Direct payment confirmation (disabled in deployed monolith)
+      description: 'Always returns 403 in deployed monolith. Only explicit non-production mock payments can be confirmed by this seam in isolated tests. Production gateway payments must be reconciled independently.'
       operationId: confirmPayment
       security:
       - bearerAuth: []
@@ -7684,7 +7770,9 @@ paths:
         returns 409 STORE_CITY_MISMATCH; missing enabled fee config returns
         409 CITY_PRICING_UNAVAILABLE. The buyer must submit quoteId to POST /cart/checkout.
         Cart, options, stock, promo, fee and catalogue pricing are revalidated before
-        order creation. The response is private and no-store.'
+        order creation. PREPAID or omitted paymentMethod is rejected with
+        ONLINE_PAYMENT_UNAVAILABLE unless an isolated YouPI test provider is enabled.
+        COD stays available. The response is private and no-store.'
       operationId: quoteCheckout
       security:
       - bearerAuth: []
@@ -7718,6 +7806,8 @@ paths:
       description: 'Requires quoteId from POST /cart/quote. Revalidates the buyer-bound cart/options/pricing quote before
 
         creating the order (stock reserve) and clearing the unchanged cart.
+        PREPAID or omitted paymentMethod returns ONLINE_PAYMENT_UNAVAILABLE
+        when no approved online provider is active. COD checkout is permitted.
 
         Optional `citySlug` selects the city and must match the durable cart store.
 
@@ -16199,7 +16289,20 @@ components:
           type: string
         gatewayTxId:
           type: string
-          description: Present after confirmation
+          description: Present after independently authorized confirmation
+        youpiPaymentId:
+          type: string
+          nullable: true
+          description: Durable YouPI gateway hosted-session ID bound to this payment; not settlement evidence
+        youpi:
+          type: object
+          description: Non-production hosted checkout handle, present only when YouPI sandbox initiation succeeds
+          properties:
+            paymentId:
+              type: string
+            checkoutUrl:
+              type: string
+              format: uri
         createdAt:
           type: string
           format: date-time
@@ -16408,9 +16511,10 @@ components:
           description: Optional; defaults to order totalPaisa when server loads order
         provider:
           type: string
-          description: Defaults to razorpay
+          description: Defaults to Razorpay unless experimental YouPI sandbox enabled; YouPI is forbidden in production
           examples:
           - razorpay
+          - youpi
         cardToken:
           type: string
           minLength: 6

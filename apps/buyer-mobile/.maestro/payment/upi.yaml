@@ -1,13 +1,10 @@
 appId: app.faltu.buyer
-name: Payment UPI — PREPAID mock checkout (create + client confirm, no PSP)
+name: Payment availability — UPI and card disabled until verified PSP
 tags:
   - payment
 ---
-# UPI is preselected from storage now, so tap it explicitly — a previous COD
-# run would otherwise leave COD selected and place a COD order.
-# → paymentMethod PREPAID → runCheckoutCart does
-# createPaymentCheckout + confirmPayment (disableClientConfirm=false locally).
-# Wrapper asserts newest order status = PAYMENT_CONFIRMED after this flow.
+# Buyer-mobile has no YouPI checkout/confirmation seam. Do not create a
+# misleading prepaid order; this scenario asserts the disabled presentation.
 - runFlow: ../cart/_prelude.yaml
 - runFlow: ../cart/_add-butter.yaml
 - tapOn:
@@ -22,21 +19,13 @@ tags:
     visible:
       id: "checkout-place-order"
     timeout: 20000
-# "Pay with" sits below the fold — scroll to it before asserting.
 - scrollUntilVisible:
     element:
       id: "checkout-payment"
     direction: DOWN
     timeout: 10000
-- assertVisible:
-    id: "checkout-payment"
-- tapOn: "UPI"
-- tapOn:
-    id: "checkout-place-order"
-- extendedWaitUntil:
-    visible:
-      id: "order-confirmation"
-    timeout: 25000
-- assertVisible: "Order placed"
-- assertVisible: "Track order"
-- takeScreenshot: "payment-upi"
+- assertVisible: "UPI"
+- assertVisible: "CARD"
+- assertVisible: "COD"
+- assertVisible: "UPI and card payments are unavailable in this app. Cash on Delivery is available."
+- takeScreenshot: "payment-online-unavailable"

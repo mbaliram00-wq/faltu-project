@@ -111,9 +111,9 @@ import {
   assertSupportRefundCaseAllowed,
   type SupportRefundGate,
   mockCardFingerprint,
-  createRazorpayProvider,
-  assertLivePspInProduction,
+  createYoupiProvider,
   type RazorpayProvider,
+  type YoupiProvider,
 } from '@faltu/modules/payment';
 import {
   createInventoryRoutes,
@@ -551,8 +551,20 @@ app.use(
   }),
 );
 app.use(compression());
-// Capture raw body for Razorpay-style HMAC webhook verification.
-// 7mb: image uploads are base64 JSON (5MB binary ≈ 6.7MB on the wire).
+// This narrow parser runs BEFORE the generic 7 MB JSON parser so a YouPI
+// callback cannot force a multi-megabyte parse or allocation. The exact raw
+// bytes are retained for HMAC verification; other application JSON traffic
+// retains its existing payload limit.
+app.use(
+  '/payments/youpi/webhook',
+  express.json({
+    limit: '16kb',
+    verify: (req, _res, buf) => {
+      (req as Request & { rawBody?: Buffer }).rawBody = buf;
+    },
+  }),
+);
+// Generic JSON parser (image uploads may contain 5 MB base64 binaries).
 app.use(
   express.json({
     limit: '7mb',
@@ -1543,6 +1555,8 @@ riderRelayPruneTimer.unref();
 
 app.use('/orders', ordersPostLimiter, createOrderRoutes({
   ...orderStock,
+  // Order routes mount before gateway creation; evaluate on each request.
+  prepaidCheckoutEnabled: () => !!youpiProvider,
   // ETERNAL_SPLIT: true when the store is a restaurant (Store.cuisine set).
   // A menu store has no pick floor — no picklist row, no picker claim.
   isMenuStore,
@@ -1624,27 +1638,42 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
   // Redis is no longer on this path. Kept as a no-op seam for compatibility.
   idempotencyKv: undefined,
 }));
-let razorpayProvider: RazorpayProvider | undefined;
-if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
-  razorpayProvider = createRazorpayProvider({
-    keyId: env.RAZORPAY_KEY_ID,
-    keySecret: env.RAZORPAY_KEY_SECRET,
-    apiBase: env.RAZORPAY_API_BASE ?? 'https://api.razorpay.com/v1',
-    webhookSecret: env.RAZORPAY_WEBHOOK_SECRET ?? env.PAYMENT_WEBHOOK_SECRET,
+let youpiProvider: YoupiProvider | undefined;
+if (env.YOUPI_SANDBOX_ENABLED === '1') {
+  if (env.NODE_ENV === 'production') {
+    throw new Error('Experimental YouPI payment path is forbidden in production');
+  }
+  if (
+    !env.YOUPI_API_URL || !env.YOUPI_CHECKOUT_ORIGIN || !env.YOUPI_MERCHANT_ID ||
+    !env.YOUPI_MERCHANT_API_KEY || !env.YOUPI_WEBHOOK_SECRET || !env.YOUPI_RETURN_URL
+  ) {
+    throw new Error('All YOUPI_* gateway settings are required when sandbox checkout is enabled');
+  }
+  youpiProvider = createYoupiProvider({
+    apiBase: env.YOUPI_API_URL,
+    checkoutOrigin: env.YOUPI_CHECKOUT_ORIGIN,
+    merchantId: env.YOUPI_MERCHANT_ID,
+    apiKey: env.YOUPI_MERCHANT_API_KEY,
+    webhookSecret: env.YOUPI_WEBHOOK_SECRET,
+    returnUrl: env.YOUPI_RETURN_URL,
+    allowLoopbackHttp: true,
   });
-  logger.info('Razorpay provider initialized');
-} else {
-  assertLivePspInProduction(false, env.NODE_ENV);
-  logger.info('Razorpay not configured — using mock PSP (dev only)');
+  logger.warn('Experimental YouPI checkout enabled: no automatic payment confirmation or refunds');
+}
+// Razorpay is no longer initialized for new orders. Preserve the historical
+// provider schema and refund records for reconciliation; never delete ledger data.
+const razorpayProvider: RazorpayProvider | undefined = undefined;
+if (!youpiProvider) {
+  logger.warn('Online checkout disabled: COD only until YouPI settlement/refunds are approved');
 }
 
 app.use(
   '/payments',
-  (req, res, next) => (req.path === '/webhook' ? webhookLimiter(req, res, next) : next()),
+  (req, res, next) => (req.path === '/webhook' || req.path === '/youpi/webhook' ? webhookLimiter(req, res, next) : next()),
   // PSP webhook failures: any non-2xx webhook answer is a verification or
   // processing failure. Bounded outcome label — never ids or payment refs.
   (req, res, next) => {
-    if (req.path === '/webhook') {
+    if (req.path === '/webhook' || req.path === '/youpi/webhook') {
       res.on('finish', () => {
         if (res.statusCode >= 400) {
           const outcome =
@@ -1702,6 +1731,7 @@ app.use(
     webhookSecret: env.PAYMENT_WEBHOOK_SECRET,
     razorpayWebhookSecret: env.RAZORPAY_WEBHOOK_SECRET,
     razorpay: razorpayProvider,
+    youpi: youpiProvider,
     // Mock PSP fingerprint seam (FRAUD_DETECTION.md card velocity): real PSPs
     // return their own network token — swap this dep when one is configured.
     cardFingerprint: mockCardFingerprint,
@@ -1709,7 +1739,9 @@ app.use(
     // Audit C2: with a real PSP configured, payments are confirmed only via
     // the HMAC-verified webhook — client-side POST /payments/:id/confirm
     // would be free goods (no PSP order is ever created in the mock flow).
-    disableClientConfirm: !!razorpayProvider,
+    // Never reactivate direct confirmation when all PSPs are disconnected.
+    disableClientConfirm: true,
+    disableLegacyWebhook: true,
     getOrder: async (orderId) => {
       const o = await getOrder(orderId);
       if (!o) return null;
@@ -3479,6 +3511,9 @@ const cartDeps = {
       })),
     };
   },
+  // Production COD-only until a bank-verifiable online PSP is approved.
+  // Non-production YouPI testing requires the explicit sandbox boot flag.
+  prepaidCheckoutEnabled: !!youpiProvider,
   // ponytail: checkout idempotency — prevent double-tap creating duplicate orders.
   idempotencyKv,
 };
@@ -3560,6 +3595,12 @@ app.use((req, res) => {
 });
 
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  // Never turn an oversized signed webhook (or any oversized JSON payload)
+  // into a misleading 500. Do not echo any request contents or parser input.
+  if ((err as Error & { type?: string }).type === 'entity.too.large') {
+    res.status(413).json(new AppError(413, 'PAYLOAD_TOO_LARGE', 'Request body exceeds the configured limit').toJson());
+    return;
+  }
   // JSON body-parse failures must surface as 400s in the AppError envelope
   // (docs/ERROR_HANDLING.md) instead of a 500.
   if ((err as NodeJS.ErrnoException & { type?: string }).type === 'entity.parse.failed') {

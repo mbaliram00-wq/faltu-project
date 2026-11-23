@@ -110,6 +110,10 @@ export interface RiderData {
   cod: CodView | null;
   /** Photo evidence controls are shown only when the server rollout flag is enabled. */
   photoProofEnabled: boolean;
+  /** Whether an explicitly configured server-side masked-call provider is active. */
+  maskedContactEnabled: boolean;
+  /** Create/reuse a short-lived assigned-order masked number; returns null on failure. */
+  startMaskedContact: (orderId: string) => Promise<string | null>;
   history: DispatchHistoryItem[];
   selectedOrderId: string | null;
   activeOrder: Order | null;
@@ -218,6 +222,7 @@ export function useRiderData(): RiderData {
   }, [riderId]);
   const [authed, setAuthed] = useState(false);
   const [photoProofEnabled, setPhotoProofEnabled] = useState(false);
+  const [maskedContactEnabled, setMaskedContactEnabled] = useState(false);
   const [booting, setBooting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [status, setStatus] = useState<RiderStatus>({ copy: null });
@@ -302,6 +307,28 @@ export function useRiderData(): RiderData {
       })
       .catch(() => {
         if (!stale) setPhotoProofEnabled(false);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [authed, client]);
+
+  // Masked calling stays hidden unless the backend has an explicitly configured provider.
+  useEffect(() => {
+    let stale = false;
+    if (!authed) {
+      setMaskedContactEnabled(false);
+      return () => {
+        stale = true;
+      };
+    }
+    void client
+      .getRiderContactCapability()
+      .then((capability) => {
+        if (!stale) setMaskedContactEnabled(capability.enabled === true);
+      })
+      .catch(() => {
+        if (!stale) setMaskedContactEnabled(false);
       });
     return () => {
       stale = true;
@@ -1436,6 +1463,18 @@ export function useRiderData(): RiderData {
     [client, refreshSupportCases, fail],
   );
 
+  const startMaskedContact = useCallback(async (orderId: string): Promise<string | null> => {
+    setPendingAction('contact:session');
+    try {
+      const session = await client.createRiderContactSession(orderId);
+      setPendingAction(null);
+      return session.maskedNumber;
+    } catch {
+      setPendingAction(null);
+      return null;
+    }
+  }, [client]);
+
   return {
     token,
     authed,
@@ -1452,6 +1491,8 @@ export function useRiderData(): RiderData {
     payout,
     cod,
     photoProofEnabled,
+  maskedContactEnabled,
+  startMaskedContact,
     history,
     selectedOrderId,
     activeOrder,

@@ -12,6 +12,8 @@ export interface Payment {
   gatewayTxId?: string;
   /** Razorpay provider order id (checkout handle); null/undefined for mock or pre-creation. */
   razorpayOrderId?: string | null;
+  /** Unique, server-bound YouPI hosted-session reference (not proof of payment). */
+  youpiPaymentId?: string | null;
   /** Mock-PSP/PSP card fingerprint (card velocity fraud input); null for non-card. */
   cardFingerprint?: string | null;
   createdAt: string;

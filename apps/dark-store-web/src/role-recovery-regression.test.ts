@@ -15,7 +15,8 @@ describe('dark-store web partial refresh and role accuracy', () => {
     expect(source).toContain('function refreshActionsBlocked(): boolean');
     expect(source).toContain("return loading || loadFailed || refreshActionsBlocked() ? ' disabled' : '';");
     expect(source).toContain("if (issue === 'Store list' && me?.role !== 'partner') return false;");
-    expect(source).toContain("summary.unaccepted === 0 || loading || loadFailed || refreshActionsBlocked()");
+    // The dedicated acceptance queue drives the action, not the filtered summary.
+    expect(source).toContain("waiting.length === 0 || loading || loadFailed || refreshActionsBlocked()");
     expect(source).toContain("summary.readyToDispatch === 0 || loading || loadFailed || refreshActionsBlocked()");
   });
   it('keeps last-confirmed data when optional reads fail', () => {

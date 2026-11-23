@@ -26,14 +26,14 @@ describe('food product detail presentation', () => {
   });
 
   it('shows only backend-supplied food serving and dish metadata', () => {
-    expect(source).toContain("isFoodProduct ? 'Serving size' : 'Pack size'");
+    expect(source).toContain("t('product.serving')");
     expect(source).toContain('product.servingInfo');
     expect(source).toContain('product.spiceLevel');
     expect(source).toContain('product.meatType');
   });
 
   it('describes the currently-supported add-on picker as optional', () => {
-    expect(source).toContain("'Optional extras'");
+    expect(source).toContain("t('product.optionalExtras')");
     expect(source).toContain('setSelectedAddonIds');
   });
 });

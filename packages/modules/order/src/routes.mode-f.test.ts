@@ -35,6 +35,8 @@ vi.mock('@faltu/db', () => {
     orderItem: {},
     deliveryProof: { findUnique: vi.fn().mockResolvedValue(null) },
     pickupHandover: { updateMany: vi.fn().mockResolvedValue({ count: 0 }), findUnique: vi.fn().mockResolvedValue(null) },
+    orderMutationIdempotency: { findFirst: vi.fn().mockResolvedValue(null) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
   };
   return {
     prisma: {
@@ -52,6 +54,13 @@ vi.mock('@faltu/db', () => {
       product: { findFirst: vi.fn(), findMany: vi.fn() },
       store: { findUnique: vi.fn().mockResolvedValue({ isOpen: true, partnerId: 'partner-1' }) },
       staff: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
+      orderMutationIdempotency: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn(),
+        update: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
       $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
     },
   };
@@ -110,6 +119,21 @@ describe('Mode F route-level guard', () => {
       { storeId: 'store-1', active: true },
     ] as never);
     vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
+    vi.mocked(prisma.picklist.findUnique).mockResolvedValue(null as never);
+    vi.mocked(prisma.$transaction).mockImplementation(async (fn: any) =>
+      fn({
+        order: {
+          findUnique: vi.fn().mockResolvedValue(row),
+          updateMany: prisma.order.updateMany,
+          update: prisma.order.update,
+        },
+        orderEvent: prisma.orderEvent,
+        deliveryProof: prisma.deliveryProof,
+        pickupHandover: prisma.pickupHandover,
+        orderMutationIdempotency: prisma.orderMutationIdempotency,
+        $queryRaw: vi.fn().mockResolvedValue([]),
+      }),
+    );
 
     const app: Express = express();
     app.use(express.json());
@@ -183,6 +207,7 @@ describe('Mode F route-level guard', () => {
 
   it('parks a buyer cancel on an accepted menu order instead of cancelling it', async () => {
     await patchStatus('STORE_ACCEPTED', 200, 'partner');
+    vi.mocked(prisma.order.updateMany).mockClear();
     const res = await post('/orders/order-1/cancel', { reason: 'changed my mind' }, 200, 'buyer');
     const body = (await res.json()) as { status: string; mac: string };
     expect(body.mac).toBe('PENDING');

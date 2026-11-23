@@ -61,6 +61,21 @@ describe('confirmed payment amount CAS (disposable PostgreSQL)', () => {
     });
   });
 
+  it('will not inflate a captured payment after the gateway provider changes', async () => {
+    await withPayment(async (paymentId) => {
+      // Simulate an existing transaction being reclassified as a real PSP
+      // charge while a stale worker still holds a mock-payment snapshot.
+      await prisma.payment.update({
+        where: { id: paymentId },
+        data: { provider: 'razorpay', gatewayTxId: 'historical-charge-' + paymentId },
+      });
+      await expect(increaseConfirmedAmount(paymentId, 9_000))
+        .rejects.toMatchObject({ details: { code: 'PAYMENT_AMOUNT_SYNC_CONFLICT' } });
+      expect(await prisma.payment.findUnique({ where: { id: paymentId } }))
+        .toMatchObject({ provider: 'razorpay', amountPaisa: 4_500 });
+    });
+  });
+
   it('will not rewrite a payment that has become refunded', async () => {
     await withPayment(async (paymentId) => {
       await prisma.payment.update({

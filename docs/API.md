@@ -105,7 +105,7 @@ Enable clients (mobile apps, internal tools, integration tests, and future SDKs)
 | `GET /openapi.yaml` | Monolith | OpenAPI 3.1 (YAML) |
 | `/orders` | `@faltu/modules/order` | Create, get, list, transition status |
 | `/payments` | `@faltu/modules/payment` | Checkout, get, confirm, refund, refund-advice, by-order, list, webhook |
-| `/cart/quote` | `@faltu/modules/cart` | `POST`: read-only server-priced checkout quote (buyer/cart/options bound, 120-second expiry, no order or HARD stock reservation) |
+| `/cart/quote` | `@faltu/modules/cart` | `POST`: read-only server-priced checkout quote (buyer/cart/options bound, 120-second expiry, no order or HARD stock reservation); PREPAID refused with ONLINE_PAYMENT_UNAVAILABLE unless isolated YouPI sandbox enabled |
 | `/inventory` | `@faltu/modules/inventory` | Get stock level |
 | `/webhooks` | `@faltu/modules/webhooks` | Partner webhook CRUD (admin) — signed outbound delivery on order transitions |
 | `/moderation` | `@faltu/modules/moderation` | Content moderation (admin) — moderate, blocklist CRUD, human review queue |
@@ -483,7 +483,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/images/meta/:productId` | No | Uploaded image metadata for product (404 if none) |
 | `POST` | `/images/upload` | admin/ops | Upload catalog-safe raster `{ data: canonical base64, productId?, contentType? }` (≤5MB decoded); only JPEG/PNG/WebP signatures are accepted and optional `contentType` must match; SVG/documents/unknown binary rejected → 201 `{ id, url, webp }` |
 | `GET` | `/images/:id` | No | Serve only signature-verified JPEG/PNG/WebP bytes; MIME is derived from bytes and `nosniff` is set; private/current and legacy delivery-proof images return 404; trusted backend SVG placeholders remain supported |
-| `POST` | `/orders` | Yes | Create order; Zomato parity: optional `cookingInstructions` (≤500) + `noCutlery` persisted on the order; optional `deliveryLat`/`deliveryLng` (both or neither) persist the drop-off pin; line `customizations[]` supported (priced add-ons fold into the line unit price) |
+| `POST` | `/orders` | Yes | Create order; Zomato parity: optional `cookingInstructions` (≤500) + `noCutlery` persisted on the order; optional `deliveryLat`/`deliveryLng` (both or neither) persist the drop-off pin; line `customizations[]` supported (priced add-ons fold into the line unit price)  / prepaid requires explicit sandbox gateway (`ONLINE_PAYMENT_UNAVAILABLE` otherwise) |
 | `GET` | `/orders` | Yes | List orders; filters · Stage 149 statusPrefix · Stage 171 updated window |
 | `GET` | `/orders/:id` | Yes | Get order; Stage 111 `?includeEvents=` |
 | `PATCH` | `/orders/:id/status` | Yes | Transition order status |
@@ -523,12 +523,13 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/payments` | admin/support | Payments; filters · Stage 159 providerPrefix · Stage 172 statusPrefix |
 | `POST` | `/payments/checkout` | Yes | Create payment checkout (idempotent with optional `Idempotency-Key` header) |
 | `GET` | `/payments/:id` | Yes | Get payment by id |
-| `POST` | `/payments/:id/confirm` | Yes | Confirm payment with gateway transaction id; 403 when client-side confirm disabled (real PSP configured — webhook-only) |
+| `POST` | `/payments/:id/confirm` | Yes | Disabled in deployed monolith (403), even with no online provider configured. Only explicit non-production mock payments may be directly confirmed in isolated unit tests. |
 | `GET` | `/payments/by-order/:orderId` | owner/admin/support | Payment for order |
 | `POST` | `/payments/:id/refund` | admin/support | Admin refunds omit `caseId`; Support must pass a buyer-owned, non-rider refund-intent case in OPEN/RESOLVED linked to the exact payment order. Durable PENDING ledger claim precedes bounded PSP I/O; Support audit message + ledger stamp follow processing. Only Support may attach `caseId` (R7) |
 | `GET` | `/payments/refunds` | admin/support | Refund ledger rows (payment, order, amount, status, PSP id, actor, reason) + window rollup (R4) |
 | `GET` | `/payments/:id/refund-advice` | admin/support | Risk score/verdict |
-| `POST` | `/payments/webhook` | Webhook secret | Confirm without session (`x-webhook-secret` or `x-razorpay-signature` HMAC) |
+| `POST` | `/payments/webhook` | Disabled in monolith | Legacy provider callbacks retired (404 in deployed monolith); not valid for YouPI payments |
+| `POST` | `/payments/youpi/webhook` | Legacy + optional V2 raw-body HMAC | Non-production advisory only; validates exact payment/amount/currency; durably deduplicates signed deliveries in PostgreSQL before 202 (`duplicate: boolean`). Reused ID with changed payload returns 409. Never confirms payment or advances orders |
 | `GET` | `/webhooks` | admin | List partner webhooks; optional `?storeId=` (secrets never returned) |
 | `POST` | `/webhooks` | admin | Register webhook `{ storeId, url, secret? }` — secret returned once; URL host must be public (SSRF guard) |
 | `PATCH` | `/webhooks/:id` | admin | Patch `url`/`secret`/`enabled`; re-enable resets failure streak; URL host must be public (SSRF guard) |
@@ -628,7 +629,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line |
 | `DELETE` | `/cart` | Yes | Clear cart |
-| `POST` | `/cart/checkout` | Yes | Requires a buyer/cart/options-bound `quoteId`; order and durable quote claim commit atomically (PostgreSQL); Redis replay is supplemental; changed-intent 409 `CHECKOUT_QUOTE_USED`, missing claim adapter 409 `CHECKOUT_IDEMPOTENCY_UNAVAILABLE`, cleared-cart replay 409 `CHECKOUT_ALREADY_PLACED` with buyer-owned `orderId` for order-tracking recovery; Stage 28 pin, optional COD, cooking instructions and cutlery preference |
+| `POST` | `/cart/checkout` | Yes | Requires a current `quoteId` from `POST /cart/quote`; rejects PREPAID and omitted tender when online gateway unavailable, before order creation/stock; COD remains available; revalidates cart, server prices and pin |
 | `GET` | `/config/promos` | Yes | Promos; filters · Stage 164 percent · Stage 175 codePrefix |
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |
@@ -1164,7 +1165,7 @@ print(r.status_code, r.json())
 | --- | --- | --- | --- |
 | `orderId` | string (UUID) | Yes | UUID |
 | `amountPaisa` | integer | No | Defaults to order `totalPaisa` when omitted; must match if sent |
-| `provider` | string | No | Defaults to `razorpay` | Free-form string (e.g. `"razorpay"`) |
+| `provider` | string | No | Defaults to `youpi`; Razorpay and mock prepaid creation are retired; returns ONLINE_PAYMENT_UNAVAILABLE when YouPI sandbox is off |
 
 #### Request headers
 
@@ -1175,7 +1176,7 @@ print(r.status_code, r.json())
 #### Idempotency semantics (with `Idempotency-Key`)
 
 - **First call with a key**: creates the payment → `201`.
-- **Replay — same key + same request body**: returns the existing payment → `200` (no new row; the key is stored on the Payment row and the unique constraint is the race guard for concurrent double-taps — exactly one payment per key).
+- **Replay — same key + same request body**: returns the existing payment → `200` (no new row; the key is stored on the Payment row and the unique constraint is the race guard for concurrent double-taps — exactly one payment per key). For pending YouPI payments, the service rechecks that the order is payable and its price has not changed before requesting another hosted session; a cancelled or repriced order is rejected.
 - **Replay — same key + different request body** (`orderId`, `userId`, `amountPaisa`, or `provider` differs): `409 IDEMPOTENCY_KEY_CONFLICT`.
 - **No key**: legacy behavior unchanged — each call creates a new payment (a second checkout for the same `orderId` still fails `409 PAYMENT_EXISTS`).
 
@@ -1189,11 +1190,19 @@ print(r.status_code, r.json())
 | `status` | `"PENDING"` \| `"CONFIRMED"` \| `"FAILED"` \| `"REFUNDED"` | Lifecycle status |
 | `amountPaisa` | integer | Amount in paisa |
 | `provider` | string | PSP identifier |
-| `gatewayTxId` | string, optional | Set after confirm |
+| `gatewayTxId` | string, optional | Set only after authorized confirmation |
+| `youpiPaymentId` | string or null, optional | Unique provider session ID linked in PostgreSQL before the hosted URL is returned; not proof of settlement |
 | `createdAt` | string | ISO timestamp |
 | `updatedAt` | string | ISO timestamp |
 
 Success response `200` — same `Payment` shape (idempotent replay of an existing payment).
+
+**Experimental YouPI checkout response:** when `YOUPI_SANDBOX_ENABLED=1` in non-production, the response also includes
+`youpi: { paymentId, checkoutUrl }`. Only the app's verified allowlisted hosted checkout URL may be opened.
+The gateway's signed `POST /payments/youpi/webhook` is advisory and returns 202; neither a UTR, bank
+notification nor an operator-uploaded statement triggers payment confirmation in Faltu. Refunds for
+`provider=youpi` are blocked until independent bank settlement and refund reconciliation exist.
+Razorpay new checkouts and production online payments are disabled; COD remains enabled. Every new YouPI checkout requires an authoritative injected order lookup: buyer, order status and current server total must match. The order is checked again after gateway I/O; if it was cancelled or repriced while the session was created, Faltu stores the session ID for callback correlation but withholds its hosted URL. A successful YouPI sandbox checkout response is recorded against `Payment.youpiPaymentId` before the URL is returned. Signed callbacks that name another gateway session fail with 409; callbacks arriving before session persistence receive retryable 503.
 
 #### Errors
 
@@ -1204,6 +1213,9 @@ Success response `200` — same `Payment` shape (idempotent replay of an existin
 | 400 | `BAD_REQUEST` | Invalid `Idempotency-Key` (not 8–128 chars of `[A-Za-z0-9._:-]`) | Send a well-formed key |
 | 409 | `CONFLICT` (`details.code`: `IDEMPOTENCY_KEY_CONFLICT`) | Same `Idempotency-Key` reused with a different request body | Reuse the original request or a new key |
 | 409 | `CONFLICT` (`details.code`: `ORDER_NOT_PAYABLE` / `PAYMENT_EXISTS`) | Order not payable, or a payment already exists for the order | Get existing payment |
+| 409 | `CONFLICT` (`details.code`: `YOUPI_SESSION_CONFLICT` / `YOUPI_SESSION_INVALID`) | Gateway returned a reused, changed or malformed hosted-session ID | Stop and review provider idempotency; do not redirect buyer |
+| 503 | `ORDER_LOOKUP_UNAVAILABLE` | Authoritative order ownership/amount lookup is missing | Do not initiate online checkout; repair the service dependency |
+| 400 | `BAD_REQUEST` | Checkout amount is not a positive PostgreSQL Int32 paisa value | Fix invalid amount; never round currency |
 
 #### Examples
 

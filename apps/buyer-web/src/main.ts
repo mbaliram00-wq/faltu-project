@@ -4,7 +4,6 @@
  */
 import {
   createApiClient,
-  getAlreadyPlacedCheckoutOrderId,
   type Store,
   type StoreProduct,
   type Order,
@@ -54,7 +53,6 @@ import {
   isTerminalAddItemsError,
 } from './lib/add-items-idempotency.js';
 import { productBadges } from './lib/product-badges';
-import { getOrCreateQuickBuyKey, clearQuickBuyKey } from './lib/quick-buy-idempotency.js';
 import { statusLabel } from './lib/labels';
 import { friendlyError } from './lib/errors';
 import { trapFocus } from './lib/focus';
@@ -96,7 +94,6 @@ const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://loca
 
 let root: HTMLElement | null = null;
 const addItemsInFlight = new Set<string>();
-const quickBuyInFlight = new Set<string>();
 
 /** Mount point setter — called by React VanillaHost before init(). */
 export function setRootElement(el: HTMLElement | null): void {
@@ -351,117 +348,26 @@ function clearSelectedDeliveryAddress(): void {
 
 /**
  * Backend-supported tenders for buyer-web checkout (`cart` validators: `PREPAID | COD`).
- * Web has no PSP seam (no Razorpay JS) — UPI/Wallet/Card would all funnel to
- * PREPAID behind the mock-PSP dev confirm, so they must not be offered as
- * distinct rails here. Unknown values fail closed: they cannot be submitted.
+ * Cash on Delivery is available in production. YouPI PREPAID is restricted
+ * to isolated development checkout; other payment rails are not selectable.
+ * Unknown values fail closed; no mock-confirm or Razorpay SDK fallback exists.
  */
+/** Fail closed before navigating to YouPI's server-allowlisted hosted checkout. */
+export function safeYoupiCheckoutUrl(value: unknown): string {
+  if (typeof value !== 'string' || !value) throw new Error('YouPI checkout URL is missing');
+  const url = new URL(value);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.username || url.password || url.hash ||
+    (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback))) {
+    throw new Error('Untrusted YouPI hosted checkout URL');
+  }
+  return url.toString();
+}
+
 export function resolveCheckoutTender(selected: string): 'PREPAID' | 'COD' {
   if (selected === 'cod') return 'COD';
   if (selected === 'prepaid') return 'PREPAID';
   throw new Error(`Unsupported payment method on buyer web: ${selected}. Pick Cash on Delivery or Pay Online (Prepaid).`);
-}
-
-/**
- * Web PSP seam: open the Razorpay browser checkout. Resolves only after the
- * buyer completes the provider flow; it never marks an order paid. The backend
- * (webhook / verified state) is the sole authority for PAID.
- */
-export function loadRazorpayCheckoutScript(): Promise<void> {
-  if ((window as any).Razorpay) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const existing = document.querySelector('script[data-razorpay-checkout]') as HTMLScriptElement | null;
-    if (existing) {
-      existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error('Razorpay checkout script failed to load')), { once: true });
-      return;
-    }
-    const s = document.createElement('script');
-    s.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    s.async = true;
-    s.dataset.razorpayCheckout = '1';
-    s.onload = () => resolve();
-    s.onerror = () => reject(new Error('Razorpay checkout script failed to load'));
-    document.head.appendChild(s);
-  });
-}
-
-export async function openRazorpayWebCheckout(opts: {
-  key: string;
-  amount: number;
-  currency?: string;
-  order_id: string;
-  name?: string;
-}): Promise<{ razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string }> {
-  await loadRazorpayCheckoutScript();
-  const Razorpay = (window as any).Razorpay;
-  if (typeof Razorpay !== 'function') throw new Error('Razorpay checkout unavailable in this browser');
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const rzp = new Razorpay({
-      key: opts.key,
-      amount: opts.amount,
-      currency: opts.currency ?? 'INR',
-      order_id: opts.order_id,
-      name: opts.name ?? 'Faltu',
-      handler: (resp: any) => {
-        if (settled) return;
-        settled = true;
-        resolve({
-          razorpay_payment_id: String(resp?.razorpay_payment_id ?? ''),
-          razorpay_order_id: String(resp?.razorpay_order_id ?? ''),
-          razorpay_signature: String(resp?.razorpay_signature ?? ''),
-        });
-      },
-      modal: {
-        ondismiss: () => {
-          if (settled) return;
-          settled = true;
-          reject(new Error('Payment cancelled'));
-        },
-      },
-    });
-    try { rzp.open(); } catch (e) { reject(e instanceof Error ? e : new Error(String(e))); }
-  });
-}
-
-export async function waitForServerPaymentConfirmation(
-  api: { getPayment: (id: string) => Promise<any>; getOrder: (id: string) => Promise<any> },
-  paymentId: string,
-  orderId: string,
-  opts: { timeoutMs?: number; intervalMs?: number } = {},
-): Promise<{ confirmed: boolean }> {
-  const timeoutMs = opts.timeoutMs ?? 5000;
-  const intervalMs = opts.intervalMs ?? 500;
-  const deadline = Date.now() + timeoutMs;
-  const confirmedOrderStates = new Set(['PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']);
-  while (Date.now() < deadline) {
-    try {
-      const p = await api.getPayment(paymentId);
-      if (p?.status === 'FAILED' || p?.status === 'REFUNDED') {
-        return { confirmed: false };
-      }
-      if (p?.status === 'CONFIRMED') {
-        try {
-          const o = await api.getOrder(orderId);
-          if (o && confirmedOrderStates.has(String(o.status))) {
-            return { confirmed: true };
-          }
-          // Payment confirmed but order not yet advanced: keep polling.
-        } catch { /* ignore transient */ }
-      }
-    } catch { /* ignore transient */ }
-    await new Promise((r) => setTimeout(r, intervalMs));
-  }
-  // Final check: payment CONFIRMED alone is not enough for success.
-  try {
-    const p = await api.getPayment(paymentId);
-    if (p?.status === 'CONFIRMED') {
-      const o = await api.getOrder(orderId);
-      if (o && confirmedOrderStates.has(String(o.status))) return { confirmed: true };
-    }
-  } catch { /* ignore */ }
-  return { confirmed: false };
-  return { confirmed: false };
 }
 
 /** Countdown timer state — ticks live on active order timeline. */
@@ -1390,21 +1296,20 @@ async function loadMoreSearchProducts(): Promise<void> {
 }
 
 async function placeAndPay(productId: string) {
+  // Direct buy-now creates an order before payment authorization. Never allow
+  // that path to reserve stock while production prepaid is unavailable.
+  if (import.meta.env.PROD) {
+    setStatus('Online checkout is unavailable. Add this item to your cart and choose Cash on Delivery.', 'error');
+    return;
+  }
   if (!selectedStoreId) return;
-  const storeId = selectedStoreId;
-  const inFlightKey = `${storeId}:${productId}`;
-  if (quickBuyInFlight.has(inFlightKey)) return;
   if (addressBookError || addressBookLoading) {
     setStatus('Could not verify saved delivery locations. Retry loading your addresses before placing this order.', 'error');
     return;
   }
-  quickBuyInFlight.add(inFlightKey);
   setStatus('Creating order…');
   try {
     const api = client();
-    // Scope the persisted retry key to the actual authenticated principal.
-    const buyerId = String((await api.me()).sub ?? '');
-    if (!buyerId) throw new Error('Sign in again before placing an order');
     // Buy-now must use a verified saved delivery address, never a city/demo anchor.
     if (!pinLoaded && !selectedDeliveryAddress()) await loadDeliveryPin();
     const deliveryAddress = selectedDeliveryAddress();
@@ -1419,91 +1324,25 @@ async function placeAndPay(productId: string) {
     }
     const lat = Number(deliveryAddress.lat);
     const lng = Number(deliveryAddress.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
-        lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-      setStatus('The selected address has no valid delivery pin. Choose another saved address.', 'error');
-      return;
-    }
-    const requestKey = getOrCreateQuickBuyKey(localStorage, buyerId, storeId, productId, { lat, lng });
     const order = await api.createOrder(
       {
-        storeId,
+        storeId: selectedStoreId,
         items: [{ productId, quantity: 1 }],
-        deliveryLat: lat,
-        deliveryLng: lng,
+        ...(Number.isFinite(lat) && Number.isFinite(lng) ? { deliveryLat: lat, deliveryLng: lng } : {}),
       },
-      { idempotencyKey: requestKey },
+      { idempotencyKey: `order_${selectedStoreId}_${productId}:1` },
     );
-    // The same key survives a failed PSP attempt; clear only on confirmed payment.
-    let keyClearFailed = false;
-    const clearCompletedKey = () => {
-      try { clearQuickBuyKey(localStorage, buyerId, storeId, productId); }
-      catch { keyClearFailed = true; }
-    };
-    // The same order may be replayed after an ambiguous network/payment
-    // response. Check its durable payment before initiating any new PSP flow.
-    let existingPayment: Awaited<ReturnType<typeof api.getPaymentByOrder>> | null = null;
-    try {
-      existingPayment = await api.getPaymentByOrder(order.id);
-    } catch (error) {
-      if ((error as { status?: number } | null)?.status !== 404) throw error;
-    }
-    if (existingPayment) {
-      if (!Number.isSafeInteger(existingPayment.amountPaisa) ||
-          existingPayment.amountPaisa !== order.totalPaisa) {
-        throw new Error('Existing payment amount differs from the server order. Check Orders.');
-      }
-      if (existingPayment.status === 'PENDING') {
-        setStatus('Previous payment is still pending. Check Orders before paying again.');
-        await loadOrders();
-        return;
-      }
-      if (existingPayment.status === 'CONFIRMED') {
-        lastOrder = await api.getOrder(order.id);
-        const orderPending = ['CREATED', 'PENDING_PAYMENT'].includes(lastOrder.status);
-        if (!orderPending) clearCompletedKey();
-        await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
-        setStatus(keyClearFailed
-          ? 'Payment confirmed. Check Orders before buying this item again.'
-          : orderPending
-            ? 'Payment captured; order confirmation is still pending. Check Orders.'
-            : `Payment confirmed · order ${statusLabel(lastOrder.status)}`);
-        return;
-      }
-      throw new Error('Previous payment requires review. Check Orders before retrying.');
-    }
     const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: `checkout_${order.id}` });
-    const rz = (payment as { razorpay?: { orderId: string; keyId: string } }).razorpay;
-    if (rz?.orderId && rz?.keyId) {
-      await openRazorpayWebCheckout({ key: rz.keyId, amount: payment.amountPaisa, order_id: rz.orderId, name: 'Faltu' });
-      const { confirmed } = await waitForServerPaymentConfirmation(api, payment.id, order.id);
-      lastOrder = await api.getOrder(order.id);
-      const orderConfirmed = confirmed && !['CREATED', 'PENDING_PAYMENT'].includes(lastOrder.status);
-      if (orderConfirmed) clearCompletedKey();
-      await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
-      loadReturns();
-      setStatus(keyClearFailed
-        ? 'Order paid. Check Orders before buying this item again.'
-        : orderConfirmed
-          ? `Paid ${fmtPaisa(payment.amountPaisa)} · order ${statusLabel(lastOrder.status)}`
-          : `Payment submitted · awaiting order confirmation · order ${statusLabel(lastOrder.status)}`);
-    } else {
-      const confirmed = await api.confirmPayment(payment.id, `confirm_${order.id}`);
-      lastOrder = await api.getOrder(order.id);
-      const orderConfirmed = !['CREATED', 'PENDING_PAYMENT'].includes(lastOrder.status);
-      if (orderConfirmed) clearCompletedKey();
-      await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
-      loadReturns();
-      setStatus(keyClearFailed
-        ? 'Order paid. Check Orders before buying this item again.'
-        : orderConfirmed
-          ? `Paid ${fmtPaisa(confirmed.amountPaisa)} · order ${statusLabel(lastOrder.status)}`
-          : 'Payment accepted; order confirmation pending. Check Orders.');
+    const youpi = (payment as { youpi?: { paymentId: string; checkoutUrl: string } }).youpi;
+    if (payment.provider !== 'youpi') {
+      throw new Error('Unsupported online payment provider. Choose Cash on Delivery.');
     }
+    const url = safeYoupiCheckoutUrl(youpi?.checkoutUrl);
+    setStatus('YouPI test checkout opened. Order stays pending until independent bank verification.');
+    window.location.assign(url);
+    return;
   } catch (e) {
     setStatus(friendlyError(e));
-  } finally {
-    quickBuyInFlight.delete(inFlightKey);
   }
 }
 
@@ -1801,62 +1640,35 @@ async function checkoutCartAndPay() {
     }
     setStatus('Placing your quoted order…');
     checkoutSubmitted = true;
-    const { order, pricing } = await api.checkoutCart({
+    const { order } = await api.checkoutCart({
       ...checkoutOptions,
       quoteId: quote.quoteId,
     });
     activeCheckoutQuote = null;
-    const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: 'checkout_' + order.id });
-    const rz = (payment as { razorpay?: { orderId: string; keyId: string } }).razorpay;
-    let confirmedAmount = payment.amountPaisa;
-    let confirmed = false;
-    if (rz?.orderId && rz?.keyId) {
-      await openRazorpayWebCheckout({ key: rz.keyId, amount: payment.amountPaisa, order_id: rz.orderId, name: 'Faltu' });
-      const res = await waitForServerPaymentConfirmation(api, payment.id, order.id);
-      confirmed = res.confirmed;
-    } else {
-      const c = await api.confirmPayment(payment.id, 'confirm_' + order.id);
-      confirmed = true;
-      confirmedAmount = c.amountPaisa ?? payment.amountPaisa;
-    }
-    lastOrder = await api.getOrder(order.id);
-    await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
-    let feeNote = '';
-    if (pricing) {
-      feeNote = pricing.freeDeliveryApplied
-        ? ' · free delivery (sub ' + fmtPaisa(pricing.subtotalPaisa) + ' ≥ ' + fmtPaisa(pricing.freeDeliveryAbovePaisa) + ')'
-        : ' · delivery ' + fmtPaisa(pricing.appliedDeliveryFeePaisa) + ' (sub ' + fmtPaisa(pricing.subtotalPaisa) + ')';
-      if (pricing.tipPaisa) feeNote += ' · tip ' + fmtPaisa(pricing.tipPaisa);
-      if (pricing.promoCode) {
-        feeNote += ' · promo ' + pricing.promoCode;
-        if (pricing.discountPaisa) feeNote += ' (-' + fmtPaisa(pricing.discountPaisa) + ')';
-      }
-      if (pricing.stockTrimmed) feeNote += ' · trimmed ' + pricing.stockTrimmed;
-    }
-    if (order.deliveryNote) {
-      feeNote += ' · note “' + String(order.deliveryNote).slice(0, 40) + '”';
-    }
-    setSharedState({ paymentStatus: confirmed ? 'success' : 'processing' });
-    setStatus(confirmed
-      ? 'Cart paid ' + fmtPaisa(confirmedAmount) + ' · ' + statusLabel(lastOrder.status) + feeNote
-      : 'Payment submitted · awaiting confirmation · ' + statusLabel(lastOrder.status) + feeNote,
-      confirmed ? 'success' : 'info');
-    checkoutStep = null;
-    if (reactShell && lastOrder?.id) navigate('/orders/' + lastOrder.id);
-  } catch (e) {
-    const existingOrderId = checkoutSubmitted ? getAlreadyPlacedCheckoutOrderId(e) : null;
-    const error = e as { code?: string; details?: { code?: string }; message?: string };
-    const code = error.details?.code ?? error.code ?? '';
-    if (existingOrderId) {
-      // The order is durable; do not open a second PSP checkout on HTTP retry.
-      // Navigate to the existing order so payment can be checked separately.
-      activeCheckoutQuote = null;
+    if (checkoutOptions.paymentMethod === 'COD') {
+      lastOrder = await api.getOrder(order.id);
+      await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
+      // Order placement succeeded; no online money was collected.
       setSharedState({ paymentStatus: 'idle' });
-      lastOrder = null;
-      try { lastOrder = await client().getOrder(existingOrderId); } catch { /* route fetch can retry */ }
-      setStatus('Order already placed. Check its payment status in Orders before paying again.', 'info');
-      if (reactShell) navigate('/orders/' + encodeURIComponent(existingOrderId));
-    } else if (checkoutSubmitted && (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED')) {
+      setStatus('Order placed · pay Cash on Delivery', 'success');
+      checkoutStep = null;
+      if (reactShell) navigate('/orders/' + order.id);
+      return;
+    }
+    const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: 'checkout_' + order.id });
+    const youpi = (payment as { youpi?: { paymentId: string; checkoutUrl: string } }).youpi;
+    if (payment.provider !== 'youpi') {
+      throw new Error('Unsupported online payment provider. Choose Cash on Delivery.');
+    }
+    const url = safeYoupiCheckoutUrl(youpi?.checkoutUrl);
+    setStatus('YouPI test checkout opened. Payment remains pending until independently reconciled.', 'info');
+    setSharedState({ paymentStatus: 'processing' });
+    window.location.assign(url);
+    return;
+  } catch (e) {
+    const error = e as { code?: string; details?: { code?: string }; message?: string };
+    const code = error.code ?? error.details?.code ?? '';
+    if (checkoutSubmitted && (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED')) {
       setSharedState({ paymentStatus: 'idle' });
       activeCheckoutQuote = null;
       await loadCart();
@@ -6605,9 +6417,9 @@ function checkoutPaymentStep(): string {
             <span class="checkout-payment-label">Cash on Delivery</span>
           </label>
           <label class="checkout-payment-option ${checkoutPaymentMethod === 'prepaid' ? 'checkout-payment-option--selected' : ''}">
-            <input type="radio" name="payment" value="prepaid" ${checkoutPaymentMethod === 'prepaid' ? 'checked' : ''} />
+            <input type="radio" name="payment" value="prepaid" ${import.meta.env.PROD ? 'disabled aria-disabled="true"' : ''} ${checkoutPaymentMethod === 'prepaid' && !import.meta.env.PROD ? 'checked' : ''} />
             <span class="checkout-payment-icon">${icon('phone')}</span>
-            <span class="checkout-payment-label">Pay Online (Prepaid)</span>
+            <span class="checkout-payment-label">${import.meta.env.PROD ? 'Online payment temporarily unavailable — choose COD' : 'Pay Online (YouPI test only)'}</span>
           </label>
         </div>
       </fieldset>

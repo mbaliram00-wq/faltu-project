@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { prisma } from '@faltu/db';
 import type { Prisma } from '@faltu/db';
-import { conflict, notFound } from '@faltu/utils/error';
+import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import type { CreateCheckoutInput, Payment, Refund } from './types.js';
 
 function toPayment(row: {
@@ -13,6 +14,7 @@ function toPayment(row: {
   provider: string;
   gatewayTxId: string | null;
   razorpayOrderId?: string | null;
+  youpiPaymentId?: string | null;
   cardFingerprint?: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -27,16 +29,113 @@ function toPayment(row: {
     provider: row.provider,
     gatewayTxId: row.gatewayTxId ?? undefined,
     razorpayOrderId: row.razorpayOrderId ?? null,
+    youpiPaymentId: row.youpiPaymentId ?? null,
     cardFingerprint: row.cardFingerprint ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
 
+/**
+ * Durable receipts for signed YouPI notifications. The inbox only acknowledges
+ * an advisory event; it MUST NOT mutate Payment, Order, Refund or stock.
+ *
+ * Delivery IDs are stable across upstream retries. Legacy V1 events without
+ * one are deduplicated by their exact signed-body SHA-256. The PK is a DB
+ * concurrency guard, so Redis loss, restart or two servers cannot double-log
+ * the same signed delivery.
+ */
+export async function recordYoupiWebhookDelivery(input: {
+  paymentId: string;
+  gatewayPaymentId: string;
+  eventName: string;
+  rawBody: string;
+  deliveryId?: string;
+}): Promise<{ duplicate: boolean }> {
+  if (input.deliveryId !== undefined &&
+      !/^[A-Za-z0-9._:-]{1,128}$/.test(input.deliveryId)) {
+    throw badRequest('Invalid YouPI delivery identifier');
+  }
+  const bodySha256 = createHash('sha256').update(input.rawBody, 'utf8').digest('hex');
+  const deliveryKey = input.deliveryId
+    ? `id:${input.deliveryId}`
+    : `legacy-body:${bodySha256}`;
+  try {
+    await prisma.youpiWebhookDelivery.create({
+      data: {
+        deliveryKey,
+        paymentId: input.paymentId,
+        gatewayPaymentId: input.gatewayPaymentId,
+        eventName: input.eventName,
+        bodySha256,
+      },
+    });
+    return { duplicate: false };
+  } catch (err) {
+    if ((err as { code?: string })?.code !== 'P2002') throw err;
+    // Only an exact byte-for-byte replay may be acknowledged as a duplicate.
+    // Reusing a delivery ID with different signed contents is a conflict.
+    const existing = await prisma.youpiWebhookDelivery.findUnique({
+      where: { deliveryKey },
+    });
+    if (!existing ||
+        existing.paymentId !== input.paymentId ||
+        existing.gatewayPaymentId !== input.gatewayPaymentId ||
+        existing.eventName !== input.eventName ||
+        existing.bodySha256 !== bodySha256) {
+      throw conflict('YouPI delivery key reused with inconsistent event', {
+        code: 'YOUPI_DELIVERY_CONFLICT',
+      });
+    }
+    return { duplicate: true };
+  }
+}
+
 export async function findById(id: string): Promise<Payment | null> {
   const row = await prisma.payment.findUnique({ where: { id } });
   if (!row) return null;
   return toPayment(row);
+}
+
+/**
+ * Link one gateway-created YouPI hosted session to one internal Payment.
+ * The DB unique constraint stops cross-payment reuse; this compare-and-set
+ * refuses gateway ID rotation on retries. This is not settlement evidence.
+ */
+export async function linkYoupiCheckout(paymentId: string, providerSessionId: string): Promise<void> {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(providerSessionId)) {
+    throw conflict('Invalid YouPI checkout session identifier', {
+      code: 'YOUPI_SESSION_INVALID',
+    });
+  }
+  try {
+    const updated = await prisma.payment.updateMany({
+      where: {
+        id: paymentId,
+        provider: 'youpi',
+        status: 'PENDING',
+        youpiPaymentId: null,
+      },
+      data: { youpiPaymentId: providerSessionId },
+    });
+    if (updated.count === 1) return;
+  } catch (err) {
+    if ((err as { code?: string })?.code !== 'P2002') throw err;
+    // Unique constraint: another internal payment already owns this session.
+    throw conflict('YouPI checkout session belongs to another payment', {
+      code: 'YOUPI_SESSION_CONFLICT',
+    });
+  }
+  const existing = await prisma.payment.findUnique({ where: { id: paymentId } });
+  if (
+    existing?.provider !== 'youpi' ||
+    existing.status !== 'PENDING' ||
+    existing.youpiPaymentId !== providerSessionId
+  ) {
+    throw conflict('YouPI checkout session changed or payment is no longer pending', {
+      code: 'YOUPI_SESSION_CONFLICT',
+    });
+  }
 }
 
 export async function findByGatewayTxId(gatewayTxId: string): Promise<Payment | null> {
@@ -627,17 +726,28 @@ export async function bumpRefundRetry(id: string): Promise<number | null> {
  * CONFIRMED (under any tx id) or when another payment claimed the tx id
  * (P2002 on the @unique gatewayTxId) — callers re-fetch by tx id then.
  */
-export async function confirmById(id: string, gatewayTxId: string): Promise<Payment | null> {
+export async function confirmById(
+  id: string,
+  gatewayTxId: string,
+  allowedProvider: 'mock' | 'razorpay',
+): Promise<Payment | null> {
   try {
     const row = await prisma.$transaction(async (tx) => {
-      await tx.processedWebhook
-        .upsert({ where: { gatewayTxId }, create: { gatewayTxId }, update: {} })
-        .catch(() => undefined);
       const res = await tx.payment.updateMany({
-        where: { id, status: 'PENDING' },
+        // For the direct confirmation test seam, provider identity must be
+        // checked atomically with PENDING status. Legacy signed webhooks use
+        // the separate provider-verified service path, without this mock gate.
+        where: { id, status: 'PENDING', provider: allowedProvider },
         data: { status: 'CONFIRMED', gatewayTxId },
       });
+      // A stale, missing or non-mock payment must not leave a stray
+      // ProcessedWebhook claim behind. Both operations are one transaction.
       if (res.count === 0) return null;
+      await tx.processedWebhook.upsert({
+        where: { gatewayTxId },
+        create: { gatewayTxId },
+        update: {},
+      });
       return tx.payment.findUnique({ where: { id } });
     });
     return row ? toPayment(row) : null;
@@ -672,14 +782,22 @@ export async function failById(id: string, gatewayTxId?: string): Promise<Paymen
  * conflict rather than an unsafe overwrite.
  */
 export async function increaseConfirmedAmount(id: string, amountPaisa: number): Promise<Payment | null> {
+  // Direct ledger-only increases are exclusively for non-production mock
+  // payments. Match provider in the same SQL statement: a stale service
+  // snapshot may NEVER inflate a settled PSP amount after adapter removal.
+  if (process.env.NODE_ENV === 'production') {
+    throw conflict('Production payments cannot be increased without a verified charge', {
+      code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE',
+    });
+  }
   await prisma.payment.updateMany({
-    where: { id, status: 'CONFIRMED', amountPaisa: { lt: amountPaisa } },
+    where: { id, status: 'CONFIRMED', provider: 'mock', amountPaisa: { lt: amountPaisa } },
     data: { amountPaisa },
   });
   const row = await prisma.payment.findUnique({ where: { id } });
   if (!row) return null;
-  if (row.status !== 'CONFIRMED' || row.amountPaisa !== amountPaisa) {
-    throw conflict('Payment amount or state changed while syncing order total', {
+  if (row.provider !== 'mock' || row.status !== 'CONFIRMED' || row.amountPaisa !== amountPaisa) {
+    throw conflict('Payment provider, amount or state changed while syncing order total', {
       code: 'PAYMENT_AMOUNT_SYNC_CONFLICT',
     });
   }
