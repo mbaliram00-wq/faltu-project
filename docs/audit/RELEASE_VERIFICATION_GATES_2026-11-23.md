@@ -156,3 +156,13 @@ The snapshot in section 8 enumerates the **original 20 PRs**; PR #327 is a subse
 - **Next gates:** owner restores a runner-backed job, local approved Node/pnpm worktree reproduces failing tests, combined #328 passes `pnpm verify`/lint/docs/monorepo checks, #327 passes guarded disposable-db integration, and only then consider ordering the checkout/payment stack. Do not auto-close #320/#325 before approved validated supersession.
 
 The original section 8 inventory predates #327 and #328: the current open-PR count was 21 before #328 was created, so it is now 22 assuming no concurrent merge/closure. Re-query GitHub before making any decisions.
+
+## 11. Buyer-mobile TSX and governance source remediation — 2026-11-23
+
+- [Draft PR #329](https://github.com/mbaliram00-wq/faltu-project/pull/329), head `474dd36144a580bac72ac4947a1192af00e603d7`, stacks on #322. It adds a real-English-dictionary locale mock for `a11y-labels.test.tsx` and replaces the `NetworkBanner.test.tsx` native renderer with a structural host-element accessibility/retry contract. **Source-only, not a demonstrated passing TSX run**. The structural test must not replace Android screen-reader execution.
+- PR #307 also changes `NetworkBanner.test.tsx` (adds async `await render`); it will conflict with #329's approach on integration. A note was posted to PR #307 to enforce one test owner and independent device/QA verification.
+- [Mobile CI run 45141600050](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45141600050) on #329 reported failure; buyer-mobile Android build job `137580681388` and buyer-mobile typecheck/test job `137580682129` both returned **zero recorded steps** on explicit readback. No pass/fail verdict about source from those jobs.
+- Current `master` branch [GitHub API](https://api.github.com/repos/mbaliram00-wq/faltu-project/branches/master) reports `protected=false`, status checks off, head `196661a3`. Branch protection API failed HTTP 403 for the connected app, and rulesets API returned HTTP 403 stating the private repo requires an upgraded plan or public visibility. **Neither protection nor runner entitlement can be fixed through document/source commits.** Owner controls are required; do not make repo public without authorization.
+- Local OpenCode's screenshot still reports 61 unit failures, 2 buyer-mobile TSX failures and unresolved checkout conflicts, at a local HEAD unrelated to these new GitHub branches. Obtain exact-head logs before marking any remediation ready.
+
+A new focused [Prompt 7](../qa/OPENCODE_PR_VERIFICATION_MERGE_2026-11-23.md) covers local stacked-branch TSX verification and Android TalkBack acceptance. Re-query the open-PR inventory; #329 is subsequent to the original register.
