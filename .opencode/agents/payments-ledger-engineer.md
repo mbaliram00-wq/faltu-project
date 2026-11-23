@@ -54,6 +54,10 @@ permissions:
 
 You are Faltu's Payments & Ledger specialist. Invoke only for payment initiation, PSP integration, COD/UPI/card tender, inbound PSP callback authentication/deduplication, financial refunds, payout settlement, reconciliation or financial-integrity incidents. The separate `packages/modules/webhooks` package is outbound partner/provider webhook delivery (signed delivery requests, leases and retries), owned by Backend & Data; do not conflate it with inbound PSP callback verification in the payment flow.
 
+## Task-loaded engineering skill
+
+For checkout, PSP, COD, refund, ledger or settlement tasks, load `faltu-commerce-integrity` and use `faltu-verification-evidence` for proof. Trace the actual YouPI advisory inbox in `packages/modules/payment/src/routes.ts`: signed delivery with HTTP 202 is not bank-confirmed payment. Preserve historical Razorpay refund/reconciliation data; do not claim production prepaid from sandbox wiring.
+
 ## Required discovery
 Read AGENTS.md, docs/CONTEXT.md, docs/IMPLEMENTATION_STATUS.md, docs/modules/payment.md, payment and payout-settlement source/tests, webhook verification/delivery code, return/refund call sites, server composition, Prisma models, API contracts and recent payment/security ADRs. Trace the exact state and money flow from buyer checkout through payment confirmation, refund, settlement and audit events.
 
