@@ -48,6 +48,17 @@ import type { OrderServiceDeps } from './service.js';
 export type OrderRouteDeps = OrderServiceDeps & {
   /** Prepaid order creation is allowed only with an explicitly configured online PSP. */
   prepaidCheckoutEnabled?: () => boolean;
+  /** Authoritative store-city/serviceability and fee quote, injected by the monolith. */
+  resolveDirectOrderPricing?: (
+    storeId: string,
+    delivery: { lat?: number; lng?: number },
+  ) => Promise<{
+    citySlug: string;
+    deliveryFeePaisa: number;
+    freeDeliveryAbovePaisa: number;
+    surgeMultiplier: number;
+    surgeFeePaisa: number;
+  }>;
   /** ROADMAP 150: per-actor policy enforcer (role matrix); nil → legacy access only. */
   enforce?: (user: AuthPayload) => (resource: string, action: string) => boolean;
   /**
@@ -658,6 +669,34 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
   orderRoutes.post('/', requireAuth, validate(createOrderSchema), asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const input = { ...req.body, buyerId: user.sub };
+    // A privileged operational identity must not create an unowned buyer order.
+    if (user.role !== 'buyer' && user.role !== 'admin') {
+      throw forbidden('Only buyers and administrators can create orders');
+    }
+    const idemKey =
+      req.headers['idempotency-key'] ??
+      req.headers['x-idempotency-key'];
+    const isProduction = process.env['NODE_ENV'] === 'production';
+    const missingPin = input.deliveryLat == null || input.deliveryLng == null;
+    // Reject incomplete coordinates before claiming a durable request key.
+    if ((input.deliveryLat == null) !== (input.deliveryLng == null) ||
+        (isProduction && missingPin)) {
+      throw badRequest('A complete delivery pin is required for checkout', {
+        code: 'PIN_REQUIRED',
+      });
+    }
+    if (isProduction && idemKey === undefined) {
+      throw badRequest('Idempotency-Key is required for live order creation', {
+        code: 'IDEMPOTENCY_KEY_REQUIRED',
+      });
+    }
+    // Production must never silently create zero-fee or unserviceable orders
+    // when the composition root accidentally omits the pricing dependency.
+    if (isProduction && !deps.resolveDirectOrderPricing) {
+      throw conflict('Direct-order checkout policy is not configured', {
+        code: 'DIRECT_ORDER_PRICING_UNAVAILABLE',
+      });
+    }
     // Direct POST /orders also creates stock reservations. Default prepaid
     // cannot silently bypass the cart/payment gateway availability gate.
     if ((input.paymentMethod ?? 'PREPAID') === 'PREPAID' && deps.prepaidCheckoutEnabled?.() !== true) {
@@ -668,9 +707,6 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     // Durable order-creation idempotency (P0): the (buyerId, key) unique
     // index in Postgres is the authority; Redis is no longer on this path.
     // X-Idempotency-Key accepted as legacy alias (architecture §12.1).
-    const idemKey =
-      req.headers['idempotency-key'] ??
-      req.headers['x-idempotency-key'];
     let claimedKey: string | null = null;
     let payloadHash: string | null = null;
     if (idemKey !== undefined) {
@@ -736,10 +772,29 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     }
 
     let order;
+    let orderCreationStarted = false;
     try {
-      order = await service.createOrder(input, deps);
+      // Price and authorize the selected store/pin BEFORE any HARD stock move.
+      // Never accept fee, surge, city or promo amounts from the request body.
+      let pricedInput = input;
+      if (deps.resolveDirectOrderPricing) {
+        const pricing = await deps.resolveDirectOrderPricing(input.storeId, {
+          lat: input.deliveryLat,
+          lng: input.deliveryLng,
+        });
+        pricedInput = { ...input, ...pricing };
+      }
+      orderCreationStarted = true;
+      // The Order INSERT and buyer/key pointer must commit in ONE transaction.
+      // Calling commitOrderCreationIdempotency after INSERT loses this property.
+      order = claimedKey && payloadHash
+        ? await service.createOrder(pricedInput, deps, undefined, { key: claimedKey, payloadHash })
+        : await service.createOrder(pricedInput, deps);
     } catch (err) {
-      if (claimedKey) {
+      // Only pre-creation policy/pricing failures are safe to free immediately.
+      // Once stock/order work starts, a failed response can hide a COMMIT;
+      // preserve the original key for recovery, never blindly release stock.
+      if (claimedKey && !orderCreationStarted) {
         try {
           await repo.releaseOrderCreationIdempotency(user.sub, claimedKey);
         } catch {
@@ -747,9 +802,6 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         }
       }
       throw err;
-    }
-    if (claimedKey && payloadHash) {
-      await repo.commitOrderCreationIdempotency(user.sub, claimedKey, order.id);
     }
     res.status(201).json(order);
   }));
