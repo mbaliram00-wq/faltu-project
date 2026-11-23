@@ -170,6 +170,7 @@ async function assertPendingYoupiCheckoutPayable(
 async function createBoundYoupiSession(
   payment: Payment,
   youpiProvider: YoupiProvider,
+  getOrder?: PaymentServiceDeps['getOrder'],
 ): Promise<{ payment: Payment; youpi: YoupiCheckout }> {
   if (payment.provider !== 'youpi' || payment.status !== 'PENDING') {
     throw conflict('Only pending YouPI payments can start hosted checkout', {
@@ -182,6 +183,10 @@ async function createBoundYoupiSession(
     amountPaisa: payment.amountPaisa,
   });
   await repo.linkYoupiCheckout(payment.id, youpi.paymentId);
+  // Payment creation is remote I/O. The buyer may have cancelled or the order
+  // total may have changed while awaiting YouPI. Preserve session correlation
+  // for subsequent advisory callbacks, but never hand out an obsolete URL.
+  await assertPendingYoupiCheckoutPayable(payment, getOrder);
   return { payment: { ...payment, youpiPaymentId: youpi.paymentId }, youpi };
 }
 
@@ -221,8 +226,9 @@ export async function createCheckout(
     }
   }
 
-  if (amountPaisa === undefined || !Number.isInteger(amountPaisa) || amountPaisa <= 0) {
-    throw badRequest('amountPaisa is required when order lookup is not available');
+  if (amountPaisa === undefined || !Number.isSafeInteger(amountPaisa) ||
+      amountPaisa <= 0 || amountPaisa > 2_147_483_647) {
+    throw badRequest('amountPaisa must be a positive PostgreSQL Int32 value');
   }
 
   const full: CreateCheckoutInput = {
@@ -250,7 +256,7 @@ export async function createCheckout(
       assertReplayMatches(existing, expected);
       if (existing.provider === 'youpi' && existing.status === 'PENDING') {
         await assertPendingYoupiCheckoutPayable(existing, deps.getOrder);
-        const result = await createBoundYoupiSession(existing, deps.youpi);
+        const result = await createBoundYoupiSession(existing, deps.youpi, deps.getOrder);
         return { ...result, replayed: true };
       }
       return { payment: existing, replayed: true };
@@ -280,7 +286,7 @@ export async function createCheckout(
         assertReplayMatches(winner, expected);
         if (winner.provider === 'youpi' && winner.status === 'PENDING') {
           await assertPendingYoupiCheckoutPayable(winner, deps.getOrder);
-          const result = await createBoundYoupiSession(winner, deps.youpi);
+          const result = await createBoundYoupiSession(winner, deps.youpi, deps.getOrder);
           return { ...result, replayed: true };
         }
         return { payment: winner, replayed: true };
@@ -300,7 +306,7 @@ export async function createCheckout(
   // gateway session. A lost DB write leaves checkout pending and retryable,
   // never a buyer-visible URL that cannot be correlated later.
   await assertPendingYoupiCheckoutPayable(payment, deps.getOrder);
-  const result = await createBoundYoupiSession(payment, deps.youpi);
+  const result = await createBoundYoupiSession(payment, deps.youpi, deps.getOrder);
   return { ...result, replayed: false };
 }
 
