@@ -654,7 +654,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         setPendingOrderId(e.orderId);
         pendingQuoteIdRef.current = opts.quoteId;
         const pendingKey = pendingOrderKeyForBuyer(buyerId);
-        void AsyncStorage.multiSet([[pendingKey, e.orderId], [pendingKey + ':quote', opts.quoteId]]);
+        void AsyncStorage.multiSet([[pendingKey, e.orderId], [pendingKey + ':quote', opts.quoteId]])
+          .catch(() => undefined); // storage may already be unavailable; route to Orders
         throw e;
       }
       const msg = e instanceof Error ? e.message : String(e);
