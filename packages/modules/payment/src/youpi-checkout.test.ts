@@ -202,8 +202,8 @@ describe('YouPI sandbox integration invariants', () => {
     ['a cancelled order', { buyerId: 'buyer-1', status: 'CANCELLED' }, 409],
   ])('refuses checkout for %s before any provider or payment creation', async (_reason, change, statusCode) => {
     const getOrder = vi.fn().mockResolvedValue({
-      id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000,
-      status: 'CREATED', ...change,
+      ...{ id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'CREATED' },
+      ...change,
     });
     const createPayment = vi.fn();
     await expect(createCheckout(
