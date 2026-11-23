@@ -437,3 +437,16 @@ The existing injected `getOrder(orderId)` returns an authoritative view with `id
 - Cancellation/reprice after provider I/O: corrected four-read ordering; gateway call and durable link are asserted before the rejecting postflight lookup.
 
 **Must verify:** payment-package unit test and build, full root `pnpm verify`, disposable PostgreSQL/Redis integration, and isolated actual YouPI sandbox. Current code inspection is **NOT a pass claim**. Production checkout still supports COD only; PSP licensing, settlement/refund policy, historic Razorpay reconciliation, runner #54 and checkout PR #304/#319 integration remain release blockers.
+
+## 7. Exact-head payment unit result (2026-11-23)
+
+- Head: `fb8e7371` (pushed to `feature/youpi-sandbox-gateway-20261122`)
+- `pnpm vitest run packages/modules/payment`: 19 files, 210 tests, 0 failures
+- `pnpm --filter @faltu/modules/payment build`: success
+- `pnpm build:packages`: success
+- `pnpm typecheck`: success
+- `pnpm check:migration-chains`: 16 dirs, 0 problems
+- `pnpm check:api-contract`: 0 failures, 2 warnings (non-public support-case routes)
+- `pnpm check:monorepo`: pass
+
+Remaining blockers for full `pnpm verify`: buyer-mobile TSX worker OOM / AsyncStorage ESM resolution (tracked by PR #322) and pre-existing buyer-mobile test failures unrelated to payment.
