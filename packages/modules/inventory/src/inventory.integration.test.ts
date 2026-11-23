@@ -972,4 +972,62 @@ describe('StockOperation journal (real PG)', () => {
     expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(before);
   });
 
+  it('detects a mature keyed reserve with no committed order and never releases HARD stock', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'created-order-lost-after-stock-' + randomUUID();
+    const operationKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    const claimCreatedAt = new Date(Date.now() - 25 * 60_000);
+    await prisma.orderCreationIdempotency.create({
+      data: { buyerId: buyer.id, key, payloadHash: 'reservation-payload', createdAt: claimCreatedAt },
+    });
+    await svc.restock(productId, storeId, 3);
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 2 }], buyer.id, operationKey)).toBe(true);
+    const before = await svc.getLevel(storeId, productId);
+
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.stuckOperations).toEqual([
+      expect.objectContaining({
+        operationKey,
+        kind: 'potential_unlinked_create_reservation',
+        createdAt: claimCreatedAt.toISOString(),
+      }),
+    ]);
+    expect(report.discrepancies).toEqual([
+      expect.objectContaining({
+        kind: 'potential_unlinked_create_reservation',
+        detail: expect.stringContaining(operationKey),
+      }),
+    ]);
+    expect(await svc.getLevel(storeId, productId)).toEqual(before);
+    expect(await prisma.orderCreationIdempotency.findUnique({
+      where: { buyerId_key: { buyerId: buyer.id, key } },
+    })).toMatchObject({ orderId: null });
+  });
+
+  it('does not classify a recent in-flight claim as an orphan reservation', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'recent-create-' + randomUUID();
+    const operationKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    await prisma.orderCreationIdempotency.create({
+      data: { buyerId: buyer.id, key, payloadHash: 'recent-payload' },
+    });
+    await svc.restock(productId, storeId, 1);
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 1 }], buyer.id, operationKey)).toBe(true);
+
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies.filter((row) => row.kind.includes('unlinked_create'))).toEqual([]);
+    expect(report.stuckOperations.filter((row) => row.operationKey === operationKey)).toEqual([]);
+  });
+
+
 });
