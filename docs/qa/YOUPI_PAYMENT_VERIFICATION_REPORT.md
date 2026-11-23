@@ -419,3 +419,21 @@ pnpm check:monorepo
 pnpm verify
 ```
 Then execute the guarded disposable PostgreSQL/Redis integration and real **isolated sandbox** callback tests. No source edit or historical PASS label overrides these conditions. Review #304/#319 merge semantics before any release.
+
+---
+
+## 14. Authoritative order-ID binding hardening — 2026-11-23
+
+**Source patches:** `c7b1cae9cfcbd7a6e097df7091b40b480da7d1a9` (payment service), `82cbba00e0d4d750277ec5e00c4c881be7f47aab` (pre-write regression), and `1a332719e66e1bbf656a0d6325cc44d9e8f35f9c` (initial/postflight regressions). No test runner or gateway executed in this follow-up.
+
+The existing injected `getOrder(orderId)` returns an authoritative view with `id`, `buyerId`, `totalPaisa`, `status`. At source level the real monolith uses `getOrder(orderId)`, but the payment service only checked buyer/total/status and implicitly trusted the dependency to return the correct record. A future composition-root wiring mistake could supply another order owned by the same buyer with the same total.
+
+**Fail-closed change:** `createCheckout` now verifies the returned order ID equals the requested input ID both at initial ownership/price lookup and immediately before inserting the Payment row. `assertPendingYoupiCheckoutPayable` likewise verifies the pending payment's referenced order ID; this runs on retries, pre-provider and post-provider. Missing or mismatched order view throws 404 and never deliberately authorizes the wrong order.
+
+**Authored negative cases:**
+- Wrong identity at first lookup: no Payment insert or gateway call.
+- Wrong identity at second pre-insert lookup: no Payment insert or gateway call.
+- Wrong identity after provider session creation/link: reject without returning hosted URL; correlation persists for advisory investigation, never confirms payment.
+- Cancellation/reprice after provider I/O: corrected four-read ordering; gateway call and durable link are asserted before the rejecting postflight lookup.
+
+**Must verify:** payment-package unit test and build, full root `pnpm verify`, disposable PostgreSQL/Redis integration, and isolated actual YouPI sandbox. Current code inspection is **NOT a pass claim**. Production checkout still supports COD only; PSP licensing, settlement/refund policy, historic Razorpay reconciliation, runner #54 and checkout PR #304/#319 integration remain release blockers.
