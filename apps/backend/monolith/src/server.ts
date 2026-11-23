@@ -16,6 +16,8 @@ import { createOrderStatusReaction } from './order-reactions.js';
 import { reserveWithFallback, whenStocked } from './fulfilment.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { ordersListFork } from './versioned-handlers.js';
+import { assertCheckoutStoreCityMatch } from './checkout-store-city.js';
+import { resolveDirectOrderPricing as resolveLegacyDirectOrderPricing } from './direct-order-pricing.js';
 import {
   parseOrderEventsCursor,
   serializeOrderEventsCursor,
@@ -1557,6 +1559,30 @@ app.use('/orders', ordersPostLimiter, createOrderRoutes({
   ...orderStock,
   // Order routes mount before gateway creation; evaluate on each request.
   prepaidCheckoutEnabled: () => !!youpiProvider,
+  // The legacy POST /orders must use the same live city, pin, fee and
+  // serviceability authority as cart checkout; no demo-city price fallback.
+  resolveDirectOrderPricing: (storeId, delivery) =>
+    resolveLegacyDirectOrderPricing(
+      storeId,
+      {
+        findStore: (id) => prisma.store.findUnique({
+          where: { id },
+          select: { citySlug: true },
+        }),
+        listCities: () => listCities({ kv: configKv }),
+        cityDeliveryFeesEnabled: () => isFeatureEnabled('city_delivery_fees'),
+        serviceabilityEnforced: () => isFeatureEnabled('serviceability_enforcement'),
+        // The current fleet is still demo-only. Never charge production
+        // demand surge from synthetic rider counts before real capacity
+        // and zone attribution are independently verified.
+        getSurgeMultiplier: async () =>
+          env.NODE_ENV === 'production' ? 1 : (await currentSurgeStatus(await surgeDeps())).multiplier,
+        // This callback runs after application initialization, when cartDeps
+        // is built. Reuse its authoritative guard instead of duplicating it.
+        assertCheckoutAllowed: (input) => cartDeps.assertCheckoutAllowed(input),
+      },
+      delivery,
+    ),
   // ETERNAL_SPLIT: true when the store is a restaurant (Store.cuisine set).
   // A menu store has no pick floor — no picklist row, no picker claim.
   isMenuStore,
@@ -3367,6 +3393,15 @@ const cartDeps = {
   /** Best-effort SOFT → AVAILABLE on cart remove/abandon (own holder only). */
   releaseSoftStock: async (storeId: string, lines: { productId: string; quantity: number }[], holderKey?: string) =>
     releaseSoftLines(storeId, lines, holderKey),
+  // The real outlet city, not a buyer-provided price selector, owns fees.
+  assertStoreCityMatches: (storeId: string, citySlug: string) =>
+    assertCheckoutStoreCityMatch(storeId, citySlug, {
+      findStore: (id) => prisma.store.findUnique({
+        where: { id },
+        select: { citySlug: true },
+      }),
+      listCities: () => listCities({ kv: configKv }),
+    }),
   getCityDeliveryFees: async (citySlug: string) => {
     try {
       const city = await getCity(citySlug, { kv: configKv });

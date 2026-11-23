@@ -48,6 +48,12 @@ describe('legacy direct order server pricing', () => {
     expect(priced.citySlug).toBe('patna');
   });
 
+  it('does not interpret an empty explicit city slug as a legacy association', async () => {
+    await expect(resolveDirectOrderPricing('default-store', deps({
+      findStore: vi.fn().mockResolvedValue({ citySlug: '' }),
+    }))).rejects.toMatchObject({ details: { code: 'STORE_CITY_NOT_CONFIGURED' } });
+  });
+
   it('fails closed for a missing store or an invalid explicit city', async () => {
     await expect(resolveDirectOrderPricing('missing', deps({
       findStore: vi.fn().mockResolvedValue(null),
@@ -104,6 +110,22 @@ describe('legacy direct order server pricing', () => {
         assertCheckoutAllowed,
       }), { lat: 29, lng: 77 })).rejects.toThrow('NOT_SERVICEABLE');
       expect(assertCheckoutAllowed).toHaveBeenCalledTimes(1);
+    } finally {
+      if (current === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = current;
+    }
+  });
+
+  it('refuses a production quote without a real delivery pin even when flags are disabled', async () => {
+    const current = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = 'production';
+    try {
+      const assertCheckoutAllowed = vi.fn().mockResolvedValue(undefined);
+      await expect(resolveDirectOrderPricing('store-one', deps({
+        serviceabilityEnforced: vi.fn().mockResolvedValue(false),
+        assertCheckoutAllowed,
+      }))).rejects.toMatchObject({ details: { code: 'PIN_REQUIRED' } });
+      expect(assertCheckoutAllowed).not.toHaveBeenCalled();
     } finally {
       if (current === undefined) delete process.env['NODE_ENV'];
       else process.env['NODE_ENV'] = current;

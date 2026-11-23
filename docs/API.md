@@ -322,7 +322,7 @@ Error middleware (AppError → status + error body; else 500)
 | Rate limit headers from `express-rate-limit` | All rate-limited routes | Standard rate limit headers (`RateLimit-*` / draft standard headers enabled; legacy `X-RateLimit-*` disabled) |
 | `Content-Type` | JSON responses | `application/json; charset=utf-8` (Express default) |
 
-There is no *required* `X-Correlation-ID`, `Accept-Version`, or `Idempotency-Key` header in Stage 1. All three have **optional** support: `X-Correlation-ID`/`X-Request-Id` are accepted and echoed for tracing; `Accept-Version` negotiates the API version; `Idempotency-Key` (alias `X-Idempotency-Key`) makes `POST /orders` and `POST /payments/checkout` retry-safe (see [§16](#16-idempotency)).
+Tracing (`X-Correlation-ID`/`X-Request-Id`) and `Accept-Version` are optional. `Idempotency-Key` (alias `X-Idempotency-Key`) is **required in production for direct `POST /orders`**, optional for development and for `POST /payments/checkout`; see [§16](#16-idempotency). Prefer the quoted `/cart/quote` → `/cart/checkout` flow.
 
 ---
 
@@ -441,7 +441,7 @@ pagination, date ranges, and sparse fieldsets are not implemented.
 
 | Operation | Behavior |
 | --- | --- |
-| `POST /orders` | **Idempotent with `Idempotency-Key` header** (legacy alias `X-Idempotency-Key` accepted). Same buyer + key + same canonical payload → returns the already-created order (200); the PostgreSQL `OrderCreationIdempotency` unique row is authoritative and survives Redis loss. Same key + different payload → `409 IDEMPOTENCY_KEY_CONFLICT`. Without the header, each call creates a new order. |
+| `POST /orders` | **Production requires** a full delivery pin, `Idempotency-Key` header (legacy alias `X-Idempotency-Key`) and configured server-owned store-city fees/serviceability. Same buyer + key + same canonical payload → replays the same order (200); PostgreSQL atomically links `Order` and `OrderCreationIdempotency` on insert. Same key + different payload → `409 IDEMPOTENCY_KEY_CONFLICT`. Development may omit the key, but such requests have no safe retry identity. |
 | `POST /payments/checkout` | **Idempotent with `Idempotency-Key` header** (legacy alias `X-Idempotency-Key` accepted). Same key + same request body → returns the existing `PENDING` payment (200) instead of a duplicate; key stored on the Payment row (unique — race-safe under concurrent double-tap). Same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT`. Without the header, each call creates a new payment. Optional `cardToken` (6–200 chars) → mock-PSP fingerprint stored on the Payment; same card >3 orders in 10 min escalates the order's FraudScore to REVIEW. |
 | `POST /payments/:id/confirm` | **Idempotent by `gatewayTxId`.** Advances order CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED via monolith inject. |
 | `POST /orders/:id/items` | **Requires `Idempotency-Key`** (8–128 chars of `[A-Za-z0-9._:-]`). Durable mutation identity is scoped to buyer + order + key. Same key + same payload resumes/replays one saga; same key + different payload → `409 IDEMPOTENCY_KEY_CONFLICT`; a deliberate second add, even with identical lines, must use a new key. The saga journals stock reserve/compensation, absolute payment amount synchronization and atomic order-line append; retries reuse the key after timeouts. Product and add-on prices are resolved from active server catalog records; any client-supplied customization price is ignored. An unrepresentable order or COD total is rejected with `409 ADD_ITEMS_TOTAL_OUT_OF_RANGE` before stock/payment side effects or creation of a durable add-items intent. Confirmed payment amounts cannot be reduced by add-items sync (`AMOUNT_SYNC_DECREASE_FORBIDDEN`); captured real-PSP increases still require a new charge. Deterministic payment rejections release the newly reserved stock, while uncertain failures preserve same-key recovery. The order cannot transition while a mutation remains incomplete. |
@@ -629,7 +629,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line |
 | `DELETE` | `/cart` | Yes | Clear cart |
-| `POST` | `/cart/checkout` | Yes | Requires a current `quoteId` from `POST /cart/quote`; rejects PREPAID and omitted tender when online gateway unavailable, before order creation/stock; COD remains available; revalidates cart, server prices and pin |
+| `POST` | `/cart/checkout` | Yes | Requires a current `quoteId` from `POST /cart/quote`; rejects PREPAID and omitted tender when online gateway unavailable, before order creation/stock; COD remains available; revalidates cart, server prices, live pin and persisted store→city binding; mismatched/unknown mapping fails closed before fees or HARD stock |
 | `GET` | `/config/promos` | Yes | Promos; filters · Stage 164 percent · Stage 175 codePrefix |
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |
@@ -850,7 +850,7 @@ python3 -c "import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.d
 | `deliveryLng` | number | No | Drop-off longitude, −180…180 |
 
 `buyerId` is **not** accepted from the client; it is set from authenticated user id (`sub`).
-`deliveryLat`/`deliveryLng` are the buyer's drop-off pin — the travel-time input for dispatch scoring (`etaToBuyer`) and the live customer ETA. Absent ⇒ the order has no geographic destination and those consumers degrade to an address-only estimate.
+`deliveryLat`/`deliveryLng` are the buyer's drop-off pin and both are mandatory in production. An incomplete pair is rejected in every environment. The production route also requires `Idempotency-Key` and a configured server-authoritative store-city/pricing/serviceability resolver; it rejects unknown stores/cities, out-of-range destinations, closed outlets and missing policy wiring before inventory reservation. Delivery fees, surge and free-delivery thresholds come from server configuration, never buyer-supplied amounts. Admin and buyer roles may create orders. The default tender is PREPAID and is rejected while production online checkout is disabled; use `paymentMethod: "COD"` for production COD orders. The order row and idempotency pointer commit atomically for keyed requests; stock reservations are journalled separately and require crash recovery/reconciliation checks.
 
 #### Success response `201` — `Order`
 
