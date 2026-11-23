@@ -259,3 +259,43 @@ Do not merge PR #307 until:
 - Exact-PR integration result: 3 failed files, 21 passed (24 total); 20 failed tests, 160 passed (180 total).
 - No production prepaid was enabled.
 - No real PSP calls were made.
+
+---
+
+## 11. Remediation follow-up — 2026-11-23 (GitHub source review)
+
+**Inspection boundary:** The executed verification tables above are a historical snapshot of commit `c13418431bad6add25813f2107656b540f08b3c9`. This follow-up inspected the live draft branch and committed source patches through `96ec5846bc0314525a5392bef41ebb09fa007e47`. It did **not** execute Node, pnpm, TypeScript, Vitest, the disposable database, actual YouPI, browser, emulator or physical-device tests. Do not relabel old FAIL entries as PASS because a source fix was committed.
+
+### Source-level remediation committed on PR #307
+
+| Report finding | Change | Source status |
+|---|---|---|
+| P1 cart quote optional-body type error (#3) | `packages/modules/cart/src/routes.ts`: optional chaining only on the quote tender guard; omitted tender still defaults to PREPAID and is refused when unavailable | PATCHED; build not rerun |
+| P1 duplicate checkout test object keys (#4) | `packages/modules/payment/src/youpi-checkout.test.ts`: safely apply scenario overrides without duplicate literal keys | PATCHED; test/typecheck not rerun |
+| P1 dark-store merge artifact and duplicate declaration (#5) | `apps/dark-store-mobile/App.tsx`: remove stale first `switchToStore` and `>>>>>>> theirs`; preserve newer handler's immediate token-bound reload and add state/error resets | PATCHED; native build not rerun |
+| P1 buyer-mobile TypeScript drift (#6) | Correct notification `humanize(..., t)` calls; type the `loadOrders` test mock for order arrays; align search-context availability fixtures and serviceability test shape | PARTIAL; other reported mobile type failures still need execution |
+| P2 payment unit failures (#7) | No assertion was changed merely to make a failure disappear; requires exact failure output and code-oriented fixes | OPEN |
+| P2 dead Razorpay buyer-mobile dependency (#8) | Historical compatibility is still present; removal requires a verified native/dependency cleanup and lockfile regeneration | OPEN |
+| P2 generated docs drift (#9) | Requires generating OpenAPI JSON and test catalog with repository scripts, then committing reproducible generated artifacts | OPEN |
+| P1 PR #304 conflict (#1) | Manual reconciliation of overlapping checkout/order files and independent exact-head regression testing still required | BLOCKED |
+| P1 historical Razorpay refund reconciliation (#2) | Legacy endpoint remains disabled. Do not re-enable money-state mutations as a shortcut; reconcile pending historical refunds using authenticated PSP/bank evidence and an approved, idempotent reconciliation process | BLOCKED |
+
+### Independent source checks
+
+- GitHub repository access and write permissions: verified.
+- Draft PR #307 remains targeted at `master`; PR #304 remains open and overlapping.
+- Root `AGENTS.md`, repository scripts, relevant module routes/tests, and prior audit report were inspected; no applicable nested `AGENTS.md` found in edited directories.
+- The earlier audit's Prisma/migration PASS applies to its **audited SHA only**, not this source-remediation head.
+- At `89399fca9e97f6fa6332b588a95b8fa82fd33ef4`, CI [45101744867](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45101744867), Mobile CI [45101744442](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45101744442), and Security [45101744465](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45101744465) completed with failure; sampled jobs exposed **zero steps**, so these are not executable test results. Newer commits need fresh exact-head verification.
+- Named specialist ownership: Payments/Ledger for financial truth; Order + Backend for order/DB integration; Mobile/Web for buyer checkout; QA + Security for adversarial tests; DevOps for CI and database/test execution. These are review assignments, **not autonomous specialists actually invoked**.
+
+### Remaining acceptance criteria
+
+1. Verify the **current PR SHA**, frozen install, payment package tests/build, `pnpm build:packages`, `pnpm typecheck`, buyer-mobile and dark-store mobile builds, `pnpm check:monorepo`, `pnpm verify`, then guarded integration tests using a dedicated disposable PostgreSQL/Redis environment.
+2. Diagnose all residual payment unit/integration failures from actual error messages. Update obsolete mock tests only after their intended behavior is reconciled with the current COD-only contract; do not relax financial assertions.
+3. Reconcile the overlapping PR #304 changes without losing server-side pricing, serviceability, idempotency, direct-order/pin checks, or COD/prepaid gating.
+4. Run authenticated YouPI sandbox verification, webhook replay/outage/concurrency tests, browser checkout and low-end Android offline/restart acceptance. Do not make actual bank transfers.
+5. Finance/Operations must verify all historical Razorpay pending refund/capture obligations and establish an independently bank-verifiable YouPI settlement and refund process before permitting any production prepaid payment.
+6. Require independent review of the exact-head diff, executable green CI, migration trial and release controls. Keep production COD only and the PR **draft/unmerged** until every gate is satisfied.
+
+**Updated decision:** **BLOCKED — source fixes committed; release verification has not passed.** Historical financial rows and mock/legacy reconciliation code were not deleted, and production prepaid was not enabled.
