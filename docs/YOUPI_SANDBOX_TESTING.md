@@ -108,7 +108,13 @@ Use a test buyer and a test-only order:
 15. Create a PENDING payment for a test order, then cancel or reprice the order
     before retrying its `Idempotency-Key`. The service must refuse to return
     another hosted checkout URL; the provider request count must not increase.
-16. In isolated non-production legacy-compatibility tests, an authenticated
+16. Test an in-flight checkout where YouPI returns *after* the order was
+    cancelled or repriced: Faltu must persist the session correlation but
+    reject the checkout with 409 and never return a hosted URL or advance the
+    order. An absent `getOrder` dependency must return
+    `503 ORDER_LOOKUP_UNAVAILABLE` before any payment DB insert or PSP request.
+    Amounts above PostgreSQL Int32 paisa range must fail with HTTP 400.
+17. In isolated non-production legacy-compatibility tests, an authenticated
     historical Razorpay capture may use the provider-scoped reconciliation
     path. Unauthenticated or direct customer confirmation must be rejected.
     Production's retired `/payments/webhook` endpoint remains disabled.
