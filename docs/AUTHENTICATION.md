@@ -1,6 +1,6 @@
 # Authentication Guide
 
-**Last Updated:** 2026-11-17
+**Last Updated:** 2026-11-23
 **Status: Partial** — Stage 1 phone OTP and Redis-backed opaque sessions are implemented; Firebase / passkeys / DPoP are planned.
 
 > **Code:** `packages/utils/src/auth.ts` · `apps/backend/monolith/src/auth-otp.ts` · `auth-partner.ts` · `auth-revoke.ts` · **HTTP:** [API.md](./API.md) · **Threat model:** [SECURITY.md](./SECURITY.md)
@@ -154,6 +154,6 @@ See [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) § Authentication.
 - ADRs 023–028, 038
 
 
-## Payment webhook (Stage 1)
+## Payment callback authentication (current composition)
 
-`POST /payments/webhook` uses the configured shared secret and/or the provider-specific Razorpay HMAC signature over the raw body. This is provider authentication, not a user session. See [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
+The composed monolith disables legacy `POST /payments/webhook` (404) and client-callable `POST /payments/:id/confirm` (403). The isolated non-production YouPI callback authenticates a provider-signed payload and durably stores an advisory receipt; it **never** confirms money or advances an order. See [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
