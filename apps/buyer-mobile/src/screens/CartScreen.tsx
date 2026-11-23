@@ -291,7 +291,12 @@ export function CartScreen() {
   const fee = cityFee(city);
   const configFeePaisa = effectiveDeliveryFeePaisa(subtotalPaisa, fee);
   const deliveryPaisa = promo.freeDelivery && configFeePaisa != null ? 0 : configFeePaisa;
-  const toPayPaisa = Math.max(0, subtotalPaisa + (deliveryPaisa ?? 0) - promo.discountPaisa);
+  // Unknown city pricing must not be shown as a payable total with a guessed
+  // zero delivery fee. The server checkout quote is the final authority.
+  const toPayPaisa = deliveryPaisa === null
+    ? null
+    : Math.max(0, subtotalPaisa + deliveryPaisa - promo.discountPaisa);
+  const toPayLabel = toPayPaisa === null ? t('checkout.waitingTotal') : formatPaisa(toPayPaisa);
   const freeDeliveryGap = freeDeliveryGapPaisa(subtotalPaisa, fee);
   // Goal-gradient progress toward the free-delivery threshold (Blinkit-style
   // track under the bill hint). null when there is no gap to close.
@@ -611,7 +616,7 @@ export function CartScreen() {
         <View style={{ flex: 1 }}>
           <Text style={[type.caption, { color: colors.textMuted }]}>{t('cart.toPay')}</Text>
           <Text style={[type.section, { color: colors.price }]} testID="cart-to-pay">
-            {formatPaisa(toPayPaisa)}
+            {toPayLabel}
           </Text>
         </View>
         <TouchableOpacity
@@ -627,7 +632,7 @@ export function CartScreen() {
           accessibilityRole="button"
           accessibilityState={{ disabled: ctaDisabled, busy: placing }}
           accessibilityLabel={
-            ctaDisabled ? `${ctaLabel}, ${formatPaisa(toPayPaisa)}` : `${t('cart.proceed')}, ${formatPaisa(toPayPaisa)}`
+            ctaDisabled ? `${ctaLabel}, ${toPayLabel}` : `${t('cart.proceed')}, ${toPayLabel}`
           }
           onPress={goCheckout}
         >
