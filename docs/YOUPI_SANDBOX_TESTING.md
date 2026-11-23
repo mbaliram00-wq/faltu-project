@@ -102,6 +102,16 @@ Use a test buyer and a test-only order:
     the same signed event and expect HTTP 202 without any financial transition.
 13. Confirm the active `20261123020000_youpi_session_correlation` migration
     adds a unique nullable session ID and never alters historic Razorpay rows.
+14. Make the YouPI API return malformed or over-16-KB checkout JSON: Faltu
+    must reject it before parsing an unbounded response and must not expose a
+    hosted payment URL. Repeat with an ordinary small valid JSON response.
+15. Create a PENDING payment for a test order, then cancel or reprice the order
+    before retrying its `Idempotency-Key`. The service must refuse to return
+    another hosted checkout URL; the provider request count must not increase.
+16. In isolated non-production legacy-compatibility tests, an authenticated
+    historical Razorpay capture may use the provider-scoped reconciliation
+    path. Unauthenticated or direct customer confirmation must be rejected.
+    Production's retired `/payments/webhook` endpoint remains disabled.
 
 ## New checkout gateway replacement boundary
 
