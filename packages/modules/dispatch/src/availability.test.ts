@@ -201,6 +201,25 @@ describe('production dispatch must never use demo identities or missing presence
     expect(prisma.dispatchAssignment.upsert).not.toHaveBeenCalled();
   });
 
+  it('requires real pickup and delivery points for manual live assignment', async () => {
+    const kv = freshKv();
+    await setRiderAvailability(kv, RIDER_A, true);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: ORDER_ID,
+      status: 'PACKED',
+      storeId: '33333333-3333-4333-8333-333333333333',
+      deliveryLat: 25.61,
+      deliveryLng: 85.13,
+    } as never);
+    await expect(assignOrder(ORDER_ID, RIDER_A, 'ops', {
+      requireLiveRiderSignals: true,
+      availabilityKv: kv,
+      isPersistedRiderIdentity: vi.fn(async () => true),
+      getStoreLocation: vi.fn(async () => null),
+    })).rejects.toMatchObject({ details: { code: 'DELIVERY_COORDINATES_MISSING' } });
+    expect(prisma.dispatchAssignment.upsert).not.toHaveBeenCalled();
+  });
+
   it('fails closed when a live offer has no persisted store or drop-off pin', async () => {
     const kv = freshKv();
     await setRiderAvailability(kv, RIDER_A, true);
