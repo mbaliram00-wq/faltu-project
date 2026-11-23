@@ -110,6 +110,22 @@ describe('legacy direct order server pricing', () => {
     }
   });
 
+  it('refuses a production quote without a real delivery pin even when flags are disabled', async () => {
+    const current = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = 'production';
+    try {
+      const assertCheckoutAllowed = vi.fn().mockResolvedValue(undefined);
+      await expect(resolveDirectOrderPricing('store-one', deps({
+        serviceabilityEnforced: vi.fn().mockResolvedValue(false),
+        assertCheckoutAllowed,
+      }))).rejects.toMatchObject({ details: { code: 'PIN_REQUIRED' } });
+      expect(assertCheckoutAllowed).not.toHaveBeenCalled();
+    } finally {
+      if (current === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = current;
+    }
+  });
+
   it('only disables fees when the city_delivery_fees flag explicitly says so', async () => {
     const priced = await resolveDirectOrderPricing('store-one', deps({
       cityDeliveryFeesEnabled: vi.fn().mockResolvedValue(false),
