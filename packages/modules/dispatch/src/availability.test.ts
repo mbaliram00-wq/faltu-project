@@ -14,7 +14,7 @@ vi.mock('@faltu/db', () => {
 });
 
 import { prisma } from '@faltu/db';
-import { assignOrder, createOffers, listMyHistory } from './service.js';
+import { acceptOffer, assignOrder, createOffers, listMyHistory } from './service.js';
 import {
   setRiderAvailability,
   getRiderAvailability,
@@ -248,6 +248,31 @@ describe('production dispatch must never use demo identities or missing presence
     const assignment = await assignOrder(ORDER_ID, RIDER_A, 'ops', deps);
     expect(assignment.riderId).toBe(RIDER_A);
     expect(prisma.dispatchAssignment.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechecks offline rider presence at acceptance before claiming an offer', async () => {
+    const kv = freshKv();
+    await setRiderAvailability(kv, RIDER_A, false);
+    vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue({
+      id: 'offer-1',
+      orderId: ORDER_ID,
+      riderId: RIDER_A,
+      status: 'OFFERED',
+      expiresAt: new Date(Date.now() + 60_000),
+      order: {
+        storeId: '33333333-3333-4333-8333-333333333333',
+        deliveryLat: 25.61,
+        deliveryLng: 85.13,
+      },
+    } as never);
+    await expect(acceptOffer(ORDER_ID, RIDER_A, RIDER_A, {
+      requireLiveRiderSignals: true,
+      availabilityKv: kv,
+      isPersistedRiderIdentity: vi.fn(async () => true),
+      getStoreLocation: vi.fn(async () => ({ lat: 25.62, lng: 85.12 })),
+    })).rejects.toMatchObject({ details: { code: 'RIDER_NOT_AVAILABLE' } });
+    expect(prisma.dispatchOffer.updateMany).not.toHaveBeenCalled();
+    expect(prisma.dispatchAssignment.create).not.toHaveBeenCalled();
   });
 
   it('fails closed when a live offer has no persisted store or drop-off pin', async () => {
