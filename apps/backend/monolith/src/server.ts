@@ -2318,7 +2318,10 @@ app.use(
   }),
 );
 // Seed riders — least-load (+ distance when locations known) auto-assign
-const DISPATCH_RIDER_POOL = [
+// Demo identities must never enter a production rider candidate pool.
+// Real rider supply needs an approved persisted eligibility and store-coverage
+// model; until then production cannot auto-dispatch.
+const DISPATCH_RIDER_POOL = env.NODE_ENV === 'production' ? [] : [
   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2',
 ];
@@ -2638,8 +2641,16 @@ const dispatchDeps = {
         },
       }
     : {}),
-  defaultRiderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  defaultRiderId: env.NODE_ENV === 'production' ? undefined : 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   riderPool: DISPATCH_RIDER_POOL,
+  requireLiveRiderSignals: env.NODE_ENV === 'production',
+  isPersistedRiderIdentity: async (riderId: string) => {
+    const user = await prisma.user.findUnique({
+      where: { id: riderId },
+      select: { role: true, deletedAt: true },
+    });
+    return user?.role === 'rider' && user.deletedAt == null;
+  },
   // Partner/manager writes must be bound to the target order's persisted store,
   // not only the storeId claim on the caller's token.
   canManageOrderStore,
@@ -2706,7 +2717,10 @@ const dispatchDeps = {
       }
     },
     // Delivery Matching surge seam — rule-based until a Dynamic Pricing service exists
-    getSurgeMultiplier: async () => (await currentSurgeStatus(await surgeDeps())).multiplier,
+    // With no independently verified live rider supply or city capacity,
+    // production must not add a fabricated demand-based surcharge.
+    getSurgeMultiplier: async () =>
+      env.NODE_ENV === 'production' ? 1 : (await currentSurgeStatus(await surgeDeps())).multiplier,
     // Surge zone detection (CONTEXT.md SurgeEvent): per-store demand cells ×
     // idle supply per H3 res-7 zone; offer path consumes the store's zone value.
     getStoreLocation: dispatchStoreLocation,
@@ -2743,8 +2757,9 @@ const dispatchDeps = {
       const s = await zoneSurgeStatus(await surgeDeps());
       return s.zones.find((z) => z.cell === cell)?.multiplier ?? 1.0;
     },
-    // Demo store ~ Gurgaon Sector 29
-    storeAnchor: { lat: 28.4595, lng: 77.0266 },
+    // Only local/demo flows get a synthetic anchor. Production offers require
+    // persisted per-order store/drop-off coordinates in the dispatch module.
+    storeAnchor: env.NODE_ENV === 'production' ? undefined : { lat: 28.4595, lng: 77.0266 },
     // Valhalla ETA seam (DELIVERY_MATCHING.md): road ETA when VALHALLA_URL
     // set; haversine straight-line proxy otherwise (fail-open).
     etaProvider: createEtaProvider({
@@ -2827,7 +2842,10 @@ const dispatchDeps = {
       logger.info({ riderId, orderId, penaltyCount: current + 1 }, 'Dispatch penalty applied for timeout');
     },
     busEvents,
-    isFeatureEnabled,
+    // Auto-dispatch cannot run against demo riders in live operations.
+    // Restore only when real store-scoped rider supply + eligibility are verified.
+    isFeatureEnabled: async (key: string) =>
+      key === 'auto_dispatch' && env.NODE_ENV === 'production' ? false : isFeatureEnabled(key),
     transitionOrder: async (orderId: string, status: string, actorId: string) => {
       if (status === 'ASSIGNED') {
         incCounter('dispatch_assigns_total', {});
@@ -3422,7 +3440,9 @@ const cartDeps = {
   },
   /** DYNAMIC_PRICING.md — live rule-based surge (dispatch), fee itemization at checkout. */
   getSurgeMultiplier: async () =>
-    (await currentSurgeStatus({ timeZone: await surgeTimeZone(), weatherAt: surgeWeatherAt })).multiplier,
+    env.NODE_ENV === 'production'
+      ? 1
+      : (await currentSurgeStatus({ timeZone: await surgeTimeZone(), weatherAt: surgeWeatherAt })).multiplier,
   /** Stage 15: lookup promo (min subtotal enforced in createOrder). */
   resolvePromo: async ({ code }: { code: string }) => {
     try {

@@ -11810,7 +11810,11 @@ paths:
       summary: Assign rider to packed order
       description: 'Upserts DispatchAssignment and transitions order PACKED → ASSIGNED when applicable.
 
-        Default seed rider if riderId omitted.
+        Default seed rider if riderId omitted (development only).
+
+        Production requires explicit riderId, a persisted rider-role identity,
+        live online heartbeat and real pickup/drop-off coordinates; no default
+        assignment is made without them.
 
         '
       operationId: assignDispatch
@@ -11861,6 +11865,9 @@ paths:
 
         falls back to least-load only when no locations.
 
+        Production refuses auto-assignment with FEATURE_DISABLED until verified
+        store-scoped rider supply and capacity are available.
+
         '
       operationId: autoAssignDispatch
       security:
@@ -11906,6 +11913,10 @@ paths:
       description: 'Stage B3. Top-N pool riders ranked by load×10 + km-to-anchor
         (first-wins on accept); withdraws prior open offers for the order;
         each offer expires after 30s (lazy sweep on read). Does NOT assign the order.
+
+        Production filters on persisted rider-role identity and current online
+        heartbeat even for forced riders; missing live pickup/drop-off points
+        escalate without creating any offers. Demo riders never enter the pool.
 
         '
       operationId: createDispatchOffers
@@ -12293,7 +12304,9 @@ paths:
       summary: Rider accepts an open offer (first wins, rivals withdrawn)
       description: >-
         Rider-only. Offer must be OFFERED and unexpired; persists the
-        assignment and transitions order → ASSIGNED.
+        assignment and transitions order → ASSIGNED. Production rechecks
+        current online heartbeat, persisted rider identity and real coordinates
+        before claiming the offer; offline/stale accept cannot assign.
       operationId: acceptDispatchOffer
       security:
       - bearerAuth: []
