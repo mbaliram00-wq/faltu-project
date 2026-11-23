@@ -314,7 +314,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `dispatch-batch-status` | GET | `/dispatch/batch/status` | `packages/modules/dispatch/src/routes.ts` | admin | `batchCollectorStatus` | peak window collector state |
 | `dispatch-batch-flush` | POST | `/dispatch/batch/flush` | `packages/modules/dispatch/src/routes.ts` | admin | `flushBatchAssignments` | force-flush queued jobs via Hungarian |
 | `dispatch-batch-peak` | PATCH | `/dispatch/batch/peak` | `packages/modules/dispatch/src/routes.ts` | admin | `setBatchPeakOverride` | ops peak-mode override |
-| `dispatch-offer-accept` | POST | `/dispatch/offers/:orderId/accept` | `packages/modules/dispatch/src/routes.ts` | rider | `acceptDispatchOffer` | first-wins; rivals withdrawn; PACKED→ASSIGNED |
+| `dispatch-offer-accept` | POST | `/dispatch/offers/:orderId/accept` | `packages/modules/dispatch/src/routes.ts` | rider | `acceptDispatchOffer` | first-wins; rivals withdrawn; PACKED→ASSIGNED. Production rechecks current online heartbeat, persisted rider identity and real coordinates before claim CAS; stale/offline offer cannot become an assignment. |
 | `dispatch-offer-decline` | POST | `/dispatch/offers/:orderId/decline` | `packages/modules/dispatch/src/routes.ts` | rider | `declineDispatchOffer` | own offer closes; rivals stay open; PACKED |
 | `dispatch-surge` | GET | `/dispatch/surge` | `packages/modules/dispatch/src/routes.ts` | ops JWT | `getSurgeStatus` | rule-based multiplier ≤ 3.0; demand/supply breakdown |
 | `dispatch-surge-zones` | GET | `/dispatch/surge/zones` | `packages/modules/dispatch/src/routes.ts` | any JWT | `listSurgeZones` | H3 res-7 zones; 5-min precompute cache |
