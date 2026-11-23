@@ -577,7 +577,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         throw new Error('Your cart still has offline changes syncing. Reconnect and retry checkout.');
       }
 
-      if (pendingOrderId && (!pendingQuoteIdRef.current || pendingQuoteIdRef.current === opts.quoteId)) {
+      // A legacy/missing quote association is NOT evidence that a different
+      // checkout request created this order. Require an exact quote match.
+      if (pendingOrderId && pendingQuoteIdRef.current === opts.quoteId) {
         const existing = await api.getOrder(pendingOrderId).catch(() => null);
         if (existing) {
           const paymentPending = existing.status === 'PENDING_PAYMENT' ||
@@ -612,13 +614,19 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         opts,
         abort.signal,
       );
+      // Account changes during remote payment I/O must not expose the old
+      // buyer's order in the new buyer's context.
+      if (!isCurrentBuyer(buyerId)) {
+        throw new Error('Account changed while checkout was in progress. Reopen Orders in the original account.');
+      }
       // G2: persist pending order for recovery
       setPendingOrderId(order.id);
       pendingQuoteIdRef.current = opts.quoteId;
       const pendingKey = pendingOrderKeyForBuyer(buyerId);
       void AsyncStorage.multiSet([[pendingKey, order.id], [pendingKey + ':quote', opts.quoteId]]);
       setCheckoutState({ phase: hostedCheckoutUrl ? 'PAYMENT_PENDING' : 'SUCCESS', orderId: order.id, error: null });
-      setCart(await api.getCart().catch(() => null));
+      const refreshedCart = await api.getCart().catch(() => null);
+      if (isCurrentBuyer(buyerId)) setCart(refreshedCart);
       logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
       return { order, ...(hostedCheckoutUrl ? { hostedCheckoutUrl } : {}) };
     } catch (e) {
