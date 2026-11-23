@@ -128,7 +128,8 @@ export async function runCheckoutCart(
     if (typeof hosted.paymentId !== 'string' || !hosted.paymentId) {
       throw new Error('YouPI provider payment reference is missing');
     }
-    if (typeof payment.youpiPaymentId === 'string' && payment.youpiPaymentId !== hosted.paymentId) {
+    // Missing DB session linkage is not enough to trust a client redirect.
+    if (payment.youpiPaymentId !== hosted.paymentId) {
       throw new Error('YouPI provider session correlation mismatch');
     }
     return { order, hostedCheckoutUrl: validateYoupiCheckoutUrl(hosted.checkoutUrl, true) };
