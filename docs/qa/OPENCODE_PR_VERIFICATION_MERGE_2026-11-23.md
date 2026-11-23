@@ -151,3 +151,31 @@ pnpm audit --prod --audit-level=high
 **Database integration:** `pnpm test:integration` only after reading `scripts/test-db-guard.ts`, verifying dedicated disposable PostgreSQL/Redis and independently confirming the test URL is not production or working development data. Do not run schema deployment/seeding as part of an automated verification prompt without that guard.
 
 **Stop-report template:** exact SHA / base / branch; local command and sanitized output; first failing step, expected versus observed; root cause *known or unknown*; affected invariants; reviewer and owner; required next action; safe rollback; PR ready/blocked decision. Keep report in a dated `docs/qa/` file and link to it from the relevant PR.
+
+## Prompt 7 — buyer-mobile TSX exact-head remediation (#322 → #329)
+
+```text
+Act through faltu-lead. Verify current GitHub branch heads before any edits, then run mobile-platform-engineer and test-automation-engineer for the buyer-mobile TSX harness and qa-reliability for independent acceptance.
+
+Two source-level test fixes exist in stacked draft #329 (head 474dd36144a580bac72ac4947a1192af00e603d7), based on #322:
+- a11y-labels.test.tsx: mock LocaleProvider using the real English dictionary for EmptyStateView's new useLocale hook, rather than leaving it without React context.
+- components/NetworkBanner.test.tsx: replace brittle native-renderer dependency in happy-dom Vitest with host-element assertions for error/slow alerts, retry callbacks, live-region politeness and no-control/online states.
+These have NOT been run locally by the GitHub reviewer, and the structural banner test is NOT physical Android acceptance.
+
+On an approved, clean, isolated checkout: record git SHA/status, Node/pnpm and dependency versions; pnpm install --frozen-lockfile; run:
+pnpm --filter @faltu/buyer-mobile exec vitest run --config vitest.tsx.config.ts src/components/NetworkBanner.test.tsx src/a11y-labels.test.tsx
+pnpm --filter @faltu/buyer-mobile test:tsx
+pnpm --filter @faltu/buyer-mobile build
+pnpm check:monorepo
+pnpm verify
+
+Record actual suite/file counts and full error stacks (prior report said 14 of 17 files passed and two failed, leaving one unaccounted for). Compare exact test totals with clean #322 and master baselines and review whether the component-native behavior still needs additional integration coverage. Run existing Maestro/Android TalkBack checks on an unlocked eligible device for both online/unreachable retry and localized empty-state labels, including Hindi/Bhojpuri and large fonts. Never call a static-tree check a native rendering pass.
+
+PR #307 also edits NetworkBanner.test.tsx (await render); reconcile that hunk with #329 under a single test owner when integrating checkout/payments. Do not blindly preserve both incompatible approaches. No production prepaid, CI bypass or merge pending #54, #154 and full verification.
+
+Output SHA, commands, exit codes, failure names, changed-file diff, exact-head approvals and remaining blockers.
+```
+
+## Current owner-side governance blocker
+
+As of 2026-11-23 the GitHub repository `master` branch API returns `protected=false`, required checks disabled. Branch-protection endpoint is inaccessible to this GitHub App (HTTP 403), and rulesets endpoint explicitly responds that private repository rulesets require an eligible plan (HTTP 403). This is not fixable through a source-only PR. An owner must inspect the account plan/Actions billing, run a one-step hosted-runner smoke test with recorded logs, and establish equivalent reviewed merge controls before approving a PR. Do not silently make the repo public or disable required checks.
