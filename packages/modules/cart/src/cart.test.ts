@@ -361,6 +361,8 @@ describe('cart store', () => {
       quoteOrderPricing,
       checkoutQuoteKv: kv,
       createOrder,
+      claimCheckoutOrder: vi.fn(async () => ({ claimed: true })),
+      releaseCheckoutOrder: vi.fn(async () => undefined),
       getCityDeliveryFees: async () => ({ deliveryFeePaisa: 300, freeDeliveryAbovePaisa: 10_000 }),
     };
     const opts = { citySlug: 'patna', lat: 25.6, lng: 85.1, tipPaisa: 100, paymentMethod: 'PREPAID' as const };
@@ -371,7 +373,10 @@ describe('cart store', () => {
       buyerId: 'u1',
       storeId,
       items: [{ productId, quantity: 1 }],
-    }), 'pricing-v1');
+    }), 'pricing-v1', {
+      key: quote.quoteId,
+      payloadHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
     expect(result.order.id).toBe('o-quoted');
     expect((await getCart('u1')).items).toHaveLength(0);
     expect(kv.data.has(`faltu:checkout:quote:${quote.quoteId}`)).toBe(false);
@@ -400,6 +405,8 @@ describe('cart store', () => {
       quoteOrderPricing: vi.fn(fakeOrderQuote()),
       checkoutQuoteKv: kv,
       createOrder,
+      claimCheckoutOrder: vi.fn(async () => ({ claimed: true })),
+      releaseCheckoutOrder: vi.fn(async () => undefined),
       getCityDeliveryFees: async () => ({ deliveryFeePaisa: 300, freeDeliveryAbovePaisa: 10_000 }),
     };
     const opts = { citySlug: 'patna', tipPaisa: 100 };
@@ -1687,7 +1694,7 @@ describe('durable order claims (checkout quote idempotency)', () => {
     getCityDeliveryFees: async () => ({ deliveryFeePaisa: 300, freeDeliveryAbovePaisa: 10_000 }),
   });
 
-  it('commits the durable claim with the created orderId after a quoted checkout', async () => {
+  it('passes the buyer/quote payload into atomic order insertion without a separate commit', async () => {
     await addItem('u1', storeId, productId, 1);
     const createOrder = vi.fn().mockResolvedValue({
       id: 'o-durable-1',
@@ -1707,7 +1714,11 @@ describe('durable order claims (checkout quote idempotency)', () => {
     };
     const quote = await quoteCheckout('u1', deps, opts);
     await checkout('u1', deps, { ...opts, quoteId: quote.quoteId });
-    expect(deps.commitCheckoutOrder).toHaveBeenCalledWith('u1', quote.quoteId, 'o-durable-1');
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ buyerId: 'u1' }), 'pricing-v1', {
+      key: quote.quoteId,
+      payloadHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
+    expect(deps.commitCheckoutOrder).not.toHaveBeenCalled();
     expect(deps.releaseCheckoutOrder).not.toHaveBeenCalled();
   });
 
@@ -1737,7 +1748,7 @@ describe('durable order claims (checkout quote idempotency)', () => {
     expect(deps.createOrder).not.toHaveBeenCalled();
   });
 
-  it('releases the durable claim when order creation fails so the buyer can retry', async () => {
+  it('preserves durable claim after an ambiguous order-insert error for safe replay', async () => {
     await addItem('u1', storeId, productId, 1);
     const deps = {
       ...baseDeps(),
@@ -1748,8 +1759,42 @@ describe('durable order claims (checkout quote idempotency)', () => {
     };
     const quote = await quoteCheckout('u1', deps, opts);
     await expect(checkout('u1', deps, { ...opts, quoteId: quote.quoteId })).rejects.toThrow('insufficient stock');
-    expect(deps.releaseCheckoutOrder).toHaveBeenCalledWith('u1', quote.quoteId);
+    expect(deps.releaseCheckoutOrder).not.toHaveBeenCalled();
     expect(deps.commitCheckoutOrder).not.toHaveBeenCalled();
+  });
+
+  it('rejects reuse of an already committed quote with a different cart or location intent', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const createOrder = vi.fn();
+    const deps = {
+      ...baseDeps(),
+      createOrder,
+      claimCheckoutOrder: vi.fn(async () => ({
+        claimed: false, orderId: committedOrder.id, payloadHashMismatch: true,
+      })),
+      recoverCheckoutOrder: vi.fn(async () => committedOrder),
+    };
+    const quote = await quoteCheckout('u1', deps, opts);
+    await expect(checkout('u1', deps, { ...opts, quoteId: quote.quoteId })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CHECKOUT_QUOTE_USED' },
+    });
+    expect(deps.recoverCheckoutOrder).not.toHaveBeenCalled();
+    expect(createOrder).not.toHaveBeenCalled();
+    expect((await getCart('u1')).items).toHaveLength(1);
+  });
+
+  it('fails closed when quoted checkout has no durable claim adapter', async () => {
+    await addItem('u1', storeId, productId, 1);
+    const createOrder = vi.fn();
+    const deps = { ...baseDeps(), createOrder };
+    const quote = await quoteCheckout('u1', deps, opts);
+    await expect(checkout('u1', deps, { ...opts, quoteId: quote.quoteId })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'CHECKOUT_IDEMPOTENCY_UNAVAILABLE' },
+    });
+    expect(createOrder).not.toHaveBeenCalled();
+    expect((await getCart('u1')).items).toHaveLength(1);
   });
 
   it('a concurrent checkout on the same quote gets 409 IN FLIGHT and creates no order', async () => {
