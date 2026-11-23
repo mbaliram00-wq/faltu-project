@@ -1,7 +1,7 @@
 # Faltu application portfolio
 
-**Last Updated:** 2026-11-21  
-**Status:** Partial — consolidation is proposed in a draft PR; builds, tests and device acceptance remain pending.
+**Last Updated:** 2026-11-23  
+**Status:** Partial — [PR #295](https://github.com/mbaliram00-wq/faltu-project/pull/295) was merged on 2026-11-22; exact-head CI, browser, database and device acceptance remain unverified.
 
 ## Product boundary
 
@@ -35,20 +35,22 @@ The public sources above do not establish Swiggy's full internal app count, code
 | Support | `apps/support-web` | Substantive support case console; support staff do not need a second thin native shell today. |
 | Manager | `apps/manager-web` | Existing facility-level manager console. This remains separate from the central admin surface. |
 | Admin | `apps/admin-web` | Existing central operations and privileged administration console. |
-| Supplier receiving | `apps/supplier-web` | Retain until a reviewed replacement exists: its replenishment request/receipt flows are absent from other retained clients. The draft replaces the misleading token input with role-bound OTP/cookie login, disables stale/cross-store receipt actions and keeps server authorization/idempotency authoritative. Browser and stock-reconciliation acceptance are pending. |
+| Supplier receiving | `apps/supplier-web` | Retain until a reviewed replacement exists: its replenishment request/receipt flows are absent from other retained clients. The merged source replaces the misleading token input with role-bound OTP/cookie login, disables stale/cross-store receipt actions and keeps server authorization/idempotency authoritative. Browser and stock-reconciliation acceptance are pending. |
 
 Shared code, not deployable apps: `apps/buyer-app` and `apps/delivery-app` remain domain packages used by client surfaces.
 
 ## Removed standalone client workspaces
 
-| Removed workspace | Decision | Evidence-based reason |
+The six clients below were removed from the source tree by merged PR #295. Their removal is **not** evidence of operational parity: unique role actions and fallback journeys still require verification on retained clients.
+
+| Removed workspace | Source disposition | Outstanding acceptance and rationale |
 |---|---|---|
-| `apps/admin-mobile` | Remove conditionally | This is a real privileged native operations client with order, refund, dispatch and configuration actions—not merely a placeholder. Admin Web exposes overlapping APIs; validate action-level parity and safe access before merge. |
-| `apps/manager-mobile` | Remove conditionally | Five-tab facility operations UI without a committed Android project. Manager Web has overlapping order, stock, dispatch and configuration actions; confirm no unique staff flow is lost. |
-| `apps/support-mobile` | Remove conditionally | This client contains substantive order, refund, case, welfare and alert screens. Support Web covers related core actions, but parity of escalation, refund safety and offline/retry behavior requires explicit acceptance. |
-| `apps/supplier-mobile` | Remove conditionally | A functional native supplier surface with orders/pricing/statements; its supporting web client is retained because it includes the essential replenishment and receiving operations. Validate role-parity and device usage before retiring native. |
-| `apps/picker-web` | Remove conditionally | A working picker web client exists, but handheld picking and scanning are prioritized in the richer picker mobile client. Confirm all critical fallback, substitution and scan/reconciliation workflows. |
-| `apps/rider-web` | Remove conditionally | Existing web offers/earnings/welfare UI is superseded by the retained rider mobile client. Verify offer actions, earnings provenance, GPS, and welfare/notification coverage before retiring web. |
+| `apps/admin-mobile` | Removed; parity unverified | This is a real privileged native operations client with order, refund, dispatch and configuration actions—not merely a placeholder. Admin Web exposes overlapping APIs; validate action-level parity and safe access before release. |
+| `apps/manager-mobile` | Removed; parity unverified | Five-tab facility operations UI without a committed Android project. Manager Web has overlapping order, stock, dispatch and configuration actions; confirm no unique staff flow is lost. |
+| `apps/support-mobile` | Removed; parity unverified | This client contains substantive order, refund, case, welfare and alert screens. Support Web covers related core actions, but parity of escalation, refund safety and offline/retry behavior requires explicit acceptance. |
+| `apps/supplier-mobile` | Removed; parity unverified | A functional native supplier surface with orders/pricing/statements; its supporting web client is retained because it includes the essential replenishment and receiving operations. Validate role-parity and device usage before retiring native. |
+| `apps/picker-web` | Removed; parity unverified | A working picker web client exists, but handheld picking and scanning are prioritized in the richer picker mobile client. Confirm all critical fallback, substitution and scan/reconciliation workflows. |
+| `apps/rider-web` | Removed; parity unverified | Existing web offers/earnings/welfare UI is superseded by the retained rider mobile client. Verify offer actions, earnings provenance, GPS, and welfare/notification coverage before retiring web. |
 
 ## What this change does not remove
 
@@ -63,7 +65,7 @@ The per-role evidence and unresolved parity checks are recorded in [the applicat
 
 This consolidation updates workspace manifests, lockfile importers, Make targets, current setup/workspace documentation, coverage policy, test catalog and GitHub Actions app matrices. It does not prove the resulting code has built.
 
-Required before merge/release:
+Required before release (the source change has already merged):
 
 1. `pnpm install --frozen-lockfile`
 2. `pnpm check:workspace`, `pnpm check:docs`, `pnpm check:monorepo`
