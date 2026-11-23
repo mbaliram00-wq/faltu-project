@@ -9089,7 +9089,11 @@ paths:
   /config/city-launch-drafts/{slug}:
     get:
       tags: [Config]
-      summary: Read inactive city launch draft (admin)
+      summary: Read inactive city launch draft and safety readiness (admin)
+      description: 'Read-only completeness assessment. Even a fully configured draft
+        is not an approved, serviceable city. publishAllowed is always false;
+        outlet/rider capacity, legal/finance approvals and city publication are
+        not implemented by this endpoint. Does not modify live city registry.'
       operationId: getCityLaunchDraft
       security: [{bearerAuth: []}]
       parameters:
@@ -9098,7 +9102,27 @@ paths:
         required: true
         schema: {type: string, maxLength: 48}
       responses:
-        '200': {description: Inactive DRAFT details}
+        '200':
+          description: Inactive DRAFT details with readiness blockers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [slug, name, state, proposedConfig, readiness]
+                properties:
+                  slug: {type: string}
+                  name: {type: string}
+                  state: {type: string, enum: [DRAFT]}
+                  proposedConfig: {type: object}
+                  readiness:
+                    type: object
+                    required: [configComplete, missingFields, validationIssues, publishAllowed, blockers]
+                    properties:
+                      configComplete: {type: boolean}
+                      missingFields: {type: array, items: {type: string}}
+                      validationIssues: {type: array, items: {type: string}}
+                      publishAllowed: {type: boolean, enum: [false]}
+                      blockers: {type: array, items: {type: string}}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
