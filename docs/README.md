@@ -9,20 +9,19 @@
 > **Current application portfolio decision:** [APP_PORTFOLIO.md](APP_PORTFOLIO.md) — Swiggy public-pattern comparison and the retained/removed Faltu client map.
 > **Latest documentation reconciliation:** [audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md](audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md) — source-only cleanup, exact-head verification limits and residual issues. [2026-11-17 audit](audit/DOCUMENTATION_AUDIT_2026-11-17.md) remains a historical snapshot.
 > **Backup evidence handling:** [BACKUP_RESTORE.md](BACKUP_RESTORE.md) now documents the optional uploaded-file archive and the remaining Redis metadata/production storage gaps.
-> **Current focused reconciliation:** [audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md). Earlier corpus audits: [2026-08-14](audit/documentation-gap-analysis-2026-08-14.md) · [2026-07-25](audit/documentation-gap-analysis-2026-07-25.md).
+> **Earlier reconciliation:** [2026-11-13](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md) · [2026-08-14](audit/documentation-gap-analysis-2026-08-14.md) · [2026-07-25](audit/documentation-gap-analysis-2026-07-25.md). Earlier audits are evidence for their recorded revisions, not current-status ledgers.
 
 ### Truth hierarchy (read this first)
 
-| Priority | Document | Use for |
+| Priority | Authority | Use for |
 | --- | --- | --- |
-| 1 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) · [APP_PORTFOLIO.md](APP_PORTFOLIO.md) | Live/planned status and current buyer/operations app portfolio |
-| 2 | [API.md](API.md) + [openapi.yml](openapi.yml) | Public HTTP contract |
-| 3 | [BACKEND_CANONICAL.md](BACKEND_CANONICAL.md) | Where backend code lives |
-| 4 | [ARCHITECTURE.md](ARCHITECTURE.md) | System design (**Partial** — mix of Stage 1 + Stage 2+) |
-| 5 | [adr/](adr/) + [ROADMAP.md](ROADMAP.md) | Decisions and future work; see [ADR-047: explicit store city association](adr/047-explicit-store-city-association.md) |
-| 6 | [Architecture execution programme — 2026-11-16](audit/architecture-execution-program-2026-11-16.md) | Latest dated execution ledger; source changes, blocked gates and owner actions (not production certification) |
-| 7 | [Architecture review — fourth pass, 2026-11-16](audit/architecture-review-2026-11-16-fourth-pass.md) | Latest reviewed master snapshot, release blockers and verification limitations |
-| 8 | [Ecosystem documentation reconciliation — 2026-11-13](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md) | Repository inventory and documentation reconciliation evidence |
+| 1 | Current source, mounted handlers, Prisma schema/migrations, app entry points and configuration | What code actually does; verify behavior with exact-head executed tests |
+| 2 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) · [APP_PORTFOLIO.md](APP_PORTFOLIO.md) | Code-reconciled capability status and current app portfolio |
+| 3 | [API.md](API.md) · [openapi.yml](openapi.yml) · [API_CONTRACT_MATRIX.md](API_CONTRACT_MATRIX.md) | Published HTTP contract, verified against actual mounts |
+| 4 | [BACKEND_CANONICAL.md](BACKEND_CANONICAL.md) | Backend composition and module boundaries |
+| 5 | [ARCHITECTURE.md](ARCHITECTURE.md) · [adr/](adr/) · [ROADMAP.md](ROADMAP.md) | Design intent and recorded decisions; targets need current code confirmation |
+| 6 | [2026-11-23 release verification gates](audit/RELEASE_VERIFICATION_GATES_2026-11-23.md) · [2026-11-23 docs reconciliation](audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md) | Dated evidence and current known blockers on explicitly recorded revisions |
+| 7 | [Earlier architecture review](audit/architecture-review-2026-11-16-fourth-pass.md) · [earlier ecosystem reconciliation](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md) | Historical snapshots only |
 
 Earlier architecture reviews and execution reports are historical snapshots. Read their reviewed SHA/date before reusing findings.
 
