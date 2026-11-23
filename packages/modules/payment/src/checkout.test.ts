@@ -236,6 +236,22 @@ describe('confirmPayment (service): non-production mock-only seam', () => {
     },
   );
 
+  it('refuses to treat a failed transaction with the same ID as a confirmed payment', async () => {
+    vi.mocked(prisma.payment.findFirst).mockResolvedValue({
+      ...mockPayment,
+      status: 'FAILED',
+      gatewayTxId: 'gw-failed',
+    } as never);
+    const onConfirmed = vi.fn();
+    await expect(confirmPayment('pay-1', 'gw-failed', 'user-1', { onConfirmed }))
+      .rejects.toMatchObject({
+        statusCode: 409,
+        details: { code: 'GATEWAY_TX_NOT_CONFIRMED' },
+      });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
   it('confirms an explicit development mock with an atomic provider=mock condition', async () => {
     const onConfirmed = vi.fn();
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
