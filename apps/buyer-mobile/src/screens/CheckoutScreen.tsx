@@ -365,7 +365,7 @@ export function CheckoutScreen() {
       });
       // CartProvider owns background cart reconciliation. Never delay a
       // hosted UPI handoff on another HTTP request after order creation.
-      void AsyncStorage.setItem(PAY_METHOD_KEY, method);
+      void AsyncStorage.setItem(PAY_METHOD_KEY, method).catch(() => undefined);
       if (hostedCheckoutUrl || paymentPending || method === 'UPI') {
         if (hostedCheckoutUrl) {
           // External browser only: never trust a browser callback as paid.
