@@ -21,6 +21,15 @@ const deps = () => ({
 });
 
 describe('YouPI mobile hosted checkout (non-production test only)', () => {
+  it('refuses an omitted or unknown tender before reserving any order', async () => {
+    const api = deps();
+    await expect(runCheckoutCart(api, { quoteId: 'quote-safe-001' })).rejects.toThrow('explicit payment method');
+    await expect(runCheckoutCart(api, { quoteId: 'quote-safe-001', paymentMethod: 'WALLET' as never }))
+      .rejects.toThrow('explicit payment method');
+    expect(api.checkoutCart).not.toHaveBeenCalled();
+    expect(api.createPaymentCheckout).not.toHaveBeenCalled();
+  });
+
   it('refuses online tender before creating an order when sandbox is off', async () => {
     const api = { ...deps(), onlineSandboxEnabled: false };
     await expect(runCheckoutCart(api, checkout)).rejects.toThrow('Online payments are unavailable');
