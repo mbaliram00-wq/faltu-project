@@ -729,7 +729,7 @@ export async function bumpRefundRetry(id: string): Promise<number | null> {
 export async function confirmById(
   id: string,
   gatewayTxId: string,
-  allowedProvider?: 'mock',
+  allowedProvider: 'mock' | 'razorpay',
 ): Promise<Payment | null> {
   try {
     const row = await prisma.$transaction(async (tx) => {
@@ -737,7 +737,7 @@ export async function confirmById(
         // For the direct confirmation test seam, provider identity must be
         // checked atomically with PENDING status. Legacy signed webhooks use
         // the separate provider-verified service path, without this mock gate.
-        where: { id, status: 'PENDING', ...(allowedProvider ? { provider: allowedProvider } : {}) },
+        where: { id, status: 'PENDING', provider: allowedProvider },
         data: { status: 'CONFIRMED', gatewayTxId },
       });
       // A stale, missing or non-mock payment must not leave a stray
