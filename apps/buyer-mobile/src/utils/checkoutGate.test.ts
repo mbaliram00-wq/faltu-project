@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_PIN_MESSAGE, checkoutBlocked, serviceabilityLabel } from './checkoutGate';
+import { NO_PIN_MESSAGE, checkoutBlocked, isCheckoutSubmissionBusy, matchesPendingCheckoutQuote, serviceabilityLabel } from './checkoutGate';
 
 const ready = {
   placing: false,
@@ -68,5 +68,23 @@ describe('serviceabilityLabel', () => {
   it('says Out of range when outside the radius', () => {
     expect(serviceabilityLabel(false, { distanceKm: 12, radiusKm: 3, openNow: true })).toBe('Out of range');
     expect(serviceabilityLabel(false, null)).toBe('Out of range');
+  });
+});
+
+describe('YouPI checkout recovery eligibility', () => {
+  it('treats a pending bank review as a previous order, not an active checkout lock', () => {
+    expect(isCheckoutSubmissionBusy('CHECKING_OUT')).toBe(true);
+    for (const phase of ['PAYMENT_PENDING', 'UNKNOWN', 'SUCCESS', 'FAILED', 'IDLE', 'CONFIRMING']) {
+      expect(isCheckoutSubmissionBusy(phase)).toBe(false);
+      expect(checkoutBlocked({ ...ready, placing: isCheckoutSubmissionBusy(phase) })).toBe(false);
+    }
+    expect(checkoutBlocked({ ...ready, placing: isCheckoutSubmissionBusy('CHECKING_OUT') })).toBe(true);
+  });
+
+  it('replays the pending order only for its same quote, never for another checkout', () => {
+    expect(matchesPendingCheckoutQuote('quote-123', 'quote-123')).toBe(true);
+    expect(matchesPendingCheckoutQuote('quote-123', 'quote-456')).toBe(false);
+    expect(matchesPendingCheckoutQuote(null, 'quote-123')).toBe(false);
+    expect(matchesPendingCheckoutQuote('', 'quote-123')).toBe(false);
   });
 });
