@@ -12,6 +12,20 @@ Public Swiggy engineering material describes pre-order serviceability, locality 
 
 Faltu's current boundary remains an Express modular monolith with domain packages and a monolith composition root. The agent team maps those responsibilities; it does not create independent services or duplicate shared logic. Cross-domain effects remain injected through the composition root.
 
+## Reusable skill routing
+
+Five task-loaded project skills live under `.opencode/skills/`. They complement but do not expand agent V2 frontmatter authority. The coordinator loads only relevant skills and hands a bounded contract to the named specialist; a shared skill does not turn its user into another domain owner.
+
+| Skill ID | Owner or reviewers | Use and explicit boundary |
+| --- | --- | --- |
+| `faltu-engineering-delivery` | `faltu-lead` + one implementer and independent QA | Branch, source, scope, integration, exact-head evidence; not a merge or production approval |
+| `faltu-commerce-integrity` | Order, Fulfilment, Serviceability, Dispatch and Payments as triggered | Checkout, state, inventory and financial proof; never bypass composition-root injection |
+| `faltu-ux-acceptance` | Mobile UX/Web and Test Automation, QA | Named role app, loading/empty/error/offline, accessibility, device acceptance; does not create missing backend endpoints |
+| `faltu-verification-evidence` | QA, Security, DevOps and Test Automation | Exact-head command/job/physical-device evidence; static checks do not prove runtime readiness |
+| `faltu-rea-observation` | REA Researcher + Product Architect | Dated, authorized competitor observations; never auto-enable MCP or extract private internals |
+
+The skill path and discovery format follow the current OpenCode skills documentation. `pnpm check:agents` validates static existence/frontmatter/index references; only local OpenCode runtime skill loading, least-privilege probes and actual tests can establish execution. No automatic REA enrollment, all-agent fan-out or skill-triggered escalation.
+
 ## Team model
 
 One primary coordinator, nine core platform/product/verification roles and ten on-demand domain specialists. Use the core roles to implement and validate surfaces; invoke domain specialists only for their explicitly owned business boundaries. Use only the roles required by the task.
