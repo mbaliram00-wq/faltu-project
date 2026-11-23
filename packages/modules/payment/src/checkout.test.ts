@@ -145,6 +145,11 @@ describe('createCheckout (service)', () => {
   it.each([
     { scenario: 'disappears', latest: null, statusCode: 404 },
     {
+      scenario: 'returns a different order ID',
+      latest: { id: 'another-order', buyerId: 'user-1', totalPaisa: 9000, status: 'CREATED' },
+      statusCode: 404,
+    },
+    {
       scenario: 'changes buyer',
       latest: { id: 'ord-1', buyerId: 'other-buyer', totalPaisa: 9000, status: 'CREATED' },
       statusCode: 403,
