@@ -344,13 +344,17 @@ export async function confirmPayment(
   deps: PaymentServiceDeps = {},
 ): Promise<Payment | null> {
   const target = await repo.findById(id);
-  if (target?.provider === 'youpi') {
+  // A missing/temporarily invisible payment must NEVER fall through into a
+  // provider-agnostic database confirmation. Do not create a transaction ID
+  // claim for an unknown row.
+  if (!target) return null;
+  if (target.provider === 'youpi') {
     throw forbidden('YouPI settlements require independent bank reconciliation; client/manual confirmation is disabled');
   }
   // Direct confirmation is a test-only seam for explicit mock payments.
   // Provider-backed and historical payments must never be promoted with a
   // buyer-supplied transaction ID, even if their PSP is disconnected.
-  if (target && (target.provider !== 'mock' || process.env.NODE_ENV === 'production')) {
+  if (target.provider !== 'mock' || process.env.NODE_ENV === 'production') {
     throw forbidden('Only explicit non-production mock payments can use direct confirmation');
   }
   const existing = await repo.findByGatewayTxId(gatewayTxId);
@@ -367,7 +371,7 @@ export async function confirmPayment(
     });
   }
 
-  const confirmed = await repo.confirmById(id, gatewayTxId);
+  const confirmed = await repo.confirmById(id, gatewayTxId, 'mock');
   if (confirmed) {
     // F3 — late payment: the money arrived for an order that is no longer
     // payable (buyer cancelled, store rejected, …). Advancing a dead order
