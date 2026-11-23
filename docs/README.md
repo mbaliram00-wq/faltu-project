@@ -1,13 +1,13 @@
 # Documentation Index
 
-**Last Updated:** 2026-11-21 (backup evidence archive implementation status)
+**Last Updated:** 2026-11-23
 **Status: Implemented** — navigation index only; this page does not certify implementation status.
 
 > **For project overview and quick start, start with [`../README.md`](../README.md).**
 > **Product boundary:** restaurant food delivery and grocery / quick commerce only. Research and proposals for other verticals are not Faltu product scope.
 > **Documentation is a first-class engineering artifact** — see [standards/documentation-excellence.md](standards/documentation-excellence.md).
 > **Current application portfolio decision:** [APP_PORTFOLIO.md](APP_PORTFOLIO.md) — Swiggy public-pattern comparison and the retained/removed Faltu client map.
-> **Current documentation audit:** [audit/DOCUMENTATION_AUDIT_2026-11-17.md](audit/DOCUMENTATION_AUDIT_2026-11-17.md) — current findings, completed remediation and verification limits.
+> **Latest documentation reconciliation:** [audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md](audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md) — source-only cleanup, exact-head verification limits and residual issues. [2026-11-17 audit](audit/DOCUMENTATION_AUDIT_2026-11-17.md) remains a historical snapshot.
 > **Backup evidence handling:** [BACKUP_RESTORE.md](BACKUP_RESTORE.md) now documents the optional uploaded-file archive and the remaining Redis metadata/production storage gaps.
 > **Current focused reconciliation:** [audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md). Earlier corpus audits: [2026-08-14](audit/documentation-gap-analysis-2026-08-14.md) · [2026-07-25](audit/documentation-gap-analysis-2026-07-25.md).
 
@@ -295,14 +295,16 @@ If two documents disagree about **live** behavior, inspect current code and runt
 
 ### Audit
 
-| [`audit/architecture-review-2026-11-16-fourth-pass.md`](audit/architecture-review-2026-11-16-fourth-pass.md) | **Current fourth-pass architecture audit** — master SHA `821450aee4172e3632481516a6185d3270388ef6`, newly merged inventory/moderation/mobile work, CI evidence and remaining P0/P1 gates |
 | Document | Purpose |
 | --- | --- |
-| [`audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md`](audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md) | **Latest buyer-mobile UI/UX re-audit** — source-backed findings, device validation gate and prioritized fixes |
-| [`audit/remaining-engineering-operator-runbook-2026-11-15.md`](audit/remaining-engineering-operator-runbook-2026-11-15.md) | **Current remaining-work operator runbook** — Actions recovery, effective add-items kill switch, inventory, Bihar city and ETA execution gates |
-| [`audit/BUYER_MOBILE_UX_EXECUTION_BACKLOG_2026-11-15.md`](audit/BUYER_MOBILE_UX_EXECUTION_BACKLOG_2026-11-15.md) | **Current buyer-mobile UX execution backlog** — issue links, statuses, acceptance criteria and verification gates |
-| [`audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md`](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md) | **Current source inventory and documentation reconciliation** — modules, app workspaces, CI evidence and follow-up priorities |
-| [`audit/ENGINEERING_NEXT_PRIORITIES_2026-11-13.md`](audit/ENGINEERING_NEXT_PRIORITIES_2026-11-13.md) | **Current engineering execution queue** — CI runner blocker, merged safety changes, lifecycle test correction and exact next verification order |
+| [`audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md`](audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md) | Focused documentation corrections and unexecuted verification gates |
+| [`audit/RELEASE_VERIFICATION_GATES_2026-11-23.md`](audit/RELEASE_VERIFICATION_GATES_2026-11-23.md) | Dated release integration blockers; no production certification |
+| [`audit/architecture-review-2026-11-16-fourth-pass.md`](audit/architecture-review-2026-11-16-fourth-pass.md) | Historical architecture review at `821450ae` |
+| [`audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md`](audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md) | **Dated buyer-mobile UI/UX re-audit** — source-backed findings, device validation gate and prioritized fixes |
+| [`audit/remaining-engineering-operator-runbook-2026-11-15.md`](audit/remaining-engineering-operator-runbook-2026-11-15.md) | **Dated remaining-work operator runbook** — Actions recovery, effective add-items kill switch, inventory, Bihar city and ETA execution gates |
+| [`audit/BUYER_MOBILE_UX_EXECUTION_BACKLOG_2026-11-15.md`](audit/BUYER_MOBILE_UX_EXECUTION_BACKLOG_2026-11-15.md) | **Dated buyer-mobile UX execution backlog** — issue links, statuses, acceptance criteria and verification gates |
+| [`audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md`](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md) | **Historical source inventory and documentation reconciliation** — modules, app workspaces, CI evidence and follow-up priorities |
+| [`audit/ENGINEERING_NEXT_PRIORITIES_2026-11-13.md`](audit/ENGINEERING_NEXT_PRIORITIES_2026-11-13.md) | **Dated engineering execution queue** — CI runner blocker, merged safety changes, lifecycle test correction and exact next verification order |
 | [`audit/architecture-audit-2026-11-09.md`](audit/architecture-audit-2026-11-09.md) | Current-head architecture audit, release gates and prioritized phases |
 | [`audit/inventory-reconciliation-operator-runbook-2026-11-09.md`](audit/inventory-reconciliation-operator-runbook-2026-11-09.md) | Safe read-only inventory discrepancy investigation and escalation |
 | [`audit/serviceability-eta-measurement-plan-2026-11-09.md`](audit/serviceability-eta-measurement-plan-2026-11-09.md) | Current ETA baseline, stage metrics and measurement-first rollout |
