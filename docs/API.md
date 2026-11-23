@@ -105,7 +105,7 @@ Enable clients (mobile apps, internal tools, integration tests, and future SDKs)
 | `GET /openapi.yaml` | Monolith | OpenAPI 3.1 (YAML) |
 | `/orders` | `@faltu/modules/order` | Create, get, list, transition status |
 | `/payments` | `@faltu/modules/payment` | Checkout, get, confirm, refund, refund-advice, by-order, list, webhook |
-| `/cart/quote` | `@faltu/modules/cart` | `POST`: read-only server-priced checkout quote (buyer/cart/options bound, 120-second expiry, no order or HARD stock reservation); PREPAID refused with ONLINE_PAYMENT_UNAVAILABLE unless isolated YouPI sandbox enabled |
+| `/cart/quote` | `@faltu/modules/cart` | `POST`: read-only server-priced checkout quote (buyer/cart/options bound, 120-second expiry, no order or HARD stock reservation); when no city is supplied, production derives it from the persisted cart store, never Gurgaon; PREPAID refused with ONLINE_PAYMENT_UNAVAILABLE unless isolated YouPI sandbox enabled |
 | `/inventory` | `@faltu/modules/inventory` | Get stock level |
 | `/webhooks` | `@faltu/modules/webhooks` | Partner webhook CRUD (admin) — signed outbound delivery on order transitions |
 | `/moderation` | `@faltu/modules/moderation` | Content moderation (admin) — moderate, blocklist CRUD, human review queue |
@@ -629,7 +629,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line |
 | `DELETE` | `/cart` | Yes | Clear cart |
-| `POST` | `/cart/checkout` | Yes | Requires a current `quoteId` from `POST /cart/quote`; rejects PREPAID and omitted tender when online gateway unavailable, before order creation/stock; COD remains available; revalidates cart, server prices, live pin and persisted store→city binding; mismatched/unknown mapping fails closed before fees or HARD stock |
+| `POST` | `/cart/checkout` | Yes | Requires a current `quoteId` from `POST /cart/quote`; rejects PREPAID and omitted tender when online gateway unavailable, before order creation/stock; COD remains available; revalidates cart, server prices and live pin; omitted city is derived from persisted store (never Gurgaon in production), while client/saved city is verified against that store before fees or HARD stock |
 | `GET` | `/config/promos` | Yes | Promos; filters · Stage 164 percent · Stage 175 codePrefix |
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |

@@ -166,6 +166,8 @@ export interface CartServiceDeps {
   /** Roadmap 2.5 — AI reorder candidate source + picker. */
   listRecentOrdersForReorder?: ListRecentOrdersForReorder;
   pickReorderCandidate?: PickReorderCandidate;
+  /** Resolve the cart store's authoritative city when the buyer omits a city hint. */
+  resolveStoreCity?: (storeId: string) => Promise<string>;
   /** Reject a client-selected city that does not own the durable cart store. */
   assertStoreCityMatches?: (storeId: string, citySlug: string) => Promise<void>;
   /** Stage 3 lite — resolve city delivery fee for checkout. */
@@ -824,9 +826,8 @@ async function prepareCheckout(
       // Serviceability below still decides whether checkout is allowed.
     }
   }
-  if (!citySlug) citySlug = deps.defaultCitySlug || 'gurgaon';
-  // The cart store is server-owned and may have changed after a stock trim;
-  // capture the final store only after preparation has settled.
+  // The cart's store may have changed after a stock trim. Its persisted
+  // identity is the authority for choosing the city used for fees and hours.
   const serviceabilityStoreId = cart.storeId;
   if (!serviceabilityStoreId) {
     throw conflict('Cart is empty', { code: 'EMPTY_CART' });
@@ -835,6 +836,26 @@ async function prepareCheckout(
   // even when a serviceability feature flag is disabled for rollout/testing.
   if (process.env['NODE_ENV'] === 'production' && (lat == null || lng == null)) {
     throw badRequest('A delivery pin is required for live checkout', { code: 'PIN_REQUIRED' });
+  }
+  if (!citySlug) {
+    if (deps.resolveStoreCity) {
+      const resolved = await deps.resolveStoreCity(serviceabilityStoreId);
+      if (typeof resolved !== 'string' || !resolved.trim()) {
+        throw conflict('Store city is not configured for checkout', {
+          code: 'STORE_CITY_NOT_CONFIGURED',
+        });
+      }
+      citySlug = resolved.trim();
+    } else if (process.env['NODE_ENV'] === 'production') {
+      // Never silently inherit Gurgaon when a new Bihar store's address
+      // carries coordinates but no explicit city slug.
+      throw conflict('Checkout store-city resolver is not configured', {
+        code: 'STORE_CITY_GUARD_UNAVAILABLE',
+      });
+    } else {
+      // Local fixtures retain the legacy demo default for compatibility.
+      citySlug = deps.defaultCitySlug || 'gurgaon';
+    }
   }
   // Do not price a Patna outlet with a cheaper client-selected city.
   // Check before serviceability, fee lookup, quote creation, or HARD stock reservation.

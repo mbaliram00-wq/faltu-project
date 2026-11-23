@@ -33,7 +33,7 @@
 
 Adding an item from a different store returns **409 `CART_STORE_MISMATCH`** and preserves the existing cart. The buyer must explicitly clear/replace the cart first; UI conflict dialogs perform the clear only after confirmation. Reorder remains a separate explicit cart replacement operation. Checkout uses composition-root `createOrder` (reserve + price).
 Checkout quote flow:
-- Buyer requests `POST /cart/quote` with delivery pin/city, tip, promo and checkout instructions.
+- Buyer requests `POST /cart/quote` with a real delivery pin, optional city hint, tip, promo and checkout instructions. Production derives an omitted city from the persisted cart store via monolith dependency injection; it never defaults to Gurgaon. A supplied/saved city must match the store's durable mapping or the request fails before fees or stock effects.
 - Server validates current AVAILABLE stock and serviceability, reads catalogue and active add-on prices, resolves delivery fee/surge/promo, and returns integer-paisa line totals + payable total.
 - Quote is bound to the authenticated buyer, store, cart fingerprint and checkout options; it expires after 120 seconds. Response is `Cache-Control: private, no-store`.
 - Quote creation is read-only: it does not create an order or reserve HARD stock.

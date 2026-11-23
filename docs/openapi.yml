@@ -7766,8 +7766,11 @@ paths:
         Returns server catalogue/add-on prices, delivery fee and surge, promo discount,
         rider tip and final payable amount. Quote is bound to the cart and checkout
         options, expires after 120 seconds, and creates neither an order nor a HARD
-        inventory reservation. A selected city that does not own the cart store
-        returns 409 STORE_CITY_MISMATCH; missing enabled fee config returns
+        inventory reservation. In production, an omitted city is resolved from
+        the cart store's durable city association, never the Gurgaon demo default;
+        an unknown association returns 409 STORE_CITY_NOT_CONFIGURED.
+        A selected or saved city that does not own the cart store returns
+        409 STORE_CITY_MISMATCH; missing enabled fee config returns
         409 CITY_PRICING_UNAVAILABLE. The buyer must submit quoteId to POST /cart/checkout.
         Cart, options, stock, promo, fee and catalogue pricing are revalidated before
         order creation. PREPAID or omitted paymentMethod is rejected with
@@ -7809,7 +7812,10 @@ paths:
         PREPAID or omitted paymentMethod returns ONLINE_PAYMENT_UNAVAILABLE
         when no approved online provider is active. COD checkout is permitted.
 
-        Optional `citySlug` selects the city and must match the durable cart store.
+        Optional `citySlug` is a client hint that must match the durable cart store.
+        In production, an omitted city is resolved from that store's persisted
+        association, not from a Gurgaon demo default. An unconfigured store fails
+        closed with STORE_CITY_NOT_CONFIGURED before fees or stock reservation.
 
         Store-city mismatch (409 STORE_CITY_MISMATCH) or missing configured fee
 
@@ -7821,7 +7827,8 @@ paths:
 
         (`STORE_CLOSED`) or if `lat`/`lng` are outside city radius (`NOT_SERVICEABLE`).
 
-        Omitting pin still enforces open hours (uses city anchor for distance).
+        A delivery pin is mandatory in production (PIN_REQUIRED) regardless of
+        serviceability flags. Only local demo flows may use city anchor fallback.
 
         Stage 14 lite: optional `tipPaisa` (0–50000) added to order total when `tips_enabled`.
 

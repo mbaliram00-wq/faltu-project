@@ -16,7 +16,7 @@ import { createOrderStatusReaction } from './order-reactions.js';
 import { reserveWithFallback, whenStocked } from './fulfilment.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { ordersListFork } from './versioned-handlers.js';
-import { assertCheckoutStoreCityMatch } from './checkout-store-city.js';
+import { assertCheckoutStoreCityMatch, resolveCheckoutStoreCity } from './checkout-store-city.js';
 import { resolveDirectOrderPricing as resolveLegacyDirectOrderPricing } from './direct-order-pricing.js';
 import {
   parseOrderEventsCursor,
@@ -3376,7 +3376,17 @@ app.use(
   }),
 );
 
+// Single store/city lookup seam for cart quote and checkout. Neither the
+// client city hint nor a legacy Gurgaon default may choose live delivery fees.
+const checkoutCityDeps = {
+  findStore: (id: string) => prisma.store.findUnique({
+    where: { id },
+    select: { citySlug: true },
+  }),
+  listCities: () => listCities({ kv: configKv }),
+};
 const cartDeps = {
+  // Local/demo fallback only; production requires persisted store resolution.
   defaultCitySlug: 'gurgaon',
   checkoutQuoteKv: idempotencyKv,
   quoteOrderPricing: (input: Parameters<typeof createOrder>[0]) => quoteOrderPricing(input),
@@ -3393,15 +3403,12 @@ const cartDeps = {
   /** Best-effort SOFT → AVAILABLE on cart remove/abandon (own holder only). */
   releaseSoftStock: async (storeId: string, lines: { productId: string; quantity: number }[], holderKey?: string) =>
     releaseSoftLines(storeId, lines, holderKey),
-  // The real outlet city, not a buyer-provided price selector, owns fees.
+  // One server-owned mapping, used when city is missing and for validation
+  // when the buyer or saved pin supplied an explicit city.
+  resolveStoreCity: (storeId: string) =>
+    resolveCheckoutStoreCity(storeId, checkoutCityDeps),
   assertStoreCityMatches: (storeId: string, citySlug: string) =>
-    assertCheckoutStoreCityMatch(storeId, citySlug, {
-      findStore: (id) => prisma.store.findUnique({
-        where: { id },
-        select: { citySlug: true },
-      }),
-      listCities: () => listCities({ kv: configKv }),
-    }),
+    assertCheckoutStoreCityMatch(storeId, citySlug, checkoutCityDeps),
   getCityDeliveryFees: async (citySlug: string) => {
     try {
       const city = await getCity(citySlug, { kv: configKv });

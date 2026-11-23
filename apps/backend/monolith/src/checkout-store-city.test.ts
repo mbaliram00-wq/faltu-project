@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { assertCheckoutStoreCityMatch } from './checkout-store-city.js';
+import { assertCheckoutStoreCityMatch, resolveCheckoutStoreCity } from './checkout-store-city.js';
 
 const CITIES = [
   { slug: 'patna', defaultStoreId: 'legacy-store' },
@@ -20,6 +20,23 @@ function deps(
 }
 
 describe('cart checkout store-city integrity', () => {
+  it('returns the persisted explicit store city without using client hint', async () => {
+    await expect(resolveCheckoutStoreCity('s1', deps('patna'))).resolves.toBe('patna');
+  });
+
+  it('derives city from declared legacy default only for that exact store', async () => {
+    await expect(resolveCheckoutStoreCity('legacy-store', deps(null))).resolves.toBe('patna');
+    await expect(resolveCheckoutStoreCity('unmapped-store', deps(null)))
+      .rejects.toMatchObject({ details: { code: 'STORE_CITY_NOT_CONFIGURED' } });
+  });
+
+  it('never falls back to Gurgaon for an empty or unknown explicit mapping', async () => {
+    for (const slug of ['', 'unapproved-city']) {
+      await expect(resolveCheckoutStoreCity('legacy-store', deps(slug)))
+        .rejects.toMatchObject({ details: { code: 'STORE_CITY_NOT_CONFIGURED' } });
+    }
+  });
+
   it('accepts a verified explicit store-city mapping', async () => {
     await expect(assertCheckoutStoreCityMatch('s1', 'patna', deps('patna'))).resolves.toBeUndefined();
   });
