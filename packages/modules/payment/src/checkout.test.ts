@@ -497,7 +497,12 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     await expect(
       createCheckout(
         { orderId: 'ord-2', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
-        { getOrder, youpi },
+        {
+          youpi,
+          getOrder: vi.fn().mockResolvedValue({
+            id: 'ord-2', buyerId: 'user-1', totalPaisa: 9000, status: 'CREATED',
+          }),
+        },
       ),
     ).rejects.toMatchObject({
       statusCode: 409,
