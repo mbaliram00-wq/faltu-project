@@ -14,6 +14,7 @@
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findLockfileSpecifierMismatches } from './check-lockfile-importers.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '../..');
@@ -118,6 +119,7 @@ function main() {
 
   const names = new Map();
   const moduleNames = [];
+  const manifests = [];
 
   console.log('');
   console.log('▸ Package conventions...');
@@ -130,6 +132,8 @@ function main() {
       fail(`${rel}: invalid package.json (${e.message})`);
       continue;
     }
+
+    manifests.push({ rel, pkg });
 
     if (!pkg.name) {
       fail(`${rel}: missing name`);
@@ -191,6 +195,19 @@ function main() {
         }
       }
     }
+  }
+
+  console.log('');
+  console.log('▸ Frozen lockfile importer specifiers...');
+  try {
+    const issues = findLockfileSpecifierMismatches(
+      manifests,
+      readFileSync(join(ROOT, 'pnpm-lock.yaml'), 'utf8'),
+    );
+    for (const issue of issues) fail(issue);
+    if (issues.length === 0) pass('all workspace manifest specifiers match pnpm-lock importers');
+  } catch (error) {
+    fail('unable to validate pnpm-lock importers: ' + String(error));
   }
 
   console.log('');
