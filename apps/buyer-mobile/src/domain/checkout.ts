@@ -94,7 +94,12 @@ export async function runCheckoutCart(
   opts: CheckoutOptions,
   signal?: AbortSignal,
 ): Promise<CartCheckoutOutcome> {
-  const online = opts.paymentMethod !== 'COD';
+  // Never let an omitted tender silently become prepaid. The server quote
+  // binds the tender, and the buyer must choose an explicit payment method.
+  if (opts.paymentMethod !== 'COD' && opts.paymentMethod !== 'PREPAID') {
+    throw new Error('Choose an explicit payment method before checkout.');
+  }
+  const online = opts.paymentMethod === 'PREPAID';
   // Fail before reserving stock or inserting an order in release builds.
   if (online && !api.onlineSandboxEnabled) {
     throw new Error('Online payments are unavailable in this app. Choose Cash on Delivery.');

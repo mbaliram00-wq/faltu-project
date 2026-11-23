@@ -34,7 +34,7 @@ import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { maxContentWidth } from '../theme/adaptive';
-import { checkoutBlocked, serviceabilityLabel } from '../utils/checkoutGate';
+import { checkoutBlocked, isCheckoutSubmissionBusy, serviceabilityLabel } from '../utils/checkoutGate';
 import { usePromoPreview } from '../hooks/usePromoPreview';
 import { checkoutErrorCopy } from '../utils/checkoutError';
 import { useLocale } from '../i18n/LocaleProvider';
@@ -150,7 +150,11 @@ export function CheckoutScreen() {
     }),
     [addresses, locLat, locLng, locLabel],
   );
-  const placing = checkoutState.phase === 'CHECKING_OUT' || checkoutState.phase === 'PAYMENT_PENDING';
+  // PAYMENT_PENDING is the state of a *previous* order awaiting independent
+  // settlement review, not an active mutation lock. New, explicitly reviewed
+  // quotes must remain actionable; payStarting and the provider's inFlight
+  // guard already prevent rapid duplicate submissions.
+  const placing = isCheckoutSubmissionBusy(checkoutState.phase);
   const submitting = placing || payStarting;
 
   const quoteOptions = useMemo(() => ({
@@ -359,8 +363,9 @@ export function CheckoutScreen() {
         ...(selectedTipPaisa > 0 ? { tipPaisa: selectedTipPaisa } : {}),
         ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
       });
-      await loadCart();
-      void AsyncStorage.setItem(PAY_METHOD_KEY, method);
+      // CartProvider owns background cart reconciliation. Never delay a
+      // hosted UPI handoff on another HTTP request after order creation.
+      void AsyncStorage.setItem(PAY_METHOD_KEY, method).catch(() => undefined);
       if (hostedCheckoutUrl || paymentPending || method === 'UPI') {
         if (hostedCheckoutUrl) {
           // External browser only: never trust a browser callback as paid.

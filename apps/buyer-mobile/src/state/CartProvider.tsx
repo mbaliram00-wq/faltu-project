@@ -8,6 +8,7 @@ import { useAuth } from '../hooks/useAuth';
 import { logEvent } from '../observability/logger';
 import { enqueueCartOp, replayCartQueue, cartQueueLength, isRetryableCartError } from '../infrastructure/cartQueue';
 import { PendingOnlinePaymentError, runCheckoutCart, type CartCheckoutOutcome } from '../domain/checkout';
+import { matchesPendingCheckoutQuote } from '../utils/checkoutGate';
 import type { CheckoutOptions } from '../domain/checkout';
 
 // PG-22: time-to-cart-add SLO — captured once, logged on first cart addition
@@ -577,7 +578,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         throw new Error('Your cart still has offline changes syncing. Reconnect and retry checkout.');
       }
 
-      if (pendingOrderId && (!pendingQuoteIdRef.current || pendingQuoteIdRef.current === opts.quoteId)) {
+      // A legacy/missing quote association is NOT evidence that a different
+      // checkout request created this order. Require an exact quote match.
+      if (pendingOrderId && matchesPendingCheckoutQuote(pendingQuoteIdRef.current, opts.quoteId)) {
         const existing = await api.getOrder(pendingOrderId).catch(() => null);
         if (existing) {
           const paymentPending = existing.status === 'PENDING_PAYMENT' ||
@@ -612,13 +615,36 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         opts,
         abort.signal,
       );
-      // G2: persist pending order for recovery
+      // Account changes during remote payment I/O must not expose the old
+      // buyer's order in the new buyer's context.
+      if (!isCurrentBuyer(buyerId)) {
+        throw new Error('Account changed while checkout was in progress. Reopen Orders in the original account.');
+      }
+      // Persist the order/quote identity before sending the buyer out to an
+      // external payment page. A process death must never erase the recovery
+      // pointer or trigger another cart checkout for the same quoted order.
       setPendingOrderId(order.id);
       pendingQuoteIdRef.current = opts.quoteId;
       const pendingKey = pendingOrderKeyForBuyer(buyerId);
-      void AsyncStorage.multiSet([[pendingKey, order.id], [pendingKey + ':quote', opts.quoteId]]);
+      try {
+        await AsyncStorage.multiSet([[pendingKey, order.id], [pendingKey + ':quote', opts.quoteId]]);
+      } catch (error) {
+        if (hostedCheckoutUrl) throw new PendingOnlinePaymentError(order.id, error);
+        // A confirmed COD order is already durable server-side. Storage failure
+        // must not turn its successful order into an ambiguous payment retry.
+      }
+      if (!isCurrentBuyer(buyerId)) {
+        throw new Error('Account changed after order creation. Check Orders in the original account.');
+      }
       setCheckoutState({ phase: hostedCheckoutUrl ? 'PAYMENT_PENDING' : 'SUCCESS', orderId: order.id, error: null });
-      setCart(await api.getCart().catch(() => null));
+      // Cart refresh must not delay the hosted UPI handoff on a slow network.
+      void api.getCart().then((refreshedCart) => {
+        if (isCurrentBuyer(buyerId)) setCart(refreshedCart);
+      }).catch(() => {
+        // Preserve the prior fail-closed empty-cart behavior if reconciliation
+        // fails rather than showing the old cart as ready for a second order.
+        if (isCurrentBuyer(buyerId)) setCart(null);
+      });
       logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
       return { order, ...(hostedCheckoutUrl ? { hostedCheckoutUrl } : {}) };
     } catch (e) {
@@ -628,7 +654,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         setPendingOrderId(e.orderId);
         pendingQuoteIdRef.current = opts.quoteId;
         const pendingKey = pendingOrderKeyForBuyer(buyerId);
-        void AsyncStorage.multiSet([[pendingKey, e.orderId], [pendingKey + ':quote', opts.quoteId]]);
+        void AsyncStorage.multiSet([[pendingKey, e.orderId], [pendingKey + ':quote', opts.quoteId]])
+          .catch(() => undefined); // storage may already be unavailable; route to Orders
         throw e;
       }
       const msg = e instanceof Error ? e.message : String(e);
