@@ -4663,10 +4663,12 @@ paths:
       description: 'Read-only stock consistency check: negative buckets,
         open grocery-order aggregate HARD shortfalls, SOFT expiration,
         missing or inconsistent order-hook journals, and potential unlinked
-        order-create HARD reservations. The latter require an aged pending
-        claim and a matching committed reserve journal with valid effect hash.
-        The scan is capped at 500 mature claims across stores and does not
-        establish that the reservation still needs compensation.
+        order-create HARD reservations. Only aged, matching unlinked claims
+        and committed, store-scoped reserve journals with valid effect hash
+        are reported. Both reads are capped at 500 newest mature candidates;
+        page limits make the audit incomplete and are disclosed. An old claim
+        with a new reserve is not flagged. This snapshot cannot prove that
+        a reservation should be compensated.
         Never mutates stock, reclaims a claim, or releases HARD reservations.
 
         '
