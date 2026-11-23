@@ -15,6 +15,14 @@ QA and Security are independent reviewers. An authored test, a green status on a
 4. Browser/emulator/physical-device checks: record target, build, OS, steps, failures and reproducibility. A screenshot is not a completed journey.
 5. If a command or target is absent, classify NOT RUN or BLOCKED. Never infer passing tests from source.
 
+## Repository verification entry points
+
+First read the **current** root `package.json`, target package scripts, `vitest.config.ts`, `vitest.integration.ts`, `docs/TEST_CATALOG.md`, `.github/workflows/` and relevant test files. Existing root commands include `pnpm check:agents`, `pnpm check:agent-instructions`, `pnpm check:monorepo`, `pnpm test`, `pnpm test:integration`, `pnpm verify` and app-specific `pnpm --filter <package> build/test`. Do not claim that one command validates all Expo apps, native builds and browser journeys.
+
+For order/cart/payment/inventory changes, inspect the actual integration cases under `apps/backend/monolith/src/*.integration.test.ts` and affected `packages/modules/*/src/*.integration.test.ts`. For skill-policy changes, inspect `docs/scripts/check-agents.test.mjs` and `docs/scripts/check-engineering-skills.test.mjs`; passing a static checker never proves OpenCode runtime discovery or permission enforcement.
+
+CI reports require actual step/log evidence. If jobs all fail with zero executed steps or absent logs, classify as **RUNNER/INFRA suspected; cause unknown** until GitHub runner evidence identifies the cause. Do not label application tests as failed or passed in that case. The mobile device matrix requires current installed builds; old reports with locked devices cannot certify current flows.
+
 ## Risk-based matrix
 
 Select relevant acceptance criteria and test happy, boundary, malformed and failure paths; authentication, tenant/store isolation and session switch; duplicate requests, races, replay, out-of-order events, payment/refund/stock reconciliation; offline, loading, empty, timeout, retries and accessibility; API compatibility, migrations and rollback. Include restaurant and grocery differences, partner/picker/rider handoff and low-end Android where affected.
