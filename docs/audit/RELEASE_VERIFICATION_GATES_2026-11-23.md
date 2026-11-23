@@ -12,7 +12,7 @@
 | [#304](https://github.com/mbaliram00-wq/faltu-project/pull/304) | `7dd36da8373e9f89100af77d2f2ee27db3f2aa66` | Draft; city fees, pins, add-ons, buyer retry |
 | [#319](https://github.com/mbaliram00-wq/faltu-project/pull/319) | `cf66f0f91e302ed1b9ec449c39e51a9c32dd0544` | Draft; atomic order/checkout idempotency |
 | [#307](https://github.com/mbaliram00-wq/faltu-project/pull/307) | `dd12a1196754e640872867ac6ec08bd70590ac97` | Draft; COD-only production, YouPI sandbox |
-| [#320](https://github.com/mbaliram00-wq/faltu-project/pull/320) | `7e191b2b8669b250915f0b9a7647a6721cbd1cc7` | Draft; ESLint worktree isolation |
+| [#320](https://github.com/mbaliram00-wq/faltu-project/pull/320) | `fd1864b1b29bd0fcffe8d620fa368c6b321283a1` | Draft; ESLint worktree isolation and no-step Actions guard |
 
 An earlier local YouPI verification report contains some executed tests but covers older worktree revisions. Its results are not evidence that `dd12a119` passes. The historic 2026-11-21 monorepo assessment likewise refers to a different revision and earlier app inventory.
 
@@ -20,6 +20,7 @@ An earlier local YouPI verification report contains some executed tests but cove
 
 - PR #319 retry of [CI 45121908893](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45121908893) was accepted. Retried gate job `137521118458` failed with no steps. Log request returned `BlobNotFound`.
 - New PR #320 triggered [CI 45123300179](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45123300179) and [Security 45123300326](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45123300326); gate `137521812287` and security audit `137521812657` both yielded `steps: []`. This reproduces the issue across unrelated changed files.
+- PR #320 follow-up also wires the existing read-only Actions diagnostic Node:test suite into root `pnpm verify`, and changes its classifier to reject all-skipped / successful-looking zero-step jobs. Latest head `fd1864b1` [CI 45124711497](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45124711497), [Mobile 45124711509](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45124711509) and [Security 45124711517](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45124711517) are failed; sampled gate/mobile/security job step queries return `[]`. New source fix and tests are **not executed** in a supported toolchain.
 - [Runner issue #54](https://github.com/mbaliram00-wq/faltu-project/issues/54) remains open. The job metadata supports a **pre-execution / runner or Actions-policy failure symptom** only, not an identified billing/permissions cause and not any result for TypeScript, lint, Vitest, Docker or security scanning.
 - `master` protection is tracked by [#154](https://github.com/mbaliram00-wq/faltu-project/issues/154). Never infer enforceability from an open issue or disable required checks to merge.
 
