@@ -34,7 +34,7 @@ import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { maxContentWidth } from '../theme/adaptive';
-import { checkoutBlocked, serviceabilityLabel } from '../utils/checkoutGate';
+import { checkoutBlocked, isCheckoutSubmissionBusy, serviceabilityLabel } from '../utils/checkoutGate';
 import { usePromoPreview } from '../hooks/usePromoPreview';
 import { checkoutErrorCopy } from '../utils/checkoutError';
 import { useLocale } from '../i18n/LocaleProvider';
@@ -154,7 +154,7 @@ export function CheckoutScreen() {
   // settlement review, not an active mutation lock. New, explicitly reviewed
   // quotes must remain actionable; payStarting and the provider's inFlight
   // guard already prevent rapid duplicate submissions.
-  const placing = checkoutState.phase === 'CHECKING_OUT';
+  const placing = isCheckoutSubmissionBusy(checkoutState.phase);
   const submitting = placing || payStarting;
 
   const quoteOptions = useMemo(() => ({
