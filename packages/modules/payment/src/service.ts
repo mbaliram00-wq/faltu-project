@@ -231,6 +231,15 @@ export async function createCheckout(
     throw badRequest('amountPaisa must be a positive PostgreSQL Int32 value');
   }
 
+  // Never allow a client-supplied orderId + amount to initiate a real provider
+  // session without the order module's authoritative buyer/total/status view.
+  // The monolith injects getOrder; a missing composition dependency is an
+  // unavailable checkout, not permission to skip ownership validation.
+  if (!deps.getOrder) {
+    throw new AppError(503, 'ORDER_LOOKUP_UNAVAILABLE',
+      'Unable to validate this order for online checkout');
+  }
+
   const full: CreateCheckoutInput = {
     orderId: input.orderId,
     userId: input.userId,
