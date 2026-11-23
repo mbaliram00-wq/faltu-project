@@ -1,6 +1,6 @@
 # Release Process
 
-**Last Updated:** 2026-11-15
+**Last Updated:** 2026-11-23
 **Status: Partial** — the intended PR verification process is documented, but current GitHub Actions runner allocation is blocked and private-repository branch protection is not enforceable on the current plan. Multi-environment promotion is Planned.
 
 > **Related:** [CI_CD_ARCHITECTURE.md](./CI_CD_ARCHITECTURE.md) · [CHANGELOG.md](./CHANGELOG.md) · [CONTRIBUTING.md](./CONTRIBUTING.md) · [DATA_MIGRATION.md](./DATA_MIGRATION.md) · [API_VERSIONING.md](./API_VERSIONING.md)
@@ -135,7 +135,9 @@ Watch logs for 15–30 minutes after deploy ([OBSERVABILITY.md](./OBSERVABILITY.
 - [DEPLOYMENT_TOPOLOGY.md](./DEPLOYMENT_TOPOLOGY.md)
 - [ON_CALL.md](./ON_CALL.md)
 
-## 13. Production release gate audit (2026-10-22)
+## 13. Historical production release gate audit (2026-10-22)
+
+> **HISTORICAL; not an approval for current master.** The Razorpay activation table and `✅ Passed` labels below are dated October source/test assessments, not exact-current-head verification. New production checkout remains **COD-only**, YouPI is sandbox-only, and direct confirmation and legacy PSP callbacks are disabled. Use [PAYMENT_ARCHITECTURE.md](./PAYMENT_ARCHITECTURE.md) and [the November 23 release gates](./audit/RELEASE_VERIFICATION_GATES_2026-11-23.md) for current policy; do not enable live money from these older rows.
 
 Code-level audit against the current tree. "Owner" = the person who must act; all credential-dependent gates stop until the owner supplies keys or explicit go-ahead. Nothing here deploys or switches live payments automatically — activation only follows owner authorization.
 
