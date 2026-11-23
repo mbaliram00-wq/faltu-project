@@ -160,6 +160,8 @@ export interface CartServiceDeps {
   commitCheckoutOrder?: (buyerId: string, key: string, orderId: string) => Promise<void>;
   releaseCheckoutOrder?: (buyerId: string, key: string) => Promise<void>;
   recoverCheckoutOrder?: (buyerId: string, key: string, payloadHash: string) => Promise<unknown>;
+  /** Read-only lookup; used when a reply is lost and the cart was already cleared. */
+  lookupCommittedCheckoutOrder?: (buyerId: string, key: string) => Promise<string | null>;
   getOrderLinesForReorder?: GetOrderLinesForReorder;
   /** Roadmap 2.5 — AI reorder candidate source + picker. */
   listRecentOrdersForReorder?: ListRecentOrdersForReorder;
@@ -1001,7 +1003,24 @@ export async function checkout(
   if (opts.quoteId && opts.trimStock) {
     throw badRequest('A quoted checkout cannot auto-trim stock; review the updated cart and request a new quote');
   }
-  const prepared = await prepareCheckout(userId, deps, opts, true);
+  let prepared: PreparedCheckout;
+  try {
+    prepared = await prepareCheckout(userId, deps, opts, true);
+  } catch (err) {
+    // The first request may have already committed and cleared the buyer's
+    // basket. A retry must identify the existing order, not tell the buyer
+    // to place another order or fabricate a fresh quote from an empty cart.
+    if (opts.quoteId && deps.lookupCommittedCheckoutOrder) {
+      const orderId = await deps.lookupCommittedCheckoutOrder(userId, opts.quoteId);
+      if (orderId) {
+        throw conflict('Checkout was already placed; open the existing order', {
+          code: 'CHECKOUT_ALREADY_PLACED',
+          orderId,
+        });
+      }
+    }
+    throw err;
+  }
   let expectedPricingFingerprint: string | undefined;
   let quoteKey: string | undefined;
   let durableClaimed = false;
@@ -1151,21 +1170,15 @@ export async function checkout(
       code: 'CHECKOUT_IDEMPOTENCY_UNAVAILABLE',
     });
   }
-  let order;
-  try {
-    // Legacy (non-quote) callers retain their one-argument call shape.
-    order = expectedPricingFingerprint === undefined
-      ? await deps.createOrder(prepared.orderInput)
-      : await deps.createOrder(prepared.orderInput, expectedPricingFingerprint, {
-          key: opts.quoteId!,
-          payloadHash: claimedPayloadHash!,
-        });
-  } catch (err) {
-    // Once order insertion has started, a network/COMMIT ambiguity means the
-    // request key MUST remain recoverable. Only a confirmed pre-insert abort
-    // may release its claim. Pending abandoned attempts require reconciliation.
-    throw err;
-  }
+  // Once order insertion has started, a network/COMMIT ambiguity means
+  // the request key MUST remain recoverable. Do not release it on error.
+  // Non-quote callers retain the legacy one-argument shape.
+  const order = expectedPricingFingerprint === undefined
+    ? await deps.createOrder(prepared.orderInput)
+    : await deps.createOrder(prepared.orderInput, expectedPricingFingerprint, {
+        key: opts.quoteId!,
+        payloadHash: claimedPayloadHash!,
+      });
   if (quoteKey && deps.checkoutQuoteKv) {
     await deps.checkoutQuoteKv.del(quoteKey).catch(() => undefined);
   }
