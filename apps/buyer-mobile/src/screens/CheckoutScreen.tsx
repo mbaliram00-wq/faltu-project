@@ -363,7 +363,8 @@ export function CheckoutScreen() {
         ...(selectedTipPaisa > 0 ? { tipPaisa: selectedTipPaisa } : {}),
         ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
       });
-      await loadCart();
+      // CartProvider owns background cart reconciliation. Never delay a
+      // hosted UPI handoff on another HTTP request after order creation.
       void AsyncStorage.setItem(PAY_METHOD_KEY, method);
       if (hostedCheckoutUrl || paymentPending || method === 'UPI') {
         if (hostedCheckoutUrl) {
