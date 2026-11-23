@@ -421,6 +421,9 @@ export function CheckoutScreen() {
   // Promo preview is for code feedback only; displayed and payable totals come from the quote.
   const promo = usePromoPreview(promoCode, subtotalPaisa);
   const toPayPaisa = checkoutQuote?.pricing.totalPaisa ?? 0;
+  const checkoutActionLabel = method === 'UPI'
+    ? `Open UPI test · ${formatPaisa(toPayPaisa)}`
+    : `Place COD order · ${formatPaisa(toPayPaisa)}`;
   const needMore = Math.max(minOrderGap, checkoutQuote ? 0 : promo.missingPaisa);
   const blocked = checkoutBlocked({
     placing: submitting,
@@ -658,7 +661,7 @@ export function CheckoutScreen() {
           ))}
         </View>
         <Text style={[type.caption, { color: colors.textMuted }]} accessibilityLiveRegion="polite">
-          {__DEV__ ? 'YouPI UPI is a sandbox test only. A test payment does not confirm an order; Cash on Delivery remains available.' : 'Online payments are unavailable in this release. Cash on Delivery is available.'}
+          {__DEV__ ? 'YouPI UPI is a sandbox test only. Do not send real money. A test payment does not confirm an order; Cash on Delivery remains available.' : 'Online payments are unavailable in this release. Cash on Delivery is available.'}
         </Text>
 
         {promoCode.trim() ? (
@@ -727,9 +730,9 @@ export function CheckoutScreen() {
           onPress={() => void pay()}
           accessibilityRole="button"
           accessibilityState={{ disabled: blocked, busy: submitting }}
-          accessibilityLabel={checkoutQuote ? `Pay ${formatPaisa(toPayPaisa)}` : t('checkout.waitingTotal')}
+          accessibilityLabel={checkoutQuote ? checkoutActionLabel : t('checkout.waitingTotal')}
         >
-          <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{placing ? t('checkout.placing') : payStarting ? t('checkout.authenticating') : quoteLoading ? t('checkout.calculating') : checkoutQuote ? `Pay ${formatPaisa(toPayPaisa)}` : quoteError ? t('checkout.totalUnavailable') : !pinsLoaded || pinsChecking ? t('checkout.checkingAddress') : !pin ? t('checkout.chooseAddress') : serviceable === false ? t('checkout.notServiceable') : t('checkout.waitingTotal')}</Text>
+          <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{placing ? t('checkout.placing') : payStarting ? t('checkout.authenticating') : quoteLoading ? t('checkout.calculating') : checkoutQuote ? checkoutActionLabel : quoteError ? t('checkout.totalUnavailable') : !pinsLoaded || pinsChecking ? t('checkout.checkingAddress') : !pin ? t('checkout.chooseAddress') : serviceable === false ? t('checkout.notServiceable') : t('checkout.waitingTotal')}</Text>
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>
