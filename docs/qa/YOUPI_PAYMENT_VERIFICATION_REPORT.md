@@ -4,7 +4,9 @@
 **Repository:** `mbaliram00-wq/faltu-project`  
 **Target:** PR #307 — `feature/youpi-sandbox-gateway-20261122`  
 **Title:** `WIP: YouPI-only sandbox checkout + durable advisory inbox; COD-only production`  
-**PR head SHA (verified):** `d5331aada9527c61711052c8a6ba6423b7e31c9d`  
+**Historical verification snapshot (NOT current PR head):** `d5331aada9527c61711052c8a6ba6423b7e31c9d`
+**Current certification:** BLOCKED — prior tests were run against earlier commits; no exact-current-head Node/pnpm, disposable-database, authenticated YouPI sandbox or Android run is evidenced.
+**How to read this file:** Sections 3, 6 and 8 contain historical command outcomes and mixed PASS/FAIL labels tied to prior worktrees. They are NOT green results for the present branch. Later follow-ups are GitHub source-review changes only.  
 **Base:** `master` @ `196661a3d361af8202dbc3f424e7d0b3ba93ff65`  
 **Verification worktree:** `/home/bali/bali/faltu-project/.worktrees/pr307` (isolated; no production money, no live PSP calls)  
 **Verifier role:** Payments Engineer / Security Auditor / Backend Architect / QA Lead
@@ -393,3 +395,27 @@ Reviewed the published [YOUPI PG V2 OpenAPI 2.0.0](https://github.com/youpi-pg/Y
 **Named review owners, not invoked autonomous agents:** Payments/Ledger (refund/security); Backend + Order + Inventory (monolith invariants); Web/Mobile (UX); QA/Security (negative suites); DevOps (runners and test evidence); Finance/Legal (settlement approval). No real-money, physical-device or autonomous-agent runtime was used.
 
 **Decision: BLOCKED.** Keep PR #307 draft/unmerged; keep production Cash on Delivery active and prepaid disabled. Preserve historical Razorpay ledger data.
+
+---
+
+## 13. Post-gateway cancellation/reprice test fidelity correction — 2026-11-23
+
+**Source revision examined:** `dd12a1196754e640872867ac6ec08bd70590ac97`; the regression change was committed in `4345a993a6fd05d96960d0ee6c43119b65cfb6ad`. This section documents authored source, **not executed test evidence**.
+
+An existing `youpi-checkout.test.ts` scenario claimed to test cancellation/repricing while remote YouPI create-session I/O was in progress. However the test mocked only three order responses: initial lookup, pre-insert lookup and pre-gateway lookup. Its third invalid response was consumed **before** `youpi.createPayment`, and the test explicitly expected the gateway never to run. Thus its name did not match the execution boundary, and the test would not catch a regression in the post-gateway guard.
+
+**Corrected negative scenario:** Order is payable on the first three reads; the fourth read, after `youpi.createPayment` and `linkYoupiCheckout`, sees `CANCELLED` or a changed authoritative total. The regression now expects one gateway request and one durable session-correlation attempt, followed by HTTP-equivalent 409 (`ORDER_NOT_PAYABLE` or `PAYMENT_AMOUNT_MISMATCH`) rather than a hosted checkout URL. `onConfirmed` must never execute.
+
+**Security interpretation:** A gateway session may exist in the isolated provider after an in-flight cancellation. Its persisted correlation is needed to classify any later signed advisory, **not** to infer that the order is paid or can be fulfilled. Production online payments remain disabled; historic Razorpay refunds must still be independently reconciled.
+
+**Must run on exact updated PR head:**
+```bash
+pnpm install --frozen-lockfile
+pnpm vitest run packages/modules/payment/src/youpi-checkout.test.ts
+pnpm --filter @faltu/modules/payment build
+pnpm build:packages
+pnpm typecheck
+pnpm check:monorepo
+pnpm verify
+```
+Then execute the guarded disposable PostgreSQL/Redis integration and real **isolated sandbox** callback tests. No source edit or historical PASS label overrides these conditions. Review #304/#319 merge semantics before any release.
