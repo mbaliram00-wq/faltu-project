@@ -58,6 +58,43 @@ function validateUrl(value: string, allowLoopbackHttp: boolean): URL {
   return url;
 }
 
+/**
+ * Bound responses from an untrusted gateway before allocating JSON objects.
+ * Payment creation returns only a small session envelope; any larger result
+ * is a protocol error. Stream-reading avoids response.json() buffering
+ * an attacker-controlled multi-megabyte body.
+ */
+async function readBoundedCheckoutJson(response: Response): Promise<unknown> {
+  const limit = 16_384;
+  const declaredLength = response.headers.get('content-length');
+  if (declaredLength !== null && /^\\d+$/.test(declaredLength) && Number(declaredLength) > limit) {
+    throw new Error('YouPI checkout response too large');
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('Empty YouPI checkout response');
+  const chunks: Buffer[] = [];
+  let received = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > limit) {
+        await reader.cancel();
+        throw new Error('YouPI checkout response too large');
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+  } catch {
+    throw new Error('Invalid YouPI checkout JSON');
+  }
+}
+
 export function createYoupiProvider(config: YoupiConfig) {
   if (!config.merchantId || !config.apiKey || !config.webhookSecret) {
     throw new Error('YouPI merchant and webhook credentials are required');
@@ -99,7 +136,7 @@ export function createYoupiProvider(config: YoupiConfig) {
         // Do not propagate response bodies: vendors sometimes echo private data.
         throw new Error('YouPI checkout failed with HTTP ' + response.status);
       }
-      const body: unknown = await response.json();
+      const body: unknown = await readBoundedCheckoutJson(response);
       if (!body || typeof body !== 'object') throw new Error('Invalid YouPI checkout response');
       const data = body as Record<string, unknown>;
       if (
