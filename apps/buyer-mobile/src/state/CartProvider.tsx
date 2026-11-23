@@ -63,6 +63,8 @@ const IDLE: CheckoutState = { phase: 'IDLE', orderId: null, error: null };
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<Cart | null>(null);
   const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
+  // Do not replay an unrelated earlier order for a new checkout quote.
+  const pendingQuoteIdRef = useRef<string | null>(null);
   const [checkoutState, setCheckoutState] = useState<CheckoutState>(IDLE);
   const [loadError, setLoadError] = useState('');
   const [hydrated, setHydrated] = useState(false);
@@ -240,8 +242,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
 
     const pendingKey = pendingOrderKeyForBuyer(buyerId);
-    void AsyncStorage.getItem(pendingKey).then((orderId) => {
+    void Promise.all([AsyncStorage.getItem(pendingKey), AsyncStorage.getItem(pendingKey + ':quote')]).then(([orderId, quoteId]) => {
       if (!orderId || !live || buyerIdFromAccessToken(tokenRef.current) !== buyerId) return;
+      pendingQuoteIdRef.current = quoteId;
       void api.getOrder(orderId).then((order) => {
         if (!live || buyerIdFromAccessToken(tokenRef.current) !== buyerId) return;
         if (order.status === 'PENDING_PAYMENT' ||
@@ -249,11 +252,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           setPendingOrderId(orderId);
           setCheckoutState({ phase: 'PAYMENT_PENDING', orderId, error: null });
         } else {
-          void AsyncStorage.removeItem(pendingKey);
+          pendingQuoteIdRef.current = null;
+          void AsyncStorage.multiRemove([pendingKey, pendingKey + ':quote']);
         }
       }).catch(() => {
         if (live && buyerIdFromAccessToken(tokenRef.current) === buyerId) {
-          void AsyncStorage.removeItem(pendingKey);
+          pendingQuoteIdRef.current = null;
+          void AsyncStorage.multiRemove([pendingKey, pendingKey + ':quote']);
         }
       });
     });
@@ -271,6 +276,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       checkoutAbortRef.current?.abort();
       setCart(null);
       setPendingOrderId(null);
+      pendingQuoteIdRef.current = null;
       setCheckoutState(IDLE);
       setLoadError('');
     }
@@ -571,7 +577,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         throw new Error('Your cart still has offline changes syncing. Reconnect and retry checkout.');
       }
 
-      if (pendingOrderId) {
+      if (pendingOrderId && (!pendingQuoteIdRef.current || pendingQuoteIdRef.current === opts.quoteId)) {
         const existing = await api.getOrder(pendingOrderId).catch(() => null);
         if (existing) {
           const paymentPending = existing.paymentMethod === 'PREPAID' || existing.status === 'PENDING_PAYMENT';
@@ -579,7 +585,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           return { order: existing, paymentPending };
         }
         // G2: stale pending order — clear it
-        void AsyncStorage.removeItem(pendingOrderKeyForBuyer(buyerId));
+        pendingQuoteIdRef.current = null;
+        const key = pendingOrderKeyForBuyer(buyerId);
+        void AsyncStorage.multiRemove([key, key + ':quote']);
       }
 
       abort = new AbortController();
@@ -605,7 +613,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       );
       // G2: persist pending order for recovery
       setPendingOrderId(order.id);
-      void AsyncStorage.setItem(pendingOrderKeyForBuyer(buyerId), order.id);
+      pendingQuoteIdRef.current = opts.quoteId;
+      const pendingKey = pendingOrderKeyForBuyer(buyerId);
+      void AsyncStorage.multiSet([[pendingKey, order.id], [pendingKey + ':quote', opts.quoteId]]);
       setCheckoutState({ phase: hostedCheckoutUrl ? 'PAYMENT_PENDING' : 'SUCCESS', orderId: order.id, error: null });
       setCart(await api.getCart().catch(() => null));
       logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
@@ -615,7 +625,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         setCheckoutState({ phase: 'UNKNOWN', orderId: e.orderId, error: e.message });
         // The order exists; do not manufacture a second order after a PSP error.
         setPendingOrderId(e.orderId);
-        void AsyncStorage.setItem(pendingOrderKeyForBuyer(buyerId), e.orderId);
+        pendingQuoteIdRef.current = opts.quoteId;
+        const pendingKey = pendingOrderKeyForBuyer(buyerId);
+        void AsyncStorage.multiSet([[pendingKey, e.orderId], [pendingKey + ':quote', opts.quoteId]]);
         throw e;
       }
       const msg = e instanceof Error ? e.message : String(e);
