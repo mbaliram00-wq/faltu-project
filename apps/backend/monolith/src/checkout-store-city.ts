@@ -22,7 +22,7 @@ export async function assertCheckoutStoreCityMatch(
   if (!store) {
     throw conflict('Checkout store does not exist', { code: 'STORE_CITY_NOT_CONFIGURED' });
   }
-  const configuredCity = store.citySlug
+  const configuredCity = store.citySlug != null
     ? cities.find((candidate) => candidate.slug === store.citySlug)
     : cities.find((candidate) => candidate.defaultStoreId === storeId);
   if (!configuredCity) {
