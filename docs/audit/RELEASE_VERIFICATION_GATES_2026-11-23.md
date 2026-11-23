@@ -85,3 +85,12 @@ Then, and **only after** satisfying `scripts/test-db-guard.ts` against an owner-
 | Operations | DevOps + Operations | Staging deployment, rollback, encrypted backup/restore, current approved Bihar serviceability and observed SLA recorded |
 
 **Decision:** BLOCKED for merge or production deployment. Documented source changes, authored tests, prior worktree runs and zero-step workflow failures cannot be called exact-head executable passes.
+
+## 7. Verification-tooling follow-up — same audit date
+
+- [Draft PR #320](https://github.com/mbaliram00-wq/faltu-project/pull/320) at `fd1864b1b29bd0fcffe8d620fa368c6b321283a1`: isolates local lint worktrees, adds a worktree regression test, and makes the read-only Actions classifier return `NO_EXECUTED_STEPS` instead of a clean verdict for all-skipped or successful-looking zero-step jobs. Its built-in Node tests are included in root `pnpm verify`. Authored **only**, not passed.
+- [Draft PR #322](https://github.com/mbaliram00-wq/faltu-project/pull/322) at `49110256031a94d9784d0793762d822d9ecbceab`: limits happy-dom buyer TSX workers to two and inlines AsyncStorage's ESM package in Vitest. This is test-configuration-only, intended to address earlier extensionless ESM/worker OOM failure evidence; it **must be reproduced and retested** on Node 24 before being called fixed.
+- [Security issue #321](https://github.com/mbaliram00-wq/faltu-project/issues/321): tracks refreshing the historical dependency advisory count on the **current** lockfile; do not claim 2026-11-21's 74 advisories persist unchanged.
+- PR #322 [CI 45125080948](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45125080948), [Mobile CI 45125081017](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45125081017) and [Security 45125080822](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45125080822) failed. Explicit step queries for buyer-mobile `137527459282`, gate `137527458731` and dependency audit `137527458319` all returned `[]`; no executable acceptance is evidenced.
+
+No feature branches were merged and no production payment or GitHub repository governance settings were changed.
