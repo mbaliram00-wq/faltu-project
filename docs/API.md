@@ -637,7 +637,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `POST` | `/cart/reorder-ai` | Yes | AI reorder — best candidate among recent orders (LLM seam, deterministic fallback); 409 `FEATURE_DISABLED`/`REORDER_NOT_CONFIGURED` |
 | `POST` | `/cart/apply-promo` | Yes | Apply promo code; returns discount amount and description |
 | `POST` | `/config/city-launch-drafts` | admin | Persist an inactive DRAFT-only city proposal with operator-supplied slug/name and optional validated hours, fees, timezone and coordinates; never activates checkout/dispatch |
-| `GET` | `/config/city-launch-drafts/:slug` | admin | Read an inactive city proposal; absent slug returns 404 |
+| `GET` | `/config/city-launch-drafts/:slug` | admin | Read an inactive city proposal and a read-only readiness assessment (`configComplete`, missing fields, validation issues, blockers, `publishAllowed:false`); never publishes or enables orders; absent slug returns 404 |
 | `GET` | `/config/cities` | Yes | Cities; filters · Stage 165/176 fee bounds · Stage 155 hasDefaultStore |
 | `GET` | `/config/cities/:slug` | Yes | One city (`gurgaon`, `bangalore`) |
 | `GET` | `/config/serviceability` | Yes | `?lat=&lng=` returns eligible outlet hits (`scope=store`) using GeoHash candidates + exact distance/intake checks; city-anchor fallback is labelled `scope=city`; optional `storeId` probes any outlet, not only the city default |
