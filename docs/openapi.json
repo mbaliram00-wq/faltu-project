@@ -5439,9 +5439,6 @@
           "413": {
             "description": "YouPI request body exceeds the 16 KB parser limit"
           },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          },
           "503": {
             "description": "Checkout session correlation not yet persisted (retry callback later)",
             "content": {
@@ -5451,6 +5448,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
           }
         }
       }
