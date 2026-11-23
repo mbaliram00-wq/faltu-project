@@ -767,6 +767,7 @@ export async function assignOrder(
     const storePoint = deps.getStoreLocation ? await deps.getStoreLocation(order.storeId) : null;
     if (
       !storePoint || !Number.isFinite(storePoint.lat) || !Number.isFinite(storePoint.lng) ||
+      order.deliveryLat == null || order.deliveryLng == null ||
       !Number.isFinite(order.deliveryLat) || !Number.isFinite(order.deliveryLng)
     ) {
       throw conflict('Store and delivery coordinates are required for live assignment', {
