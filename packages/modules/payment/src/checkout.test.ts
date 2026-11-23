@@ -267,8 +267,9 @@ describe('confirmPayment (service): non-production mock-only seam', () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(winner as never);
     const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const recordWebhook = vi.fn().mockResolvedValue({});
     vi.mocked(prisma.$transaction).mockImplementationOnce((async (fn: (tx: unknown) => Promise<unknown>) =>
-      fn({ processedWebhook: { upsert: vi.fn().mockResolvedValue({}) }, payment: { updateMany } })) as never);
+      fn({ processedWebhook: { upsert: recordWebhook }, payment: { updateMany } })) as never);
     const onConfirmed = vi.fn();
     const payment = await confirmPayment('pay-1', 'gw-1', 'user-1', { onConfirmed });
     expect(payment?.status).toBe('CONFIRMED');
@@ -276,6 +277,7 @@ describe('confirmPayment (service): non-production mock-only seam', () => {
       where: { id: 'pay-1', status: 'PENDING', provider: 'mock' },
       data: { status: 'CONFIRMED', gatewayTxId: 'gw-1' },
     });
+    expect(recordWebhook).not.toHaveBeenCalled();
     expect(onConfirmed).not.toHaveBeenCalled();
   });
 });
