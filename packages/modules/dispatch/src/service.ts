@@ -764,6 +764,15 @@ export async function assignOrder(
     if (!deps.availabilityKv || !(await isRiderAvailable(deps.availabilityKv, resolvedRider))) {
       throw conflict('Rider has no current online heartbeat', { code: 'RIDER_NOT_AVAILABLE' });
     }
+    const storePoint = deps.getStoreLocation ? await deps.getStoreLocation(order.storeId) : null;
+    if (
+      !storePoint || !Number.isFinite(storePoint.lat) || !Number.isFinite(storePoint.lng) ||
+      !Number.isFinite(order.deliveryLat) || !Number.isFinite(order.deliveryLng)
+    ) {
+      throw conflict('Store and delivery coordinates are required for live assignment', {
+        code: 'DELIVERY_COORDINATES_MISSING',
+      });
+    }
   }
 
   const row = await prisma.dispatchAssignment.upsert({
