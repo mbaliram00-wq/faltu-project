@@ -52,14 +52,12 @@ describe('quoted checkout atomic order claim (guarded real PostgreSQL)', () => {
       lookupCommittedCheckoutOrder,
     };
     const opts = { citySlug: 'patna', lat: 25.6, lng: 85.1, paymentMethod: 'PREPAID' as const };
-    let seeded = false;
     try {
       await prisma.user.create({ data: { id: buyerId, role: 'buyer' } });
       await prisma.store.create({ data: { id: storeId, name: 'quoted-atomic-' + storeId } });
       await prisma.product.create({
         data: { id: productId, storeId, name: 'Test rice', pricePaisa: 1200, category: 'Grocery' },
       });
-      seeded = true;
       await addItem(buyerId, storeId, productId, 1);
       const quote = await quoteCheckout(buyerId, deps, opts);
       await expect(checkout(buyerId, deps, { ...opts, quoteId: quote.quoteId }))
@@ -71,21 +69,34 @@ describe('quoted checkout atomic order claim (guarded real PostgreSQL)', () => {
       expect(claim?.orderId).toBeTruthy();
       expect(await prisma.order.count({ where: { buyerId } })).toBe(1);
 
+      // Changed buyer intent is not authorized by the old quote claim, even
+      // when the client has the correct quote id.
+      await expect(checkout(buyerId, deps, {
+        ...opts, tipPaisa: 100, quoteId: quote.quoteId,
+      })).rejects.toMatchObject({ details: { code: 'CHECKOUT_QUOTE_USED' } });
+      expect(await prisma.order.count({ where: { buyerId } })).toBe(1);
+
       loseFirstResponse = false;
       const replay = await checkout(buyerId, deps, { ...opts, quoteId: quote.quoteId });
       expect(replay.order.id).toBe(claim?.orderId);
       expect(await prisma.order.count({ where: { buyerId } })).toBe(1);
+
+      // The successfully recovered checkout cleared the cart. Another retry
+      // must identify the old order without creating or claiming another.
+      await expect(checkout(buyerId, deps, { ...opts, quoteId: quote.quoteId }))
+        .rejects.toMatchObject({
+          details: { code: 'CHECKOUT_ALREADY_PLACED', orderId: claim?.orderId },
+        });
+      expect(await prisma.order.count({ where: { buyerId } })).toBe(1);
     } finally {
       configureCartKv(null);
-      if (seeded) {
-        await prisma.orderCreationIdempotency.deleteMany({ where: { buyerId } });
-        await prisma.orderEvent.deleteMany({ where: { order: { buyerId } } });
-        await prisma.orderItem.deleteMany({ where: { order: { buyerId } } });
-        await prisma.order.deleteMany({ where: { buyerId } });
-        await prisma.product.deleteMany({ where: { storeId } });
-        await prisma.store.deleteMany({ where: { id: storeId } });
-        await prisma.user.deleteMany({ where: { id: buyerId } });
-      }
+      await prisma.orderCreationIdempotency.deleteMany({ where: { buyerId } });
+      await prisma.orderEvent.deleteMany({ where: { order: { buyerId } } });
+      await prisma.orderItem.deleteMany({ where: { order: { buyerId } } });
+      await prisma.order.deleteMany({ where: { buyerId } });
+      await prisma.product.deleteMany({ where: { storeId } });
+      await prisma.store.deleteMany({ where: { id: storeId } });
+      await prisma.user.deleteMany({ where: { id: buyerId } });
     }
   });
 });
