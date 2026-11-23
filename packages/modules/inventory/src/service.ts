@@ -822,6 +822,7 @@ async function inspectStaleCreateReservations(
       operationKey: true,
       kind: true,
       status: true,
+      requestHash: true,
       response: true,
       createdAt: true,
     },
@@ -839,11 +840,14 @@ async function inspectStaleCreateReservations(
       continue;
     }
     const lines = readEffectSnapshot(operation.response);
-    if (!lines) {
+    if (!lines || operation.requestHash !== sha256(JSON.stringify({
+      storeId,
+      lines: [...lines.entries()],
+    }))) {
       discrepancies.push({
         kind: 'unlinked_create_reservation_effect_unverifiable',
         detail: operation.operationKey +
-          ': committed reserve journal has no verifiable effect lines; inspect ledger and physical stock',
+          ': committed reserve journal effect snapshot or hash is unverifiable; inspect ledger and physical stock',
       });
       continue;
     }
