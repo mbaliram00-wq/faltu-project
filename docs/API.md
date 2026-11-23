@@ -1202,7 +1202,7 @@ Success response `200` — same `Payment` shape (idempotent replay of an existin
 The gateway's signed `POST /payments/youpi/webhook` is advisory and returns 202; neither a UTR, bank
 notification nor an operator-uploaded statement triggers payment confirmation in Faltu. Refunds for
 `provider=youpi` are blocked until independent bank settlement and refund reconciliation exist.
-Razorpay new checkouts and production online payments are disabled; COD remains enabled. A successful YouPI sandbox checkout response is recorded against `Payment.youpiPaymentId` before the URL is returned. Signed callbacks that name another gateway session fail with 409; callbacks arriving before session persistence receive retryable 503.
+Razorpay new checkouts and production online payments are disabled; COD remains enabled. Every new YouPI checkout requires an authoritative injected order lookup: buyer, order status and current server total must match. The order is checked again after gateway I/O; if it was cancelled or repriced while the session was created, Faltu stores the session ID for callback correlation but withholds its hosted URL. A successful YouPI sandbox checkout response is recorded against `Payment.youpiPaymentId` before the URL is returned. Signed callbacks that name another gateway session fail with 409; callbacks arriving before session persistence receive retryable 503.
 
 #### Errors
 
@@ -1214,6 +1214,8 @@ Razorpay new checkouts and production online payments are disabled; COD remains 
 | 409 | `CONFLICT` (`details.code`: `IDEMPOTENCY_KEY_CONFLICT`) | Same `Idempotency-Key` reused with a different request body | Reuse the original request or a new key |
 | 409 | `CONFLICT` (`details.code`: `ORDER_NOT_PAYABLE` / `PAYMENT_EXISTS`) | Order not payable, or a payment already exists for the order | Get existing payment |
 | 409 | `CONFLICT` (`details.code`: `YOUPI_SESSION_CONFLICT` / `YOUPI_SESSION_INVALID`) | Gateway returned a reused, changed or malformed hosted-session ID | Stop and review provider idempotency; do not redirect buyer |
+| 503 | `ORDER_LOOKUP_UNAVAILABLE` | Authoritative order ownership/amount lookup is missing | Do not initiate online checkout; repair the service dependency |
+| 400 | `BAD_REQUEST` | Checkout amount is not a positive PostgreSQL Int32 paisa value | Fix invalid amount; never round currency |
 
 #### Examples
 
