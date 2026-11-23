@@ -21,6 +21,11 @@ export function classifyJobs(jobs) {
   else if (unallocatedFailures.length > 0) classification = 'PRE_RUNNER_FAILURE';
   else if (executedFailures.length > 0) classification = 'EXECUTED_JOB_FAILURE';
   else if (noStepFailures.length > 0) classification = 'FAILED_BEFORE_STEPS_UNKNOWN_RUNNER';
+  // A successful run containing only skipped or step-less jobs is not
+  // evidence that a lint, typecheck, test or scan assertion ran.
+  else if (!jobs.some((job) => Array.isArray(job.steps) && job.steps.length > 0)) {
+    classification = 'NO_EXECUTED_STEPS';
+  }
 
   return {
     classification,
@@ -28,6 +33,7 @@ export function classifyJobs(jobs) {
     failedJobs: failures.length,
     unallocatedFailedJobs: unallocatedFailures.length,
     failedJobsWithSteps: executedFailures.length,
+    jobsWithSteps: jobs.filter((job) => Array.isArray(job.steps) && job.steps.length > 0).length,
     skippedJobs: jobs.filter((job) => job.conclusion === 'skipped').length,
     jobs: jobs.map((job) => ({
       name: job.name,
