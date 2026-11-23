@@ -66,6 +66,7 @@
 | `apps/buyer-mobile/src/components/TrackingTimelineView.test.ts` | buyer-mobile | 16 tests |
 | `apps/buyer-mobile/src/config/apiBaseUrl.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/domain/addItemsIdempotency.test.ts` | buyer-mobile | 5 tests |
+| `apps/buyer-mobile/src/domain/checkout-youpi.test.ts` | buyer-mobile | 8 tests |
 | `apps/buyer-mobile/src/domain/checkout.test.ts` | buyer-mobile | 14 tests |
 | `apps/buyer-mobile/src/hooks/useAI.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/i18n/account.test.ts` | buyer-mobile | 5 tests |
@@ -81,7 +82,7 @@
 | `apps/buyer-mobile/src/screens/BuyerRemainingScreens.locale.test.ts` | buyer-mobile | 8 tests |
 | `apps/buyer-mobile/src/screens/BuyerReturnReasons.contract.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/screens/CartScreen.stock.test.ts` | buyer-mobile | 4 tests |
-| `apps/buyer-mobile/src/screens/CheckoutScreen.quote-recovery.test.ts` | buyer-mobile | 4 tests |
+| `apps/buyer-mobile/src/screens/CheckoutScreen.quote-recovery.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/screens/ProductDetailScreen.serviceability.test.ts` | buyer-mobile | 4 tests |
 | `apps/buyer-mobile/src/screens/RestaurantDetailScreen.delivery.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/screens/SearchScreen.serviceability.test.ts` | buyer-mobile | 6 tests |
@@ -99,6 +100,7 @@
 | `apps/buyer-mobile/src/screens/restaurant-menu-refresh.test.ts` | buyer-mobile | 4 tests |
 | `apps/buyer-mobile/src/screens/seed-copy.test.ts` | buyer-mobile | 1 tests |
 | `apps/buyer-mobile/src/screens/store-detail-media.test.ts` | buyer-mobile | 1 tests |
+| `apps/buyer-mobile/src/state/CartProvider.payment-recovery.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/state/SearchContext.concurrency.test.ts` | buyer-mobile | 20 tests |
 | `apps/buyer-mobile/src/state/deepLinkRoute.test.ts` | buyer-mobile | 7 tests |
 | `apps/buyer-mobile/src/state/recentSearches.test.ts` | buyer-mobile | 6 tests |
@@ -113,7 +115,7 @@
 | `apps/buyer-mobile/src/utils/categoryIcon.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/utils/checkout-auth-continuation.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/utils/checkoutError.test.ts` | buyer-mobile | 7 tests |
-| `apps/buyer-mobile/src/utils/checkoutGate.test.ts` | buyer-mobile | 11 tests |
+| `apps/buyer-mobile/src/utils/checkoutGate.test.ts` | buyer-mobile | 13 tests |
 | `apps/buyer-mobile/src/utils/deliveryFee.test.ts` | buyer-mobile | 9 tests |
 | `apps/buyer-mobile/src/utils/email.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/utils/etaCountdown.test.ts` | buyer-mobile | 6 tests |
