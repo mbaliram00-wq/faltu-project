@@ -1061,10 +1061,10 @@ export async function createAddItemsMutation(input: {
     // The lease row is the fencing authority. Lock and validate it in the
     // same transaction as intent creation so an expired worker cannot persist
     // a new intent after another worker has reclaimed the order.
-    const leaseRows = await tx.$queryRaw<Array<{
+    const leaseRows = await tx.$queryRaw<{
       leaseToken: string | null;
       leaseUntil: Date | null;
-    }>>`SELECT "leaseToken", "leaseUntil"
+    }[]>`SELECT "leaseToken", "leaseUntil"
         FROM "OrderMutationLease"
         WHERE "orderId" = ${input.orderId}
         FOR UPDATE`;
@@ -1140,10 +1140,10 @@ export async function updateAddItemsMutationState(
   return prisma.$transaction(async (tx) => {
     // Row-lock the lease while validating it and changing the mutation row.
     // A replacement worker cannot claim the expired lease between these steps.
-    const leaseRows = await tx.$queryRaw<Array<{
+    const leaseRows = await tx.$queryRaw<{
       leaseToken: string | null;
       leaseUntil: Date | null;
-    }>>`SELECT "leaseToken", "leaseUntil"
+    }[]>`SELECT "leaseToken", "leaseUntil"
         FROM "OrderMutationLease"
         WHERE "orderId" = ${guard.orderId}
         FOR UPDATE`;
@@ -1193,10 +1193,10 @@ export async function failPreparedAddItemsMutation(
   guard: { orderId: string; leaseToken: string },
 ): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
-    const leaseRows = await tx.$queryRaw<Array<{
+    const leaseRows = await tx.$queryRaw<{
       leaseToken: string | null;
       leaseUntil: Date | null;
-    }>>`SELECT "leaseToken", "leaseUntil"
+    }[]>`SELECT "leaseToken", "leaseUntil"
         FROM "OrderMutationLease"
         WHERE "orderId" = ${guard.orderId}
         FOR UPDATE`;
@@ -1238,10 +1238,10 @@ export async function appendOrderItemsForMutation(
     });
     if (!current) return null;
     if (mutation.orderId !== orderId) throw conflict('Order mutation scope mismatch', { code: 'ORDER_MUTATION_SCOPE_MISMATCH' });
-    const leaseRows = await tx.$queryRaw<Array<{
+    const leaseRows = await tx.$queryRaw<{
       leaseToken: string | null;
       leaseUntil: Date | null;
-    }>>`SELECT "leaseToken", "leaseUntil"
+    }[]>`SELECT "leaseToken", "leaseUntil"
         FROM "OrderMutationLease"
         WHERE "orderId" = ${orderId}
         FOR UPDATE`;
