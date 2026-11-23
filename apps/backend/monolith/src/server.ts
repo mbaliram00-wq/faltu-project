@@ -16,6 +16,7 @@ import { createOrderStatusReaction } from './order-reactions.js';
 import { reserveWithFallback, whenStocked } from './fulfilment.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { ordersListFork } from './versioned-handlers.js';
+import { assertCheckoutStoreCityMatch } from './checkout-store-city.js';
 import { resolveDirectOrderPricing as resolveLegacyDirectOrderPricing } from './direct-order-pricing.js';
 import {
   parseOrderEventsCursor,
@@ -3392,30 +3393,15 @@ const cartDeps = {
   /** Best-effort SOFT → AVAILABLE on cart remove/abandon (own holder only). */
   releaseSoftStock: async (storeId: string, lines: { productId: string; quantity: number }[], holderKey?: string) =>
     releaseSoftLines(storeId, lines, holderKey),
-  // Checkout must bind the buyer-selected city to this exact persisted
-  // outlet, not to a different city with a cheaper fee or wider radius.
-  assertStoreCityMatches: async (storeId: string, citySlug: string) => {
-    const [store, cities] = await Promise.all([
-      prisma.store.findUnique({ where: { id: storeId }, select: { citySlug: true } }),
-      listCities({ kv: configKv }),
-    ]);
-    if (!store) {
-      throw conflict('Checkout store does not exist', { code: 'STORE_CITY_NOT_CONFIGURED' });
-    }
-    const configuredCity = store.citySlug
-      ? cities.find((candidate) => candidate.slug === store.citySlug)
-      : cities.find((candidate) => candidate.defaultStoreId === storeId);
-    if (!configuredCity) {
-      throw conflict('Store city is not configured for checkout', { code: 'STORE_CITY_NOT_CONFIGURED' });
-    }
-    if (configuredCity.slug !== citySlug) {
-      throw conflict('The selected delivery city does not match this store', {
-        code: 'STORE_CITY_MISMATCH',
-        citySlug,
-        storeCitySlug: configuredCity.slug,
-      });
-    }
-  },
+  // The real outlet city, not a buyer-provided price selector, owns fees.
+  assertStoreCityMatches: (storeId: string, citySlug: string) =>
+    assertCheckoutStoreCityMatch(storeId, citySlug, {
+      findStore: (id) => prisma.store.findUnique({
+        where: { id },
+        select: { citySlug: true },
+      }),
+      listCities: () => listCities({ kv: configKv }),
+    }),
   getCityDeliveryFees: async (citySlug: string) => {
     try {
       const city = await getCity(citySlug, { kv: configKv });
