@@ -4,6 +4,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -38,6 +39,7 @@ import { usePromoPreview } from '../hooks/usePromoPreview';
 import { checkoutErrorCopy } from '../utils/checkoutError';
 import { useLocale } from '../i18n/LocaleProvider';
 import { resolveCheckoutLocation } from '../utils/resolveCheckoutLocation';
+import { PendingOnlinePaymentError } from '../domain/checkout';
 
 const METHODS = ['UPI', 'CARD', 'COD'] as const;
 // Tip presets in rupees — '0' clears the field (no tip), custom stays in the
@@ -301,8 +303,9 @@ export function CheckoutScreen() {
   useEffect(() => {
     void AsyncStorage.getItem(PAY_METHOD_KEY).then((stored) => {
       if (methodChosen.current) return;
-      // Do not restore a legacy UPI/CARD selection: mobile has no verified PSP flow.
-      if (stored === 'COD') setMethod('COD');
+      // UPI is sandbox-only in development builds; never restore card/online
+      // selections in a release build where payment cannot be initiated.
+      if (stored === 'COD' || (__DEV__ && stored === 'UPI')) setMethod(stored);
     });
   }, []);
 
@@ -331,8 +334,8 @@ export function CheckoutScreen() {
         toast('error', 'Not serviceable at this pin');
         return;
       }
-      if (method !== 'COD') {
-        setError('Online payments are temporarily unavailable in the app. Select Cash on Delivery.');
+      if (method === 'CARD' || (method === 'UPI' && !__DEV__)) {
+        setError('Card payments are unavailable. YouPI UPI test checkout works only in development builds; choose Cash on Delivery.');
         return;
       }
       const authed = await requireBiometric('Authenticate to checkout');
@@ -345,7 +348,7 @@ export function CheckoutScreen() {
         toast('info', refreshed ? 'Updated total loaded. Review it before paying.' : 'Unable to refresh the total. Try again.');
         return;
       }
-      const order = await doCheckout({
+      const { order, hostedCheckoutUrl, paymentPending } = await doCheckout({
         quoteId: checkoutQuote.quoteId,
         ...(citySlug?.trim() ? { citySlug: citySlug.trim() } : {}),
         paymentMethod: method === 'COD' ? 'COD' : 'PREPAID',
@@ -358,10 +361,37 @@ export function CheckoutScreen() {
       });
       await loadCart();
       void AsyncStorage.setItem(PAY_METHOD_KEY, method);
-      toast('success', 'Order placed');
+      if (hostedCheckoutUrl || paymentPending) {
+        if (hostedCheckoutUrl) {
+          // External browser only: never trust a browser callback as paid.
+          try {
+            await Linking.openURL(hostedCheckoutUrl);
+            toast('info', 'YouPI test payment opened. Your order is pending bank reconciliation.');
+          } catch {
+            toast('error', 'Cannot open test payment page. The order exists; check Orders before retrying.');
+          }
+        } else {
+          toast('info', 'Online payment is still pending. Open tracking to review the order.');
+        }
+        const nav = navigation as any;
+        nav.navigate('orders');
+        setTimeout(() => nav.navigate('orders', { screen: 'orderTracking', params: { orderId: order.id } }), 0);
+        return;
+      }
+      toast('success', 'Order placed · pay Cash on Delivery');
       (navigation as any).navigate('orderSuccess', { orderId: order.id, totalPaisa: order.totalPaisa ?? subtotalPaisa, eta });
     } catch (e) {
-      const code = (e as { code?: string } | null)?.code;
+      if (e instanceof PendingOnlinePaymentError) {
+        // Order insertion succeeded, but a hosted session was not obtained.
+        // Never retry cart checkout or simulate a successful payment.
+        toast('error', e.message);
+        const nav = navigation as any;
+        nav.navigate('orders');
+        setTimeout(() => nav.navigate('orders', { screen: 'orderTracking', params: { orderId: e.orderId } }), 0);
+        return;
+      }
+      const err = e as { code?: string; details?: { code?: string } } | null;
+      const code = err?.details?.code ?? err?.code;
       if (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED') {
         setCheckoutQuote(null);
         const refreshed = await refreshQuote();
@@ -602,9 +632,9 @@ export function CheckoutScreen() {
           {METHODS.map((m) => (
             <TouchableOpacity
               key={m}
-              disabled={m !== 'COD'}
+              disabled={m === 'CARD' || (m === 'UPI' && !__DEV__)}
               onPress={() => {
-                if (m !== 'COD') return;
+                if (m === 'CARD' || (m === 'UPI' && !__DEV__)) return;
                 methodChosen.current = true;
                 setMethod(m);
               }}
@@ -613,20 +643,20 @@ export function CheckoutScreen() {
                 {
                   borderColor: method === m ? colors.accent : colors.border,
                   backgroundColor: method === m ? colors.accentPale : colors.surface,
-                  opacity: m === 'COD' ? 1 : 0.45,
+                  opacity: m === 'COD' || (__DEV__ && m === 'UPI') ? 1 : 0.45,
                   borderRadius: radius.full,
                 },
               ]}
               accessibilityRole="button"
-              accessibilityState={{ selected: method === m, disabled: m !== 'COD' }}
-              accessibilityLabel={m}
+              accessibilityState={{ selected: method === m, disabled: m === 'CARD' || (m === 'UPI' && !__DEV__) }}
+              accessibilityLabel={m === 'UPI' ? 'UPI test payment, development only' : m}
             >
-              <Text style={[type.label, { color: method === m ? colors.accentDeep : colors.text }]}>{m}</Text>
+              <Text style={[type.label, { color: method === m ? colors.accentDeep : colors.text }]}>{m === 'UPI' ? 'UPI test' : m}</Text>
             </TouchableOpacity>
           ))}
         </View>
         <Text style={[type.caption, { color: colors.textMuted }]} accessibilityLiveRegion="polite">
-          UPI and card payments are unavailable in this app. Cash on Delivery is available.
+          {__DEV__ ? 'YouPI UPI is a sandbox test only. A test payment does not confirm an order; Cash on Delivery remains available.' : 'Online payments are unavailable in this release. Cash on Delivery is available.'}
         </Text>
 
         {promoCode.trim() ? (
