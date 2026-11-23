@@ -46,7 +46,7 @@ export async function resolveDirectOrderPricing(
 
   const cities = await deps.listCities();
   // Explicit outlet mapping always wins; never silently fall back to another city.
-  const city = store.citySlug
+  const city = store.citySlug != null
     ? cities.find((candidate) => candidate.slug === store.citySlug)
     : cities.find((candidate) => candidate.defaultStoreId === storeId);
   if (!city) throw conflict('Store city is not configured for checkout', { code: 'STORE_CITY_NOT_CONFIGURED' });
