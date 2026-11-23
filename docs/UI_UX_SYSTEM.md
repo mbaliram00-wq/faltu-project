@@ -18,10 +18,9 @@ Colors are organized in a three-layer token architecture:
 2. **Semantic tokens** (purpose aliases) — what colors mean, not what they are
 3. **Component tokens** (scoped) — component-specific overrides (only when needed)
 
-All primitives are defined in **OKLCH** color space for perceptual uniformity — colors at the same lightness step appear
-equally bright across all hues. Light and Dark modes are separate value sets on the semantic layer, not inversions.
+**Current source:** `@faltu/web-tokens` uses CSS hex/RGBA runtime variables, with corresponding semantic React Native values in `rn-tokens.ts`. The OKLCH primitive model below is a **design proposal**, not an automated runtime token pipeline. Use the actual app tokens when implementing or checking contrast.
 
-### Figma Variables Architecture Rules
+### Proposed Figma Variables Architecture Rules
 
 The token architecture maps to Figma Variables as follows:
 
@@ -35,7 +34,7 @@ The token architecture maps to Figma Variables as follows:
 7. **Never alias semantic → semantic** — chain length is always 3 (component → semantic → primitive)
 8. **Export only semantic tokens to code** — primitives are internal to the design system
 
-**Figma → Code pipeline:**
+**Proposed Figma → Code pipeline (not currently verified or automated):**
 
 ```
 Figma Variables (modes: light, dark, brand-A, brand-B)
@@ -454,7 +453,7 @@ already matches. Reconcile = swap the neutral scale in one sweep (visual churn w
 
 Proposed shared components (not verified exports of `@faltu/ui`) should follow these rules:
 
-1. **Zero Side Effects**: Components must be presentational only. No Firestore calls, no `fetch`.
+1. **Zero Side Effects**: Components must be presentational only. Data requests stay in application hooks/services; do not introduce direct Firestore dependencies.
 2. **Prop-Driven**: All states (loading, error, empty) must be controlled via props.
 3. **Accessibility**: All interactive elements must have a minimum touch target of 44x44px, a visible color/focus-ring
    indicator on keyboard focus, and supporting labels.
@@ -516,7 +515,7 @@ Every retained app needs explicit loading, empty, error, offline, timeout, retry
 | **Inline error**     | `WErrorState variant="inline"` | Section within a page that failed            | Smaller error card with retry, other sections remain visible.                              |
 | **Toast error**      | `WToast variant="error"`       | Operation failure (add to cart, place order) | Auto-dismiss after 4s. Shows at top of screen. Haptic warning.                             |
 | **Offline banner**   | `WOfflineBanner`               | Network connectivity lost                    | Persistent top banner: "You're offline. Orders may be delayed." Auto-hides on reconnect.   |
-| **Error boundary**   | `ErrorBoundary`                | Unhandled component crash                    | Catches render errors. Shows "Something went wrong" with "Go Home" button. Logs to Sentry. |
+| **Error boundary**   | `ErrorBoundary`                | Unhandled component crash                    | Catches render errors. Shows "Something went wrong" with "Go Home" button. Logs through the app's configured, privacy-reviewed error reporter (if present). |
 | **Timeout state**    | `WErrorState`                  | Request exceeds timeout                      | "This is taking longer than expected." Retry button + "Check your connection" hint.        |
 | **Rate limit error** | `WErrorState`                  | 429 response                                 | "Too many requests. Please wait a moment." Auto-retry after Retry-After header duration.   |
 
@@ -529,7 +528,7 @@ Every retained app needs explicit loading, empty, error, offline, timeout, retry
 | **No data this period**   | `WEmptyState` | Empty analytics period            | "No data for this period." + date range picker                                  |
 | **Filtered to zero**      | `WEmptyState` | All orders filtered out           | "No orders match your filters." + "Clear filters" button                        |
 | **List exhausted**        | Footer text   | End of paginated list             | "You've seen it all" or "No more items"                                         |
-| **Not available in area** | `WEmptyState` | Serviceability check failed       | "We don't deliver here yet. Drop your pin — we'll let you know when we launch." |
+| **Not available in area** | `WEmptyState` | Serviceability check failed       | "We do not deliver to this location yet. Try another address." |
 
 ---
 
