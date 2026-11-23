@@ -67,7 +67,7 @@ function validateUrl(value: string, allowLoopbackHttp: boolean): URL {
 async function readBoundedCheckoutJson(response: Response): Promise<unknown> {
   const limit = 16_384;
   const declaredLength = response.headers.get('content-length');
-  if (declaredLength !== null && /^\\d+$/.test(declaredLength) && Number(declaredLength) > limit) {
+  if (declaredLength !== null && /^[0-9]+$/.test(declaredLength) && Number(declaredLength) > limit) {
     throw new Error('YouPI checkout response too large');
   }
   const reader = response.body?.getReader();
