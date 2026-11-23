@@ -34,6 +34,24 @@ test('does not report skipped jobs as test failures', () => {
   assert.equal(report.skippedJobs, 1);
 });
 
+test('successful-looking runs with only skipped or step-less jobs are not executable evidence', () => {
+  const skipped = classifyJobs([job('gate', 'skipped'), job('integration', 'skipped')]);
+  assert.equal(skipped.classification, 'NO_EXECUTED_STEPS');
+  assert.equal(skipped.jobsWithSteps, 0);
+  assert.equal(skipped.failedJobs, 0);
+
+  const noSteps = classifyJobs([job('gate', 'success', { runnerId: 31, runnerName: 'runner' })]);
+  assert.equal(noSteps.classification, 'NO_EXECUTED_STEPS');
+  assert.equal(noSteps.jobsWithSteps, 0);
+
+  const valid = classifyJobs([
+    job('gate', 'success', { runnerId: 31, runnerName: 'runner', steps: [{ name: 'pnpm verify', conclusion: 'success' }] }),
+    job('conditional android', 'skipped'),
+  ]);
+  assert.equal(valid.classification, 'NO_RECORDED_FAILURE');
+  assert.equal(valid.jobsWithSteps, 1);
+});
+
 test('unknown step-less failure is not falsely attributed to unavailable runners', () => {
   const report = classifyJobs([job('gate', 'failure', { runnerId: 20, runnerName: 'runner' })]);
   assert.equal(report.classification, 'FAILED_BEFORE_STEPS_UNKNOWN_RUNNER');
