@@ -411,7 +411,12 @@ async function confirmAuthorizedPayment(
       });
     }
     if (existing.id === id) {
-      // Replay for the same payment + transaction: idempotent, no re-fire.
+      if (existing.status !== 'CONFIRMED') {
+        throw conflict('Gateway transaction was recorded without payment confirmation', {
+          code: 'GATEWAY_TX_NOT_CONFIRMED',
+        });
+      }
+      // Replay for the same confirmed payment + transaction: no re-fire.
       return existing;
     }
     throw conflict('Gateway transaction already linked to another payment', {
@@ -449,6 +454,11 @@ async function confirmAuthorizedPayment(
     if (byTx.provider !== authorizedProvider || byTx.id !== id) {
       throw conflict('Gateway transaction belongs to a different provider or payment', {
         code: 'GATEWAY_TX_CONFLICT',
+      });
+    }
+    if (byTx.status !== 'CONFIRMED') {
+      throw conflict('Gateway transaction is linked to a non-confirmed payment', {
+        code: 'GATEWAY_TX_NOT_CONFIRMED',
       });
     }
     // The winning transition already fired onConfirmed; do not re-fire on a
