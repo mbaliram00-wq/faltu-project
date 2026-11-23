@@ -964,6 +964,54 @@ describe('cart store', () => {
     }
   });
 
+  it('quoted COD checkout keeps one canonical store city across quote and order creation', async () => {
+    const originalEnv = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = 'production';
+    try {
+      const storeId = '22222222-2222-4222-8222-222222222222';
+      await addItem('u1', storeId, '33333333-3333-4333-8333-333333333333', 1);
+      const resolveStoreCity = vi.fn(async () => 'patna');
+      const assertStoreCityMatches = vi.fn(async () => undefined);
+      const claimCheckoutOrder = vi.fn(async () => ({ claimed: true as const }));
+      const createOrder = vi.fn(async () => ({
+        id: 'placed-order', status: 'PAYMENT_CONFIRMED', totalPaisa: 4_900,
+        appliedDeliveryFeePaisa: 300, subtotalPaisa: 4_500, tipPaisa: 100,
+      }));
+      const checkoutQuote = checkoutQuoteKv();
+      const deps = {
+        resolveStoreCity,
+        assertStoreCityMatches,
+        assertCheckoutAllowed: vi.fn(async () => undefined),
+        getCityDeliveryFees: vi.fn(async () => ({
+          deliveryFeePaisa: 300, freeDeliveryAbovePaisa: 19_900,
+        })),
+        quoteOrderPricing: fakeOrderQuote('same-quote-pricing'),
+        checkoutQuoteKv: checkoutQuote,
+        claimCheckoutOrder,
+        createOrder,
+      };
+      const opts = { lat: 25.61, lng: 85.13, paymentMethod: 'COD' as const };
+      const quote = await quoteCheckout('u1', deps, opts);
+      const placed = await checkout('u1', deps, { ...opts, quoteId: quote.quoteId });
+
+      expect(resolveStoreCity).toHaveBeenCalledTimes(2);
+      expect(assertStoreCityMatches).toHaveBeenNthCalledWith(1, storeId, 'patna');
+      expect(assertStoreCityMatches).toHaveBeenNthCalledWith(2, storeId, 'patna');
+      expect(claimCheckoutOrder).toHaveBeenCalledWith(
+        'u1', quote.quoteId, expect.stringMatching(/^[a-f0-9]{64}$/),
+      );
+      expect(createOrder).toHaveBeenCalledWith(
+        expect.objectContaining({ citySlug: 'patna', paymentMethod: 'COD' }),
+        'same-quote-pricing',
+        expect.objectContaining({ key: quote.quoteId }),
+      );
+      expect(placed.pricing.citySlug).toBe('patna');
+    } finally {
+      if (originalEnv === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = originalEnv;
+    }
+  });
+
   it('production rejects missing city resolver instead of selecting Gurgaon', async () => {
     const originalEnv = process.env['NODE_ENV'];
     process.env['NODE_ENV'] = 'production';
