@@ -778,14 +778,22 @@ export async function failById(id: string, gatewayTxId?: string): Promise<Paymen
  * conflict rather than an unsafe overwrite.
  */
 export async function increaseConfirmedAmount(id: string, amountPaisa: number): Promise<Payment | null> {
+  // Direct ledger-only increases are exclusively for non-production mock
+  // payments. Match provider in the same SQL statement: a stale service
+  // snapshot may NEVER inflate a settled PSP amount after adapter removal.
+  if (process.env.NODE_ENV === 'production') {
+    throw conflict('Production payments cannot be increased without a verified charge', {
+      code: 'AMOUNT_SYNC_REQUIRES_NEW_CHARGE',
+    });
+  }
   await prisma.payment.updateMany({
-    where: { id, status: 'CONFIRMED', amountPaisa: { lt: amountPaisa } },
+    where: { id, status: 'CONFIRMED', provider: 'mock', amountPaisa: { lt: amountPaisa } },
     data: { amountPaisa },
   });
   const row = await prisma.payment.findUnique({ where: { id } });
   if (!row) return null;
-  if (row.status !== 'CONFIRMED' || row.amountPaisa !== amountPaisa) {
-    throw conflict('Payment amount or state changed while syncing order total', {
+  if (row.provider !== 'mock' || row.status !== 'CONFIRMED' || row.amountPaisa !== amountPaisa) {
+    throw conflict('Payment provider, amount or state changed while syncing order total', {
       code: 'PAYMENT_AMOUNT_SYNC_CONFLICT',
     });
   }
