@@ -357,8 +357,29 @@ export async function confirmPayment(
   if (target.provider !== 'mock' || process.env.NODE_ENV === 'production') {
     throw forbidden('Only explicit non-production mock payments can use direct confirmation');
   }
+  return confirmAuthorizedPayment(id, gatewayTxId, actorId, deps, 'mock');
+}
+
+/**
+ * Only callers that have independently authorized the payment origin may
+ * perform a provider-scoped confirmation. The direct seam is mock-only;
+ * retired signed webhooks have their own authenticated historical path.
+ * A non-YouPI payment still requires a matching DB provider at the CAS.
+ */
+async function confirmAuthorizedPayment(
+  id: string,
+  gatewayTxId: string,
+  actorId: string,
+  deps: PaymentServiceDeps,
+  authorizedProvider: 'mock' | 'razorpay',
+): Promise<Payment | null> {
   const existing = await repo.findByGatewayTxId(gatewayTxId);
   if (existing) {
+    if (existing.provider !== authorizedProvider) {
+      throw conflict('Gateway transaction belongs to another payment provider', {
+        code: 'GATEWAY_TX_PROVIDER_CONFLICT',
+      });
+    }
     if (existing.id === id) {
       // Replay for the same payment + transaction: idempotent, no re-fire.
       return existing;
@@ -371,7 +392,7 @@ export async function confirmPayment(
     });
   }
 
-  const confirmed = await repo.confirmById(id, gatewayTxId, 'mock');
+  const confirmed = await repo.confirmById(id, gatewayTxId, authorizedProvider);
   if (confirmed) {
     // F3 — late payment: the money arrived for an order that is no longer
     // payable (buyer cancelled, store rejected, …). Advancing a dead order
@@ -395,6 +416,11 @@ export async function confirmPayment(
   // Lost a race (already CONFIRMED under this tx id or a different one) — re-fetch.
   const byTx = await repo.findByGatewayTxId(gatewayTxId);
   if (byTx) {
+    if (byTx.provider !== authorizedProvider || byTx.id !== id) {
+      throw conflict('Gateway transaction belongs to a different provider or payment', {
+        code: 'GATEWAY_TX_CONFLICT',
+      });
+    }
     // The winning transition already fired onConfirmed; do not re-fire on a
     // lost race (would duplicate notifications / picklist creation).
     return byTx;
@@ -522,7 +548,15 @@ export async function confirmFromWebhook(
     }
     return payment;
   }
-  const confirmed = await confirmPayment(paymentId, gatewayTxId, 'webhook', deps);
+  // Historical signed PSP events are not client confirmations. They must
+  // retain their own authenticated, provider-scoped CAS so a disconnected
+  // Razorpay adapter cannot accidentally re-enable direct customer writes.
+  if (payment.provider !== 'razorpay' && payment.provider !== 'mock') {
+    throw forbidden('Unsupported historical payment provider');
+  }
+  const confirmed = await confirmAuthorizedPayment(
+    paymentId, gatewayTxId, 'webhook', deps, payment.provider,
+  );
   if (!confirmed) throw notFound('Payment');
   return confirmed;
 }
