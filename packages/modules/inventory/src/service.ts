@@ -768,6 +768,100 @@ function inspectTerminalStockOperation(
 }
 
 /**
+ * An order:create:reserve journal is committed before the commercial Order
+ * INSERT. A crash between those commits can leave HARD stock held while the
+ * buyer's durable claim still has orderId=null. The operation key hashes the
+ * exact (buyerId,key) pair; it must never be guessed from a product or cart.
+ *
+ * Scan only mature, unlinked claims. A journal plus a pending claim is
+ * `potential` orphan evidence, not proof that it is safe to release stock:
+ * a retry, competing transaction or delayed commit may still be in progress.
+ * No stock mutation, claim deletion, or automatic compensation is performed.
+ */
+const STALE_CREATE_CLAIM_MIN_AGE_MS = 15 * 60_000;
+const MAX_STALE_CREATE_CLAIMS_PER_SCAN = 500;
+
+async function inspectStaleCreateReservations(
+  storeId: string,
+  checkedAt: Date,
+  discrepancies: ReconciliationDiscrepancy[],
+  stuckOperations: ReconciliationReport['stuckOperations'],
+): Promise<void> {
+  const pending = await prisma.orderCreationIdempotency.findMany({
+    where: {
+      orderId: null,
+      createdAt: { lt: new Date(checkedAt.getTime() - STALE_CREATE_CLAIM_MIN_AGE_MS) },
+    },
+    select: { buyerId: true, key: true, createdAt: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: MAX_STALE_CREATE_CLAIMS_PER_SCAN + 1,
+  });
+  if (pending.length > MAX_STALE_CREATE_CLAIMS_PER_SCAN) {
+    discrepancies.push({
+      kind: 'unlinked_create_reservation_scan_capped',
+      detail: 'More than ' + MAX_STALE_CREATE_CLAIMS_PER_SCAN +
+        ' aged, pending order-creation claims exist across stores; this report covers only the first page. ' +
+        'Use a paged operator audit before declaring reconciliation complete',
+    });
+  }
+  const candidates = pending.slice(0, MAX_STALE_CREATE_CLAIMS_PER_SCAN).map((claim) => ({
+    operationKey: 'order:create:reserve:' + sha256(JSON.stringify({
+      buyerId: claim.buyerId,
+      key: claim.key,
+    })),
+    createdAt: claim.createdAt,
+  }));
+  if (candidates.length === 0) return;
+
+  const operations = await prisma.stockOperation.findMany({
+    where: {
+      storeId,
+      operationKey: { in: candidates.map((candidate) => candidate.operationKey) },
+    },
+    select: {
+      operationKey: true,
+      kind: true,
+      status: true,
+      response: true,
+      createdAt: true,
+    },
+  });
+  const candidateByKey = new Map(candidates.map((candidate) => [candidate.operationKey, candidate]));
+  for (const operation of operations) {
+    const claim = candidateByKey.get(operation.operationKey);
+    if (!claim) continue;
+    if (operation.kind !== 'reserve' || operation.status !== 'committed') {
+      discrepancies.push({
+        kind: 'unlinked_create_reservation_journal_invalid',
+        detail: operation.operationKey + ': aged unlinked claim has journal kind=' +
+          operation.kind + ', status=' + operation.status + '; operator must verify actual stock effect',
+      });
+      continue;
+    }
+    const lines = readEffectSnapshot(operation.response);
+    if (!lines) {
+      discrepancies.push({
+        kind: 'unlinked_create_reservation_effect_unverifiable',
+        detail: operation.operationKey +
+          ': committed reserve journal has no verifiable effect lines; inspect ledger and physical stock',
+      });
+      continue;
+    }
+    stuckOperations.push({
+      operationKey: operation.operationKey,
+      kind: 'potential_unlinked_create_reservation',
+      createdAt: claim.createdAt.toISOString(),
+    });
+    discrepancies.push({
+      kind: 'potential_unlinked_create_reservation',
+      detail: operation.operationKey + ': committed HARD stock reserve has no linked order after ' +
+        STALE_CREATE_CLAIM_MIN_AGE_MS / 60_000 +
+        ' minutes; review claim, StockOperation, Order and current stock before any manual compensation',
+    });
+  }
+}
+
+/**
  * Read-only reconciliation:
  * - detects negative stock buckets and expired/missing-TTL SOFT holds;
  * - compares open grocery-order demand with aggregate HARD stock and reports
@@ -1270,6 +1364,8 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         inspectExpected(rollbackKey, 'release', mergedLines, mutation.updatedAt);
       }
     }
+
+    await inspectStaleCreateReservations(storeId, reconciliationNow, discrepancies, stuckOperations);
 
     // Current OrderItem rows preserve the original product after substitution.
     // The Order substitution service updates all commercial lines for a source
