@@ -3717,7 +3717,12 @@ paths:
 
         amountPaisa optional (defaults to order totalPaisa); must match if sent.
 
-        Order must be CREATED or PENDING_PAYMENT and owned by caller.
+        An authoritative order lookup is required (503 ORDER_LOOKUP_UNAVAILABLE
+        if not injected). Order must be CREATED or PENDING_PAYMENT and owned by
+        caller; the total must match and fit positive integer Int32 paisa.
+        Following remote YouPI I/O, checkout revalidates order owner/status/total
+        before returning a hosted link. Cancelled or repriced orders get 409
+        even when the provider session correlation was stored.
 
         Duplicate orderId → 409 PAYMENT_EXISTS.
 
@@ -3766,13 +3771,19 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: 'Conflict — payment already exists for order (PAYMENT_EXISTS), order not payable (ORDER_NOT_PAYABLE), or Idempotency-Key reused with a different request (IDEMPOTENCY_KEY_CONFLICT)'
+          description: 'Conflict — payment already exists for order (PAYMENT_EXISTS), order not payable (ORDER_NOT_PAYABLE), repriced (PAYMENT_AMOUNT_MISMATCH), or Idempotency-Key reused with a different request (IDEMPOTENCY_KEY_CONFLICT)'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorBody'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503':
+          description: Required authoritative order lookup unavailable; no new payment initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
   /payments/youpi/webhook:
     post:
       tags:
