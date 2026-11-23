@@ -733,9 +733,6 @@ export async function confirmById(
 ): Promise<Payment | null> {
   try {
     const row = await prisma.$transaction(async (tx) => {
-      await tx.processedWebhook
-        .upsert({ where: { gatewayTxId }, create: { gatewayTxId }, update: {} })
-        .catch(() => undefined);
       const res = await tx.payment.updateMany({
         // For the direct confirmation test seam, provider identity must be
         // checked atomically with PENDING status. Legacy signed webhooks use
@@ -743,7 +740,14 @@ export async function confirmById(
         where: { id, status: 'PENDING', ...(allowedProvider ? { provider: allowedProvider } : {}) },
         data: { status: 'CONFIRMED', gatewayTxId },
       });
+      // A stale, missing or non-mock payment must not leave a stray
+      // ProcessedWebhook claim behind. Both operations are one transaction.
       if (res.count === 0) return null;
+      await tx.processedWebhook.upsert({
+        where: { gatewayTxId },
+        create: { gatewayTxId },
+        update: {},
+      });
       return tx.payment.findUnique({ where: { id } });
     });
     return row ? toPayment(row) : null;
