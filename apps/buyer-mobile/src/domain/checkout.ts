@@ -78,6 +78,7 @@ export interface CartCheckoutOutcome {
   order: Order;
   /** This is a hosted *test* payment page, not evidence of a completed payment. */
   hostedCheckoutUrl?: string;
+  paymentPending?: boolean;
 }
 
 // G1: never swallow PSP initiation failures or interpret gateway UI as bank settlement.
