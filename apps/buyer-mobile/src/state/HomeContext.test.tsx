@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => {
   const api = {
     me: vi.fn(async () => null),
     listCities: vi.fn(async () => []),
-    loadOrders: vi.fn(async () => []),
+    loadOrders: vi.fn(async (): Promise<any[]> => []),
     listFavorites: vi.fn(async () => ({ items: [] })),
     getHomeFeed: vi.fn(async () => null),
     addFavorite: vi.fn(),
