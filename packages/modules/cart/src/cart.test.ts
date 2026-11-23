@@ -1797,6 +1797,31 @@ describe('durable order claims (checkout quote idempotency)', () => {
     expect((await getCart('u1')).items).toHaveLength(1);
   });
 
+  it('returns an existing order reference instead of EMPTY_CART after a cleared-cart retry', async () => {
+    // A previous request committed and cleared the basket before its response
+    // reached the buyer. The lookup must be read-only; never create an order.
+    const createOrder = vi.fn();
+    const lookupCommittedCheckoutOrder = vi.fn(async () => committedOrder.id);
+    const deps = { ...baseDeps(), createOrder, lookupCommittedCheckoutOrder };
+    await expect(checkout('u1', deps, { ...opts, quoteId: 'q-already-committed' }))
+      .rejects.toMatchObject({
+        statusCode: 409,
+        details: { code: 'CHECKOUT_ALREADY_PLACED', orderId: committedOrder.id },
+      });
+    expect(lookupCommittedCheckoutOrder).toHaveBeenCalledWith('u1', 'q-already-committed');
+    expect(createOrder).not.toHaveBeenCalled();
+  });
+
+  it('keeps EMPTY_CART when a read-only recovery probe finds no prior order', async () => {
+    const createOrder = vi.fn();
+    const lookupCommittedCheckoutOrder = vi.fn(async () => null);
+    const deps = { ...baseDeps(), createOrder, lookupCommittedCheckoutOrder };
+    await expect(checkout('u1', deps, { ...opts, quoteId: 'never-created' }))
+      .rejects.toMatchObject({ details: { code: 'EMPTY_CART' } });
+    expect(lookupCommittedCheckoutOrder).toHaveBeenCalledOnce();
+    expect(createOrder).not.toHaveBeenCalled();
+  });
+
   it('a concurrent checkout on the same quote gets 409 IN FLIGHT and creates no order', async () => {
     await addItem('u1', storeId, productId, 1);
     const deps = {
