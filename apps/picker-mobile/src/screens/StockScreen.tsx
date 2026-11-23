@@ -130,7 +130,7 @@ export function StockScreen({
           {state.errors.stock ? (
             <View
               style={[styles.stockNotice, { backgroundColor: theme.colors.statusInfoSurface, borderColor: theme.colors.statusInfo, borderRadius: theme.radius.md }]}
-              accessibilityRole="status"
+              accessibilityLiveRegion="polite"
             >
               <Text style={[styles.noticeTitle, { color: theme.colors.statusInfo }]}>Product list may be stale</Text>
               <Text style={[styles.noticeBody, { color: theme.colors.textSecondary }]}>{state.errors.stock}</Text>

@@ -949,7 +949,8 @@ export async function markRefunded(
   // Never fall through to the historical dev-only ledger mutation: that would
   // mark a real refund PROCESSED without returning any customer funds.
   if (
-    (payment.provider === 'razorpay' && (!deps.razorpay || !payment.gatewayTxId)) ||
+    (payment.provider === 'razorpay' && payment.status !== 'REFUNDED' &&
+      (!deps.razorpay || !payment.gatewayTxId)) ||
     (payment.provider === 'mock' && process.env.NODE_ENV === 'production') ||
     (payment.provider !== 'mock' && payment.provider !== 'razorpay')
   ) {

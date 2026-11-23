@@ -39,7 +39,7 @@ describe('buyer-web delivery location UX', () => {
 
   it('shows the selected delivery pin in checkout and keeps coordinates secondary', () => {
     const source = readSource('CheckoutPage.tsx');
-    expect(source).toContain("a.label?.trim() || 'Saved delivery pin'");
+    expect(source).toContain("a.label?.trim() || label('checkout.savedPin')");
     expect(source).toContain('checkout-address-coordinates');
     expect(source).toContain('aria-pressed={selected}');
     expect(source).toContain('selectedCheckoutAddressId');
@@ -50,7 +50,7 @@ describe('buyer-web delivery location UX', () => {
     const source = readSource('CheckoutPage.tsx');
     expect(source).toContain('value={promoCode}');
     expect(source).toContain('onChange={(e) => setPromo?.(e.target.value)}');
-    expect(source).toContain('Checked at checkout');
+    expect(source).toContain("label('checkout.checkedAtCheckout')");
     expect(source).not.toContain('Apply at pay');
   });
 });

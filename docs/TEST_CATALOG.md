@@ -326,6 +326,7 @@
 | `packages/modules/images/src/routes.test.ts` | images | 10 tests |
 | `packages/modules/inventory/src/access.test.ts` | inventory | 7 tests |
 | `packages/modules/inventory/src/inventory.test.ts` | inventory | 51 tests |
+| `packages/modules/inventory/src/route-order.test.ts` | inventory | 2 tests |
 | `packages/modules/inventory/src/routes-idempotent.test.ts` | inventory | 5 tests |
 | `packages/modules/map-match/src/map-match.test.ts` | map-match | 10 tests |
 | `packages/modules/map-match/src/routes.auth.test.ts` | map-match | 3 tests |
@@ -344,7 +345,7 @@
 | `packages/modules/order/src/cod-ledger.test.ts` | order | 3 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
-| `packages/modules/order/src/order.test.ts` | order | 177 tests |
+| `packages/modules/order/src/order.test.ts` | order | 178 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 28 tests |
 | `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
@@ -434,7 +435,7 @@
 | `packages/modules/inventory/src/inventory.integration.test.ts` | inventory | 21 tests |
 | `packages/modules/notification/src/device-token-ownership.integration.test.ts` | notification | 1 tests |
 | `packages/modules/order/src/order-mutation.integration.test.ts` | order | 7 tests |
-| `packages/modules/payment/src/amount-sync.integration.test.ts` | payment | 3 tests |
+| `packages/modules/payment/src/amount-sync.integration.test.ts` | payment | 4 tests |
 | `packages/modules/payment/src/refund-reconciliation.integration.test.ts` | payment | 4 tests |
 | `packages/modules/payout-settlement/src/payout-settlement.integration.test.ts` | payout-settlement | 3 tests |
 | `packages/modules/supplier/supplier.receipts.integration.test.ts` | supplier | 5 tests |

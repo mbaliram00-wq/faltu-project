@@ -38,6 +38,12 @@ vi.mock('@faltu/db', () => {
         findUnique: vi.fn().mockResolvedValue(null),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
+      orderMutationIdempotency: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn(),
+        update: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
       staff: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(async (fn: (t: unknown) => unknown) =>
         fn({
@@ -45,6 +51,8 @@ vi.mock('@faltu/db', () => {
           orderEvent: prisma.orderEvent,
           deliveryProof: prisma.deliveryProof,
           pickupHandover: prisma.pickupHandover,
+          orderMutationIdempotency: prisma.orderMutationIdempotency,
+          $queryRaw: vi.fn().mockResolvedValue([]),
         }),
       ),
     },
@@ -727,8 +735,9 @@ describe('PATCH /orders/:id/status — verified pickup handover', () => {
       body: JSON.stringify({ status: 'PICKED_UP', handoverCode: 'ABC123' }),
     });
 
+    const body = await res.json();
     expect(res.status).toBe(status);
-    expect(await res.json()).toMatchObject({ error: { details: { code } } });
+    expect(body).toMatchObject({ error: { details: { code } } });
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
   });
 

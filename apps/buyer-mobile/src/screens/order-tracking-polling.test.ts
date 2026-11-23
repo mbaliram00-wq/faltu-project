@@ -29,7 +29,7 @@ describe('order tracking refresh reliability', () => {
 describe('order tracking stale-state messaging', () => {
   it('tells buyers when a loaded timeline cannot be refreshed and offers retry', () => {
     expect(source).toContain('testID="tracking-stale-error"');
-    expect(source).toContain('Live updates are unavailable. Showing the last known order status.');
-    expect(source).toContain('accessibilityLabel="Retry order status updates"');
+    expect(source).toContain("t('tracking.liveUnavailable')");
+    expect(source).toContain('accessibilityLabel={t(\'tracking.retry\')}');
   });
 });

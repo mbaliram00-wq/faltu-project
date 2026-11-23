@@ -27,7 +27,7 @@ import { NetworkBanner } from './NetworkBanner';
 describe('NetworkBanner', () => {
   it('labels an unreachable API accurately and offers an immediate retry', async () => {
     const onRetry = vi.fn();
-    const { getByText, getByTestId } = render(
+    const { getByText, getByTestId } = await render(
       <NetworkBanner state="api_unreachable" onRetry={onRetry} />,
     );
 
@@ -36,8 +36,8 @@ describe('NetworkBanner', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the slow-API state distinct from an unreachable API', () => {
-    const { getByText } = render(<NetworkBanner state="slow" onRetry={() => undefined} />);
+  it('keeps the slow-API state distinct from an unreachable API', async () => {
+    const { getByText } = await render(<NetworkBanner state="slow" onRetry={() => undefined} />);
     expect(getByText('network.slow')).toBeTruthy();
   });
 });

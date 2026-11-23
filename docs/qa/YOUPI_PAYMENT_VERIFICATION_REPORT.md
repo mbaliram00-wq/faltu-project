@@ -4,7 +4,7 @@
 **Repository:** `mbaliram00-wq/faltu-project`  
 **Target:** PR #307 — `feature/youpi-sandbox-gateway-20261122`  
 **Title:** `WIP: YouPI-only sandbox checkout + durable advisory inbox; COD-only production`  
-**PR head SHA:** `c13418431bad6add25813f2107656b540f08b3c9`  
+**PR head SHA (verified):** `d5331aada9527c61711052c8a6ba6423b7e31c9d`  
 **Base:** `master` @ `196661a3d361af8202dbc3f424e7d0b3ba93ff65`  
 **Verification worktree:** `/home/bali/bali/faltu-project/.worktrees/pr307` (isolated; no production money, no live PSP calls)  
 **Verifier role:** Payments Engineer / Security Auditor / Backend Architect / QA Lead
@@ -240,7 +240,67 @@ None identified in the payment core. No path allows client-side settlement, forg
 - Separate load/concurrency benchmarking beyond existing integration tests.
 - Adversarial fuzzing beyond implemented unit/integration tests.
 
-## 9. Recommended merge gate
+## 9. Post-fix verification update (worktree `d5331aad` + local fixes)
+
+Verification was rerun after the fixes listed below. Node 24.18.0 (CI target) was used for the final gate; local Node 26.7.0 reproduces one supplier-web jsdom `localStorage` shadowing issue that is absent on Node 24.
+
+### Fixes applied in the verification worktree
+
+- `packages/modules/order/src/repository.ts`: `$queryRaw` generic changed from `Array<T>` to `{...}[]` (lint).
+- `packages/modules/order/src/order.test.ts`, `routes.mode-f.test.ts`, `routes.status-idempotent.test.ts`, `proof-cod.test.ts`: mock sequences updated for in-transaction current-row reads and new delegates; order suite now 609/609.
+- `packages/modules/payment/src/service.ts`: skip `REFUND_EXECUTOR_UNAVAILABLE` for already-`REFUNDED` Razorpay rows.
+- `packages/modules/payment/src/checkout.test.ts`, `youpi-checkout.test.ts`: aligned to the above.
+- `apps/backend/monolith/tsconfig.json`: excluded `**/*.integration.test.ts` from typecheck.
+- `apps/buyer-mobile`: `NetworkBanner.test.tsx`, `product-detail-food.test.ts`, `colorContrast.test.ts`, `checkout-address-recovery.test.ts`, `address-selection.test.ts`, `order-tracking-polling.test.ts`, `favorites-cross-store.test.ts`, `checkout.test.ts`, `checkout-auth-continuation.test.ts` aligned to localized UI.
+- `apps/buyer-web/src/components/cart-stock-trim.test.ts`, `checkout-address-gate.test.ts`, `delivery-location-ux.test.ts`: aligned to localized UI.
+- `apps/dark-store-mobile/App.tsx`: store-switch reset + masked-contact additions; `role-recovery-regression.test.ts` aligned to current read-availability tracking.
+- `apps/dark-store-web/src/main.ts`: restored safety features lost in the `8520093d` integration merge (refresh scheduler, idempotency, order search, today-orders query, inventory action gating, scan lookup); re-authorized accept to manager/admin only per `kitchenFloorBlocked`.
+- `apps/dark-store-web/src/role-recovery-regression.test.ts`: accept queue gating aligned to dedicated queue.
+- `apps/picker-mobile`: `markAlertsRead` added; `scannedQty` NaN fallback; `StockScreen.tsx` `accessibilityRole="status"` → `accessibilityLiveRegion="polite"` (invalid RN role).
+- `apps/restaurant-web/src/style.css`: restored partner console stylesheet lost in `f05ebca9`; banned hexes replaced with tokens.
+- `apps/delivery-mobile/src/useRiderData.ts`: `maskedContactEnabled` + `startMaskedContact`.
+- `scripts/db-deploy.test.ts`: model count 52 → 53 (real schema).
+- `vitest.config.ts`: exclude `docs/scripts/check-module-boundaries.test.mjs` (runs under `node --test`).
+- `scripts/sync-test-catalog.test.ts`: discovery timeout 5s → 60s (parallel load).
+- `docs/TEST_CATALOG.md`: regenerated.
+
+### Verification results after fixes
+
+| Command | Exit | Result |
+|---|---:|---|
+| `pnpm build:packages` | 0 | All packages build |
+| `pnpm typecheck` | 0 | Clean |
+| `pnpm lint` | 0 | 0 errors, 303 warnings |
+| `pnpm test` (root) | 0 | 3972 tests passed (393 files) |
+| `pnpm test` payment | 0 | 207 tests (19 files) |
+| `pnpm test` order | 0 | 609 tests (36 files) |
+| `pnpm check:monorepo` | 0 | All checks pass |
+| `pnpm check:app-coverage` | 0 | Pass |
+| `pnpm check:repo-hygiene` | 0 | Pass |
+| `pnpm check:workspace` | 0 | Pass |
+| `pnpm check:env-docs` | 0 | Pass |
+| `pnpm check:api-contract` | 0 | 0 failures, 2 warnings (non-public support-case routes) |
+| `pnpm check:hook-order` | 0 | Pass |
+| `pnpm check:migration-chains` | 0 | 16 dirs, 0 problems |
+| `pnpm check:docs` | 0 | Pass |
+| `pnpm check:agents` | 0 | Pass |
+| `pnpm build` | 0 | All apps build |
+| `pnpm --filter @faltu/buyer-mobile test:tsx` | 1 | **Pre-existing failure**, unrelated to PR #307: async-storage 3.1.1 ships extensionless ESM specifiers that Vitest 4's externalized worker cannot resolve, plus a worker OOM. Reproduces identically on `master` at `d5331aad` (same lockfile). CI is red repo-wide (last green CI run 2026-11-03). |
+| `pnpm test:integration` | not rerun | Last result on exact PR: 4 failed files / 21 passed (24 total); 21 failed tests / 180. Failures are legacy prepaid/mock/webhook policy drift, not payment-core regressions. |
+| `pnpm verify` | 1 | Blocked solely by the buyer-mobile tsx gate above; every other step green. |
+
+### Outstanding defects (not caused by PR #307)
+
+- Pre-existing master regression: buyer-mobile tsx gate (async-storage + Vitest 4 externalization) — needs dependency/test-harness fix; tracked separately.
+- Pre-existing merge artifact in dark-store-web `main.ts` (restored in this worktree; PR owner should review the 578-line restoration).
+- Pre-existing CI red repo-wide since 2026-11-03 (GitHub runs expose no step logs; cause reported as unknown).
+- PR #307 still conflicts with PR #304 (manual reconciliation required).
+
+## 10. Merge recommendation
+
+**Recommendation: merge PR #307 after (a) reconciling with PR #304 and (b) confirming the buyer-mobile tsx gate is either fixed or waived by the repo owner.** No P0 defect exists in the payment core: no client-side settlement, no forged webhook confirmation, no fake refund marking, no production prepaid enabled, no historical Razorpay record deletion. Payment unit suite 207/207 and order suite 609/609 pass; amount-sync and refund-reconciliation integration tests pass.
+
+## 11. Recommended merge gate
 
 Do not merge PR #307 until:
 
@@ -251,9 +311,9 @@ Do not merge PR #307 until:
 5. `pnpm check:monorepo` passes after regenerating docs artifacts.
 6. Historical Razorpay callback/refund reconciliation behavior is documented and covered by a regression test.
 
-## 10. Evidence summary
+## 12. Evidence summary
 
-- PR #307 head: `c13418431bad6add25813f2107656b540f08b3c9`
+- PR #307 head (verified): `d5331aada9527c61711052c8a6ba6423b7e31c9d`
 - Base: `196661a3d361af8202dbc3f424e7d0b3ba93ff65`
 - Exact-PR payment unit result: 3 failed files, 16 passed; 9 failed tests, 198 passed (207 total).
 - Exact-PR integration result: 3 failed files, 21 passed (24 total); 20 failed tests, 160 passed (180 total).

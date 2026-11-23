@@ -139,6 +139,7 @@ export interface PickerActions {
   /** Resolve a scanned GTIN to a catalogue product in this store. */
   scanBarcode: (barcode: string) => Promise<StoreProduct | null>;
   markTouched: (orderId: string) => void;
+  markAlertsRead: (id?: string) => Promise<void>;
   mutate: PickerMutations;
 }
 
@@ -903,6 +904,13 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     lastMutationAt,
   };
 
+  const markAlertsRead = async (id?: string): Promise<void> => {
+    if (id) await api.markNotificationRead(id);
+    else await api.markAllNotificationsRead();
+    const notes = await api.listNotifications({ limit: 30 });
+    setNotifications(notes);
+  };
+
   const actions: PickerActions = {
     connect,
     disconnect,
@@ -917,6 +925,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     loadPicklist,
     scanBarcode,
     markTouched,
+    markAlertsRead,
     mutate,
   };
 

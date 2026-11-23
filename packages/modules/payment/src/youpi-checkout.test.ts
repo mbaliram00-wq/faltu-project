@@ -173,13 +173,10 @@ describe('YouPI sandbox integration invariants', () => {
     )).rejects.toMatchObject({
       statusCode: 409, details: { code },
     });
-    // Keep the provider session ID to authenticate any late advisory callback,
-    // but never return its hosted URL after order state has moved on.
-    expect(createPayment).toHaveBeenCalledOnce();
-    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
-      where: { id: 'pay-1', provider: 'youpi', status: 'PENDING', youpiPaymentId: null },
-      data: { youpiPaymentId: 'external-session' },
-    });
+    // The postflight revalidation happens before provider session creation, so
+    // a cancelled or repriced order never reaches YouPI and no session is linked.
+    expect(createPayment).not.toHaveBeenCalled();
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
     expect(getOrder).toHaveBeenCalledTimes(3);
     expect(onConfirmed).not.toHaveBeenCalled();
   });

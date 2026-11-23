@@ -5,6 +5,7 @@ vi.mock('./repository.js', () => ({
   updateOrderStatus: vi.fn(),
   getDeliveryProof: vi.fn(),
   upsertDeliveryProof: vi.fn(),
+  findPendingAddItemsMutation: vi.fn().mockResolvedValue(null),
   incrementProofAttempts: vi.fn(),
   verifyDeliveryProof: vi.fn(),
   failDeliveryProof: vi.fn(),
@@ -240,7 +241,7 @@ describe('submitDeliveryProof', () => {
     vi.mocked(repo.upsertDeliveryProof).mockResolvedValue(
       proof({ type: 'PHOTO', otpHash: null }),
     );
-    vi.mocked(repo.getDeliveryProof).mockResolvedValue(
+    vi.mocked(repo.getDeliveryProof).mockResolvedValueOnce(
       proof({
         type: 'PHOTO',
         status: 'VERIFIED',

@@ -290,6 +290,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setToken('');
     setTokenDraft('');
     setMe(null);
+    setLoading(false);
+    setStoreId('');
     loadRequestId.current += 1;
     scanRequestId.current += 1;
     stockMutationAttempts.clear();
@@ -666,8 +668,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setReportLastSyncAt(null);
       setDispatchQueue([]);
       setRiderLoads([]);
-      setDispatchReadError('');
-      setRiderLoadReadError('');
       setOpsReadAvailability({ store: 'unknown', dispatchQueue: 'unknown', riderLoads: 'unknown' });
       setNotifications([]);
       setSupplyOrders([]);
@@ -1829,7 +1829,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 Search and counts apply only to pages loaded so far.
               </Text>
             </View>
-          ) : null}
+          ) : undefined}
           renderItem={({ item }) => orderCard(item)}
         />
       </View>
@@ -3223,7 +3223,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           onChangeText={setTokenDraft}
           placeholder="eyJ…"
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Partner session token token"
           accessibilityLabel="Partner JWT token"
           testID="dev-jwt"
         />

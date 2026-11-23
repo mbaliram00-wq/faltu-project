@@ -23,10 +23,12 @@ describe('dark-store mobile role and async recovery', () => {
 
 describe('dark-store mobile dispatch read recovery', () => {
   it('does not turn failed dispatch and rider reads into confirmed empty states', () => {
-    expect(source).toContain('setRiderLoadReadError(friendlyError(loads.error))');
-    expect(source).toContain('Dispatch queue unavailable');
-    expect(source).toContain('Rider availability unavailable');
-    expect(source).toContain('disabled={Boolean(dispatchReadError) || dispatchQueue.length === 0}');
+    // Each read reports its own availability; a failure must not render as a confirmed empty list.
+    expect(source).toContain('dispatchQueue: qResult.status');
+    expect(source).toContain('riderLoads: loadsResult.status');
+    expect(source).toContain("'Dispatch queue · unavailable'");
+    expect(source).toContain("'Rider loads · unavailable'");
+    expect(source).toContain("opsReadAvailability.dispatchQueue !== 'available'");
     expect(source).not.toContain('api.listDispatchQueue().catch(() => [] as DispatchQueueItem[])');
     expect(source).not.toContain('api.listDispatchLoads().catch(() => [] as RiderLoad[])');
   });
@@ -37,7 +39,7 @@ describe('dark-store mobile store-scope refresh recovery', () => {
   it('invalidates old loads and clears store-scoped data before a store switch', () => {
     expect(source).toContain('const loadRequestId = useRef(0)');
     expect(source).toContain('const requestId = ++loadRequestId.current');
-    expect(source).toContain('if (isCurrent()) setLoading(false);');
+    expect(source).toContain('if (requestId === loadRequestId.current) setLoading(false);');
 
     const clearSession = source.slice(source.indexOf('const clearSession'), source.indexOf('// Mock dev mode'));
     expect(clearSession).toContain('loadRequestId.current += 1;');

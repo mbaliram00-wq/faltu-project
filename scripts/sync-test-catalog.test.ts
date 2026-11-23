@@ -62,7 +62,8 @@ describe('countTestDeclarations', () => {
 });
 
 describe('live repository test catalog discovery', () => {
-  it('includes Vitest tooling suites but excludes separately executed agent-skill tests', () => {
+  // Full-repo discovery outruns the 5s default under parallel verify load.
+  it('includes Vitest tooling suites but excludes separately executed agent-skill tests', { timeout: 60_000 }, () => {
     const catalog = render();
     expect(catalog).toContain('| `docs/scripts/app-portfolio.test.mjs` | repo-checks | 4 tests |');
     expect(catalog).toContain('| `docs/scripts/check-repo-hygiene.test.mjs` | repo-checks | 4 tests |');

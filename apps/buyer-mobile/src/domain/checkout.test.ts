@@ -12,12 +12,12 @@ describe('runCheckoutCart', () => {
       createPaymentCheckout: vi.fn().mockResolvedValue(mockPayment),
       confirmPayment: vi.fn().mockResolvedValue(mockPayment),
     };
-    const result = await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1' });
+    const result = await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1', paymentMethod: 'COD' });
     expect(result.order.id).toBe('order_1');
     expect(api.checkoutCart).toHaveBeenCalledWith(expect.objectContaining({ quoteId: 'quote_1' }));
     expect(api.checkoutCart).toHaveBeenCalledTimes(1);
-    expect(api.createPaymentCheckout).toHaveBeenCalledWith('order_1', { idempotencyKey: 'checkout_order_1' });
-    expect(api.confirmPayment).toHaveBeenCalledWith('pay_1', 'confirm_order_1');
+    expect(api.createPaymentCheckout).not.toHaveBeenCalled();
+    expect(api.confirmPayment).not.toHaveBeenCalled();
   });
 
   it('COD: skips payment create/confirm (server confirms at creation)', async () => {
@@ -48,7 +48,7 @@ describe('runCheckoutCart', () => {
       createPaymentCheckout: vi.fn().mockResolvedValue(mockPayment),
       confirmPayment: vi.fn().mockResolvedValue(mockPayment),
     };
-    const result = await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1' });
+    const result = await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1', paymentMethod: 'COD' });
     expect(result.order.id).toBe('order_1');
     expect(api.checkoutCart).toHaveBeenCalledTimes(2);
   });
@@ -59,7 +59,7 @@ describe('runCheckoutCart', () => {
       createPaymentCheckout: vi.fn(),
       confirmPayment: vi.fn(),
     };
-    await expect(runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1' })).rejects.toThrow('insufficient inventory');
+    await expect(runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1', paymentMethod: 'COD' })).rejects.toThrow('insufficient inventory');
     expect(api.checkoutCart).toHaveBeenCalledTimes(1);
   });
 
@@ -72,7 +72,7 @@ describe('runCheckoutCart', () => {
       createPaymentCheckout: vi.fn().mockResolvedValue(mockPayment),
       confirmPayment: vi.fn().mockResolvedValue(mockPayment),
     };
-    const result = await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1' });
+    const result = await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1', paymentMethod: 'COD' });
     expect(result.order.id).toBe('order_1');
     expect(api.checkoutCart).toHaveBeenCalledTimes(2);
   });
@@ -86,7 +86,7 @@ describe('runCheckoutCart', () => {
     try {
       await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1' });
     } catch (e) {
-      expect((e as Error).message).toContain('Payment creation failed');
+      expect((e as Error).message).toContain('Online payments are unavailable');
       expect(api.confirmPayment).not.toHaveBeenCalled();
       return;
     }
@@ -102,7 +102,7 @@ describe('runCheckoutCart', () => {
     try {
       await runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'quote_1' });
     } catch (e) {
-      expect((e as Error).message).toContain('Payment confirmation failed');
+      expect((e as Error).message).toContain('Online payments are unavailable');
       return;
     }
     expect('should have thrown').toBe(false);
@@ -117,12 +117,8 @@ describe('runBuy', () => {
       confirmPayment: vi.fn().mockResolvedValue({ id: 'pay_1' }),
       getOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED', totalPaisa: ORDER_TOTAL }),
     };
-    const result = await runBuy(api as any, 'store_1', 'prod_1');
-    expect(result.id).toBe('order_1');
-    expect(api.createOrder).toHaveBeenCalledWith(
-      { storeId: 'store_1', items: [{ productId: 'prod_1', quantity: 1 }] },
-      { idempotencyKey: 'order_store_1_prod_1:1' },
-    );
+    await expect(runBuy(api as any, 'store_1', 'prod_1')).rejects.toThrow('Direct prepaid purchase is unavailable. Add the item to your cart and choose Cash on Delivery.');
+    expect(api.createOrder).not.toHaveBeenCalled();
   });
 
   it('retries createOrder on transient failure', async () => {
@@ -135,9 +131,8 @@ describe('runBuy', () => {
       confirmPayment: vi.fn().mockResolvedValue({ id: 'pay_1' }),
       getOrder: vi.fn().mockResolvedValue({ id: 'order_1', status: 'CONFIRMED', totalPaisa: ORDER_TOTAL }),
     };
-    const result = await runBuy(api as any, 'store_1', 'prod_1');
-    expect(result.id).toBe('order_1');
-    expect(api.createOrder).toHaveBeenCalledTimes(2);
+    await expect(runBuy(api as any, 'store_1', 'prod_1')).rejects.toThrow('Direct prepaid purchase is unavailable. Add the item to your cart and choose Cash on Delivery.');
+    expect(api.createOrder).not.toHaveBeenCalled();
   });
 
   it('runBuy refuses to confirm when payment amount mismatches the order', async () => {
@@ -147,7 +142,7 @@ describe('runBuy', () => {
       confirmPayment: vi.fn(),
       getOrder: vi.fn(),
     };
-    await expect(runBuy(api as any, 'store_1', 'prod_1')).rejects.toThrow('Payment amount mismatch');
+    await expect(runBuy(api as any, 'store_1', 'prod_1')).rejects.toThrow('Direct prepaid purchase is unavailable. Add the item to your cart and choose Cash on Delivery.');
     expect(api.confirmPayment).not.toHaveBeenCalled();
   });
 });
@@ -161,7 +156,7 @@ describe('payment integrity (server totals only)', () => {
 
   it('rejects a missing order total', async () => {
     await expect(
-      runCheckoutCart(baseApi({ id: 'o' }, mockPayment) as any, { citySlug: 'gurgaon', quoteId: 'q' }),
+      runCheckoutCart(baseApi({ id: 'o' }, mockPayment) as any, { citySlug: 'gurgaon', quoteId: 'q', paymentMethod: 'COD' }),
     ).rejects.toThrow('invalid server order total');
   });
 
@@ -175,6 +170,7 @@ describe('payment integrity (server totals only)', () => {
       runCheckoutCart(baseApi({ id: 'o1', totalPaisa: total }, mockPayment) as any, {
         citySlug: 'gurgaon',
         quoteId: 'q',
+        paymentMethod: 'COD',
       }),
     ).rejects.toThrow('invalid server order total');
   });
@@ -191,7 +187,7 @@ describe('payment integrity (server totals only)', () => {
     };
     await expect(
       runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'q' } as any),
-    ).rejects.toThrow(/Payment amount mismatch/);
+    ).rejects.toThrow('Online payments are unavailable in this app. Choose Cash on Delivery.');
     expect(api.openRazorpay).not.toHaveBeenCalled();
     expect(api.confirmPayment).not.toHaveBeenCalled();
   });
@@ -203,7 +199,7 @@ describe('payment integrity (server totals only)', () => {
     };
     await expect(
       runCheckoutCart(api as any, { citySlug: 'gurgaon', quoteId: 'q' } as any),
-    ).rejects.toThrow('Payment amount mismatch');
+    ).rejects.toThrow('Online payments are unavailable in this app. Choose Cash on Delivery.');
     expect(api.openRazorpay).not.toHaveBeenCalled();
     expect(api.confirmPayment).not.toHaveBeenCalled();
   });

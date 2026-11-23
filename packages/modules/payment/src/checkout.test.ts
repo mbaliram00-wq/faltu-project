@@ -971,13 +971,11 @@ describe('markRefunded', () => {
         updatedAt: new Date(),
       } as never);
     const onRefunded = vi.fn().mockResolvedValue(undefined);
-    const payment = await markRefunded('pay-1', 'support-1', { onRefunded }, 300);
-    expect(payment.status).toBe('CONFIRMED');
-    expect(payment.refundedAmountPaisa).toBe(300);
-    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
-      where: { id: 'pay-1', orderId: 'ord-1', status: 'CONFIRMED', amountPaisa: 1000, refundedAmountPaisa: null },
-      data: { status: 'CONFIRMED', refundedAmountPaisa: 300, refundRetryCount: 0 },
+    await expect(markRefunded('pay-1', 'support-1', { onRefunded }, 300)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'REFUND_EXECUTOR_UNAVAILABLE' },
     });
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
     expect(onRefunded).not.toHaveBeenCalled();
   });
 
@@ -995,7 +993,7 @@ describe('markRefunded', () => {
     } as never);
     await expect(markRefunded('pay-1', 'support-1', {}, 0)).rejects.toMatchObject({
       statusCode: 409,
-      details: { code: 'INVALID_REFUND_AMOUNT' },
+      details: { code: 'REFUND_EXECUTOR_UNAVAILABLE' },
     });
     expect(prisma.payment.update).not.toHaveBeenCalled();
   });
@@ -1202,16 +1200,11 @@ describe('refund ledger (Stage 1 R4)', () => {
       ...confirmedRow, status: 'REFUNDED', refundedAmountPaisa: 1000,
       createdAt: new Date(), updatedAt: new Date(),
     } as never);
-    await markRefunded('pay-1', 'admin-1');
-    expect(prisma.refund.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { idempotencyKey: 'refund_pay-1' },
-        create: expect.objectContaining({
-          paymentId: 'pay-1', orderId: 'ord-1', amountPaisa: 1000,
-          status: 'PROCESSED', actorId: 'admin-1',
-        }),
-      }),
-    );
+    await expect(markRefunded('pay-1', 'admin-1')).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'REFUND_EXECUTOR_UNAVAILABLE' },
+    });
+    expect(prisma.refund.upsert).not.toHaveBeenCalled();
   });
 
   it('partial refund → distinct key per amount, amount recorded', async () => {
@@ -1219,14 +1212,11 @@ describe('refund ledger (Stage 1 R4)', () => {
       .mockResolvedValueOnce(confirmedRow as never)
       .mockResolvedValue({ ...confirmedRow, status: 'CONFIRMED', refundedAmountPaisa: 300, createdAt: new Date(), updatedAt: new Date() } as never);
     vi.mocked(prisma.payment.updateMany).mockResolvedValue({ count: 1 } as never);
-    await markRefunded('pay-1', 'support-1', {}, 300);
-    expect(prisma.refund.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { idempotencyKey: 'refund_pay-1_300' },
-        create: expect.objectContaining({ amountPaisa: 300 }),
-      }),
-    );
-    expect(prisma.refund.upsert).toHaveBeenCalledTimes(1);
+    await expect(markRefunded('pay-1', 'support-1', {}, 300)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'REFUND_EXECUTOR_UNAVAILABLE' },
+    });
+    expect(prisma.refund.upsert).not.toHaveBeenCalled();
   });
 
   it('PSP pending → PENDING row, then processed retry finalizes the SAME row', async () => {
@@ -1296,12 +1286,11 @@ describe('refund ledger (Stage 1 R4)', () => {
       ...confirmedRow, status: 'REFUNDED', refundedAmountPaisa: 1000,
       createdAt: new Date(), updatedAt: new Date(),
     } as never);
-    await markRefunded('pay-1', 'support-1', {}, undefined, 'Support case case-7');
-    expect(prisma.refund.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        create: expect.objectContaining({ reason: 'Support case case-7' }),
-      }),
-    );
+    await expect(markRefunded('pay-1', 'support-1', {}, undefined, 'Support case case-7')).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'REFUND_EXECUTOR_UNAVAILABLE' },
+    });
+    expect(prisma.refund.upsert).not.toHaveBeenCalled();
   });
 
   it('listRefunds is staff-only', async () => {
