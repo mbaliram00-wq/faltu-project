@@ -23,6 +23,15 @@ describe('checkout quote recovery', () => {
     expect(source).toContain("quoteRequestId");
   });
 
+  it('offers UPI only as a development YouPI test with a visible pending state', () => {
+    expect(source).toContain("disabled={m === 'CARD' || (m === 'UPI' && !__DEV__)}");
+    expect(source).toContain("await Linking.openURL(hostedCheckoutUrl)");
+    expect(source).toContain("YouPI UPI is a sandbox test only.");
+    expect(source).toContain("screen: 'orderTracking', params: { orderId: order.id }");
+    expect(source).toContain('e instanceof PendingOnlinePaymentError');
+    expect(source).not.toContain("toast('success', 'Payment confirmed')");
+  });
+
   it('keeps address, quote and payment recovery states accessible', () => {
     expect(source).toContain("t('checkout.checkingAddress')");
     expect(source).toContain("t('checkout.addressVerificationFailed')");
