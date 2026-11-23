@@ -12,7 +12,7 @@ Do not:
 - update `StockSlot` or `StockOperation` directly in a production database;
 - use a different order status transition or a generic inventory route to simulate an order-owned stock effect;
 - issue release, consume, restock or count operations without confirming the intended physical and ledger effect;
-- infer the inventory-hook attempt time from `stuckOperations[].createdAt`; it is only the latest matching terminal `OrderEvent.createdAt`, or `null` for legacy orders without a matching event;
+- infer the inventory-hook attempt time from `stuckOperations[].createdAt`: terminal hooks use the latest matching `OrderEvent.createdAt`, substitution release can be `null`, and a potential unlinked create reservation uses the source claim `createdAt` (not the stock journal creation time);
 - treat an empty report as proof that all reservations and order lines reconcile.
 
 The order transition and inventory mutation are separate commits. A same-status `PATCH /orders/:id/status` retry now invokes bounded recovery for the original terminal stock-operation keys and persisted substitution reserve/release legs. Existing `StockOperation` keys make committed effects no-ops and reject changed payloads. This is a narrowly scoped recovery path, not a general repair facility: it does not recover post-checkout add-items, unkeyed legacy effects, physical counts or unexplained stock discrepancies.
@@ -44,7 +44,7 @@ The response contains:
 
 - `storeId`, `checkedAt`;
 - `discrepancies[]`: negative aggregate quantities, expired/missing-expiry SOFT holds, aggregate open-order HARD shortfalls, finalized short-pick lines without a covering substitution, missing substitution reserve operations, and journal metadata/effect mismatches;
-- `stuckOperations[]`: expected operation keys absent for selected terminal grocery orders or substitution release legs. Terminal entries use the source OrderEvent time or `null`; substitution entries use `null` because the source model has no authoritative inventory-attempt timestamp.
+- `stuckOperations[]`: expected operation keys absent for selected terminal grocery orders or substitution release legs, and **potential** unlinked create-reservation journals. Terminal entries use the source OrderEvent time or `null`; substitution entries use `null`; create-reservation entries use the original claim timestamp. None is proof of a completed stock compensation.
 
 New keyed stock movements store `response.lines` (merged product/quantity effects) in the same transaction as the stock mutation and StockOperation row. The read-only check validates the expected store, operation kind, committed state, request hash against the snapshot, and snapshot quantities against the current order / selected customer-return lines. Rows with a different `storeId` are reported as `stock_operation_store_mismatch`. Older rows with only `{ ok: true }` are reported as `stock_operation_effect_snapshot_missing`; they need manual review and are not automatically accepted as valid.
 
@@ -61,12 +61,22 @@ For `RETURNED`, the current implementation accepts either the release key or the
 
 **Coverage limits:** the check compares aggregate HARD quantity to current open-order demand and reports only aggregate shortfalls. It also flags finalized picklist short quantities that are not covered by a persisted substitution; this is an exception signal only, not evidence that the quantity was released or refunded. It cannot prove per-order allocation because HARD is a shared bucket and the standalone reserve endpoint can create unattributed HARD holds. It does not compare SOFT totals to cart demand because no durable cart-line relation exists; it only reports expired SOFT rows or missing expiry. It validates substitution replacement promote/reserve and old-product release journals. Post-checkout add-items now has a durable buyer/order/request mutation row; the report validates its priced lines, request-bound stock key, reserve/promote journal and compensation release journal. It scans at most the newest 500 mutation rows per store and reports that cap explicitly. It does not prove the payment ledger and order-line append against external PSP truth, and it cannot prove every historical action where an operation key was not supplied or the order row was not updated. The endpoint does not prove a physical count and does not repair or replay stock. It skips menu stores. A terminal `createdAt` is the source OrderEvent transition time, not an inventory-hook attempt timestamp. A substitution release has no recorded source-attempt time and is reported with `null`. A `stock_operation_effect_snapshot_missing` discrepancy means the historical journal cannot prove its own effect quantities; do not backfill or mutate stock from inference.
 
+### Potential unlinked keyed order-creation reservations
+
+A `potential_unlinked_create_reservation` finding is a **triage signal**, not an authorization to remove a HARD hold. The detector examines up to 500 newest aged keyed-create journals **for the requested store**, then correlates at most 500 newest old pending claims from the legacy global claim table. Both the claim and journal must be at least 15 minutes old. It emits `unlinked_create_reservation_scan_capped` if either page cannot be treated as complete. An old claim with a recent reservation is intentionally not classified.
+
+The journal's `order:create:reserve:<SHA-256>` key is derived from the buyer ID and idempotency key. It does **not** encode an order UUID. Do not guess or reverse customer identifiers. Use approved, restricted ledger/audit access to correlate the hashed key with the exact buyer-scoped `OrderCreationIdempotency` claim, and verify the claim's current `orderId`, `createdAt` and `updatedAt`. A claim may have been linked, reclaimed or retried after the read-only report's snapshot.
+
+Before authorizing a separate recovery design, the Order Lifecycle and Fulfilment reviewers must verify the corresponding commercial order and all current `StockOperation` records (`kind`, `status`, `requestHash`, `response.lines`, `createdAt`), the physical quantity and any competing in-flight requests. Escalate disagreements to Security/Operations. Do not use `POST /inventory/:storeId/release`, cycle counts, a new idempotency key or a same-status order PATCH to compensate a suspected **create-time** orphan.
+
+**Known detection gap:** unlinked claims have no durable `storeId` and the stock-operation key is one-way. The capped global correlation may miss claims; deleted/reclaimed claims or their old journal effects may also be missed. A durable store-scoped request/stock ownership relation and fenced, audited repair workflow are future schema/design work, not implemented here.
+
 ## 4. Investigation sequence
 
 For each discrepancy:
 
 1. Record the store ID, report timestamp, discrepancy kind/detail, and exact operation key. Limit ticket contents to necessary operational identifiers; do not copy buyer addresses or phone numbers.
-2. Extract the order UUID from the operation key prefix (before the first colon) and inspect the order's current status and item quantities through the authorized order/support workflow.
+2. For terminal/substitution keys, extract the source order UUID from the operation key prefix and inspect the commercial order through the authorized workflow. **Exception:** `order:create:reserve:<sha256>` is a hashed buyer/key identity and contains **no reversible order UUID**. Do not treat its prefix as an order ID, attempt to brute-force buyer keys, or paste the raw claim's buyer/key into tickets.
 3. Inspect the order's append-only `OrderEvent` history. Confirm when the relevant terminal status committed and which actor initiated it.
 4. Inspect the matching `StockSlot` rows for every affected product and status. Include `holderKey` and `reservedUntil` when interpreting SOFT holds.
 5. Inspect the exact `StockOperation.operationKey` row, if present. Compare `kind`, `status`, `requestHash`, `response` and timestamps; do not assume key presence proves the intended quantities moved.
@@ -121,7 +131,7 @@ Do not run write statements from this procedure.
 
 A missing row is a signal to investigate, not proof that no stock movement occurred. Confirm the current slot quantities, order lines, order event and any related adjustments.
 
-The current source has no dedicated, audited endpoint to replay a failed order-owned stock hook. Do not attempt a same-status PATCH: it returns the existing order and deliberately skips the hook. Do not simulate the order-owned key through a generic inventory route; its HTTP idempotency key is namespaced differently.
+The current source has a **bounded** recovery path for terminal journalled effects: a normally authorized same-status `PATCH /orders/:id/status` triggers `reconcileCommittedStockEffects` to retry its deterministic keys, as confirmed in the mounted order route. It is **not** a general inventory repair tool and **does not** recover an unlinked order-create reservation or explain whether it is safe to release HARD. Do not simulate an order-owned key through a generic inventory route; its HTTP idempotency key is namespaced differently.
 
 Escalate to the Order Lifecycle and Commerce Fulfilment owners. A repair must be designed around:
 - exact order and item identity;

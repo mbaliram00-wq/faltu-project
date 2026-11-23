@@ -6623,7 +6623,7 @@
           "Inventory"
         ],
         "summary": "Reconcile store inventory (read-only)",
-        "description": "Read-only consistency check: negative balances, inconsistent reservation totals, and order hooks (cancel/release/consume/restock) that never recorded a StockOperation. Never mutates stock; unresolved cases surface as discrepancies/stuckOperations for an operator.\n",
+        "description": "Read-only stock consistency check: negative buckets, open grocery-order aggregate HARD shortfalls, SOFT expiry, missing/inconsistent order-hook journals, and potential unlinked order-create HARD reservations. For the last category both a pending claim and a store-scoped keyed reserve journal must be at least 15 minutes old, with verifiable committed effect/hash. First examine this store's mature journals, then correlate pending claims by deterministic key. Both queries cap at 500 newest candidates and may return an incomplete audit. Never auto-releases stock or reclaims a claim; an audit snapshot does not prove compensability.",
         "operationId": "reconcileStoreInventory",
         "security": [
           {
@@ -11197,7 +11197,7 @@
           "Cart"
         ],
         "summary": "Create a server-priced checkout quote",
-        "description": "Read-only checkout preview for the authenticated buyer and current cart. Returns server catalogue/add-on prices, delivery fee and surge, promo discount, rider tip and final payable amount. Quote is bound to the cart and checkout options, expires after 120 seconds, and creates neither an order nor a HARD inventory reservation. The buyer must submit quoteId to POST /cart/checkout. Cart, options, stock, promo, fee and catalogue pricing are revalidated before order creation. The response is private and no-store.",
+        "description": "Read-only checkout preview for the authenticated buyer and current cart. Returns server catalogue/add-on prices, delivery fee and surge, promo discount, rider tip and final payable amount. Quote is bound to the cart and checkout options, expires after 120 seconds, and creates neither an order nor a HARD inventory reservation. In production, a missing city is resolved from the persisted cart store, never the Gurgaon demo default; unknown mappings fail with STORE_CITY_NOT_CONFIGURED, and mismatched selected/saved cities fail with STORE_CITY_MISMATCH before pricing or HARD stock. The buyer must submit quoteId to POST /cart/checkout. Cart, options, stock, promo, fee and catalogue pricing are revalidated before order creation. The response is private and no-store.",
         "operationId": "quoteCheckout",
         "security": [
           {
@@ -11248,7 +11248,7 @@
           "Cart"
         ],
         "summary": "Checkout cart to order",
-        "description": "Requires quoteId from POST /cart/quote. Revalidates the buyer-bound cart/options/pricing quote before\ncreating the order (stock reserve) and clearing the unchanged cart.\nOptional `citySlug` applies Stage 3 lite delivery fee from city config\n(waived when subtotal ≥ freeDeliveryAbovePaisa). Fee is included in order.totalPaisa.\nStage 8 lite: when flag `serviceability_enforcement` is on, rejects if city is closed\n(`STORE_CLOSED`) or if `lat`/`lng` are outside city radius (`NOT_SERVICEABLE`).\nOmitting pin still enforces open hours (uses city anchor for distance).\nStage 14 lite: optional `tipPaisa` (0–50000) added to order total when `tips_enabled`.\nStage 15 lite: optional `promoCode` (FREEDEL, SAVE50, WELCOME20) when `promos_enabled`.\nStage 20 lite: optional `deliveryNote` (max 200 chars) stored in Redis for ops/timeline.\nStage 38 lite: optional `deliveryNoteCode` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).\nStage 25 lite: when `cart_stock_check` is on, rejects if AVAILABLE stock cannot cover lines\n(`CART_INSUFFICIENT_STOCK`).\nStage 46 lite: optional `trimStock: true` auto-trims short lines then retries stock check\n(`pricing.stockTrimmed` / `stockRemoved` when applied).\nStage 28 lite: if `lat`/`lng` (or city) omitted, uses saved `GET /cart/pin` when present;\nresponse `pricing.pinApplied` is true when pin filled missing fields.\nQuoted checkout links the order and buyer-bound quote claim atomically in PostgreSQL; Redis replay is supplemental. A changed checkout intent returns 409 CHECKOUT_QUOTE_USED, missing durable claim wiring returns 409 CHECKOUT_IDEMPOTENCY_UNAVAILABLE, and a cleared-cart retry of an already committed quote returns 409 CHECKOUT_ALREADY_PLACED with buyer-owned orderId.\n",
+        "description": "Requires quoteId from POST /cart/quote. Revalidates the buyer-bound cart/options/pricing quote before\ncreating the order (stock reserve) and clearing the unchanged cart.\nOptional `citySlug` is a city hint checked against the persisted cart store.\nProduction derives an omitted city from that store, never from the Gurgaon demo default.\nUnknown store-city mapping fails with STORE_CITY_NOT_CONFIGURED before pricing or HARD stock.\nDelivery fee is waived only when server-configured rules allow; fee is included in order.totalPaisa.\nStage 8 lite: when flag `serviceability_enforcement` is on, rejects if city is closed\n(`STORE_CLOSED`) or if `lat`/`lng` are outside city radius (`NOT_SERVICEABLE`).\nProduction always requires a real delivery pin (PIN_REQUIRED). Only local/demo flows may use a city anchor.\nStage 14 lite: optional `tipPaisa` (0–50000) added to order total when `tips_enabled`.\nStage 15 lite: optional `promoCode` (FREEDEL, SAVE50, WELCOME20) when `promos_enabled`.\nStage 20 lite: optional `deliveryNote` (max 200 chars) stored in Redis for ops/timeline.\nStage 38 lite: optional `deliveryNoteCode` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).\nStage 25 lite: when `cart_stock_check` is on, rejects if AVAILABLE stock cannot cover lines\n(`CART_INSUFFICIENT_STOCK`).\nStage 46 lite: optional `trimStock: true` auto-trims short lines then retries stock check\n(`pricing.stockTrimmed` / `stockRemoved` when applied).\nStage 28 lite: if `lat`/`lng` (or city) omitted, uses saved `GET /cart/pin` when present;\nresponse `pricing.pinApplied` is true when pin filled missing fields.\nQuoted checkout links the order and buyer-bound quote claim atomically in PostgreSQL; Redis replay is supplemental. A changed checkout intent returns 409 CHECKOUT_QUOTE_USED, missing durable claim wiring returns 409 CHECKOUT_IDEMPOTENCY_UNAVAILABLE, and a cleared-cart retry of an already committed quote returns 409 CHECKOUT_ALREADY_PLACED with buyer-owned orderId.\n",
         "operationId": "checkoutCart",
         "security": [
           {
@@ -13052,7 +13052,8 @@
         "tags": [
           "Config"
         ],
-        "summary": "Read inactive city launch draft (admin)",
+        "summary": "Read inactive city launch draft and safety readiness (admin)",
+        "description": "Read-only completeness assessment. Even fully configured drafts are not approved or serviceable. publishAllowed is always false; legal/finance approval, outlet/rider capacity and city publication must be verified independently. No live city registry mutation.",
         "operationId": "getCityLaunchDraft",
         "security": [
           {
@@ -13072,7 +13073,77 @@
         ],
         "responses": {
           "200": {
-            "description": "Inactive DRAFT details"
+            "description": "Inactive DRAFT details with readiness blockers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "slug",
+                    "name",
+                    "state",
+                    "proposedConfig",
+                    "readiness"
+                  ],
+                  "properties": {
+                    "slug": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "DRAFT"
+                      ]
+                    },
+                    "proposedConfig": {
+                      "type": "object"
+                    },
+                    "readiness": {
+                      "type": "object",
+                      "required": [
+                        "configComplete",
+                        "missingFields",
+                        "validationIssues",
+                        "publishAllowed",
+                        "blockers"
+                      ],
+                      "properties": {
+                        "configComplete": {
+                          "type": "boolean"
+                        },
+                        "missingFields": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "validationIssues": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "publishAllowed": {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ]
+                        },
+                        "blockers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -16906,7 +16977,7 @@
           "Dispatch"
         ],
         "summary": "Assign rider to packed order",
-        "description": "Upserts DispatchAssignment and transitions order PACKED → ASSIGNED when applicable.\nDefault seed rider if riderId omitted.\n",
+        "description": "Upserts DispatchAssignment and transitions order PACKED → ASSIGNED when applicable.\nDefault seed rider if riderId omitted (development only).\nProduction requires explicit riderId, a persisted rider-role identity, live online heartbeat and real pickup/drop-off coordinates; no default assignment is made without them.\n",
         "operationId": "assignDispatch",
         "security": [
           {
@@ -16971,7 +17042,7 @@
           "Dispatch"
         ],
         "summary": "Auto-assign all PACKED orders (load + optional distance)",
-        "description": "Stage 2 lite. Assigns every PACKED order in store scope (FIFO).\nWith body.riderId: all go to that rider. Without: score = load×10 + km\nto store anchor when rider GPS known (else large distance penalty);\nfalls back to least-load only when no locations.\n",
+        "description": "Stage 2 lite. Assigns every PACKED order in store scope (FIFO).\nWith body.riderId: all go to that rider. Without: score = load×10 + km\nto store anchor when rider GPS known (else large distance penalty);\nfalls back to least-load only when no locations.\nProduction refuses auto-assignment with FEATURE_DISABLED until verified store-scoped rider supply and capacity are available.\n",
         "operationId": "autoAssignDispatch",
         "security": [
           {
@@ -17038,7 +17109,7 @@
           "Dispatch"
         ],
         "summary": "Open offers on a PACKED order for the best rider candidates",
-        "description": "Stage B3. Top-N pool riders ranked by load×10 + km-to-anchor (first-wins on accept); withdraws prior open offers for the order; each offer expires after 30s (lazy sweep on read). Does NOT assign the order.\n",
+        "description": "Stage B3. Top-N pool riders ranked by load×10 + km-to-anchor (first-wins on accept); withdraws prior open offers for the order; each offer expires after 30s (lazy sweep on read). Does NOT assign the order.\nProduction filters on persisted rider-role identity and current online heartbeat even for forced riders; missing live pickup/drop-off points escalate without creating any offers. Demo riders never enter the pool.\n",
         "operationId": "createDispatchOffers",
         "security": [
           {
@@ -17478,7 +17549,7 @@
           "Dispatch"
         ],
         "summary": "Rider accepts an open offer (first wins, rivals withdrawn)",
-        "description": "Rider-only. Offer must be OFFERED and unexpired; persists the assignment and transitions order → ASSIGNED.",
+        "description": "Rider-only. Offer must be OFFERED and unexpired; persists the assignment and transitions order → ASSIGNED. Production rechecks current online heartbeat, persisted rider identity and real coordinates before claiming the offer; offline/stale accept cannot assign.",
         "operationId": "acceptDispatchOffer",
         "security": [
           {

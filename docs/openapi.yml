@@ -4660,10 +4660,16 @@ paths:
       tags:
       - Inventory
       summary: Reconcile store inventory (read-only)
-      description: 'Read-only consistency check: negative balances, inconsistent
-        reservation totals, and order hooks (cancel/release/consume/restock) that
-        never recorded a StockOperation. Never mutates stock; unresolved cases
-        surface as discrepancies/stuckOperations for an operator.
+      description: 'Read-only stock consistency check: negative buckets,
+        open grocery-order aggregate HARD shortfalls, SOFT expiration,
+        missing or inconsistent order-hook journals, and potential unlinked
+        order-create HARD reservations. Only aged, matching unlinked claims
+        and committed, store-scoped reserve journals with valid effect hash
+        are reported. Both reads are capped at 500 newest mature candidates;
+        page limits make the audit incomplete and are disclosed. An old claim
+        with a new reserve is not flagged. This snapshot cannot prove that
+        a reservation should be compensated.
+        Never mutates stock, reclaims a claim, or releases HARD reservations.
 
         '
       operationId: reconcileStoreInventory
@@ -7766,8 +7772,11 @@ paths:
         Returns server catalogue/add-on prices, delivery fee and surge, promo discount,
         rider tip and final payable amount. Quote is bound to the cart and checkout
         options, expires after 120 seconds, and creates neither an order nor a HARD
-        inventory reservation. A selected city that does not own the cart store
-        returns 409 STORE_CITY_MISMATCH; missing enabled fee config returns
+        inventory reservation. In production, an omitted city is resolved from
+        the cart store's durable city association, never the Gurgaon demo default;
+        an unknown association returns 409 STORE_CITY_NOT_CONFIGURED.
+        A selected or saved city that does not own the cart store returns
+        409 STORE_CITY_MISMATCH; missing enabled fee config returns
         409 CITY_PRICING_UNAVAILABLE. The buyer must submit quoteId to POST /cart/checkout.
         Cart, options, stock, promo, fee and catalogue pricing are revalidated before
         order creation. PREPAID or omitted paymentMethod is rejected with
@@ -7809,7 +7818,10 @@ paths:
         PREPAID or omitted paymentMethod returns ONLINE_PAYMENT_UNAVAILABLE
         when no approved online provider is active. COD checkout is permitted.
 
-        Optional `citySlug` selects the city and must match the durable cart store.
+        Optional `citySlug` is a client hint that must match the durable cart store.
+        In production, an omitted city is resolved from that store's persisted
+        association, not from a Gurgaon demo default. An unconfigured store fails
+        closed with STORE_CITY_NOT_CONFIGURED before fees or stock reservation.
 
         Store-city mismatch (409 STORE_CITY_MISMATCH) or missing configured fee
 
@@ -7821,7 +7833,8 @@ paths:
 
         (`STORE_CLOSED`) or if `lat`/`lng` are outside city radius (`NOT_SERVICEABLE`).
 
-        Omitting pin still enforces open hours (uses city anchor for distance).
+        A delivery pin is mandatory in production (PIN_REQUIRED) regardless of
+        serviceability flags. Only local demo flows may use city anchor fallback.
 
         Stage 14 lite: optional `tipPaisa` (0–50000) added to order total when `tips_enabled`.
 
@@ -9089,7 +9102,11 @@ paths:
   /config/city-launch-drafts/{slug}:
     get:
       tags: [Config]
-      summary: Read inactive city launch draft (admin)
+      summary: Read inactive city launch draft and safety readiness (admin)
+      description: 'Read-only completeness assessment. Even a fully configured draft
+        is not an approved, serviceable city. publishAllowed is always false;
+        outlet/rider capacity, legal/finance approvals and city publication are
+        not implemented by this endpoint. Does not modify live city registry.'
       operationId: getCityLaunchDraft
       security: [{bearerAuth: []}]
       parameters:
@@ -9098,7 +9115,27 @@ paths:
         required: true
         schema: {type: string, maxLength: 48}
       responses:
-        '200': {description: Inactive DRAFT details}
+        '200':
+          description: Inactive DRAFT details with readiness blockers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [slug, name, state, proposedConfig, readiness]
+                properties:
+                  slug: {type: string}
+                  name: {type: string}
+                  state: {type: string, enum: [DRAFT]}
+                  proposedConfig: {type: object}
+                  readiness:
+                    type: object
+                    required: [configComplete, missingFields, validationIssues, publishAllowed, blockers]
+                    properties:
+                      configComplete: {type: boolean}
+                      missingFields: {type: array, items: {type: string}}
+                      validationIssues: {type: array, items: {type: string}}
+                      publishAllowed: {type: boolean, enum: [false]}
+                      blockers: {type: array, items: {type: string}}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -11803,7 +11840,11 @@ paths:
       summary: Assign rider to packed order
       description: 'Upserts DispatchAssignment and transitions order PACKED → ASSIGNED when applicable.
 
-        Default seed rider if riderId omitted.
+        Default seed rider if riderId omitted (development only).
+
+        Production requires explicit riderId, a persisted rider-role identity,
+        live online heartbeat and real pickup/drop-off coordinates; no default
+        assignment is made without them.
 
         '
       operationId: assignDispatch
@@ -11854,6 +11895,9 @@ paths:
 
         falls back to least-load only when no locations.
 
+        Production refuses auto-assignment with FEATURE_DISABLED until verified
+        store-scoped rider supply and capacity are available.
+
         '
       operationId: autoAssignDispatch
       security:
@@ -11899,6 +11943,10 @@ paths:
       description: 'Stage B3. Top-N pool riders ranked by load×10 + km-to-anchor
         (first-wins on accept); withdraws prior open offers for the order;
         each offer expires after 30s (lazy sweep on read). Does NOT assign the order.
+
+        Production filters on persisted rider-role identity and current online
+        heartbeat even for forced riders; missing live pickup/drop-off points
+        escalate without creating any offers. Demo riders never enter the pool.
 
         '
       operationId: createDispatchOffers
@@ -12286,7 +12334,9 @@ paths:
       summary: Rider accepts an open offer (first wins, rivals withdrawn)
       description: >-
         Rider-only. Offer must be OFFERED and unexpired; persists the
-        assignment and transitions order → ASSIGNED.
+        assignment and transitions order → ASSIGNED. Production rechecks
+        current online heartbeat, persisted rider identity and real coordinates
+        before claiming the offer; offline/stale accept cannot assign.
       operationId: acceptDispatchOffer
       security:
       - bearerAuth: []

@@ -14,7 +14,7 @@ vi.mock('@faltu/db', () => {
 });
 
 import { prisma } from '@faltu/db';
-import { createOffers, listMyHistory } from './service.js';
+import { acceptOffer, assignOrder, createOffers, listMyHistory } from './service.js';
 import {
   setRiderAvailability,
   getRiderAvailability,
@@ -137,6 +137,157 @@ describe('createOffers availability gate', () => {
     const offers = await createOffers(ORDER_ID, undefined, { availabilityKv: kv }, RIDER_A);
     expect(offers).toHaveLength(1);
     expect(offers[0]!.riderId).toBe(RIDER_A);
+  });
+});
+
+describe('production dispatch must never use demo identities or missing presence', () => {
+  it('does not fall back to the seeded rider with an empty live pool', async () => {
+    const escalateToOps = vi.fn(async () => undefined);
+    const offers = await createOffers(ORDER_ID, undefined, {
+      riderPool: [],
+      requireLiveRiderSignals: true,
+      availabilityKv: freshKv(),
+      isPersistedRiderIdentity: vi.fn(async () => true),
+      escalateToOps,
+    });
+    expect(offers).toEqual([]);
+    expect(escalateToOps).toHaveBeenCalledWith(ORDER_ID, 'NO_AVAILABLE_RIDER', 0);
+    expect(prisma.dispatchOffer.createManyAndReturn).not.toHaveBeenCalled();
+  });
+
+  it('does not offer to unrecorded, offline or unapproved riders in live mode', async () => {
+    const kv = freshKv();
+    const isPersistedRiderIdentity = vi.fn(async () => false);
+    const liveDeps = {
+      requireLiveRiderSignals: true,
+      availabilityKv: kv,
+      isPersistedRiderIdentity,
+    };
+    expect(await createOffers(ORDER_ID, [RIDER_A], liveDeps)).toEqual([]);
+    // A heartbeat alone does not grant an unknown identity delivery access.
+    await setRiderAvailability(kv, RIDER_A, true);
+    expect(await createOffers(ORDER_ID, [RIDER_A], liveDeps)).toEqual([]);
+    expect(isPersistedRiderIdentity).toHaveBeenCalledWith(RIDER_A);
+    expect(prisma.dispatchOffer.createManyAndReturn).not.toHaveBeenCalled();
+  });
+
+  it('does not allow an ops-forced rider to bypass live availability', async () => {
+    const kv = freshKv();
+    await setRiderAvailability(kv, RIDER_A, false);
+    const offers = await createOffers(ORDER_ID, undefined, {
+      requireLiveRiderSignals: true,
+      availabilityKv: kv,
+      isPersistedRiderIdentity: vi.fn(async () => true),
+    }, RIDER_A);
+    expect(offers).toEqual([]);
+    expect(prisma.dispatchOffer.createManyAndReturn).not.toHaveBeenCalled();
+  });
+
+  it('refuses missing, unapproved and offline rider identities before assigning', async () => {
+    const kv = freshKv();
+    const baseDeps = { requireLiveRiderSignals: true, availabilityKv: kv };
+    await expect(assignOrder(ORDER_ID, undefined, 'ops', baseDeps))
+      .rejects.toMatchObject({ statusCode: 400 });
+
+    await expect(assignOrder(ORDER_ID, RIDER_A, 'ops', {
+      ...baseDeps,
+      isPersistedRiderIdentity: vi.fn(async () => false),
+    })).rejects.toMatchObject({ details: { code: 'RIDER_NOT_ELIGIBLE' } });
+
+    await expect(assignOrder(ORDER_ID, RIDER_A, 'ops', {
+      ...baseDeps,
+      isPersistedRiderIdentity: vi.fn(async () => true),
+    })).rejects.toMatchObject({ details: { code: 'RIDER_NOT_AVAILABLE' } });
+    expect(prisma.dispatchAssignment.upsert).not.toHaveBeenCalled();
+  });
+
+  it('requires real pickup and delivery points for manual live assignment', async () => {
+    const kv = freshKv();
+    await setRiderAvailability(kv, RIDER_A, true);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: ORDER_ID,
+      status: 'PACKED',
+      storeId: '33333333-3333-4333-8333-333333333333',
+      deliveryLat: 25.61,
+      deliveryLng: 85.13,
+    } as never);
+    await expect(assignOrder(ORDER_ID, RIDER_A, 'ops', {
+      requireLiveRiderSignals: true,
+      availabilityKv: kv,
+      isPersistedRiderIdentity: vi.fn(async () => true),
+      getStoreLocation: vi.fn(async () => null),
+    })).rejects.toMatchObject({ details: { code: 'DELIVERY_COORDINATES_MISSING' } });
+    expect(prisma.dispatchAssignment.upsert).not.toHaveBeenCalled();
+  });
+
+  it('permits an explicitly verified online rider with real pickup and delivery coordinates', async () => {
+    const kv = freshKv();
+    await setRiderAvailability(kv, RIDER_A, true);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: ORDER_ID,
+      status: 'PACKED',
+      storeId: '33333333-3333-4333-8333-333333333333',
+      deliveryLat: 25.61,
+      deliveryLng: 85.13,
+      store: { lat: 25.62, lng: 85.12 },
+    } as never);
+    vi.mocked(prisma.dispatchAssignment.upsert).mockResolvedValue({
+      id: 'assignment-1',
+      orderId: ORDER_ID,
+      riderId: RIDER_A,
+      status: 'ASSIGNED',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never);
+    const deps = {
+      requireLiveRiderSignals: true,
+      availabilityKv: kv,
+      isPersistedRiderIdentity: vi.fn(async () => true),
+      getStoreLocation: vi.fn(async () => ({ lat: 25.62, lng: 85.12 })),
+    };
+    const assignment = await assignOrder(ORDER_ID, RIDER_A, 'ops', deps);
+    expect(assignment.riderId).toBe(RIDER_A);
+    expect(prisma.dispatchAssignment.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechecks offline rider presence at acceptance before claiming an offer', async () => {
+    const kv = freshKv();
+    await setRiderAvailability(kv, RIDER_A, false);
+    vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue({
+      id: 'offer-1',
+      orderId: ORDER_ID,
+      riderId: RIDER_A,
+      status: 'OFFERED',
+      expiresAt: new Date(Date.now() + 60_000),
+      order: {
+        storeId: '33333333-3333-4333-8333-333333333333',
+        deliveryLat: 25.61,
+        deliveryLng: 85.13,
+      },
+    } as never);
+    await expect(acceptOffer(ORDER_ID, RIDER_A, RIDER_A, {
+      requireLiveRiderSignals: true,
+      availabilityKv: kv,
+      isPersistedRiderIdentity: vi.fn(async () => true),
+      getStoreLocation: vi.fn(async () => ({ lat: 25.62, lng: 85.12 })),
+    })).rejects.toMatchObject({ details: { code: 'RIDER_NOT_AVAILABLE' } });
+    expect(prisma.dispatchOffer.updateMany).not.toHaveBeenCalled();
+    expect(prisma.dispatchAssignment.create).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when a live offer has no persisted store or drop-off pin', async () => {
+    const kv = freshKv();
+    await setRiderAvailability(kv, RIDER_A, true);
+    const escalateToOps = vi.fn(async () => undefined);
+    const offers = await createOffers(ORDER_ID, [RIDER_A], {
+      requireLiveRiderSignals: true,
+      availabilityKv: kv,
+      isPersistedRiderIdentity: vi.fn(async () => true),
+      escalateToOps,
+    });
+    expect(offers).toEqual([]);
+    expect(escalateToOps).toHaveBeenCalledWith(ORDER_ID, 'DELIVERY_COORDINATES_MISSING', 0);
+    expect(prisma.dispatchOffer.createManyAndReturn).not.toHaveBeenCalled();
   });
 });
 

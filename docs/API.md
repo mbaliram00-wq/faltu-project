@@ -105,7 +105,7 @@ Enable clients (mobile apps, internal tools, integration tests, and future SDKs)
 | `GET /openapi.yaml` | Monolith | OpenAPI 3.1 (YAML) |
 | `/orders` | `@faltu/modules/order` | Create, get, list, transition status |
 | `/payments` | `@faltu/modules/payment` | Checkout, get, confirm, refund, refund-advice, by-order, list, webhook |
-| `/cart/quote` | `@faltu/modules/cart` | `POST`: read-only server-priced checkout quote (buyer/cart/options bound, 120-second expiry, no order or HARD stock reservation); PREPAID refused with ONLINE_PAYMENT_UNAVAILABLE unless isolated YouPI sandbox enabled |
+| `/cart/quote` | `@faltu/modules/cart` | `POST`: read-only server-priced checkout quote (buyer/cart/options bound, 120-second expiry, no order or HARD stock reservation); when no city is supplied, production derives it from the persisted cart store, never Gurgaon; PREPAID refused with ONLINE_PAYMENT_UNAVAILABLE unless isolated YouPI sandbox enabled |
 | `/inventory` | `@faltu/modules/inventory` | Get stock level |
 | `/webhooks` | `@faltu/modules/webhooks` | Partner webhook CRUD (admin) — signed outbound delivery on order transitions |
 | `/moderation` | `@faltu/modules/moderation` | Content moderation (admin) — moderate, blocklist CRUD, human review queue |
@@ -322,7 +322,7 @@ Error middleware (AppError → status + error body; else 500)
 | Rate limit headers from `express-rate-limit` | All rate-limited routes | Standard rate limit headers (`RateLimit-*` / draft standard headers enabled; legacy `X-RateLimit-*` disabled) |
 | `Content-Type` | JSON responses | `application/json; charset=utf-8` (Express default) |
 
-There is no *required* `X-Correlation-ID`, `Accept-Version`, or `Idempotency-Key` header in Stage 1. All three have **optional** support: `X-Correlation-ID`/`X-Request-Id` are accepted and echoed for tracing; `Accept-Version` negotiates the API version; `Idempotency-Key` (alias `X-Idempotency-Key`) makes `POST /orders` and `POST /payments/checkout` retry-safe (see [§16](#16-idempotency)).
+Tracing (`X-Correlation-ID`/`X-Request-Id`) and `Accept-Version` are optional. `Idempotency-Key` (alias `X-Idempotency-Key`) is **required in production for direct `POST /orders`**, optional for development and for `POST /payments/checkout`; see [§16](#16-idempotency). Prefer the quoted `/cart/quote` → `/cart/checkout` flow.
 
 ---
 
@@ -441,7 +441,7 @@ pagination, date ranges, and sparse fieldsets are not implemented.
 
 | Operation | Behavior |
 | --- | --- |
-| `POST /orders` | **Idempotent with `Idempotency-Key` header** (legacy alias `X-Idempotency-Key` accepted). Same buyer + key + same canonical payload → returns the already-created order (200); the PostgreSQL `OrderCreationIdempotency` unique row is authoritative and survives Redis loss. Same key + different payload → `409 IDEMPOTENCY_KEY_CONFLICT`. Without the header, each call creates a new order. |
+| `POST /orders` | **Production requires** a full delivery pin, `Idempotency-Key` header (legacy alias `X-Idempotency-Key`) and configured server-owned store-city fees/serviceability. Same buyer + key + same canonical payload → replays the same order (200); PostgreSQL atomically links `Order` and `OrderCreationIdempotency` on insert. Same key + different payload → `409 IDEMPOTENCY_KEY_CONFLICT`. Development may omit the key, but such requests have no safe retry identity. |
 | `POST /payments/checkout` | **Idempotent with `Idempotency-Key` header** (legacy alias `X-Idempotency-Key` accepted). Same key + same request body → returns the existing `PENDING` payment (200) instead of a duplicate; key stored on the Payment row (unique — race-safe under concurrent double-tap). Same key + different body → `409 IDEMPOTENCY_KEY_CONFLICT`. Without the header, each call creates a new payment. Optional `cardToken` (6–200 chars) → mock-PSP fingerprint stored on the Payment; same card >3 orders in 10 min escalates the order's FraudScore to REVIEW. |
 | `POST /payments/:id/confirm` | **Idempotent by `gatewayTxId`.** Advances order CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED via monolith inject. |
 | `POST /orders/:id/items` | **Requires `Idempotency-Key`** (8–128 chars of `[A-Za-z0-9._:-]`). Durable mutation identity is scoped to buyer + order + key. Same key + same payload resumes/replays one saga; same key + different payload → `409 IDEMPOTENCY_KEY_CONFLICT`; a deliberate second add, even with identical lines, must use a new key. The saga journals stock reserve/compensation, absolute payment amount synchronization and atomic order-line append; retries reuse the key after timeouts. Product and add-on prices are resolved from active server catalog records; any client-supplied customization price is ignored. An unrepresentable order or COD total is rejected with `409 ADD_ITEMS_TOTAL_OUT_OF_RANGE` before stock/payment side effects or creation of a durable add-items intent. Confirmed payment amounts cannot be reduced by add-items sync (`AMOUNT_SYNC_DECREASE_FORBIDDEN`); captured real-PSP increases still require a new charge. Deterministic payment rejections release the newly reserved stock, while uncertain failures preserve same-key recovery. The order cannot transition while a mutation remains incomplete. |
@@ -552,7 +552,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `POST` | `/inventory/:storeId/:productId/restock` | Admin or partner(store) | Body `{ quantity }`; returns level |
 | `POST` | `/inventory/:storeId/count` | Admin or partner(store) | Cycle count: body `{ lines: [{ productId, countedQty }] }` (1–50). Absolute AVAILABLE for submitted lines only; uncounted unchanged; SOFT/HARD untouched. 403 if not store's partner; 409 on post failure |
 | `GET` | `/inventory/:storeId/adjustments` | Admin or partner(store) | Count/restock audit trail `{ adjustments: [{ id, storeId, productId, fromQty, toQty, delta, createdAt }] }` newest first; `?limit=` default 50 (max 200) |
-| `GET` | `/inventory/:storeId/reconcile` | Admin or partner/manager(store) | Read-only grocery check: negative balances, expired/missing-expiry SOFT holds, aggregate HARD shortfalls against active order demand, finalized unresolved short-pick lines, missing terminal hooks, substitution reserve/release journals and verifiable journal kind/status/hash/effect mismatches. Shared HARD excess is not classified because standalone reserve calls are also supported; SOFT is not compared with cart demand. Returns `{ storeId, checkedAt, discrepancies[], stuckOperations[] }`; never mutates stock |
+| `GET` | `/inventory/:storeId/reconcile` | Admin or partner/manager(store) | Read-only grocery check: negative balances, expired/missing-expiry SOFT holds, aggregate HARD shortfalls against active order demand, finalized unresolved short-pick lines, missing terminal hooks, substitution reserve/release journals and verifiable journal kind/status/hash/effect mismatches. Shared HARD excess is not classified because standalone reserve calls are also supported; SOFT is not compared with cart demand. Detects **potential** unlinked order-creation HARD reservations only when both the unlinked claim and matching store-scoped keyed reserve journal are aged at least 15 minutes, and validates effect hash. Both scans are bounded to 500 candidates and may be incomplete; never auto-releases. Returns `{ storeId, checkedAt, discrepancies[], stuckOperations[] }`; never mutates stock |
 | `GET` | `/inventory/:storeId/summary` | Admin or partner/manager(store) | Bounded counts `{ storeId, totalProducts, outCount, lowCount }` for dashboards; `?lowThreshold=` (default 5) |
 | `POST` | `/inventory/:storeId/reserve` | Yes | Conditional AVAILABLE→HARD `{ productId, quantity }`; 409 if short |
 | `POST` | `/inventory/:storeId/release` | Yes | Conditional HARD→AVAILABLE `{ productId, quantity }` |
@@ -629,7 +629,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line |
 | `DELETE` | `/cart` | Yes | Clear cart |
-| `POST` | `/cart/checkout` | Yes | Requires a current `quoteId` from `POST /cart/quote`; rejects PREPAID and omitted tender when online gateway unavailable, before order creation/stock; COD remains available; revalidates cart, server prices and pin |
+| `POST` | `/cart/checkout` | Yes | Requires a current `quoteId` from `POST /cart/quote`; rejects PREPAID and omitted tender when online gateway unavailable, before order creation/stock; COD remains available; revalidates cart, server prices and live pin; omitted city is derived from persisted store (never Gurgaon in production), while client/saved city is verified against that store before fees or HARD stock |
 | `GET` | `/config/promos` | Yes | Promos; filters · Stage 164 percent · Stage 175 codePrefix |
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |
@@ -637,7 +637,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `POST` | `/cart/reorder-ai` | Yes | AI reorder — best candidate among recent orders (LLM seam, deterministic fallback); 409 `FEATURE_DISABLED`/`REORDER_NOT_CONFIGURED` |
 | `POST` | `/cart/apply-promo` | Yes | Apply promo code; returns discount amount and description |
 | `POST` | `/config/city-launch-drafts` | admin | Persist an inactive DRAFT-only city proposal with operator-supplied slug/name and optional validated hours, fees, timezone and coordinates; never activates checkout/dispatch |
-| `GET` | `/config/city-launch-drafts/:slug` | admin | Read an inactive city proposal; absent slug returns 404 |
+| `GET` | `/config/city-launch-drafts/:slug` | admin | Read an inactive city proposal and a read-only readiness assessment (`configComplete`, missing fields, validation issues, blockers, `publishAllowed:false`); never publishes or enables orders; absent slug returns 404 |
 | `GET` | `/config/cities` | Yes | Cities; filters · Stage 165/176 fee bounds · Stage 155 hasDefaultStore |
 | `GET` | `/config/cities/:slug` | Yes | One city (`gurgaon`, `bangalore`) |
 | `GET` | `/config/serviceability` | Yes | `?lat=&lng=` returns eligible outlet hits (`scope=store`) using GeoHash candidates + exact distance/intake checks; city-anchor fallback is labelled `scope=city`; optional `storeId` probes any outlet, not only the city default |
@@ -671,15 +671,15 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/dispatch/locations` | ops / rider (self) | Pool locations; Stage 157 offset · Stage 178 sort |
 | `POST` | `/dispatch/location/batch` | rider | Up to 20 pings/call, per-ping staleness guard, 10s throttle |
 | `GET` | `/dispatch/assignments/:orderId` | Yes (ops) | Assignment for order |
-| `POST` | `/dispatch/assign` | partner/manager/admin/support | Body `{ orderId, riderId? }` |
-| `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | Assign all PACKED (load + distance when GPS known) |
-| `POST` | `/dispatch/offers` | partner/manager/admin/support | Body `{ orderId, riderId? }` — open top-N offers on a PACKED order (30s expiry) |
+| `POST` | `/dispatch/assign` | partner/manager/admin/support | Body `{ orderId, riderId? }`. **Production:** riderId mandatory; persisted rider-role identity, fresh online heartbeat and real pickup/drop-off coordinates required; 409 `RIDER_NOT_ELIGIBLE`, `RIDER_NOT_AVAILABLE` or `DELIVERY_COORDINATES_MISSING` on refusal. No demo fallback. |
+| `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | Development/demo only until verified store-scoped rider supply is deployed. **Production disabled** (`FEATURE_DISABLED`) even when the legacy feature flag is on; do not auto-assign against seeded pool. |
+| `POST` | `/dispatch/offers` | partner/manager/admin/support | Body `{ orderId, riderId? }`. Production filters on persisted rider-role identity and online heartbeat, including forced riders; missing live pickup/drop-off yields no offers and Ops escalation. No demo candidates. |
 | `GET` | `/dispatch/my-offers` | rider | Open offers for the authenticated rider; stale offers auto-expire on read |
 | `GET` | `/dispatch/availability` | rider | Own online/offline availability (heartbeat TTL) |
 | `POST` | `/dispatch/availability` | rider | Set availability `{ online }`; offline riders excluded from offers |
 | `GET` | `/dispatch/contact-capability` | rider | Returns whether the approved masked-call provider is configured; private, no-store |
 | `POST` | `/dispatch/orders/:orderId/contact-session` | currently assigned rider | Creates/reuses a short-lived one-way Exotel virtual number for the rider → customer call; returns only `maskedNumber` and `expiresAt`, never real phone numbers; 404 if assignment is not active, 409 if allocation is in progress, 429 after 3 new allocations/minute/rider, 503 if provider is off/unavailable; provider allocation is revoked on reassignment/end where possible and auto-expires as fallback |
-| `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept open offer → rivals WITHDRAWN, order→ASSIGNED |
+| `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept open offer → rivals WITHDRAWN, order→ASSIGNED; **production rechecks** rider identity, current online heartbeat, and pickup/drop-off coordinates before claiming the offer (409 on refusal). |
 | `POST` | `/dispatch/offers/:orderId/decline` | rider | Decline own offer → DECLINED, rivals stay open, order stays PACKED |
 | `GET` | `/dispatch/surge` | partner/manager/admin/support | Current surge multiplier (≤ 3.0) + demand/supply breakdown |
 | `GET` | `/dispatch/surge/zones` | any authenticated session | H3 res-7 surge zones + per-zone multiplier (5-min cache) |
@@ -850,7 +850,7 @@ python3 -c "import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.d
 | `deliveryLng` | number | No | Drop-off longitude, −180…180 |
 
 `buyerId` is **not** accepted from the client; it is set from authenticated user id (`sub`).
-`deliveryLat`/`deliveryLng` are the buyer's drop-off pin — the travel-time input for dispatch scoring (`etaToBuyer`) and the live customer ETA. Absent ⇒ the order has no geographic destination and those consumers degrade to an address-only estimate.
+`deliveryLat`/`deliveryLng` are the buyer's drop-off pin and both are mandatory in production. An incomplete pair is rejected in every environment. The production route also requires `Idempotency-Key` and a configured server-authoritative store-city/pricing/serviceability resolver; it rejects unknown stores/cities, out-of-range destinations, closed outlets and missing policy wiring before inventory reservation. Delivery fees, surge and free-delivery thresholds come from server configuration, never buyer-supplied amounts. Admin and buyer roles may create orders. The default tender is PREPAID and is rejected while production online checkout is disabled; use `paymentMethod: "COD"` for production COD orders. The order row and idempotency pointer commit atomically for keyed requests; stock reservations are journalled separately and require crash recovery/reconciliation checks.
 
 #### Success response `201` — `Order`
 
