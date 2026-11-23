@@ -986,6 +986,12 @@ describe('StockOperation journal (real PG)', () => {
     });
     await svc.restock(productId, storeId, 3);
     expect(await svc.reserveLines(storeId, [{ productId, quantity: 2 }], buyer.id, operationKey)).toBe(true);
+    // Both durable records must be mature: an old claim with a new stock
+    // effect is an active retry, not a safe orphan classification.
+    await prisma.stockOperation.update({
+      where: { operationKey },
+      data: { createdAt: new Date(Date.now() - 20 * 60_000) },
+    });
     const before = await svc.getLevel(storeId, productId);
 
     const report = await svc.reconcileStore(storeId);
@@ -1024,6 +1030,128 @@ describe('StockOperation journal (real PG)', () => {
     expect(await svc.reserveLines(storeId, [{ productId, quantity: 1 }], buyer.id, operationKey)).toBe(true);
 
     const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies.filter((row) => row.kind.includes('unlinked_create'))).toEqual([]);
+    expect(report.stuckOperations.filter((row) => row.operationKey === operationKey)).toEqual([]);
+  });
+
+
+  it('does not flag an old claim when its matching reserve just committed', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'old-claim-new-effect-' + randomUUID();
+    const operationKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    await prisma.orderCreationIdempotency.create({
+      data: {
+        buyerId: buyer.id, key, payloadHash: 'retried-intent',
+        createdAt: new Date(Date.now() - 40 * 60_000),
+      },
+    });
+    await svc.restock(productId, storeId, 2);
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 1 }], buyer.id, operationKey)).toBe(true);
+    const before = await svc.getLevel(storeId, productId);
+
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies.filter((row) => row.kind.includes('unlinked_create'))).toEqual([]);
+    expect(report.stuckOperations.filter((row) => row.operationKey === operationKey)).toEqual([]);
+    expect(await svc.getLevel(storeId, productId)).toEqual(before);
+  });
+
+  it('does not flag a committed order with its linked claim and mature stock journal', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'linked-order-' + randomUUID();
+    const operationKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    const order = await prisma.order.create({
+      data: {
+        buyerId: buyer.id, storeId, status: 'CREATED',
+        items: { create: [{ productId, quantity: 1, unitPricePaisa: 10_000 }] },
+      },
+    });
+    await prisma.orderCreationIdempotency.create({
+      data: {
+        buyerId: buyer.id, key, payloadHash: 'confirmed-order',
+        orderId: order.id, createdAt: new Date(Date.now() - 35 * 60_000),
+      },
+    });
+    await svc.restock(productId, storeId, 2);
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 1 }], buyer.id, operationKey)).toBe(true);
+    await prisma.stockOperation.update({
+      where: { operationKey },
+      data: { createdAt: new Date(Date.now() - 30 * 60_000) },
+    });
+
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies.filter((row) => row.kind.includes('unlinked_create'))).toEqual([]);
+    expect(report.stuckOperations.filter((row) => row.operationKey === operationKey)).toEqual([]);
+  });
+
+  it('flags a corrupted mature stock journal as unverifiable, not an authorized release', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'corrupted-journal-' + randomUUID();
+    const operationKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    await prisma.orderCreationIdempotency.create({
+      data: {
+        buyerId: buyer.id, key, payloadHash: 'corrupted-journal-intent',
+        createdAt: new Date(Date.now() - 40 * 60_000),
+      },
+    });
+    await svc.restock(productId, storeId, 2);
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 1 }], buyer.id, operationKey)).toBe(true);
+    await prisma.stockOperation.update({
+      where: { operationKey },
+      data: {
+        createdAt: new Date(Date.now() - 30 * 60_000),
+        requestHash: 'incorrect-journal-request-hash',
+      },
+    });
+    const before = await svc.getLevel(storeId, productId);
+
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies).toContainEqual(expect.objectContaining({
+      kind: 'unlinked_create_reservation_effect_unverifiable',
+      detail: expect.stringContaining(operationKey),
+    }));
+    expect(report.stuckOperations.filter((row) => row.operationKey === operationKey)).toEqual([]);
+    expect(await svc.getLevel(storeId, productId)).toEqual(before);
+  });
+
+  it('does not correlate another store\'s reservation with this store\'s report', async () => {
+    const { prisma, svc } = await load();
+    const original = await seedStoreProduct();
+    const different = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'other-store-' + randomUUID();
+    const operationKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    await prisma.orderCreationIdempotency.create({
+      data: {
+        buyerId: buyer.id, key, payloadHash: 'other-store-intent',
+        createdAt: new Date(Date.now() - 40 * 60_000),
+      },
+    });
+    await svc.restock(original.productId, original.storeId, 1);
+    expect(await svc.reserveLines(original.storeId, [{ productId: original.productId, quantity: 1 }], buyer.id, operationKey)).toBe(true);
+    await prisma.stockOperation.update({
+      where: { operationKey },
+      data: { createdAt: new Date(Date.now() - 30 * 60_000) },
+    });
+
+    const report = await svc.reconcileStore(different.storeId);
 
     expect(report.discrepancies.filter((row) => row.kind.includes('unlinked_create'))).toEqual([]);
     expect(report.stuckOperations.filter((row) => row.operationKey === operationKey)).toEqual([]);
