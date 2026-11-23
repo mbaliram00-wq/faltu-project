@@ -7,8 +7,7 @@ import { getApiClient } from '../infrastructure/apiClient';
 import { useAuth } from '../hooks/useAuth';
 import { logEvent } from '../observability/logger';
 import { enqueueCartOp, replayCartQueue, cartQueueLength, isRetryableCartError } from '../infrastructure/cartQueue';
-import { runCheckoutCart } from '../domain/checkout';
-import RazorpayCheckout from 'react-native-razorpay';
+import { PendingOnlinePaymentError, runCheckoutCart, type CartCheckoutOutcome } from '../domain/checkout';
 import type { CheckoutOptions } from '../domain/checkout';
 
 // PG-22: time-to-cart-add SLO — captured once, logged on first cart addition
@@ -54,7 +53,7 @@ export interface CartContextValue {
   removeFromCart: (productId: string) => Promise<void>;
   clearCart: () => Promise<void>;
   reorder: (orderId?: string) => Promise<void>;
-  checkout: (opts: CheckoutOptions) => Promise<Order>;
+  checkout: (opts: CheckoutOptions) => Promise<CartCheckoutOutcome>;
 }
 
 const CartCtx = createContext<CartContextValue | null>(null);
@@ -555,7 +554,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     if (isCurrentBuyer(requestBuyerId)) setCart(r.cart);
   }, [api, replayQueue, queueScope, buyerId, isCurrentBuyer]);
 
-  const checkout = useCallback(async (opts: CheckoutOptions): Promise<Order> => {
+  const checkout = useCallback(async (opts: CheckoutOptions): Promise<CartCheckoutOutcome> => {
     if (!buyerId) throw new Error('Sign in before placing an order.');
     if (checkoutRef.current) throw new Error('checkout already in flight');
     // Acquire the lock before awaiting queue replay so two rapid taps cannot
@@ -589,7 +588,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       setCheckoutState({ phase: 'CHECKING_OUT', orderId: null, error: null });
       logEvent('cart.checkout_start', { tipPaisa: opts.tipPaisa, promoCode: opts.promoCode ?? null });
 
-      const { order } = await runCheckoutCart(
+      const { order, hostedCheckoutUrl } = await runCheckoutCart(
         {
           checkoutCart: async (o) => {
             const result = await api.checkoutCart(o);
@@ -597,7 +596,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           },
           createPaymentCheckout: api.createPaymentCheckout.bind(api),
           confirmPayment: api.confirmPayment.bind(api),
-          openRazorpay: async (paymentOptions) => RazorpayCheckout.open(paymentOptions),
+          onlineSandboxEnabled: __DEV__,
         },
         opts,
         abort.signal,
@@ -605,11 +604,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       // G2: persist pending order for recovery
       setPendingOrderId(order.id);
       void AsyncStorage.setItem(pendingOrderKeyForBuyer(buyerId), order.id);
-      setCheckoutState({ phase: 'SUCCESS', orderId: order.id, error: null });
+      setCheckoutState({ phase: hostedCheckoutUrl ? 'PAYMENT_PENDING' : 'SUCCESS', orderId: order.id, error: null });
       setCart(await api.getCart().catch(() => null));
       logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
-      return order;
+      return { order, ...(hostedCheckoutUrl ? { hostedCheckoutUrl } : {}) };
     } catch (e) {
+      if (e instanceof PendingOnlinePaymentError && isCurrentBuyer(buyerId)) {
+        setCheckoutState({ phase: 'UNKNOWN', orderId: e.orderId, error: e.message });
+        // The order exists; do not manufacture a second order after a PSP error.
+        setPendingOrderId(e.orderId);
+        void AsyncStorage.setItem(pendingOrderKeyForBuyer(buyerId), e.orderId);
+        throw e;
+      }
       const msg = e instanceof Error ? e.message : String(e);
       const phase = abort?.signal.aborted || msg.includes('network') || msg.includes('timeout') || msg.includes('fetch') || msg.includes('abort')
         ? 'UNKNOWN'
@@ -622,7 +628,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       checkoutAbortRef.current = null;
       checkoutRef.current = false;
     }
-  }, [api, pendingOrderId, replayQueue, queueScope]);
+  }, [api, pendingOrderId, replayQueue, queueScope, buyerId, isCurrentBuyer]);
 
   return (
     <CartCtx.Provider value={{ cart, cartCount, cartItems, cartSubtotalPaisa, pendingOrderId, checkoutState, loadError, hydrated, loading, loadCart, addToCart, setQty, adjustQty, removeFromCart, clearCart, reorder, checkout }}>
