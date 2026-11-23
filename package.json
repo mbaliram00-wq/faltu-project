@@ -34,7 +34,7 @@
     "openapi:json": "python3 -c \"import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.dump(d, open('docs/openapi.json','w'), indent=2); open('docs/openapi.json','a').write('\\n')\"",
     "db:seed": "pnpm --filter @faltu/db db:seed",
     "gate": "pnpm verify",
-    "verify": "pnpm build:packages && pnpm typecheck && pnpm test --coverage && pnpm --filter @faltu/buyer-mobile test:tsx && pnpm check:app-coverage && pnpm check:repo-hygiene && pnpm lint && pnpm build && pnpm check:workspace && pnpm check:env-docs && pnpm check:api-contract && pnpm check:hook-order && pnpm check:migration-chains && pnpm check:docs && pnpm check:agents",
+    "verify": "pnpm build:packages && pnpm typecheck && node --test scripts/diagnose-actions-run.test.mjs && pnpm test --coverage && pnpm --filter @faltu/buyer-mobile test:tsx && pnpm check:app-coverage && pnpm check:repo-hygiene && pnpm lint && pnpm build && pnpm check:workspace && pnpm check:env-docs && pnpm check:api-contract && pnpm check:hook-order && pnpm check:migration-chains && pnpm check:docs && pnpm check:agents",
     "prepare": "husky",
     "lint-staged": "lint-staged",
     "db:init": "node scripts/init-database.mjs",
