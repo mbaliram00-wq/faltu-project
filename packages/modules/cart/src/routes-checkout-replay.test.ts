@@ -21,6 +21,7 @@ import { createCartRoutes } from './routes.js';
 import * as service from './service.js';
 
 const RUNNING_SUBS = { sub: 'u1' };
+let committedOrderId: string | null = null;
 let server: Server | undefined;
 let base = '';
 const kv: {
@@ -56,7 +57,10 @@ function mountApp() {
     (req as unknown as Record<string, unknown>).user = { sub: RUNNING_SUBS.sub, role: 'buyer' };
     next();
   });
-  app.use('/cart', createCartRoutes({ idempotencyKv: kv } as never) as never);
+  app.use('/cart', createCartRoutes({
+    idempotencyKv: kv,
+    lookupCommittedCheckoutOrder: async () => committedOrderId,
+  } as never) as never);
   // Mirror the monolith AppError contract (error.ts has no shared middleware).
   const appError = (err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction): void => {
     const e = err as { statusCode?: number; toJson?: () => unknown; message?: string };
@@ -73,6 +77,7 @@ function mountApp() {
 beforeEach(() => {
   vi.clearAllMocks();
   RUNNING_SUBS.sub = 'u1';
+  committedOrderId = null;
   kv.data.clear();
   mountApp();
 });
@@ -183,6 +188,37 @@ describe('checkout quote-use replay markers', () => {
     expect(await reply.json()).toMatchObject({
       error: { code: 'FORBIDDEN', message: 'Checkout quote does not belong to this buyer' },
     });
+  });
+
+  it('reports the existing order from a durable claim even when a stale Redis quote-use marker is pending', async () => {
+    const key = `faltu:checkout-quote-use:${QUOTE}`;
+    kv.data.set(key, 'pending:u1:old-worker');
+    committedOrderId = 'o-committed';
+    const res = await postCheckout(quoteBody());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      error: { code: 'CONFLICT', details: {
+        code: 'CHECKOUT_ALREADY_PLACED', orderId: 'o-committed',
+      } },
+    });
+    expect(service.checkout).not.toHaveBeenCalled();
+    expect(kv.data.get(key)).toBe('pending:u1:old-worker');
+    expect(kv.data.has('faltu:idem:cart-checkout:u1')).toBe(false);
+  });
+
+  it('reports the existing order when a stale per-buyer double-tap lock blocks a retry', async () => {
+    kv.data.set('faltu:idem:cart-checkout:u1', 'pending:old-worker');
+    committedOrderId = 'o-committed';
+    const res = await postCheckout(quoteBody());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      error: { code: 'CONFLICT', details: {
+        code: 'CHECKOUT_ALREADY_PLACED', orderId: 'o-committed',
+      } },
+    });
+    expect(service.checkout).not.toHaveBeenCalled();
+    // A losing request must never clear a live (or stale) lock it did not own.
+    expect(kv.data.get('faltu:idem:cart-checkout:u1')).toBe('pending:old-worker');
   });
 
   it('failed checkout frees the pending quote-use marker so the buyer can retry', async () => {
