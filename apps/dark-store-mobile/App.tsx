@@ -666,6 +666,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setReportLastSyncAt(null);
       setDispatchQueue([]);
       setRiderLoads([]);
+      setDispatchReadError('');
+      setRiderLoadReadError('');
       setOpsReadAvailability({ store: 'unknown', dispatchQueue: 'unknown', riderLoads: 'unknown' });
       setNotifications([]);
       setSupplyOrders([]);
@@ -674,7 +676,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setStatementsAvailable(null);
       setSelected(null);
       setTimeline(null);
+      setTimelineLoading(false);
       setPicklist(null);
+      setPicklistLoading(false);
+      setPicklistError('');
+      setLastSyncAt(null);
       setPickupHandoverCodes({});
       setCountDraft({});
       setCountMode(false);
