@@ -7,8 +7,8 @@ import { getApiClient } from '../infrastructure/apiClient';
 import { useAuth } from '../hooks/useAuth';
 import { logEvent } from '../observability/logger';
 import { enqueueCartOp, replayCartQueue, cartQueueLength, isRetryableCartError } from '../infrastructure/cartQueue';
-import { runCheckoutCart } from '../domain/checkout';
-import RazorpayCheckout from 'react-native-razorpay';
+import { PendingOnlinePaymentError, runCheckoutCart, type CartCheckoutOutcome } from '../domain/checkout';
+import { matchesPendingCheckoutQuote } from '../utils/checkoutGate';
 import type { CheckoutOptions } from '../domain/checkout';
 
 // PG-22: time-to-cart-add SLO — captured once, logged on first cart addition
@@ -54,7 +54,7 @@ export interface CartContextValue {
   removeFromCart: (productId: string) => Promise<void>;
   clearCart: () => Promise<void>;
   reorder: (orderId?: string) => Promise<void>;
-  checkout: (opts: CheckoutOptions) => Promise<Order>;
+  checkout: (opts: CheckoutOptions) => Promise<CartCheckoutOutcome>;
 }
 
 const CartCtx = createContext<CartContextValue | null>(null);
@@ -64,6 +64,8 @@ const IDLE: CheckoutState = { phase: 'IDLE', orderId: null, error: null };
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<Cart | null>(null);
   const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
+  // Do not replay an unrelated earlier order for a new checkout quote.
+  const pendingQuoteIdRef = useRef<string | null>(null);
   const [checkoutState, setCheckoutState] = useState<CheckoutState>(IDLE);
   const [loadError, setLoadError] = useState('');
   const [hydrated, setHydrated] = useState(false);
@@ -241,19 +243,23 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
 
     const pendingKey = pendingOrderKeyForBuyer(buyerId);
-    void AsyncStorage.getItem(pendingKey).then((orderId) => {
+    void Promise.all([AsyncStorage.getItem(pendingKey), AsyncStorage.getItem(pendingKey + ':quote')]).then(([orderId, quoteId]) => {
       if (!orderId || !live || buyerIdFromAccessToken(tokenRef.current) !== buyerId) return;
+      pendingQuoteIdRef.current = quoteId;
       void api.getOrder(orderId).then((order) => {
         if (!live || buyerIdFromAccessToken(tokenRef.current) !== buyerId) return;
-        if (order.status === 'PENDING_PAYMENT') {
+        if (order.status === 'PENDING_PAYMENT' ||
+          (order.paymentMethod === 'PREPAID' && order.status === 'CREATED')) {
           setPendingOrderId(orderId);
-          setCheckoutState({ phase: 'SUCCESS', orderId, error: null });
+          setCheckoutState({ phase: 'PAYMENT_PENDING', orderId, error: null });
         } else {
-          void AsyncStorage.removeItem(pendingKey);
+          pendingQuoteIdRef.current = null;
+          void AsyncStorage.multiRemove([pendingKey, pendingKey + ':quote']);
         }
       }).catch(() => {
         if (live && buyerIdFromAccessToken(tokenRef.current) === buyerId) {
-          void AsyncStorage.removeItem(pendingKey);
+          pendingQuoteIdRef.current = null;
+          void AsyncStorage.multiRemove([pendingKey, pendingKey + ':quote']);
         }
       });
     });
@@ -271,6 +277,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       checkoutAbortRef.current?.abort();
       setCart(null);
       setPendingOrderId(null);
+      pendingQuoteIdRef.current = null;
       setCheckoutState(IDLE);
       setLoadError('');
     }
@@ -555,7 +562,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     if (isCurrentBuyer(requestBuyerId)) setCart(r.cart);
   }, [api, replayQueue, queueScope, buyerId, isCurrentBuyer]);
 
-  const checkout = useCallback(async (opts: CheckoutOptions): Promise<Order> => {
+  const checkout = useCallback(async (opts: CheckoutOptions): Promise<CartCheckoutOutcome> => {
     if (!buyerId) throw new Error('Sign in before placing an order.');
     if (checkoutRef.current) throw new Error('checkout already in flight');
     // Acquire the lock before awaiting queue replay so two rapid taps cannot
@@ -571,14 +578,20 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         throw new Error('Your cart still has offline changes syncing. Reconnect and retry checkout.');
       }
 
-      if (pendingOrderId) {
+      // A legacy/missing quote association is NOT evidence that a different
+      // checkout request created this order. Require an exact quote match.
+      if (pendingOrderId && matchesPendingCheckoutQuote(pendingQuoteIdRef.current, opts.quoteId)) {
         const existing = await api.getOrder(pendingOrderId).catch(() => null);
         if (existing) {
-          setCheckoutState({ phase: 'SUCCESS', orderId: pendingOrderId, error: null });
-          return existing;
+          const paymentPending = existing.status === 'PENDING_PAYMENT' ||
+            (existing.paymentMethod === 'PREPAID' && existing.status === 'CREATED');
+          setCheckoutState({ phase: paymentPending ? 'PAYMENT_PENDING' : 'SUCCESS', orderId: pendingOrderId, error: null });
+          return { order: existing, paymentPending };
         }
         // G2: stale pending order — clear it
-        void AsyncStorage.removeItem(pendingOrderKeyForBuyer(buyerId));
+        pendingQuoteIdRef.current = null;
+        const key = pendingOrderKeyForBuyer(buyerId);
+        void AsyncStorage.multiRemove([key, key + ':quote']);
       }
 
       abort = new AbortController();
@@ -589,7 +602,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       setCheckoutState({ phase: 'CHECKING_OUT', orderId: null, error: null });
       logEvent('cart.checkout_start', { tipPaisa: opts.tipPaisa, promoCode: opts.promoCode ?? null });
 
-      const { order } = await runCheckoutCart(
+      const { order, hostedCheckoutUrl } = await runCheckoutCart(
         {
           checkoutCart: async (o) => {
             const result = await api.checkoutCart(o);
@@ -597,19 +610,54 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           },
           createPaymentCheckout: api.createPaymentCheckout.bind(api),
           confirmPayment: api.confirmPayment.bind(api),
-          openRazorpay: async (paymentOptions) => RazorpayCheckout.open(paymentOptions),
+          onlineSandboxEnabled: __DEV__,
         },
         opts,
         abort.signal,
       );
-      // G2: persist pending order for recovery
+      // Account changes during remote payment I/O must not expose the old
+      // buyer's order in the new buyer's context.
+      if (!isCurrentBuyer(buyerId)) {
+        throw new Error('Account changed while checkout was in progress. Reopen Orders in the original account.');
+      }
+      // Persist the order/quote identity before sending the buyer out to an
+      // external payment page. A process death must never erase the recovery
+      // pointer or trigger another cart checkout for the same quoted order.
       setPendingOrderId(order.id);
-      void AsyncStorage.setItem(pendingOrderKeyForBuyer(buyerId), order.id);
-      setCheckoutState({ phase: 'SUCCESS', orderId: order.id, error: null });
-      setCart(await api.getCart().catch(() => null));
+      pendingQuoteIdRef.current = opts.quoteId;
+      const pendingKey = pendingOrderKeyForBuyer(buyerId);
+      try {
+        await AsyncStorage.multiSet([[pendingKey, order.id], [pendingKey + ':quote', opts.quoteId]]);
+      } catch (error) {
+        if (hostedCheckoutUrl) throw new PendingOnlinePaymentError(order.id, error);
+        // A confirmed COD order is already durable server-side. Storage failure
+        // must not turn its successful order into an ambiguous payment retry.
+      }
+      if (!isCurrentBuyer(buyerId)) {
+        throw new Error('Account changed after order creation. Check Orders in the original account.');
+      }
+      setCheckoutState({ phase: hostedCheckoutUrl ? 'PAYMENT_PENDING' : 'SUCCESS', orderId: order.id, error: null });
+      // Cart refresh must not delay the hosted UPI handoff on a slow network.
+      void api.getCart().then((refreshedCart) => {
+        if (isCurrentBuyer(buyerId)) setCart(refreshedCart);
+      }).catch(() => {
+        // Preserve the prior fail-closed empty-cart behavior if reconciliation
+        // fails rather than showing the old cart as ready for a second order.
+        if (isCurrentBuyer(buyerId)) setCart(null);
+      });
       logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
-      return order;
+      return { order, ...(hostedCheckoutUrl ? { hostedCheckoutUrl } : {}) };
     } catch (e) {
+      if (e instanceof PendingOnlinePaymentError && isCurrentBuyer(buyerId)) {
+        setCheckoutState({ phase: 'UNKNOWN', orderId: e.orderId, error: e.message });
+        // The order exists; do not manufacture a second order after a PSP error.
+        setPendingOrderId(e.orderId);
+        pendingQuoteIdRef.current = opts.quoteId;
+        const pendingKey = pendingOrderKeyForBuyer(buyerId);
+        void AsyncStorage.multiSet([[pendingKey, e.orderId], [pendingKey + ':quote', opts.quoteId]])
+          .catch(() => undefined); // storage may already be unavailable; route to Orders
+        throw e;
+      }
       const msg = e instanceof Error ? e.message : String(e);
       const phase = abort?.signal.aborted || msg.includes('network') || msg.includes('timeout') || msg.includes('fetch') || msg.includes('abort')
         ? 'UNKNOWN'
@@ -622,7 +670,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       checkoutAbortRef.current = null;
       checkoutRef.current = false;
     }
-  }, [api, pendingOrderId, replayQueue, queueScope]);
+  }, [api, pendingOrderId, replayQueue, queueScope, buyerId, isCurrentBuyer]);
 
   return (
     <CartCtx.Provider value={{ cart, cartCount, cartItems, cartSubtotalPaisa, pendingOrderId, checkoutState, loadError, hydrated, loading, loadCart, addToCart, setQty, adjustQty, removeFromCart, clearCart, reorder, checkout }}>
