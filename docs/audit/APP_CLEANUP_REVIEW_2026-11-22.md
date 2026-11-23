@@ -5,6 +5,9 @@
 **Target:** [draft PR #295](https://github.com/mbaliram00-wq/faltu-project/pull/295), branch `cleanup/app-portfolio-consolidation`  
 **Source revision reviewed:** `581bb237036be7b982804fb62f70835fda789b11` against `master` `daa5b9ac271e6fdf654f9df985ea00a987c93db2`
 
+> **Post-merge status reconciliation — 2026-11-23:** [PR #295](https://github.com/mbaliram00-wq/faltu-project/pull/295) was merged on **2026-11-22 12:44 UTC** (merge commit `bdb79df533629a44becd8e1b0da533a46fce57fa`), now an ancestor of inspected `master` `196661a3d361af8202dbc3f424e7d0b3ba93ff65`. References below to an *open draft* or *do not merge* describe the **frozen audit state at the earlier revision**, not the current PR status. **Merged source does not mean release-ready.** Supplier WebSocket/session sequencing fixes are present in current code; independent PostgreSQL/Redis, browser, staff-role parity, Android and exact-head CI verification remain outstanding. Actions runner execution is tracked under [issue #54](https://github.com/mbaliram00-wq/faltu-project/issues/54). This reconciliation used GitHub source/metadata only; no local tests or device checks were executed.
+
+
 ## Executive finding: do not merge
 
 The intended consolidation is reasonable for a Bihar-first product restricted to restaurant delivery and grocery/quick commerce, but it **is not production/release ready**. The review identified two P0 release gates and two actionable P1 supplier-console defects, plus incomplete browser and mobile parity evidence. The PR was **draft, open, unmerged, with no submitted reviews**, **265 changed files and 100 commits** when inspected.

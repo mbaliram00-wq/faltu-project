@@ -1,7 +1,7 @@
 # Monorepo Layout (Stage 1)
 
-**Last Updated:** 2026-11-21
-**Status: Partial** — backend live; 7 Vite web UIs + 5 Expo mobile apps; buyer and delivery domain packages remain shared client libraries
+**Last Updated:** 2026-11-23
+**Status:** Partial — source inventory: 7 Vite web UIs + 5 Expo mobile apps; buyer and delivery domain packages remain shared client libraries. Build, CI and device acceptance are not established by this inventory.
 
 > Canonical workspace map. Live HTTP: [API.md](./API.md). Backend mounts: [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md).
 > Naming: [NAMING.md](./NAMING.md) · Reading list: [STAGE1_READING_LIST.md](./STAGE1_READING_LIST.md)
@@ -29,7 +29,7 @@ Defined in `pnpm-workspace.yaml`:
 | `@faltu/ai-gateway` | `packages/ai-gateway` | Cross-cutting seam (prototype-grade); `session-manager`, `feature-flags` + `mcp-gateway` never shipped/removed (zero consumers) |
 | `@faltu/modules/*` (24 directories) | `packages/modules/*` | 22 package namespaces are imported by the monolith composition root; two directories are `rider-onboarding` (unwired lifecycle scaffold) and `web-tokens` (frontend tokens). See [modules/README.md](./modules/README.md). |
 
-**Client workspaces:** 14 direct `apps/*` package manifests remain: 7 `*-web`, 5 `*-mobile`, and the `buyer-app` / `delivery-app` TypeScript domain libraries. Six standalone clients were retired on the draft branch; launch-critical workflows require parity verification in retained clients. Supplier-web remains for replenishment receiving. Workspace presence does not certify screen completeness, build success, role acceptance or release readiness.
+**Client workspaces:** 14 direct `apps/*` package manifests remain: 7 `*-web`, 5 `*-mobile`, and the `buyer-app` / `delivery-app` TypeScript domain libraries. Six standalone clients were removed by merged [PR #295](https://github.com/mbaliram00-wq/faltu-project/pull/295); launch-critical workflows still require independent parity verification in retained clients. Supplier-web remains for replenishment receiving. Workspace presence does not certify screen completeness, build success, role acceptance or release readiness.
 
 **Vite web ports (verified from each workspace's `vite.config.ts`):**
 

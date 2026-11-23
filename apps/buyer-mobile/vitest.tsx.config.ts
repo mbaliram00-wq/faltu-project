@@ -9,5 +9,15 @@ export default defineConfig({
     include: ['src/**/*.test.tsx'],
     setupFiles: ['../../vitest.setup.ts'],
     environment: 'happy-dom',
+    // AsyncStorage 3.1.1 exposes extensionless ESM imports that native Node
+    // resolution rejects when Vitest externalizes the package. Transform just
+    // this test-only dependency through Vite instead of changing native code.
+    server: {
+      deps: {
+        inline: ['@react-native-async-storage/async-storage'],
+      },
+    },
+    // Bound the TSX worker pool for 8 GiB developer laptops.
+    maxWorkers: 2,
   },
 });

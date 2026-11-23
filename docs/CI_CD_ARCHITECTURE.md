@@ -42,7 +42,9 @@ GH_TOKEN="$(gh auth token)" node scripts/diagnose-actions-run.mjs <numeric-run-i
 node --test scripts/diagnose-actions-run.test.mjs
 ```
 
-The script reads run/job metadata only. `PRE_RUNNER_FAILURE` means at least one failed job has neither a reported runner assignment nor steps; it does **not** identify the underlying GitHub infrastructure/account cause or prove application tests failed. `EXECUTED_JOB_FAILURE` means a failed job has recorded steps, which must be examined individually. `MIXED_PRE_RUNNER_AND_EXECUTED_FAILURE` means both types are present. A run with no recorded failures is **not** proof that required jobs completed: check the run conclusion, exact head SHA and required-check list.
+The built-in Node test also runs from root `pnpm verify` on the supported toolchain. Its mock-fetch tests do not require a GitHub token, do not make network requests, and never alter runner settings.
+
+The script reads run/job metadata only. `PRE_RUNNER_FAILURE` means at least one failed job has neither a reported runner assignment nor steps; it does **not** identify the underlying GitHub infrastructure/account cause or prove application tests failed. `EXECUTED_JOB_FAILURE` means a failed job has recorded steps, which must be examined individually. `MIXED_PRE_RUNNER_AND_EXECUTED_FAILURE` means both types are present. A run with no recorded failures is **not** proof that required jobs completed: check the run conclusion, exact head SHA and required-check list. The classifier returns `NO_EXECUTED_STEPS` (non-zero CLI exit) for a successful-looking run whose jobs were all skipped or whose jobs reported no steps. Only actual step records count as executed workflow evidence; even a successful step list is not a substitute for checking the required job names and project assertions.
 
 The repository owner must still inspect **Settings → Actions → General**, hosted-runner entitlement, Actions billing/spending caps and failure annotations in the GitHub UI. The script cannot change those settings, enable runners, bypass branch controls or repair jobs. Keep manual merge holds until required exact-head checks **actually execute**.
 
