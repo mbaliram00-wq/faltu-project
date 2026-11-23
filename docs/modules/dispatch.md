@@ -24,8 +24,8 @@ Writes `DispatchAssignment` and advances order **PACKED → ASSIGNED** via injec
 | `GET` | `/dispatch/locations` | ops / rider | Pool (or self) locations |
 | `GET` | `/dispatch/assignments/:orderId` | opaque session ops | Assignment row |
 | `GET` | `/dispatch/surge` | partner/manager/admin/support | Rule-based surge multiplier + demand/supply breakdown (DYNAMIC_PRICING.md fallback formula; feeds Delivery Matching `surgeMultiplier` factor) |
-| `POST` | `/dispatch/assign` | partner/manager/admin/support | Body `{ orderId, riderId? }` — upsert assignment + status |
-| `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | FIFO PACKED; score = load×10 + km to store (when GPS known) |
+| `POST` | `/dispatch/assign` | partner/manager/admin/support | Development allows an omitted riderId demo fallback. Production requires an explicit persisted rider-role identity, current online heartbeat, and real store + buyer coordinates before assignment; otherwise 400/409. |
+| `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | FIFO PACKED demo only; fail-closed in production until approved rider-to-store membership, safety and capacity are provisioned. |
 
 Default `riderId` when omitted: seed rider `bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb`.
 
