@@ -142,6 +142,38 @@ describe('createCheckout (service)', () => {
     refundDbMocks.refundLedger.clear();
   });
 
+  it.each([
+    { scenario: 'disappears', latest: null, statusCode: 404 },
+    {
+      scenario: 'changes buyer',
+      latest: { id: 'ord-1', buyerId: 'other-buyer', totalPaisa: 9000, status: 'CREATED' },
+      statusCode: 403,
+    },
+    {
+      scenario: 'is repriced',
+      latest: { id: 'ord-1', buyerId: 'user-1', totalPaisa: 9001, status: 'CREATED' },
+      statusCode: 409,
+    },
+    {
+      scenario: 'is cancelled',
+      latest: { id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'CANCELLED' },
+      statusCode: 409,
+    },
+  ])('does not write a YouPI payment if the order $scenario between reads', async ({ latest, statusCode }) => {
+    const initial = { id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'CREATED' };
+    const getOrder = vi.fn().mockResolvedValueOnce(initial).mockResolvedValueOnce(latest);
+    const youpi = { createPayment: vi.fn(), verifyWebhook: vi.fn() } as any;
+
+    await expect(createCheckout(
+      { orderId: 'ord-1', userId: 'user-1', amountPaisa: 9000, provider: 'youpi' },
+      { getOrder, youpi },
+    )).rejects.toMatchObject({ statusCode });
+
+    expect(getOrder).toHaveBeenCalledTimes(2);
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(youpi.createPayment).not.toHaveBeenCalled();
+  });
+
   it('rejects amount mismatch when getOrder wired', async () => {
     const getOrder = vi.fn().mockResolvedValue({
       id: 'ord-1',
