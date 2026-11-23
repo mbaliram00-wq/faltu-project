@@ -46,7 +46,7 @@ export function assessCityLaunchReadiness(draft: CityLaunchDraftRow): CityLaunch
     'freeDeliveryAbovePaisa', 'slaMinutes', 'openLocal', 'closeLocal',
   ];
   const config = draft.proposedConfig;
-  const safeConfig = config && typeof config === 'object' && !Array.isArray(config)
+  const safeConfig: Record<string, unknown> = config && typeof config === 'object' && !Array.isArray(config)
     ? config
     : {};
   const missingFields = requiredFields.filter((field) =>
