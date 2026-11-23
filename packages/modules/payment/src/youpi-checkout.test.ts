@@ -197,6 +197,23 @@ describe('YouPI sandbox integration invariants', () => {
     },
   );
 
+  it.each([
+    ['another buyer', { buyerId: 'other-buyer', status: 'CREATED' }, 403],
+    ['a cancelled order', { buyerId: 'buyer-1', status: 'CANCELLED' }, 409],
+  ])('refuses checkout for %s before any provider or payment creation', async (_reason, change, statusCode) => {
+    const getOrder = vi.fn().mockResolvedValue({
+      id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000,
+      status: 'CREATED', ...change,
+    });
+    const createPayment = vi.fn();
+    await expect(createCheckout(
+      { orderId: 'order-1', userId: 'buyer-1', amountPaisa: 9000 },
+      { getOrder, youpi: { createPayment, verifyWebhook: vi.fn() } as any },
+    )).rejects.toMatchObject({ statusCode });
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
   it('rejects forged client amounts before initiating YouPI payment', async () => {
     const createPayment = vi.fn();
     const getOrder = vi.fn().mockResolvedValue({
