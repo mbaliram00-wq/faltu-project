@@ -1158,4 +1158,37 @@ describe('StockOperation journal (real PG)', () => {
   });
 
 
+  it('marks a store journal scan incomplete at the 500-row cap without changing stock', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    await svc.restock(productId, storeId, 2);
+    const snapshot = await svc.getLevel(storeId, productId);
+    const matureAt = new Date(Date.now() - 30 * 60_000);
+    const salt = randomUUID();
+
+    // Bulk fixture rather than 501 stock movements. It verifies the bounded
+    // audit contract, not the physical reserve workflow.
+    await prisma.stockOperation.createMany({
+      data: Array.from({ length: 501 }, (_, index) => ({
+        operationKey: 'order:create:reserve:' +
+          createHash('sha256').update(salt + ':' + index).digest('hex'),
+        storeId,
+        kind: 'reserve',
+        status: 'committed',
+        requestHash: 'fixture-no-claim',
+        createdAt: matureAt,
+      })),
+    });
+
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies).toContainEqual(expect.objectContaining({
+      kind: 'unlinked_create_reservation_scan_capped',
+      detail: expect.stringContaining('newest 500'),
+    }));
+    expect(report.stuckOperations.filter((row) => row.kind === 'potential_unlinked_create_reservation')).toEqual([]);
+    expect(await svc.getLevel(storeId, productId)).toEqual(snapshot);
+  });
+
+
 });
