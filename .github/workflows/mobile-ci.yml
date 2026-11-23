@@ -80,7 +80,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # pinned
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # pinned
         with:
           distribution: temurin
           java-version: '21'
