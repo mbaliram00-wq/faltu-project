@@ -13,7 +13,7 @@ GitHub Actions on PR #332 CI run 45167757834, Security 45167758063 and Mobile CI
 
 Source implemented:
 - Production no longer exposes two fixture rider identities as the matching pool, default assigned rider or global demo anchor.
-- Live manual assignment requires an explicit persisted rider-role user, a current Redis online heartbeat, and real pickup + drop-off coordinates. Missing prerequisites fail before the assignment upsert.
+- Live manual assignment and offer acceptance both require an explicit persisted rider-role user, a current Redis online heartbeat, and real pickup + drop-off coordinates. Missing prerequisites fail before the assignment upsert or offer claim CAS.
 - Live offers filter every candidate (including forced riders) through persisted identity and online presence, fail closed when pickup/drop-off coordinates are missing and send an Ops escalation without publishing offers.
 - Production auto-dispatch is denied until approved store-to-rider membership, rider eligibility and true capacity data can be provisioned.
 - Production customer fee path and dispatch path do not apply rule-based surge derived from a seed rider pool; neutral 1.0 multiplier is a safety hold, not an approved long-term pricing policy.
