@@ -38,6 +38,11 @@ describe('cart checkout store-city integrity', () => {
       .rejects.toMatchObject({ details: { code: 'STORE_CITY_NOT_CONFIGURED' } });
   });
 
+  it('rejects an empty but explicit mapping instead of falling back to the legacy city', async () => {
+    await expect(assertCheckoutStoreCityMatch('legacy-store', 'patna', deps('')))
+      .rejects.toMatchObject({ details: { code: 'STORE_CITY_NOT_CONFIGURED' } });
+  });
+
   it('supports the declared legacy default store without granting other stores free pricing', async () => {
     await expect(assertCheckoutStoreCityMatch('legacy-store', 'patna', deps(null)))
       .resolves.toBeUndefined();
