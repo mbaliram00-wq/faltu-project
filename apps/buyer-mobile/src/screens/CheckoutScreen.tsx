@@ -361,7 +361,7 @@ export function CheckoutScreen() {
       });
       await loadCart();
       void AsyncStorage.setItem(PAY_METHOD_KEY, method);
-      if (hostedCheckoutUrl || paymentPending) {
+      if (hostedCheckoutUrl || paymentPending || method === 'UPI') {
         if (hostedCheckoutUrl) {
           // External browser only: never trust a browser callback as paid.
           try {
@@ -371,7 +371,9 @@ export function CheckoutScreen() {
             toast('error', 'Cannot open test payment page. The order exists; check Orders before retrying.');
           }
         } else {
-          toast('info', 'Online payment is still pending. Open tracking to review the order.');
+          toast('info', paymentPending
+            ? 'Online payment is still pending. Open tracking to review the order.'
+            : 'Existing order found. Verify its payment status in Orders.');
         }
         const nav = navigation as any;
         nav.navigate('orders');
