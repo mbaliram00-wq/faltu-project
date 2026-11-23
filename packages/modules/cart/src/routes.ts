@@ -530,14 +530,12 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
       const respondForExistingOrder = async (): Promise<boolean> => {
         const orderId = await existingCommittedOrderId();
         if (!orderId) return false;
-        res.status(409).json({
-          error: {
-            code: 'CHECKOUT_ALREADY_PLACED',
-            message: 'Checkout was already placed; open the existing order',
-            orderId,
-          },
+        // Use the standard AppError envelope, matching the service-level
+        // cleared-cart recovery contract.
+        throw conflict('Checkout was already placed; open the existing order', {
+          code: 'CHECKOUT_ALREADY_PLACED',
+          orderId,
         });
-        return true;
       };
       // The durable Postgres claim is the authority. Short Redis locks only
       // prevent double-taps; each lock has an owner token for safe release.
