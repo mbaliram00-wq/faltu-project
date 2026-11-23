@@ -386,6 +386,40 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     expect(prisma.payment.create).not.toHaveBeenCalled();
   });
 
+  it('does not issue a hosted URL when the original order was cancelled before an idempotent retry', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue(pendingRow);
+    const getCancelledOrder = vi.fn().mockResolvedValue({
+      id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'CANCELLED',
+    });
+    await expect(createCheckout(
+      { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
+      { getOrder: getCancelledOrder, youpi },
+    )).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'ORDER_NOT_PAYABLE', status: 'CANCELLED' },
+    });
+    expect(youpi.createPayment).not.toHaveBeenCalled();
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a hosted URL when order total changes between owner check and replay', async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue(pendingRow);
+    const getRepricedOrder = vi.fn()
+      .mockResolvedValueOnce({
+        id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'PENDING_PAYMENT',
+      })
+      .mockResolvedValueOnce({
+        id: 'ord-1', buyerId: 'user-1', totalPaisa: 9001, status: 'PENDING_PAYMENT',
+      });
+    await expect(createCheckout(
+      { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
+      { getOrder: getRepricedOrder, youpi },
+    )).rejects.toMatchObject({
+      statusCode: 409, details: { code: 'PAYMENT_AMOUNT_MISMATCH' },
+    });
+    expect(youpi.createPayment).not.toHaveBeenCalled();
+  });
+
   it('rejects same key + different body with 409 IDEMPOTENCY_KEY_CONFLICT', async () => {
     vi.mocked(prisma.payment.findUnique).mockResolvedValue(pendingRow);
     await expect(
@@ -516,6 +550,10 @@ describe('confirmFromWebhook', () => {
       },
     );
     expect(payment.status).toBe('CONFIRMED');
+    expect(refundDbMocks.paymentUpdateMany).toHaveBeenCalledWith({
+      where: { id: 'pay-1', status: 'PENDING', provider: 'razorpay' },
+      data: { status: 'CONFIRMED', gatewayTxId: 'gw-1' },
+    });
     expect(onConfirmed).toHaveBeenCalledWith('ord-1', 'webhook');
   });
 
