@@ -1,22 +1,28 @@
 /**
- * useCityDelivery — the city's real delivery fee (GET /config/cities/:slug).
+ * useCityDelivery — read-only client display of the current verified delivery
+ * city's server fee. Without a verified city, fee is UNKNOWN (not Gurgaon, and
+ * never free). The checkout quote is always the final payable authority.
  *
- * One fetch per city per app run, cached in-module: the fee drives the cart
- * bill and the checkout "To pay" figure, and the server charges exactly this
- * base amount (surge, when active, is applied server-side at checkout).
- * Until it loads, callers keep showing "Calculated at checkout".
+ * Async responses are scoped to the city that requested them: switching
+ * addresses cannot briefly show the previous locality's price or restore a
+ * stale fee after a failed request.
  */
 import { useEffect, useState } from 'react';
 import type { CityConfig } from '@faltu/api-client';
 import { getApiClient } from '../infrastructure/apiClient';
 import { useAuth } from './useAuth';
 import { useLocation } from '../state/LocationContext';
-import { DEFAULT_CITY_SLUG } from '../utils/deliveryFee';
 
 const cache = new Map<string, CityConfig>();
 
+interface CitySnapshot {
+  slug: string | null;
+  city: CityConfig | null;
+  loading: boolean;
+}
+
 export interface CityDelivery {
-  /** null while unknown (no slug yet, fetch in flight, or request failed). */
+  /** Null while the city is unknown, unavailable or not loaded. */
   city: CityConfig | null;
   loading: boolean;
 }
@@ -24,39 +30,48 @@ export interface CityDelivery {
 export function useCityDelivery(): CityDelivery {
   const { citySlug } = useLocation();
   const { token } = useAuth();
-  const slug = citySlug ?? DEFAULT_CITY_SLUG;
-  const [city, setCity] = useState<CityConfig | null>(() => cache.get(slug) ?? null);
-  const [loading, setLoading] = useState(() => !cache.has(slug));
+  const slug = citySlug?.trim() || null;
+  const [snapshot, setSnapshot] = useState<CitySnapshot>(() => ({
+    slug,
+    city: slug ? (cache.get(slug) ?? null) : null,
+    loading: !!slug && !cache.has(slug),
+  }));
 
   useEffect(() => {
-    const hit = cache.get(slug);
-    if (hit) {
-      setCity(hit);
-      setLoading(false);
+    // Never query a legacy demo city when the user has not selected a verified
+    // delivery location. The cart UI should say "Calculated at checkout".
+    if (!slug) {
+      setSnapshot({ slug: null, city: null, loading: false });
       return;
     }
+    const hit = cache.get(slug);
+    if (hit) {
+      setSnapshot({ slug, city: hit, loading: false });
+      return;
+    }
+
     let live = true;
-    setLoading(true);
+    setSnapshot({ slug, city: null, loading: true });
     getApiClient()
       .getCity(slug)
-      .then((c) => {
-        cache.set(slug, c);
-        if (live) {
-          setCity(c);
-          setLoading(false);
-        }
+      .then((city) => {
+        cache.set(slug, city);
+        if (live) setSnapshot({ slug, city, loading: false });
       })
       .catch(() => {
-        // city config unavailable → fee stays unknown, never "free"
-        if (live) setLoading(false);
+        // Failed lookup is unknown, not a zero-fee result and not the prior city.
+        if (live) setSnapshot({ slug, city: null, loading: false });
       });
     return () => {
       live = false;
     };
-    // `token` in deps: the endpoint is authenticated, and screens stay mounted
-    // across guest→login — without it a pre-login 401 would blank the fee
-    // (and the free-delivery nudge) until the next app restart.
+    // Token changes retry a failed pre-login lookup; prices remain city-scoped.
   }, [slug, token]);
 
-  return { city, loading };
+  // Hide stale city data synchronously on render, BEFORE the effect for the new
+  // address runs. Otherwise one frame could display a different city's fee.
+  return {
+    city: snapshot.slug === slug ? snapshot.city : null,
+    loading: !!slug && (snapshot.slug !== slug || snapshot.loading),
+  };
 }
