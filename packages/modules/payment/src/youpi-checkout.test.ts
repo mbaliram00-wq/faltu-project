@@ -158,7 +158,12 @@ describe('YouPI sandbox integration invariants', () => {
     const original = {
       id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'PENDING_PAYMENT',
     };
+    // Initial lookup, pre-insert guard and pre-gateway guard all see the
+    // original order. Only the post-gateway guard sees cancellation/reprice.
+    // Without the third original response this test exits *before* the
+    // provider call, and never covers remote I/O races.
     const getOrder = vi.fn()
+      .mockResolvedValueOnce(original)
       .mockResolvedValueOnce(original)
       .mockResolvedValueOnce(original)
       .mockResolvedValueOnce(after);
@@ -173,11 +178,15 @@ describe('YouPI sandbox integration invariants', () => {
     )).rejects.toMatchObject({
       statusCode: 409, details: { code },
     });
-    // The postflight revalidation happens before provider session creation, so
-    // a cancelled or repriced order never reaches YouPI and no session is linked.
-    expect(createPayment).not.toHaveBeenCalled();
-    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
-    expect(getOrder).toHaveBeenCalledTimes(3);
+    // The gateway request already happened, and its session was durably
+    // correlated, but a cancelled/repriced order gets no checkout URL back.
+    // A provider observer event is never authority to confirm that payment.
+    expect(createPayment).toHaveBeenCalledOnce();
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'pay-1', provider: 'youpi', status: 'PENDING', youpiPaymentId: null },
+      data: { youpiPaymentId: 'external-session' },
+    });
+    expect(getOrder).toHaveBeenCalledTimes(4);
     expect(onConfirmed).not.toHaveBeenCalled();
   });
 
