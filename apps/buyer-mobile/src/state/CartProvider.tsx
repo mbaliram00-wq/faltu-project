@@ -612,11 +612,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);
       if (existingOrderId && buyerId && isCurrentBuyer(buyerId)) {
-        // The order exists, but payment still requires server verification.
-        // Do not initiate a new order/PSP attempt on this retry.
-        setPendingOrderId(existingOrderId);
-        void AsyncStorage.setItem(pendingOrderKeyForBuyer(buyerId), existingOrderId);
-        setCheckoutState({ phase: 'PAYMENT_PENDING', orderId: existingOrderId, error: null });
+        // The order exists, but payment may not be settled. Keep the order ID
+        // for the screen without setting a sticky pending-order latch: doing so
+        // could wrongly intercept a later, deliberate new checkout.
+        setCheckoutState({ phase: 'UNKNOWN', orderId: existingOrderId, error: null });
         throw e; // checkout screen opens the existing order
       }
       const msg = e instanceof Error ? e.message : String(e);
