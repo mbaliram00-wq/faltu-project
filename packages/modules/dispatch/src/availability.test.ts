@@ -220,6 +220,36 @@ describe('production dispatch must never use demo identities or missing presence
     expect(prisma.dispatchAssignment.upsert).not.toHaveBeenCalled();
   });
 
+  it('permits an explicitly verified online rider with real pickup and delivery coordinates', async () => {
+    const kv = freshKv();
+    await setRiderAvailability(kv, RIDER_A, true);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: ORDER_ID,
+      status: 'PACKED',
+      storeId: '33333333-3333-4333-8333-333333333333',
+      deliveryLat: 25.61,
+      deliveryLng: 85.13,
+      store: { lat: 25.62, lng: 85.12 },
+    } as never);
+    vi.mocked(prisma.dispatchAssignment.upsert).mockResolvedValue({
+      id: 'assignment-1',
+      orderId: ORDER_ID,
+      riderId: RIDER_A,
+      status: 'ASSIGNED',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never);
+    const deps = {
+      requireLiveRiderSignals: true,
+      availabilityKv: kv,
+      isPersistedRiderIdentity: vi.fn(async () => true),
+      getStoreLocation: vi.fn(async () => ({ lat: 25.62, lng: 85.12 })),
+    };
+    const assignment = await assignOrder(ORDER_ID, RIDER_A, 'ops', deps);
+    expect(assignment.riderId).toBe(RIDER_A);
+    expect(prisma.dispatchAssignment.upsert).toHaveBeenCalledTimes(1);
+  });
+
   it('fails closed when a live offer has no persisted store or drop-off pin', async () => {
     const kv = freshKv();
     await setRiderAvailability(kv, RIDER_A, true);
