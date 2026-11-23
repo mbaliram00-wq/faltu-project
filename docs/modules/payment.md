@@ -157,6 +157,10 @@ verification; callbacks cannot change financial or fulfillment state.
 
 ## Payment/provider correlation
 
+- The retired webhook confirmation path and direct mock-confirmation path
+  use distinct authorization flows, each with an explicit provider-scoped
+  PostgreSQL compare-and-set. The deployed monolith still disables legacy
+  callbacks and direct customer confirmation.
 - Internal `Payment.id` is created before the YouPI request; it becomes the
   gateway's immutable merchant `orderId` and `Idempotency-Key`.
 - The YouPI response's `paymentId` is conditionally persisted to
@@ -171,6 +175,10 @@ verification; callbacks cannot change financial or fulfillment state.
 
 ## Idempotency and buyer checkout
 
+- Pending YouPI replays revalidate the current order status and total before
+  another hosted URL is offered; closed or repriced orders fail closed.
+- Gateway checkout responses are stream-limited to 16 KB before JSON parsing
+  to prevent untrusted remote responses from consuming unbounded memory.
 - Checkout `Idempotency-Key` replay returns the existing internal payment.
   Repeated YouPI session requests reuse internal `Payment.id` as their gateway
   idempotency key. Provider-session persistence is committed as an additive
