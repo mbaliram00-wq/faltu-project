@@ -131,6 +131,52 @@ describe('YouPI sandbox integration invariants', () => {
     });
   });
 
+  it.each([
+    ['cancelled', { id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'CANCELLED' }, 'ORDER_NOT_PAYABLE'],
+    ['repriced', { id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9001, status: 'PENDING_PAYMENT' }, 'PAYMENT_AMOUNT_MISMATCH'],
+  ])('does not return a checkout URL if the order becomes %s during remote gateway I/O', async (_reason, after, code) => {
+    const original = {
+      id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'PENDING_PAYMENT',
+    };
+    const getOrder = vi.fn()
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce(after);
+    const createPayment = vi.fn().mockResolvedValue({
+      paymentId: 'external-session',
+      checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session',
+    });
+    const onConfirmed = vi.fn();
+    await expect(createCheckout(
+      { orderId: 'order-1', userId: 'buyer-1', amountPaisa: 9000 },
+      { getOrder, youpi: { createPayment, verifyWebhook: vi.fn() } as any, onConfirmed },
+    )).rejects.toMatchObject({
+      statusCode: 409, details: { code },
+    });
+    // Keep the provider session ID to authenticate any late advisory callback,
+    // but never return its hosted URL after order state has moved on.
+    expect(createPayment).toHaveBeenCalledOnce();
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'pay-1', provider: 'youpi', status: 'PENDING', youpiPaymentId: null },
+      data: { youpiPaymentId: 'external-session' },
+    });
+    expect(getOrder).toHaveBeenCalledTimes(3);
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
+  it.each([2_147_483_648, Number.MAX_SAFE_INTEGER])(
+    'rejects an out-of-PostgreSQL-Int32 checkout paisa amount (%s) before DB and gateway calls',
+    async (amountPaisa) => {
+      const createPayment = vi.fn();
+      await expect(createCheckout(
+        { orderId: 'order-1', userId: 'buyer-1', amountPaisa },
+        { youpi: { createPayment, verifyWebhook: vi.fn() } as any },
+      )).rejects.toMatchObject({ statusCode: 400 });
+      expect(prisma.payment.create).not.toHaveBeenCalled();
+      expect(createPayment).not.toHaveBeenCalled();
+    },
+  );
+
   it('rejects forged client amounts before initiating YouPI payment', async () => {
     const createPayment = vi.fn();
     const getOrder = vi.fn().mockResolvedValue({
