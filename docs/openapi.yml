@@ -7728,6 +7728,13 @@ paths:
 
         response `pricing.pinApplied` is true when pin filled missing fields.
 
+        A quoted checkout inserts the order and links the buyer-bound quote claim
+        in one PostgreSQL transaction; a Redis cache never replaces that
+        authority. Changed checkout intent returns 409 CHECKOUT_QUOTE_USED;
+        missing durable claim wiring returns 409 CHECKOUT_IDEMPOTENCY_UNAVAILABLE;
+        a cleared-cart retry of an already committed quote returns 409
+        CHECKOUT_ALREADY_PLACED with the existing buyer-owned orderId.
+
         '
       operationId: checkoutCart
       security:
@@ -7888,9 +7895,9 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '409':
           description: 'Empty cart, store closed, pin not serviceable, invalid promo,
-
-            or Stage 25 CART_INSUFFICIENT_STOCK
-
+            CART_INSUFFICIENT_STOCK, CHECKOUT_QUOTE_USED,
+            CHECKOUT_IDEMPOTENCY_UNAVAILABLE, or CHECKOUT_ALREADY_PLACED
+            (existing buyer-owned orderId in the error details).
             '
   /cart/apply-promo:
     post:
