@@ -8,12 +8,13 @@ import { useCityDelivery } from './useCityDelivery';
 
 const mocks = vi.hoisted(() => ({
   citySlug: null as string | null,
+  serviceable: null as boolean | null,
   token: 'buyer-token',
   getCity: vi.fn(),
 }));
 
 vi.mock('../state/LocationContext', () => ({
-  useLocation: () => ({ citySlug: mocks.citySlug }),
+  useLocation: () => ({ citySlug: mocks.citySlug, serviceable: mocks.serviceable }),
 }));
 vi.mock('./useAuth', () => ({
   useAuth: () => ({ token: mocks.token }),
@@ -38,6 +39,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   mocks.citySlug = null;
+  mocks.serviceable = null;
   mocks.token = 'buyer-token';
   mocks.getCity.mockReset();
 });
@@ -51,6 +53,7 @@ describe('useCityDelivery — verified location only', () => {
 
   it('clears a previously loaded fee synchronously when the address is cleared', async () => {
     mocks.citySlug = 'patna-fee-hook-a';
+    mocks.serviceable = true;
     mocks.getCity.mockResolvedValueOnce(feeCity('patna-fee-hook-a', 2900));
     const { result, rerender } = renderHook(() => useCityDelivery());
     await waitFor(() => expect(result.current.city?.deliveryFeePaisa).toBe(2900));
@@ -63,6 +66,7 @@ describe('useCityDelivery — verified location only', () => {
 
   it('does not show the old price while a new city is loading or after its request fails', async () => {
     mocks.citySlug = 'patna-fee-hook-b';
+    mocks.serviceable = true;
     mocks.getCity.mockResolvedValueOnce(feeCity('patna-fee-hook-b', 2900));
     const { result, rerender } = renderHook(() => useCityDelivery());
     await waitFor(() => expect(result.current.city?.deliveryFeePaisa).toBe(2900));
@@ -86,6 +90,7 @@ describe('useCityDelivery — verified location only', () => {
       .mockImplementationOnce(() => first.promise)
       .mockImplementationOnce(() => second.promise);
     mocks.citySlug = 'patna-fee-hook-c';
+    mocks.serviceable = true;
     const { result, rerender } = renderHook(() => useCityDelivery());
     await waitFor(() => expect(mocks.getCity).toHaveBeenCalledTimes(1));
 
@@ -100,8 +105,27 @@ describe('useCityDelivery — verified location only', () => {
     expect(result.current.city?.deliveryFeePaisa).toBe(1900);
   });
 
+  it('hides a stale city fee when location serviceability becomes unknown or unavailable', async () => {
+    mocks.citySlug = 'patna-fee-hook-e';
+    mocks.serviceable = true;
+    mocks.getCity.mockResolvedValueOnce(feeCity('patna-fee-hook-e', 2500));
+    const { result, rerender } = renderHook(() => useCityDelivery());
+    await waitFor(() => expect(result.current.city?.deliveryFeePaisa).toBe(2500));
+
+    // LocationContext may preserve its old citySlug after a failed check;
+    // that old slug must never cause a still-valid fee preview.
+    mocks.serviceable = null;
+    rerender();
+    expect(result.current).toEqual({ city: null, loading: false });
+    mocks.serviceable = false;
+    rerender();
+    expect(result.current.city).toBeNull();
+    expect(mocks.getCity).toHaveBeenCalledTimes(1);
+  });
+
   it('retries an unavailable city on login without treating the failure as free', async () => {
     mocks.citySlug = 'siwan-fee-hook-d';
+    mocks.serviceable = true;
     mocks.getCity.mockRejectedValueOnce(new Error('auth required'))
       .mockResolvedValueOnce(feeCity('siwan-fee-hook-d', 1500));
     const { result, rerender } = renderHook(() => useCityDelivery());
