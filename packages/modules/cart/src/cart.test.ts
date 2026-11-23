@@ -895,6 +895,122 @@ describe('cart store', () => {
     });
   });
 
+  it('production quote derives the city from the persisted store when buyer omits it', async () => {
+    const originalEnv = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = 'production';
+    try {
+      const storeId = '22222222-2222-4222-8222-222222222222';
+      await addItem('u1', storeId, '33333333-3333-4333-8333-333333333333', 1);
+      const resolveStoreCity = vi.fn(async () => 'patna');
+      const assertStoreCityMatches = vi.fn(async () => undefined);
+      const assertCheckoutAllowed = vi.fn(async () => undefined);
+      const getCityDeliveryFees = vi.fn(async () => ({
+        deliveryFeePaisa: 2_900, freeDeliveryAbovePaisa: 19_900,
+      }));
+      const quoteOrderPricing = vi.fn(fakeOrderQuote());
+      const quote = await quoteCheckout('u1', {
+        resolveStoreCity,
+        assertStoreCityMatches,
+        assertCheckoutAllowed,
+        getCityDeliveryFees,
+        quoteOrderPricing,
+        checkoutQuoteKv: checkoutQuoteKv(),
+      }, { lat: 25.61, lng: 85.13, paymentMethod: 'COD' });
+
+      expect(quote.quoteId).toBeTruthy();
+      expect(resolveStoreCity).toHaveBeenCalledWith(storeId);
+      expect(assertStoreCityMatches).toHaveBeenCalledWith(storeId, 'patna');
+      expect(assertCheckoutAllowed).toHaveBeenCalledWith({
+        citySlug: 'patna', storeId, lat: 25.61, lng: 85.13,
+      });
+      expect(quoteOrderPricing).toHaveBeenCalledWith(expect.objectContaining({
+        citySlug: 'patna', storeId, deliveryFeePaisa: 2_900,
+        deliveryLat: 25.61, deliveryLng: 85.13, paymentMethod: 'COD',
+      }));
+    } finally {
+      if (originalEnv === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = originalEnv;
+    }
+  });
+
+  it('production direct cart checkout resolves omitted city without using Gurgaon fees', async () => {
+    const originalEnv = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = 'production';
+    try {
+      const storeId = '22222222-2222-4222-8222-222222222222';
+      await addItem('u1', storeId, '33333333-3333-4333-8333-333333333333', 1);
+      const createOrder = vi.fn(async () => ({
+        id: 'test-order', status: 'PAYMENT_CONFIRMED', totalPaisa: 7_400,
+        appliedDeliveryFeePaisa: 2_900, subtotalPaisa: 4_500, tipPaisa: 0,
+      }));
+      const assertStoreCityMatches = vi.fn(async () => undefined);
+      const result = await checkout('u1', {
+        createOrder,
+        resolveStoreCity: vi.fn(async () => 'patna'),
+        assertStoreCityMatches,
+        assertCheckoutAllowed: vi.fn(async () => undefined),
+        getCityDeliveryFees: vi.fn(async () => ({
+          deliveryFeePaisa: 2_900, freeDeliveryAbovePaisa: 19_900,
+        })),
+      }, { lat: 25.61, lng: 85.13, paymentMethod: 'COD' });
+      expect(assertStoreCityMatches).toHaveBeenCalledWith(storeId, 'patna');
+      expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({
+        citySlug: 'patna', deliveryFeePaisa: 2_900, paymentMethod: 'COD',
+      }));
+      expect(result.pricing.citySlug).toBe('patna');
+    } finally {
+      if (originalEnv === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = originalEnv;
+    }
+  });
+
+  it('production rejects missing city resolver instead of selecting Gurgaon', async () => {
+    const originalEnv = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = 'production';
+    try {
+      await addItem('u1', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333', 1);
+      const createOrder = vi.fn();
+      const assertStoreCityMatches = vi.fn();
+      await expect(checkout('u1', {
+        createOrder,
+        assertStoreCityMatches,
+      }, { lat: 25.61, lng: 85.13, paymentMethod: 'COD' }))
+        .rejects.toMatchObject({
+          statusCode: 409,
+          details: { code: 'STORE_CITY_GUARD_UNAVAILABLE' },
+        });
+      expect(assertStoreCityMatches).not.toHaveBeenCalled();
+      expect(createOrder).not.toHaveBeenCalled();
+    } finally {
+      if (originalEnv === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = originalEnv;
+    }
+  });
+
+  it('production rejects an empty city resolver response before pricing or stock writes', async () => {
+    const originalEnv = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = 'production';
+    try {
+      await addItem('u1', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333', 1);
+      const createOrder = vi.fn();
+      const getCityDeliveryFees = vi.fn();
+      await expect(checkout('u1', {
+        createOrder,
+        resolveStoreCity: vi.fn(async () => ' '),
+        getCityDeliveryFees,
+      }, { lat: 25.61, lng: 85.13, paymentMethod: 'COD' }))
+        .rejects.toMatchObject({
+          statusCode: 409,
+          details: { code: 'STORE_CITY_NOT_CONFIGURED' },
+        });
+      expect(getCityDeliveryFees).not.toHaveBeenCalled();
+      expect(createOrder).not.toHaveBeenCalled();
+    } finally {
+      if (originalEnv === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = originalEnv;
+    }
+  });
+
   it('rejects missing delivery coordinates in production even with serviceability off', async () => {
     const originalEnv = process.env['NODE_ENV'];
     process.env['NODE_ENV'] = 'production';
