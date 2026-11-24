@@ -220,6 +220,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
               conn.auth.role,
               conn.auth.storeId ?? null,
               conn.auth.jti ?? null,
+              conn.auth.restricted === true,
             ]);
             const group = sessions.get(identityKey) ?? [];
             group.push(conn);
@@ -266,6 +267,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
     } catch {
       return; // malformed pub/sub payload — skip, never crash the fan-out
     }
+    if (!payload || typeof payload.channel !== 'string' || typeof payload.event !== 'string') return;
     fanout(payload);
   });
 
@@ -350,6 +352,8 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
       } catch {
         return; // malformed client message — ignore, keep the socket
       }
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
+      if (typeof msg.type !== 'string' || typeof msg.channel !== 'string') return;
       if (authed && subState) applyMessage(subState, msg);
       else if (pending.length < 32) pending.push(msg);
     });
@@ -422,10 +426,10 @@ async function authenticate(
   const proto = String(req.headers['sec-websocket-protocol'] ?? '');
   const parts = proto.split(',').map((p) => p.trim()).filter(Boolean);
   // `faltu-auth,<token>` — the token itself rides as the second subprotocol.
-  const token =
-    parts[0] === 'faltu-auth' && parts[1] ? parts[1]! : parseQuery(req.url ?? '', 'token');
-  if (!token) return null;
   try {
+    const token =
+      parts[0] === 'faltu-auth' && parts[1] ? parts[1]! : parseQuery(req.url ?? '', 'token');
+    if (!token) return null;
     const user = await verify(token);
     if (!user || !user.sub) return null;
     if (!(await authorize(user))) return null;
