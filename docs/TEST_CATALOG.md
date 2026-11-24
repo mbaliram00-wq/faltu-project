@@ -71,8 +71,8 @@
 | `apps/buyer-mobile/src/components/TrackingTimelineView.test.ts` | buyer-mobile | 16 tests |
 | `apps/buyer-mobile/src/config/apiBaseUrl.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/domain/addItemsIdempotency.test.ts` | buyer-mobile | 5 tests |
-| `apps/buyer-mobile/src/domain/checkout-already-placed.test.ts` | buyer-mobile | 1 tests |
-| `apps/buyer-mobile/src/domain/checkout-youpi.test.ts` | buyer-mobile | 8 tests |
+| `apps/buyer-mobile/src/domain/checkout-already-placed.test.ts` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/domain/checkout-youpi.test.ts` | buyer-mobile | 9 tests |
 | `apps/buyer-mobile/src/domain/checkout.test.ts` | buyer-mobile | 14 tests |
 | `apps/buyer-mobile/src/domain/quickBuyIdempotency.test.ts` | buyer-mobile | 8 tests |
 | `apps/buyer-mobile/src/hooks/useAI.test.ts` | buyer-mobile | 3 tests |
@@ -149,7 +149,7 @@
 | `apps/buyer-mobile/src/utils/veg.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/voice/locale.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/voice/useVoiceSession.test.ts` | buyer-mobile | 16 tests |
-| `apps/buyer-web/src/checkout-payment-interaction.test.ts` | buyer-web | 7 tests |
+| `apps/buyer-web/src/checkout-payment-interaction.test.ts` | buyer-web | 9 tests |
 | `apps/buyer-web/src/checkout-placed-recovery.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/checkout-tender.test.ts` | buyer-web | 5 tests |
 | `apps/buyer-web/src/checkout-youpi-web.test.ts` | buyer-web | 3 tests |
@@ -223,6 +223,7 @@
 | `apps/delivery-mobile/src/backgroundLocationStart.test.ts` | delivery-mobile | 4 tests |
 | `apps/delivery-mobile/src/backgroundLocationTask.test.ts` | delivery-mobile | 7 tests |
 | `apps/delivery-mobile/src/cod-attempt-storage.test.ts` | delivery-mobile | 5 tests |
+| `apps/delivery-mobile/src/cod-collection-wiring.test.ts` | delivery-mobile | 2 tests |
 | `apps/delivery-mobile/src/gps.test.ts` | delivery-mobile | 13 tests |
 | `apps/delivery-mobile/src/notificationPermissions.test.ts` | delivery-mobile | 10 tests |
 | `apps/delivery-mobile/src/phone.test.ts` | delivery-mobile | 2 tests |
@@ -291,6 +292,7 @@
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
 | `packages/api-client/src/api-client.test.ts` | api-client | 30 tests |
 | `packages/api-client/src/checkout-recovery.test.ts` | api-client | 3 tests |
+| `packages/api-client/src/payment-methods.test.ts` | api-client | 2 tests |
 | `packages/db/prisma/seed-guard.test.ts` | db | 8 tests |
 | `packages/modules/ads/src/ads.test.ts` | ads | 8 tests |
 | `packages/modules/ads/src/routes.test.ts` | ads | 9 tests |
@@ -382,14 +384,14 @@
 | `packages/modules/payment/src/repository.refund-webhook.test.ts` | payment | 16 tests |
 | `packages/modules/payment/src/routes.refund-case.test.ts` | payment | 2 tests |
 | `packages/modules/payment/src/routes.webhook-event.test.ts` | payment | 9 tests |
-| `packages/modules/payment/src/routes.youpi.test.ts` | payment | 9 tests |
+| `packages/modules/payment/src/routes.youpi.test.ts` | payment | 10 tests |
 | `packages/modules/payment/src/service.support-refund.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-auth.test.ts` | payment | 6 tests |
 | `packages/modules/payment/src/webhook-payload.test.ts` | payment | 5 tests |
-| `packages/modules/payment/src/youpi-checkout.test.ts` | payment | 17 tests |
+| `packages/modules/payment/src/youpi-checkout.test.ts` | payment | 22 tests |
 | `packages/modules/payment/src/youpi-inbox.test.ts` | payment | 7 tests |
 | `packages/modules/payment/src/youpi-session.test.ts` | payment | 7 tests |
-| `packages/modules/payment/src/youpi.test.ts` | payment | 12 tests |
+| `packages/modules/payment/src/youpi.test.ts` | payment | 14 tests |
 | `packages/modules/payout-settlement/src/payout-settlement.test.ts` | payout-settlement | 58 tests |
 | `packages/modules/returns/src/metrics.test.ts` | returns | 3 tests |
 | `packages/modules/returns/src/returns.test.ts` | returns | 21 tests |
@@ -440,10 +442,10 @@
 | `apps/backend/monolith/src/dispatch-assignment-recovery.integration.test.ts` | monolith | 14 tests |
 | `apps/backend/monolith/src/dispatch-store-access.integration.test.ts` | monolith | 1 tests |
 | `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 12 tests |
-| `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 10 tests |
+| `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 11 tests |
 | `apps/backend/monolith/src/order-cas-race.integration.test.ts` | monolith | 3 tests |
 | `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 5 tests |
-| `apps/backend/monolith/src/server.integration.test.ts` | monolith | 25 tests |
+| `apps/backend/monolith/src/server.integration.test.ts` | monolith | 24 tests |
 | `apps/backend/ws-gateway/src/entitlements.integration.test.ts` | ws-gateway | 11 tests |
 | `apps/buyer-mobile/src/infrastructure/apiClient.integration.test.ts` | buyer-mobile | 3 tests |
 | `packages/modules/inventory/src/inventory-http.integration.test.ts` | inventory | 3 tests |

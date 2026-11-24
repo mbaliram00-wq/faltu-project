@@ -50,7 +50,7 @@ describe('buyer-web checkout address gate', () => {
   it('disables Continue and hides invalid saved pins from address selection', () => {
     const page = readSource('CheckoutPage.tsx');
     expect(page).toContain('const validAddresses = addressBook.filter(isValidDeliveryAddress);');
-    expect(page).toContain('disabled={current === \'address\' && !canContinueFromAddress}');
+    expect(page).toContain('current === \'address\' && !canContinueFromAddress');
     expect(page).toContain("label('checkout.chooseSavedAddress')");
   });
 

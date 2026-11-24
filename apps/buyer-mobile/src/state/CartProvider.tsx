@@ -656,7 +656,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       if (!isCurrentBuyer(buyerId)) {
         // Do not propagate an old buyer's order identity into a new session.
-        throw new Error('Account changed while checkout was in progress. Check Orders in the original account.');
+        throw new Error('Account changed while checkout was in progress. Check Orders in the original account.', { cause: e });
       }
       const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);
       if (existingOrderId) {
@@ -666,7 +666,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         const pendingKey = pendingOrderKeyForBuyer(buyerId);
         await AsyncStorage.multiSet([[pendingKey, existingOrderId], [pendingKey + ':quote', opts.quoteId]])
           .catch(() => undefined);
-        if (!isCurrentBuyer(buyerId)) throw new Error('Account changed while recovering checkout.');
+        if (!isCurrentBuyer(buyerId)) throw new Error('Account changed while recovering checkout.', { cause: e });
         void api.getCart().then((fresh) => {
           if (isCurrentBuyer(buyerId)) setCart(fresh);
         }).catch(() => {

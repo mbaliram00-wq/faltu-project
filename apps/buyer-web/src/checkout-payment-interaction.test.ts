@@ -189,19 +189,22 @@ describe('YouPI hosted checkout session binding', () => {
 });
 
 
+import mainSourceRaw from './main.ts?raw';
+import cssSourceRaw from './style.css?raw';
+
+const paymentSource = mainSourceRaw as string;
+const paymentCss = cssSourceRaw as string;
+
 describe('payment tender UI safety', () => {
-  it('blocks payment changes while submitting and invalidates the previous quote', async () => {
-    const { readFileSync } = await import('node:fs');
-    const source = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
-    const start = source.indexOf('function selectCheckoutPaymentMethod(');
-    const end = source.indexOf('function isValidSavedDeliveryPin(', start);
-    const selection = source.slice(start, end);
+  it('blocks payment changes while submitting and invalidates the previous quote', () => {
+    const start = paymentSource.indexOf('function selectCheckoutPaymentMethod(');
+    const end = paymentSource.indexOf('function isValidSavedDeliveryPin(', start);
+    const selection = paymentSource.slice(start, end);
     expect(selection).toContain('if (checkoutInFlight');
     expect(selection).toContain('!youpiUpiAvailable || paymentMethodsChecking');
     expect(selection).toContain('activeCheckoutQuote = null');
     expect(selection).toContain('invalidateCartTotalsCache()');
-    const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8');
-    expect(css).toContain('.checkout-payment-option input { display: block;');
-    expect(css).toContain('.checkout-payment-option:focus-within');
+    expect(paymentCss).toContain('.checkout-payment-option input { display: block;');
+    expect(paymentCss).toContain('.checkout-payment-option:focus-within');
   });
 });
