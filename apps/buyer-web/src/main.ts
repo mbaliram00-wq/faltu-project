@@ -4,6 +4,7 @@
  */
 import {
   createApiClient,
+  getAlreadyPlacedCheckoutOrderId,
   type Store,
   type StoreProduct,
   type Order,
@@ -1666,9 +1667,24 @@ async function checkoutCartAndPay() {
     window.location.assign(url);
     return;
   } catch (e) {
-    const error = e as { code?: string; details?: { code?: string }; message?: string };
-    const code = error.code ?? error.details?.code ?? '';
-    if (checkoutSubmitted && (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED')) {
+    const error = (e ?? {}) as { code?: string; details?: { code?: string }; message?: string };
+    const existingOrderId = checkoutSubmitted ? getAlreadyPlacedCheckoutOrderId(e) : null;
+    const code = error.details?.code ?? error.code ?? '';
+    if (existingOrderId) {
+      // The authoritative buyer-scoped recovery response means an order
+      // already exists. Never start a second checkout or a payment here.
+      activeCheckoutQuote = null;
+      checkoutStep = null;
+      setSharedState({ paymentStatus: 'idle' });
+      try {
+        lastOrder = await client().getOrder(existingOrderId);
+        await Promise.allSettled([loadCart(), loadOrders(), loadNotifications()]);
+        setStatus('Order already placed. Check its current order and payment status.', 'info');
+      } catch {
+        setStatus('Your order already exists. Open Orders to check its status before retrying.', 'error');
+      }
+      if (reactShell) navigate('/orders/' + encodeURIComponent(existingOrderId));
+    } else if (checkoutSubmitted && (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED')) {
       setSharedState({ paymentStatus: 'idle' });
       activeCheckoutQuote = null;
       await loadCart();
