@@ -133,7 +133,7 @@ describe('YouPI sandbox integration invariants', () => {
     expect(createPayment).not.toHaveBeenCalled();
   });
 
-  it('refuses a pending checkout replay if the order changes from prepaid to COD after initial lookup', async () => {
+  it.each(['COD', undefined, 'UNKNOWN'])('refuses a pending checkout replay if the authoritative tender becomes %s', async (paymentMethod) => {
     const original = {
       id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000,
       status: 'PENDING_PAYMENT', paymentMethod: 'PREPAID',
@@ -144,7 +144,7 @@ describe('YouPI sandbox integration invariants', () => {
     } as never);
     const getOrder = vi.fn()
       .mockResolvedValueOnce(original)
-      .mockResolvedValueOnce({ ...original, paymentMethod: 'COD' });
+      .mockResolvedValueOnce({ ...original, paymentMethod });
     const createPayment = vi.fn();
     const onConfirmed = vi.fn();
 
@@ -161,7 +161,7 @@ describe('YouPI sandbox integration invariants', () => {
     expect(onConfirmed).not.toHaveBeenCalled();
   });
 
-  it('keeps a remote session correlated but withholds its URL when tender changes to COD during gateway I/O', async () => {
+  it.each(['COD', undefined, 'UNKNOWN'])('keeps remote session correlation but withholds its URL if tender becomes %s during gateway I/O', async (paymentMethod) => {
     const original = {
       id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000,
       status: 'PENDING_PAYMENT', paymentMethod: 'PREPAID',
@@ -170,7 +170,7 @@ describe('YouPI sandbox integration invariants', () => {
       .mockResolvedValueOnce(original)
       .mockResolvedValueOnce(original)
       .mockResolvedValueOnce(original)
-      .mockResolvedValueOnce({ ...original, paymentMethod: 'COD' });
+      .mockResolvedValueOnce({ ...original, paymentMethod });
     const createPayment = vi.fn().mockResolvedValue({
       paymentId: 'external-session',
       checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session',
