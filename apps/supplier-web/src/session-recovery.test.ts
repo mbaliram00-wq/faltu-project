@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   socket: { reconnect: vi.fn(), close: vi.fn() },
@@ -74,10 +74,17 @@ function deferred<T>() {
 describe('supplier OTP, WebSocket lifecycle and tenant isolation', () => {
   beforeAll(async () => {
     document.body.innerHTML = '<div id="app"></div>';
+    // Explicitly use jsdom's browser Storage, not Node's competing global.
+    // Seed a retired token to ensure the cleanup assertion cannot pass vacuously.
+    vi.stubGlobal('localStorage', window.localStorage);
+    localStorage.setItem('faltu_supplier_token', 'legacy-test-token');
+    expect(localStorage.getItem('faltu_supplier_token')).toBe('legacy-test-token');
     globalThis.fetch = vi.fn(async (url: string) => fetchAuth(String(url))) as never;
     await import('./main');
     await wait(() => !!document.querySelector('#auth-phone'));
   });
+
+  afterAll(() => { vi.unstubAllGlobals(); });
 
   it('does not open a live socket before a verified session, and reconnects on OTP login', async () => {
     expect(mocks.socket.reconnect).not.toHaveBeenCalled();
@@ -86,7 +93,9 @@ describe('supplier OTP, WebSocket lifecycle and tenant isolation', () => {
     await wait(() => mocks.socket.reconnect.mock.calls.length === 1);
     expect(mocks.options?.getToken()).toBe('ephemeral-session-a');
     expect(document.querySelector('#app')?.textContent).toContain('Outlet A');
-    expect((window as any)._localStorage?.getItem?.('faltu_supplier_token') ?? null).toBeNull();
+    expect(localStorage.getItem('faltu_supplier_token')).toBeNull();
+    expect(Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
+      .map(key => key === null ? null : localStorage.getItem(key))).not.toContain('ephemeral-session-a');
   });
 
   it('keeps one receipt identity across failed HTTP responses and refuses writes without durable retry storage', async () => {
