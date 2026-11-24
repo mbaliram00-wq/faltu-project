@@ -158,6 +158,16 @@ describe('ws-gateway', () => {
     void gw;
   });
 
+  it('terminates live sockets on shutdown and supports repeated close calls', async () => {
+    const { gw, port } = await startGateway(verifyValid, { heartbeatMs: 40 });
+    const { ws, next } = await connect(port, '?token=good-token');
+    await next();
+    const disconnected = closeCode(ws);
+    await Promise.all([gw.close(), gw.close()]);
+    expect(await disconnected).toBe(1006);
+    expect(gw.server.listening).toBe(false);
+  });
+
   it('rejects a connection with no token', async () => {
     const { port } = await startGateway(verifyValid);
     const { ws } = await connect(port, '?userId=u1');

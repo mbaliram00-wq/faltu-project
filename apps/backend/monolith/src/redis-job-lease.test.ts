@@ -31,6 +31,27 @@ describe('background job lease', () => {
     expect(f.warn).toHaveBeenCalledWith(expect.objectContaining({ err: expect.any(Error) }), 'failed');
   });
 
+  it('renews only the acquired owner token and clears the renewal timer on completion', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture();
+      let finish!: () => void;
+      const pending = new Promise<void>((resolve) => { finish = resolve; });
+      const running = runWithRedisJobLease(f.redis, f.logger, 'job', 30, 'failed', () => pending);
+      await vi.advanceTimersByTimeAsync(10_000);
+      const token = (f.set.mock.calls[0] as unknown as unknown[])[1];
+      expect(f.evalScript).toHaveBeenCalledWith(expect.stringContaining("redis.call('EXPIRE'"), 1, 'job', token, '30');
+      finish();
+      await running;
+      const calls = f.evalScript.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(f.evalScript).toHaveBeenCalledTimes(calls);
+      expect(f.evalScript).toHaveBeenLastCalledWith(RELEASE_JOB_LEASE_SCRIPT, 1, 'job', token);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('fails closed when Redis cannot acquire the lease', async () => {
     const f = fixture();
     f.set.mockRejectedValueOnce(new Error('redis unavailable'));
