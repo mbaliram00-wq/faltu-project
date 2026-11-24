@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { ApiError, getAlreadyPlacedCheckoutOrderId } from '@faltu/api-client';
 import { runCheckoutCart } from './checkout';
 
@@ -33,5 +34,35 @@ describe('already-placed quoted checkout', () => {
     expect(api.createPaymentCheckout).not.toHaveBeenCalled();
     expect(api.confirmPayment).not.toHaveBeenCalled();
     expect(api.openRazorpay).not.toHaveBeenCalled();
+  });
+});
+
+describe('mobile committed-order recovery wiring', () => {
+  it('keeps the buyer-scoped order and quote pointer before routing to tracking', () => {
+    const provider = readFileSync(new URL('../state/CartProvider.tsx', import.meta.url), 'utf8');
+    const start = provider.indexOf('const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);');
+    const end = provider.indexOf('if (e instanceof PendingOnlinePaymentError)', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const recovery = provider.slice(start, end);
+    expect(recovery).toContain('setPendingOrderId(existingOrderId)');
+    expect(recovery).toContain('pendingQuoteIdRef.current = opts.quoteId');
+    expect(recovery).toContain('pendingOrderKeyForBuyer(buyerId)');
+    expect(recovery).toContain('await AsyncStorage.multiSet');
+    expect(recovery).toContain('if (!isCurrentBuyer(buyerId))');
+    expect(recovery).not.toContain('runCheckoutCart(');
+    expect(provider).toContain('const existing = await api.getOrder(pendingOrderId);');
+  });
+
+  it('routes a validated existing order to tracking without initiating payment', () => {
+    const screen = readFileSync(new URL('../screens/CheckoutScreen.tsx', import.meta.url), 'utf8');
+    const start = screen.indexOf('const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);');
+    const end = screen.indexOf('if (e instanceof PendingOnlinePaymentError)', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const recovery = screen.slice(start, end);
+    expect(recovery).toContain("screen: 'orderTracking', params: { orderId: existingOrderId }");
+    expect(recovery).not.toContain('doCheckout(');
+    expect(recovery).not.toContain('Linking.openURL(');
   });
 });

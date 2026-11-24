@@ -16,7 +16,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Feather } from '@expo/vector-icons';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
-import type { CheckoutQuote } from '@faltu/api-client';
+import { getAlreadyPlacedCheckoutOrderId, type CheckoutQuote } from '@faltu/api-client';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
@@ -388,6 +388,14 @@ export function CheckoutScreen() {
       toast('success', 'Order placed · pay Cash on Delivery');
       (navigation as any).navigate('orderSuccess', { orderId: order.id, totalPaisa: order.totalPaisa ?? subtotalPaisa, eta });
     } catch (e) {
+      const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);
+      if (existingOrderId) {
+        toast('info', 'Order already placed. Check its order and payment status in Orders.');
+        const nav = navigation as any;
+        nav.navigate('orders');
+        setTimeout(() => nav.navigate('orders', { screen: 'orderTracking', params: { orderId: existingOrderId } }), 0);
+        return;
+      }
       if (e instanceof PendingOnlinePaymentError) {
         // Order insertion succeeded, but a hosted session was not obtained.
         // Never retry cart checkout or simulate a successful payment.

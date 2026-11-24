@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
-import type { Cart, Order } from '@faltu/api-client';
+import { getAlreadyPlacedCheckoutOrderId, type Cart, type Order } from '@faltu/api-client';
 import { buyerIdFromAccessToken, cartCacheKeyForBuyer, pendingOrderKeyForBuyer } from '../utils/buyerIdentity';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -574,6 +574,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
     try {
       await replayQueue();
+      if (!isCurrentBuyer(buyerId)) throw new Error('Account changed while checkout was in progress.');
       if (await cartQueueLength(queueScope) > 0) {
         throw new Error('Your cart still has offline changes syncing. Reconnect and retry checkout.');
       }
@@ -581,17 +582,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       // A legacy/missing quote association is NOT evidence that a different
       // checkout request created this order. Require an exact quote match.
       if (pendingOrderId && matchesPendingCheckoutQuote(pendingQuoteIdRef.current, opts.quoteId)) {
-        const existing = await api.getOrder(pendingOrderId).catch(() => null);
+        // A failed lookup is not proof that the committed order disappeared.
+        // Keep the recovery pointer and never start another order for this quote.
+        const existing = await api.getOrder(pendingOrderId);
+        if (!isCurrentBuyer(buyerId)) throw new Error('Account changed while recovering checkout.');
         if (existing) {
           const paymentPending = existing.status === 'PENDING_PAYMENT' ||
             (existing.paymentMethod === 'PREPAID' && existing.status === 'CREATED');
           setCheckoutState({ phase: paymentPending ? 'PAYMENT_PENDING' : 'SUCCESS', orderId: pendingOrderId, error: null });
           return { order: existing, paymentPending };
         }
-        // G2: stale pending order — clear it
-        pendingQuoteIdRef.current = null;
-        const key = pendingOrderKeyForBuyer(buyerId);
-        void AsyncStorage.multiRemove([key, key + ':quote']);
+        throw new Error('Existing order status is unavailable. Open Orders before retrying.');
       }
 
       abort = new AbortController();
@@ -648,7 +649,27 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
       return { order, ...(hostedCheckoutUrl ? { hostedCheckoutUrl } : {}) };
     } catch (e) {
-      if (e instanceof PendingOnlinePaymentError && isCurrentBuyer(buyerId)) {
+      if (!isCurrentBuyer(buyerId)) {
+        // Do not propagate an old buyer's order identity into a new session.
+        throw new Error('Account changed while checkout was in progress. Check Orders in the original account.');
+      }
+      const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);
+      if (existingOrderId) {
+        setCheckoutState({ phase: 'UNKNOWN', orderId: existingOrderId, error: null });
+        setPendingOrderId(existingOrderId);
+        pendingQuoteIdRef.current = opts.quoteId;
+        const pendingKey = pendingOrderKeyForBuyer(buyerId);
+        await AsyncStorage.multiSet([[pendingKey, existingOrderId], [pendingKey + ':quote', opts.quoteId]])
+          .catch(() => undefined);
+        if (!isCurrentBuyer(buyerId)) throw new Error('Account changed while recovering checkout.');
+        void api.getCart().then((fresh) => {
+          if (isCurrentBuyer(buyerId)) setCart(fresh);
+        }).catch(() => {
+          if (isCurrentBuyer(buyerId)) setCart(null);
+        });
+        throw e;
+      }
+      if (e instanceof PendingOnlinePaymentError) {
         setCheckoutState({ phase: 'UNKNOWN', orderId: e.orderId, error: e.message });
         // The order exists; do not manufacture a second order after a PSP error.
         setPendingOrderId(e.orderId);
