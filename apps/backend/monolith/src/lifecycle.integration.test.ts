@@ -60,7 +60,7 @@ describe('lifecycle integration (optional)', () => {
     }
   });
 
-  it('order → checkout → webhook → cancel releases stock', async (ctx) => {
+  it('COD order → auto-accept → cancel releases stock', async (ctx) => {
     if (!live || !token) {
       ctx.skip();
       return;
@@ -86,38 +86,17 @@ describe('lifecycle integration (optional)', () => {
       headers,
       body: JSON.stringify({
         storeId: SEED.storeId,
+        paymentMethod: 'COD',
         items: [{ productId: SEED.productId, quantity: 1 }],
       }),
     });
     expect(orderRes.status).toBe(201);
     const order = (await orderRes.json()) as { id: string; totalPaisa: number; deliveryFeePaisa: number; status: string };
-    expect(order.status).toBe('CREATED');
+    expect(order.status).toBe('STORE_ACCEPTED');
     // Exact amount decomposition: no tips/discounts in this seed purchase.
     expect(Number.isSafeInteger(order.deliveryFeePaisa)).toBe(true);
     expect(order.deliveryFeePaisa).toBeGreaterThanOrEqual(0);
     expect(order.totalPaisa).toBe(SEED.productPricePaisa + order.deliveryFeePaisa);
-
-    const payRes = await fetch(`${BASE}/payments/checkout`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ orderId: order.id }),
-    });
-    expect(payRes.status).toBe(201);
-    const payment = (await payRes.json()) as { id: string; amountPaisa: number };
-    expect(payment.amountPaisa).toBe(order.totalPaisa);
-
-    const whRes = await fetch(`${BASE}/payments/webhook`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-webhook-secret': WEBHOOK_SECRET,
-      },
-      body: JSON.stringify({
-        paymentId: payment.id,
-        gatewayTxId: `sim_int_${order.id.slice(0, 8)}`,
-      }),
-    });
-    expect(whRes.status).toBe(200);
 
     const orderAfter = (await fetch(`${BASE}/orders/${order.id}`, { headers }).then((r) =>
       r.json(),

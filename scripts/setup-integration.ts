@@ -373,6 +373,9 @@ export async function setup(): Promise<void> {
       // Dev-login is enabled only for this disposable monolith. The Vitest
       // integration harness remains NODE_ENV=test; the DB is guarded above.
       NODE_ENV: 'development',
+      // Default lifecycle integration must not contact a real or external PSP.
+      // YouPI adapter tests use their own isolated provider fixtures.
+      YOUPI_SANDBOX_ENABLED: '0',
       AUTH_DEV_LOGIN: readRootEnv('AUTH_DEV_LOGIN') ?? '1',
     },
   });
