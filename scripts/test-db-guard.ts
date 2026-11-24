@@ -94,6 +94,22 @@ function parsePostgresUrl(url: string, label: string): URL {
   return parsed;
 }
 
+/** Only explicit TCP targets and non-routing connection options are accepted. */
+function assertPlainDatabaseTarget(parsed: URL, label: string, isTest: boolean): void {
+  if (parsed.hash || !/^(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])$/i.test(parsed.hostname)) {
+    throw new TestDbGuardError(`${label} must use an explicit TCP host and no URL fragment`);
+  }
+  const seen = new Set<string>();
+  for (const [key, value] of parsed.searchParams) {
+    const valid = (key === 'schema' && (isTest ? value === 'public' : value.length > 0)) ||
+      (key === 'sslmode' && ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'].includes(value));
+    if (!valid || seen.has(key)) {
+      throw new TestDbGuardError(`${label} contains unsupported or repeated connection options`);
+    }
+    seen.add(key);
+  }
+}
+
 /** True when both URLs point at the same database (host + port + name). */
 export function isSameDatabase(a: string, b: string): boolean {
   try {
@@ -131,6 +147,7 @@ export function assertIsolatedTestDatabase(opts: {
   }
 
   const parsed = parsePostgresUrl(testUrl, 'TEST_DATABASE_URL');
+  assertPlainDatabaseTarget(parsed, 'TEST_DATABASE_URL', true);
   const dbName = parsed.pathname.replace(/^\//, '');
 
   // This name is interpolated into quoted SQL identifiers and literals by setup.
@@ -143,6 +160,7 @@ export function assertIsolatedTestDatabase(opts: {
   // proxies and port forwarding can hide a shared PostgreSQL server.
   if (devUrl) {
     const dev = parsePostgresUrl(devUrl, 'DATABASE_URL');
+    assertPlainDatabaseTarget(dev, 'DATABASE_URL', false);
     let devName: string;
     try {
       devName = decodeURIComponent(dev.pathname.replace(/^\//, ''));
