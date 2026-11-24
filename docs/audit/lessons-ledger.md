@@ -1,6 +1,6 @@
 # Lessons Ledger
 
-**Last Updated:** 2026-11-22
+**Last Updated:** 2026-11-24
 **Status: Implemented** — failure-response ledger for the implementation loop.
 
 > The self-improving half of the loop. Every fix that taught the codebase something
@@ -35,6 +35,16 @@
 ---
 
 ## Entries
+
+### 2026-11-24 — HTTP request logs included raw URLs and unbounded trace headers
+
+- **Symptom (source audit, not a confirmed production incident):** The monolith logged `req.originalUrl` and client-provided `x-request-id` values. Raw URLs can contain location coordinates, order identifiers, queries and tokens; trace headers could also contain oversized or malformed strings.
+- **Root cause:** A diagnostic log used request-supplied path/query data instead of the matched Express route template, and a trace-header alias was accepted without a bounded format check.
+- **Fix:** Log the bounded matched route template, never the raw URL. Accept only short, single-line, token-safe correlation IDs and generate a server ID when supplied values are invalid.
+- **Prevention rule:** Never include raw request URLs, headers, query strings, location coordinates or dynamic path IDs in routine HTTP metrics/log labels. Validate any client-supplied trace identifier before echoing or logging it.
+- **Verification:** Source readback and targeted regression tests authored on a draft branch. No `pnpm` build, tests, integration, runner-backed CI or production log inspection executed; runner blocker #54 remains open.
+- **Promoted:** `apps/backend/monolith/src/request-observability.ts` and its unit tests; exact-head green verification pending.
+
 
 ### 2026-11-22 — dependency manifest checks did not protect TypeScript module boundaries
 
