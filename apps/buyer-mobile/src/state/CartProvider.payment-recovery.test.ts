@@ -31,6 +31,8 @@ describe('buyer-mobile YouPI checkout handoff', () => {
     expect(recovery).toContain('setPendingOrderId(orderId)');
     expect(recovery).toContain("phase: 'UNKNOWN'");
     expect(recovery).not.toContain('multiRemove');
+    expect(recovery).not.toContain('removeMany');
+    expect(source).toContain("void AsyncStorage.removeMany([pendingKey, pendingKey + ':quote']).catch(() => undefined)");
     expect(recovery).not.toContain('pendingQuoteIdRef.current = null');
   });
 
