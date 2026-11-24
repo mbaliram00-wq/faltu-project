@@ -130,8 +130,8 @@ function PaymentStep() {
   const busy = useStore((s) => s.checkoutBusy === true);
   const retry = useStore((s) => s.refreshPaymentMethods);
   const options = [
-    { value: 'cod', label: 'Pay on delivery', detail: 'Cash at handover · UPI not yet enabled' },
-    { value: 'prepaid', label: 'UPI via YouPI', detail: checking ? 'Checking availability…' : upiAvailable ? 'Hosted checkout · Sandbox only' : 'Currently unavailable' },
+    { value: 'cod', label: 'Cash on delivery', detail: 'Pay cash when your order arrives' },
+    ...(!import.meta.env.PROD ? [{ value: 'prepaid', label: 'UPI via YouPI (test)', detail: checking ? 'Checking availability…' : upiAvailable ? 'Hosted checkout · Sandbox only' : 'Currently unavailable' }] : []),
   ];
   return (
     <fieldset className="checkout-section">
@@ -144,7 +144,7 @@ function PaymentStep() {
           </label>
         ))}
       </div>
-      <p className="muted" role="status">{method === 'cod' ? 'No payment now. Pay cash at delivery; UPI on delivery requires bank verification.' : upiAvailable ? 'Sandbox only. Do not send real money; payment remains pending independent verification.' : 'UPI unavailable. Select Cash on Delivery or retry.'}</p>
+      <p className="muted" role="status">{method === 'cod' ? 'No payment now. Pay cash at delivery.' : upiAvailable ? 'Sandbox only. Do not send real money; payment remains pending independent verification.' : 'UPI unavailable. Select Cash on Delivery or retry.'}</p>
       {!import.meta.env.PROD && !upiAvailable && !checking && <Button variant="primary" disabled={busy} onClick={() => void retry?.()}>Check UPI availability again</Button>}
     </fieldset>
   );
