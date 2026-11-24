@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
 import { runWithRedisJobLease, RELEASE_JOB_LEASE_SCRIPT } from './redis-job-lease.js';
+import { createBackgroundJobs } from './background-jobs.js';
 import { incCounter, observeDuration, renderMetrics, setGauge, recordHttpRequest, httpErrorSnapshot } from './metrics.js';
 import { createOrderStatusReaction } from './order-reactions.js';
 import { reserveWithFallback, whenStocked } from './fulfilment.js';
@@ -3712,7 +3713,7 @@ let surgePrecomputeTimer: ReturnType<typeof setInterval> | null = null;
 // replica processes one bounded batch at a time.
 const WEBHOOK_WORKER_INTERVAL_MS = 2_000;
 let webhookWorkerTimer: ReturnType<typeof setInterval> | null = null;
-let webhookWorkerRunning = false;
+const backgroundJobs = createBackgroundJobs((name, err) => logger.error({ name, err }, 'Background job failed'));
 // Internal refund → order side-effect outbox. DB row locks/leases coordinate
 // replicas; Redis is deliberately not a dependency for this recovery path.
 const REFUND_ORDER_OUTBOX_INTERVAL_MS = 2_000;
@@ -3727,7 +3728,7 @@ let softHoldSweepTimer: ReturnType<typeof setInterval> | null = null;
 
 function startSurgePrecompute() {
   if (surgePrecomputeTimer) return;
-  surgePrecomputeTimer = setInterval(async () => {
+  surgePrecomputeTimer = backgroundJobs.interval('surge', async () => {
     try {
       const cached = await precomputeZoneSurgeCache({
         ...(await surgeDeps()),
@@ -3744,7 +3745,7 @@ function startSurgePrecompute() {
 
 function startRefundOrderOutboxWorker() {
   if (refundOrderOutboxTimer) return;
-  refundOrderOutboxTimer = setInterval(async () => {
+  refundOrderOutboxTimer = backgroundJobs.interval('refund-order-outbox', async () => {
     try {
       const handled = await processRefundOrderSideEffects(orderStock);
       if (handled > 0) logger.info({ handled }, 'Refund order outbox processed rows');
@@ -3756,11 +3757,9 @@ function startRefundOrderOutboxWorker() {
 }
 function startWebhookWorker() {
   if (webhookWorkerTimer) return;
-  webhookWorkerTimer = setInterval(async () => {
-    // Local guard caps this replica at one five-row batch. Across replicas,
-    // PostgreSQL SKIP LOCKED and renewable per-row leases prevent duplicate claims.
-    if (webhookWorkerRunning) return;
-    webhookWorkerRunning = true;
+  webhookWorkerTimer = backgroundJobs.interval('webhook', async () => {
+    // The scheduler caps this replica at one batch. PostgreSQL row leases
+    // continue coordinating independent replicas.
     try {
       const handled = await processWebhookDeliveries({
         prisma,
@@ -3769,8 +3768,6 @@ function startWebhookWorker() {
       if (handled > 0) logger.debug({ handled }, 'Webhook outbox worker processed rows');
     } catch (err) {
       logger.warn({ err }, 'Webhook outbox worker failed');
-    } finally {
-      webhookWorkerRunning = false;
     }
   }, WEBHOOK_WORKER_INTERVAL_MS);
   webhookWorkerTimer.unref?.();
@@ -3854,7 +3851,7 @@ async function publishOrderEventsToBus(): Promise<void> {
 
 function startOrderEventsBusPublisher() {
   if (orderEventsBusTimer || !env.KAFKA_BROKER) return;
-  orderEventsBusTimer = setInterval(async () => {
+  orderEventsBusTimer = backgroundJobs.interval('order-events', async () => {
     try {
       await publishOrderEventsToBus();
     } catch (err) {
@@ -3865,8 +3862,8 @@ function startOrderEventsBusPublisher() {
 
 function startAcceptanceSweep() {
   if (acceptSweepTimer) return;
-  acceptSweepTimer = setInterval(() => {
-    void runWithRedisJobLease(
+  acceptSweepTimer = backgroundJobs.interval('acceptance', async () => {
+    await runWithRedisJobLease(
       redis, logger,
       'faltu:jobs:accept-sweep-lock',
       30,
@@ -3881,8 +3878,8 @@ function startAcceptanceSweep() {
 
 function startSoftHoldSweep() {
   if (softHoldSweepTimer) return;
-  softHoldSweepTimer = setInterval(() => {
-    void runWithRedisJobLease(
+  softHoldSweepTimer = backgroundJobs.interval('soft-holds', async () => {
+    await runWithRedisJobLease(
       redis, logger,
       'faltu:jobs:soft-hold-sweep-lock',
       30,
@@ -3913,8 +3910,8 @@ let offlineRiderSweepTimer: ReturnType<typeof setInterval> | null = null;
 
 function startDispatchWatchdog() {
   if (dispatchWatchdogTimer) return;
-  dispatchWatchdogTimer = setInterval(() => {
-    void runWithRedisJobLease(
+  dispatchWatchdogTimer = backgroundJobs.interval('dispatch', async () => {
+    await runWithRedisJobLease(
       redis, logger,
       'faltu:jobs:dispatch-watchdog-lock',
       30,
@@ -3929,8 +3926,8 @@ function startDispatchWatchdog() {
 
 function startOfflineRiderSweep() {
   if (offlineRiderSweepTimer) return;
-  offlineRiderSweepTimer = setInterval(() => {
-    void runWithRedisJobLease(
+  offlineRiderSweepTimer = backgroundJobs.interval('offline-rider', async () => {
+    await runWithRedisJobLease(
       redis, logger,
       'faltu:jobs:offline-rider-sweep-lock',
       60,
@@ -3945,8 +3942,7 @@ function startOfflineRiderSweep() {
 
 // Run once on startup
 setImmediate(() => {
-  // eslint-disable-next-line @typescript-eslint/no-floating-promises
-  (async () => {
+  void backgroundJobs.run('surge', async () => {
     try {
       const cached = await precomputeZoneSurgeCache({
         ...(await surgeDeps()),
@@ -3954,7 +3950,7 @@ setImmediate(() => {
       });
       if (cached > 0) logger.info({ cached }, 'Initial zone surge cache populated');
     } catch { /* ignore startup failure */ }
-  })();
+  });
 });
 
 const server = app.listen(env.PORT, () => {
@@ -3969,7 +3965,11 @@ const server = app.listen(env.PORT, () => {
   startOfflineRiderSweep();
 });
 
+let shuttingDown = false;
 function shutdown(signal: string) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  backgroundJobs.stop();
   logger.info({ signal }, 'Shutdown signal received');
   clearInterval(riderRelayPruneTimer);
   if (surgePrecomputeTimer) clearInterval(surgePrecomputeTimer);
@@ -3982,10 +3982,17 @@ function shutdown(signal: string) {
   if (dispatchWatchdogTimer) clearInterval(dispatchWatchdogTimer);
   if (offlineRiderSweepTimer) clearInterval(offlineRiderSweepTimer);
   server.close(() => {
-    void Promise.all([prisma.$disconnect(), redis.quit()]).finally(() => {
-      logger.info('Connections closed');
-      process.exit(0);
-    });
+    // Do not disconnect dependencies while a tracked job still owns a
+    // transaction or lease. The existing shutdown deadline bounds draining.
+    void backgroundJobs.drain()
+      .then(() => Promise.all([prisma.$disconnect(), redis.quit()]))
+      .then(() => {
+        logger.info('Connections closed');
+        process.exit(0);
+      }, (err: unknown) => {
+        logger.error({ err }, 'Graceful shutdown failed');
+        process.exit(1);
+      });
   });
   setTimeout(() => {
     logger.error('Forced shutdown after timeout');
