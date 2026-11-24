@@ -6,6 +6,26 @@
 **Audit method:** connected GitHub repository metadata, file readback, targeted code search and branch-protection read. **No local checkout, dependency install, code execution, CI run, database migration, real PSP call, browser run or Android/device test was performed in this audit.**  
 **Scope:** Grocery/quick commerce and restaurant delivery only; backend and buyer checkout safety first. The architecture agent itself is `.opencode/agents/product-architect.md`, extended on this audit branch; this is an executable profile definition, **not evidence that OpenCode actually ran this subagent**.
 
+## Current-master follow-up — 2026-11-24 (lead reconciliation, not an OpenCode runtime run)
+
+**Status:** Partial — GitHub source and CI metadata rechecked; no verified production-mode HTTP, frozen install, integration, Android or OpenCode execution. The original 2026-11-23 findings below are preserved as a *historical snapshot* of `3356a310`; do not read their line numbers or release classifications as today's head.
+
+**Current inspected `master`:** `047ffb02adeb9a75c930fd5476c0ae4ddfeb93e6` (GitHub branch API). `master.protected=false` remains confirmed. Preserve the modular monolith, canonical order transitions, integer-paisa money and inventory journaling.
+
+**ARCH-P0-01 source status: fixed in current master, but runtime acceptance remains unverified.** Current `apps/backend/monolith/src/server.ts:3406-3430` includes both `resolveStoreCity` and `assertStoreCityMatches` in the mounted `cartDeps`, and `server.ts:3583` passes those dependencies to `createCartRoutes(cartDeps)`. `packages/modules/cart/src/service.ts:862-867` still fails closed if the guard is missing. The historical claim below that mounted `cartDeps` *lacks* the injection is therefore no longer true for current master. Before release, execute production-mode mounted `/cart/quote` and `/cart/checkout` positive and negative integration tests against a guarded disposable database. Do not remove the guard to make tests pass.
+
+**Still unresolved:**
+- **P0 release evidence:** Actions CI, Security, Mobile CI and APK Builds on current `master` failed before runner allocation. A retry of CI [PR #341 run 45211551237, attempt 2](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45211551237) also shows `runner_id=0` and `steps=[]` for each failed job. The scheduler/account/root cause is unknown. [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) requires repository owner review of Actions policy, spending/billing limits and job annotations. No code/test failures are proved by these runs.
+- **P0 reproducibility:** current master package manifests disagree with the committed pnpm lockfile. Draft [#341](https://github.com/mbaliram00-wq/faltu-project/pull/341) restores 16 specifiers. At its head `0d9b0a5671bd8449f17edbe3338cd9ff3576a0a9`, an independent GitHub-only comparison of 171 declared dependency specifiers across the 11 changed manifests found zero importer mismatches. This does **not** prove `pnpm install --frozen-lockfile` or tests pass.
+- **Bihar serviceability:** `packages/modules/config/src/defaults.ts` still contains Gurgaon/Bengaluru, while `CityLaunchDraft` remains inactive proposal data, not a published city. Approved local store, delivery radius, fees, hours and operational capacity are prerequisites; see [#228](https://github.com/mbaliram00-wq/faltu-project/issues/228).
+- **Mobile city fee:** current master buyer-mobile uses a Gurgaon default when city is unavailable. [PR #338](https://github.com/mbaliram00-wq/faltu-project/pull/338) proposes verified-city gating and stale-response masking; it was retargeted to master after parent #332/#334 merged, and still needs exact-head mobile/Android acceptance.
+- **Rider eligibility:** role-scoped dispatch actions lack a verified reviewed-eligibility policy; see [#98](https://github.com/mbaliram00-wq/faltu-project/issues/98). Do not infer KYC approval from an existing rider role or historical delivery.
+- **Financial trust:** YouPI remains non-production/sandbox-only and advisory; production prepaid stays disabled/COD only. Preserve historical Razorpay financial records and never treat a signed YouPI notification as settlement.
+
+**Next safe gate:** fix runner allocation and branch governance, reconcile PR #341, run exact-head frozen installation, `pnpm check:monorepo`, `pnpm verify`, guarded PostgreSQL/Redis integration and retained-app builds, then commission the city/eligibility/mobile acceptance work. Do not merge or deploy based only on this GitHub source reconciliation.
+
+---
+
 ## 1. Executive decision
 
 **Release decision: BLOCKED.** Preserve the Express modular monolith. Fix the source-confirmed missing cart checkout store/city injection before integrating new checkout or payment functionality. Remove implicit Gurgaon defaults only after an approved Bihar launch-city and verified store-city mapping are in place. Restore executable exact-head CI and protect `master` before release. Avoid microservice decomposition, new databases or queues.
