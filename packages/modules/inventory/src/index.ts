@@ -12,6 +12,7 @@ export {
   storeInventorySummary,
   reserve,
   reserveLines,
+  reserveCheckoutLines,
   release,
   releaseLines,
   restock,

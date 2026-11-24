@@ -124,6 +124,7 @@ import {
   canManageStore,
   reserveLines,
   promoteLines,
+  reserveCheckoutLines,
   softReserveLines,
   releaseSoftLines,
   releaseLines,
@@ -1224,6 +1225,17 @@ const supportRefundGate: SupportRefundGate = {
 
 const orderStock: OrderServiceDeps = {
   reserveLines: whenStocked(isMenuStore, reserveStoreLinesInstrumented),
+  reserveCheckoutLines: async (storeId, lines, claim) => {
+    if (await isMenuStore(storeId)) return true;
+    try {
+      const ok = await reserveCheckoutLines(storeId, lines, claim);
+      if (!ok) incCounter('inventory_reservation_failures_total', { reason: 'out_of_stock' });
+      return ok;
+    } catch (err) {
+      incCounter('inventory_reservation_failures_total', { reason: 'error' });
+      throw err;
+    }
+  },
   releaseLines: whenStocked(isMenuStore, releaseLines),
   consumeLines: whenStocked(isMenuStore, consumeLines),
   restockLines: whenStocked(isMenuStore, restockLines),

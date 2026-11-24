@@ -1015,6 +1015,39 @@ describe('StockOperation journal (real PG)', () => {
     })).toMatchObject({ orderId: null });
   });
 
+  it('serializes keyed checkout reservations and rejects an invalidated owner', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'fenced-reserve-' + randomUUID();
+    const payloadHash = 'fenced-payload';
+    const row = await prisma.orderCreationIdempotency.create({
+      data: { buyerId: buyer.id, key, payloadHash },
+    });
+    const claim = { buyerId: buyer.id, key, payloadHash, claimId: row.id };
+    const base = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    const lines = [{ productId, quantity: 1 }];
+    await svc.restock(productId, storeId, 4);
+    expect(await Promise.all([
+      svc.reserveCheckoutLines(storeId, lines, claim),
+      svc.reserveCheckoutLines(storeId, lines, claim),
+    ])).toEqual([true, true]);
+    expect(await svc.getLevel(storeId, productId)).toMatchObject({ available: 3, reserved: 1 });
+    // A new SOFT hold must not cause a retry to switch reservation paths.
+    expect(await svc.softReserveLines(storeId, lines, 60_000, buyer.id)).toBe(true);
+    expect(await svc.reserveCheckoutLines(storeId, lines, claim)).toBe(true);
+    expect(await prisma.stockOperation.count({ where: { operationKey: { startsWith: base } } })).toBe(1);
+    const replacementId = randomUUID();
+    await prisma.orderCreationIdempotency.update({ where: { id: row.id }, data: { id: replacementId } });
+    const before = await svc.getLevel(storeId, productId);
+    await expect(svc.reserveCheckoutLines(storeId, lines, claim))
+      .rejects.toMatchObject({ details: { code: 'ORDER_CREATION_CLAIM_LOST' } });
+    expect(await svc.reserveCheckoutLines(storeId, lines, { ...claim, claimId: replacementId })).toBe(true);
+    expect(await svc.getLevel(storeId, productId)).toEqual(before);
+  });
+
   it('correlates production promote and reserve journal keys without mutating stock', async () => {
     const { prisma, svc } = await load();
     const { storeId, productId } = await seedStoreProduct();

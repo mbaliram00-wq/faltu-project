@@ -137,6 +137,8 @@ export type ReserveLines = StockLines;
 
 export interface OrderServiceDeps {
   reserveLines?: StockLines;
+  /** Keyed checkout reservation: ownership and both stock paths share a transaction. */
+  reserveCheckoutLines?: (storeId: string, lines: { productId: string; quantity: number }[], claim: { buyerId: string; key: string; payloadHash: string; claimId: string }) => Promise<boolean>;
   releaseLines?: StockLines;
   consumeLines?: StockLines;
   /**
@@ -646,7 +648,11 @@ export async function createOrder(
         key: creationIdempotency.key,
       })).digest('hex')}`
     : undefined;
-  if (deps.reserveLines) {
+  if (creationIdempotency && deps.reserveCheckoutLines) {
+    const ok = await deps.reserveCheckoutLines(input.storeId, lines, { buyerId: input.buyerId, ...creationIdempotency });
+    if (!ok) throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK', storeId: input.storeId });
+    reserved = true;
+  } else if (deps.reserveLines) {
     const ok = reservationOperationKey
       ? await deps.reserveLines(input.storeId, lines, input.buyerId, reservationOperationKey)
       : await deps.reserveLines(input.storeId, lines, input.buyerId);
