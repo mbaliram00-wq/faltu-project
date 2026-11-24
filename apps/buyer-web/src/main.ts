@@ -327,7 +327,7 @@ function refreshPaymentMethods(): Promise<boolean> {
 
 function selectCheckoutPaymentMethod(method: string): void {
   if (checkoutInFlight || method === checkoutPaymentMethod) return;
-  if (method !== 'cod' && (method !== 'prepaid' || !youpiUpiAvailable || paymentMethodsChecking)) return;
+  if (method !== 'cod' && (method !== 'prepaid' || import.meta.env.PROD || !youpiUpiAvailable || paymentMethodsChecking)) return;
   checkoutPaymentMethod = method;
   activeCheckoutQuote = null;
   invalidateCartTotalsCache();
@@ -1340,51 +1340,9 @@ async function loadMoreSearchProducts(): Promise<void> {
   }
 }
 
-async function placeAndPay(productId: string) {
-  // Direct buy-now creates an order before payment authorization. Never allow
-  // that path to reserve stock while production prepaid is unavailable.
-  if (!(await refreshPaymentMethods())) {
-    setStatus('UPI via YouPI is unavailable. Add this item to your cart and choose Cash on Delivery.', 'error');
-    return;
-  }
-  if (!selectedStoreId) return;
-  if (addressBookError || addressBookLoading) {
-    setStatus('Could not verify saved delivery locations. Retry loading your addresses before placing this order.', 'error');
-    return;
-  }
-  setStatus('Creating order…');
-  try {
-    const api = client();
-    // Buy-now must use a verified saved delivery address, never a city/demo anchor.
-    if (!pinLoaded && !selectedDeliveryAddress()) await loadDeliveryPin();
-    const deliveryAddress = selectedDeliveryAddress();
-    if (!deliveryAddress) {
-      toastWithAction(
-        'Select a saved delivery address before placing this order.',
-        'Manage addresses',
-        () => navigate('/addresses'),
-        'info',
-      );
-      return;
-    }
-    const lat = Number(deliveryAddress.lat);
-    const lng = Number(deliveryAddress.lng);
-    const order = await api.createOrder(
-      {
-        storeId: selectedStoreId,
-        items: [{ productId, quantity: 1 }],
-        ...(Number.isFinite(lat) && Number.isFinite(lng) ? { deliveryLat: lat, deliveryLng: lng } : {}),
-      },
-      { idempotencyKey: `order_${selectedStoreId}_${productId}:1` },
-    );
-    const payment = await api.createPaymentCheckout(order.id, { provider: 'youpi', idempotencyKey: `checkout_${order.id}` });
-    const url = boundYoupiCheckoutUrl(payment, order);
-    setStatus('YouPI test checkout opened. Order stays pending until independent bank verification.');
-    window.location.assign(url);
-    return;
-  } catch (e) {
-    setStatus(friendlyError(e));
-  }
+// Legacy buy-now callers must use the cart and its server-bound quote.
+async function placeAndPay(_productId: string) {
+  setStatus('Add the item to your cart and review the total before choosing a payment method.', 'info');
 }
 
 /** Available add-ons per dish, cached per product id ([] = none / no access). */
@@ -5648,8 +5606,13 @@ bindEvent(document.querySelector('#clearAllNotifs'), 'click', async () => {
   // ---- Multi-step checkout flow events ----
   // Start checkout from cart sheet — navigate to React checkout route
   bindEvent(document.getElementById('checkoutCartSheet'), 'click', () => {
+    if (checkoutInFlight) return;
     document.getElementById('cartSheet')?.classList.remove('cart-sheet--open');
+    checkoutPaymentMethod = 'cod';
+    activeCheckoutQuote = null;
+    invalidateCartTotalsCache();
     navigate('/checkout');
+    void refreshPaymentMethods().then(() => render());
   });
 
   // Back button
@@ -5898,6 +5861,10 @@ function getReactHandlers(): Partial<AppState> {
     addToCart: (productId: string, storeId?: string) => addToCart(productId, storeId),
     startCheckout: () => {
       if (!cart?.items?.length) return;
+      if (checkoutInFlight) return;
+      checkoutPaymentMethod = 'cod';
+      activeCheckoutQuote = null;
+      invalidateCartTotalsCache();
       checkoutStep = 'address';
       selectedCheckoutAddressId = checkoutAddress?.id ?? '';
       navigate('/checkout');
@@ -6183,7 +6150,6 @@ function showItemDetail(productId: string) {
         ${serviceMode === 'grocery' && product.available != null ? `<div style="margin-bottom:0.75rem;font-size:0.8125rem;color:${product.available > 0 ? 'var(--color-status-success)' : 'var(--color-danger)'}">${product.available > 0 ? `${product.available} in stock` : 'Out of stock'}</div>` : ''}
       <div style="display:flex;gap:0.5rem;margin-top:1rem">
         ${cartControl(product)}
-        <button type="button" data-buy="${product.id}" ${product.available === 0 ? 'disabled' : ''} title="Pay now for this item">⚡ Buy now</button>
       </div>
       ${(() => {
         const candidates = products
@@ -6484,12 +6450,12 @@ function checkoutPaymentStep(): string {
         <div class="checkout-payment-options">
           <label class="checkout-payment-option ${checkoutPaymentMethod === 'cod' ? 'checkout-payment-option--selected' : ''}">
             <input type="radio" name="payment" value="cod" ${checkoutPaymentMethod === 'cod' ? 'checked' : ''} ${checkoutInFlight ? 'disabled' : ''} />
-            <span class="checkout-payment-label"><strong>Pay on delivery</strong><small>Cash at handover · UPI not yet enabled</small></span>
+            <span class="checkout-payment-label"><strong>Pay on delivery</strong><small>Cash at handover</small></span>
           </label>
-          <label class="checkout-payment-option ${checkoutPaymentMethod === 'prepaid' ? 'checkout-payment-option--selected' : ''}">
+          ${import.meta.env.PROD ? '' : `<label class="checkout-payment-option ${checkoutPaymentMethod === 'prepaid' ? 'checkout-payment-option--selected' : ''}">
             <input type="radio" name="payment" value="prepaid" ${(!youpiUpiAvailable || paymentMethodsChecking || checkoutInFlight) ? 'disabled' : ''} ${checkoutPaymentMethod === 'prepaid' ? 'checked' : ''} />
             <span class="checkout-payment-label"><strong>UPI via YouPI</strong><small>${paymentMethodsChecking ? 'Checking availability…' : youpiUpiAvailable ? 'Hosted checkout · Sandbox only' : 'Currently unavailable'}</small></span>
-          </label>
+          </label>`}
         </div>
       </fieldset>
     </div>`;
