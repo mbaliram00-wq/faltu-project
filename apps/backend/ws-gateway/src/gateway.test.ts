@@ -294,6 +294,24 @@ describe('ws-gateway', () => {
     ws.close();
   });
 
+  it('ignores valid JSON with invalid client message shapes', async () => {
+    const { port } = await startGateway(verifyValid);
+    const { ws, next, nextRaw } = await connect(port, '?token=good-token');
+    await next();
+    for (const raw of ['null', '[]', '42', '{"type":"subscribe","channel":42}']) {
+      ws.send(raw);
+    }
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'user:u1' }));
+    expect(JSON.parse(await nextRaw())).toMatchObject({ type: 'subscribed', channel: 'user:u1' });
+    ws.close();
+  });
+
+  it('rejects a malformed percent-encoded query token without an unhandled rejection', async () => {
+    const { port } = await startGateway(verifyValid);
+    const { ws } = await connect(port, '?token=%ZZ');
+    expect(await closeCode(ws)).toBe(4001);
+  });
+
   it('rejects a connection with a disallowed Origin (1008)', async () => {
     const { port } = await startGateway(verifyValid, { allowedOrigins: ['http://localhost:5173'] });
     const { ws } = await connect(port, '?token=good-token', { Origin: 'https://evil.example' });
