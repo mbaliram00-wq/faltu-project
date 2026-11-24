@@ -38,7 +38,13 @@ export async function claimCheckoutOrder(
   if (first.record.orderId) {
     return { claimed: false, orderId: first.record.orderId, payloadHashMismatch: first.record.payloadHash !== payloadHash };
   }
-  if (await repo.reclaimStaleOrderCreationIdempotency(buyerId, key, 30_000)) {
+  // Never erase an interrupted intent to make a different payload eligible.
+  if (first.record.payloadHash !== payloadHash) {
+    throw conflict('Checkout quote was already used with different checkout details', {
+      code: 'CHECKOUT_QUOTE_USED',
+    });
+  }
+  if (await repo.reclaimStaleOrderCreationIdempotency(buyerId, key, 30_000, payloadHash)) {
     const retry = await repo.claimOrderCreationIdempotency(buyerId, key, payloadHash);
     if (retry.claimed) return { claimed: true };
     if (retry.record.orderId) {
@@ -85,9 +91,10 @@ export async function recoverCheckoutOrder(
   key: string,
   payloadHash: string,
 ): Promise<Order | null> {
-  const claim = await claimCheckoutOrder(buyerId, key, payloadHash);
-  if (claim.claimed || !claim.orderId) return null;
-  if (claim.payloadHashMismatch) {
+  // Recovery is a read-only probe, not an opportunity to acquire or reclaim.
+  const claim = await repo.findOrderCreationIdempotency(buyerId, key);
+  if (!claim?.orderId) return null;
+  if (claim.payloadHash !== payloadHash) {
     throw conflict('Checkout quote was already used with different checkout details', {
       code: 'CHECKOUT_QUOTE_USED',
     });
