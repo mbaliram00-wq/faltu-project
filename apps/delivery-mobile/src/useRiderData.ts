@@ -898,6 +898,9 @@ export function useRiderData(): RiderData {
       const sessionClient = createClient(() => session);
       try {
         const pending = (await loadCodAttempts())[orderId];
+        if (!pending && method === 'UPI') {
+          throw Object.assign(new Error('UPI collection is not yet authorized. Contact operations.'), { code: 'DELIVERY_UPI_UNAVAILABLE' });
+        }
         if (tokenRef.current !== session) return false;
         if (pending && pending.actorId !== riderId) {
           throw Object.assign(new Error('Saved collection belongs to another or unknown rider. Contact operations.'), { code: 'COD_RECEIPT_MISMATCH' });
@@ -945,6 +948,9 @@ export function useRiderData(): RiderData {
           await saveCodAttempt(orderId, attempt);
         }
         if (tokenRef.current !== session) return false;
+        if (attempt.method === 'UPI') {
+          throw Object.assign(new Error('Unresolved UPI transfer requires bank reconciliation. Do not collect again.'), { code: 'DELIVERY_UPI_UNAVAILABLE' });
+        }
         const updated = await sessionClient.collectOrderCod(orderId, attempt.amountPaisa, {
           idempotencyKey: attempt.idempotencyKey,
           method: attempt.method,

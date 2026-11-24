@@ -804,13 +804,19 @@ describe('E2E journeys (optional, live server)', () => {
     const unkeyed = await collect(first);
     expect(unkeyed.status).toBe(400);
 
-    const partial = await collect(first, key, 'UPI');
+    const unapprovedUpi = await collect(first, key + '.upi', 'UPI');
+    expect(unapprovedUpi.status).toBe(409);
+    expect(unapprovedUpi.body.error?.details?.code).toBe('DELIVERY_UPI_UNAVAILABLE');
+    const unchanged = await call('GET', `/orders/${order.id}/cod`, { token: deliveryToken });
+    expect(unchanged.body.collectedPaisa).toBe(0);
+
+    const partial = await collect(first, key, 'CASH');
     expect(partial.status, JSON.stringify(partial.body)).toBe(200);
     expect(partial.body.collectedPaisa).toBe(first);
     expect(partial.body.status).toBe('PARTIAL');
 
     // Same key + same amount = the committed collection, not a second one.
-    const replay = await collect(first, key, 'UPI');
+    const replay = await collect(first, key, 'CASH');
     expect(replay.status).toBe(200);
     expect(replay.body.collectedPaisa).toBe(first);
 
@@ -818,9 +824,9 @@ describe('E2E journeys (optional, live server)', () => {
       token: deliveryToken,
     });
     expect(receipt.status).toBe(200);
-    expect(receipt.body).toMatchObject({ amountPaisa: first, method: 'UPI' });
+    expect(receipt.body).toMatchObject({ amountPaisa: first, method: 'CASH' });
 
-    const tenderConflict = await collect(first, key, 'CASH');
+    const tenderConflict = await collect(first, key, 'UPI');
     expect(tenderConflict.status).toBe(409);
     expect(tenderConflict.body.error?.details?.code).toBe('IDEMPOTENCY_CONFLICT');
 

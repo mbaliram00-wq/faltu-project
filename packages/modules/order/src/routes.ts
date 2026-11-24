@@ -1644,6 +1644,23 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         throw badRequest('Idempotency-Key must be 8–128 chars of [A-Za-z0-9._:-]');
       }
       const body = codCollectSchema.parse(req.body);
+      // New self-reported UPI cannot clear debt without approved bank evidence.
+      // Historical committed receipts remain recoverable by their exact key.
+      if (body.method === 'UPI') {
+        const receipt = await repo.findCodCollectionAttempt(id, idempotencyKey);
+        if (!receipt) {
+          throw conflict('UPI at delivery requires approved bank reconciliation', {
+            code: 'DELIVERY_UPI_UNAVAILABLE',
+          });
+        }
+        if (receipt.method !== 'UPI' || receipt.amountPaisa !== body.amountPaisa) {
+          throw conflict('Idempotency-Key reused with a different amount or tender method', {
+            code: 'IDEMPOTENCY_CONFLICT',
+          });
+        }
+        res.json(await getCod(id));
+        return;
+      }
       res.json(await collectCod(id, body.amountPaisa, {
         idempotencyKey,
         actorId: user.sub,

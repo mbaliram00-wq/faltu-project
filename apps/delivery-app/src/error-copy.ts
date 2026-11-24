@@ -11,6 +11,7 @@ export interface ErrorCopy {
 export type ErrorCopyLocale = 'en' | 'hi';
 
 const COPY: Record<string, ErrorCopy> = {
+  DELIVERY_UPI_UNAVAILABLE: { title: 'Doorstep UPI is not enabled', safe: 'An unresolved transfer is not proof of settlement.', next: 'Contact operations before collecting again. Use cash only if no transfer occurred.' },
   COD_ATTEMPT_PENDING: { title: 'Previous collection unresolved', safe: 'No new collection was recorded.', next: 'Use Recover previous collection; do not ask the customer to pay again.' },
   COD_COLLECTION_INVALID: { title: 'Collection amount or method invalid', safe: 'No collection request was sent.', next: 'Refresh the outstanding amount and choose the actual tender.' },
   COD_ATTEMPT_STORAGE_UNAVAILABLE: {
@@ -205,6 +206,7 @@ export function errorCopy(code: string | undefined, _message?: string, locale: E
 
 
 const HI_COPY: Record<string, ErrorCopy> = {
+  DELIVERY_UPI_UNAVAILABLE: { title: 'डिलीवरी पर UPI अभी उपलब्ध नहीं है', safe: 'अपुष्ट ट्रांसफर भुगतान का प्रमाण नहीं है।', next: 'दोबारा भुगतान लेने से पहले ऑपरेशंस से संपर्क करें। ट्रांसफर न होने पर ही नकद लें।' },
   COD_ATTEMPT_PENDING: { title: 'पिछला भुगतान रिकॉर्ड अपुष्ट है', safe: 'नया भुगतान दर्ज नहीं किया गया।', next: 'पिछला भुगतान रिकॉर्ड जाँचें; ग्राहक से दोबारा भुगतान न लें।' },
   COD_COLLECTION_INVALID: { title: 'भुगतान राशि या तरीका गलत है', safe: 'भुगतान का अनुरोध नहीं भेजा गया।', next: 'बकाया राशि फिर जाँचें और वास्तविक भुगतान का तरीका चुनें।' },
   COD_ATTEMPT_STORAGE_UNAVAILABLE: { title: 'COD रिकवरी डेटा उपलब्ध नहीं है', safe: 'नकदी वसूली का कोई नया अनुरोध नहीं भेजा गया।', next: 'COD दर्ज करने से पहले सुरक्षित डिवाइस स्टोरेज ठीक करें।' },

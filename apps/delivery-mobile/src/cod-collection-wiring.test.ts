@@ -16,9 +16,10 @@ describe('pay-on-delivery collection wiring', () => {
   });
   it('requires explicit confirmation and does not claim gateway verification', () => {
     const screen = readFileSync(new URL('./screens.tsx', import.meta.url), 'utf8');
-    expect(screen).toContain("i18n('cod.upiWarning')");
+    expect(screen).toContain("i18n('cod.upiUnavailable')");
     expect(screen).toContain('data.collectCod(receipt.orderId, receipt.amount, receipt.method)');
-    expect(screen).toContain("collectionMethod === 'UPI'");
+    expect(screen).toContain("label={i18n('cod.upiTender')} tone=\"neutral\" disabled");
+    expect(collect).toContain("if (attempt.method === 'UPI')");
     expect(screen).toContain("i18n('cod.recoverAttempt')");
   });
 });

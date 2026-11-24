@@ -1264,9 +1264,9 @@ export function ActiveDeliveryScreen({
               <Body muted>{i18n('cod.chooseTender')}</Body>
               <Row>
                 <ActionButton label={i18n('cod.cashTender')} tone={collectionMethod === 'CASH' ? 'primary' : 'neutral'} disabled={!!data.pendingAction} onPress={() => setCollectionMethod('CASH')} />
-                <ActionButton label={i18n('cod.upiTender')} tone={collectionMethod === 'UPI' ? 'primary' : 'neutral'} disabled={!!data.pendingAction} onPress={() => setCollectionMethod('UPI')} />
+                <ActionButton label={i18n('cod.upiTender')} tone="neutral" disabled onPress={() => undefined} />
               </Row>
-              {collectionMethod === 'UPI' ? <Body muted>{i18n('cod.upiWarning')}</Body> : null}
+              <Body muted>{i18n('cod.upiUnavailable')}</Body>
               <ActionButton
                 label={i18n('cod.collectAmount', { amount: formatPaisa(data.cod.outstandingPaisa) })}
                 icon="dollar-sign"

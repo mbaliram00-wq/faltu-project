@@ -6484,7 +6484,7 @@ function checkoutPaymentStep(): string {
         <div class="checkout-payment-options">
           <label class="checkout-payment-option ${checkoutPaymentMethod === 'cod' ? 'checkout-payment-option--selected' : ''}">
             <input type="radio" name="payment" value="cod" ${checkoutPaymentMethod === 'cod' ? 'checked' : ''} ${checkoutInFlight ? 'disabled' : ''} />
-            <span class="checkout-payment-label"><strong>Pay on delivery</strong><small>Cash or approved UPI at handover, if available</small></span>
+            <span class="checkout-payment-label"><strong>Pay on delivery</strong><small>Cash at handover · UPI not yet enabled</small></span>
           </label>
           <label class="checkout-payment-option ${checkoutPaymentMethod === 'prepaid' ? 'checkout-payment-option--selected' : ''}">
             <input type="radio" name="payment" value="prepaid" ${(!youpiUpiAvailable || paymentMethodsChecking || checkoutInFlight) ? 'disabled' : ''} ${checkoutPaymentMethod === 'prepaid' ? 'checked' : ''} />

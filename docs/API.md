@@ -510,7 +510,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/orders/:id/delivery-proof` | buyer owner/assigned rider/ops | Proof status/attempts for own order or authorized assignment; OTP hash and challenge nonce are never returned |
 | `GET` | `/orders/:id/cod` | rider/ops | COD status: due / collected / outstanding |
 | `GET` | `/orders/:id/cod/collections/:key` | rider/ops | Exact keyed receipt for timeout/app-restart recovery; 404 means not recorded |
-| `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; default CASH; CASH/UPI is rider-reported, not PSP-verified. **Required `Idempotency-Key`**: replay requires same amount+tender; otherwise 409 `IDEMPOTENCY_CONFLICT` |
+| `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; omitted tender remains unknown. New UPI collections are gated (`409 DELIVERY_UPI_UNAVAILABLE`); exact historical UPI receipts remain recoverable. **Required `Idempotency-Key`**: replay requires same amount+tender; otherwise 409 `IDEMPOTENCY_CONFLICT` |
 | `POST` | `/orders/:id/cod/fail` | rider/ops | Flag collection failed → RECONCILIATION path |
 | `GET` | `/orders/:id/substitute-candidates` | picker | Ranked same-category candidates for an out-of-stock item (`?productId=` required) |
 | `POST` | `/orders/cx` | owner/ops | B.5 autonomous CX agent reply `{ orderId, query }` (rules-first + optional LLM) |
