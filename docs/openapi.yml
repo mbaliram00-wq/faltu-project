@@ -3770,7 +3770,7 @@ paths:
 
         An authoritative order lookup is required (503 ORDER_LOOKUP_UNAVAILABLE
         if not injected). Order must be CREATED or PENDING_PAYMENT and owned by
-        caller; the total must match and fit positive integer Int32 paisa.
+        caller; COD is rejected (409 DELIVERY_TENDER_NOT_PREPAID). The total must match and fit positive integer Int32 paisa.
         Following remote YouPI I/O, checkout revalidates order owner/status/total
         before returning a hosted link. Cancelled or repriced orders get 409
         even when the provider session correlation was stored.

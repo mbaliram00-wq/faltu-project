@@ -93,6 +93,27 @@ describe('YouPI sandbox integration invariants', () => {
     expect(onConfirmed).not.toHaveBeenCalled();
   });
 
+  it('rejects COD even in a nominally payable order state before writing or contacting YouPI', async () => {
+    const createPayment = vi.fn();
+    await expect(createCheckout({ orderId: 'order-1', userId: 'buyer-1' }, {
+      youpi: { createPayment, verifyWebhook: vi.fn() } as any,
+      getOrder: vi.fn().mockResolvedValue({ id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'CREATED', paymentMethod: 'COD' }),
+    })).rejects.toMatchObject({ details: { code: 'DELIVERY_TENDER_NOT_PREPAID' } });
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it('rejects a tender change during order revalidation before payment insertion', async () => {
+    const createPayment = vi.fn();
+    const base = { id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'CREATED' };
+    await expect(createCheckout({ orderId: 'order-1', userId: 'buyer-1' }, {
+      youpi: { createPayment, verifyWebhook: vi.fn() } as any,
+      getOrder: vi.fn().mockResolvedValueOnce({ ...base, paymentMethod: 'PREPAID' }).mockResolvedValueOnce({ ...base, paymentMethod: 'COD' }),
+    })).rejects.toMatchObject({ details: { code: 'DELIVERY_TENDER_NOT_PREPAID' } });
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
   it('rejects card tokens before any payment row or PSP request is created', async () => {
     const createPayment = vi.fn();
     await expect(createCheckout(

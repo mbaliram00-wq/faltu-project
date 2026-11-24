@@ -1787,7 +1787,7 @@ app.use(
     getOrder: async (orderId) => {
       const o = await getOrder(orderId);
       if (!o) return null;
-      return { id: o.id, buyerId: o.buyerId, totalPaisa: o.totalPaisa, status: o.status };
+      return { id: o.id, buyerId: o.buyerId, totalPaisa: o.totalPaisa, status: o.status, paymentMethod: o.paymentMethod };
     },
     onConfirmed: async (orderId, actorId) => {
       await advanceToPaymentConfirmed(orderId, actorId, orderStock);
