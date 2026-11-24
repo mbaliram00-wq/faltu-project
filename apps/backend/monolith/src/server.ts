@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
+import { runWithRedisJobLease, RELEASE_JOB_LEASE_SCRIPT } from './redis-job-lease.js';
 import { incCounter, observeDuration, renderMetrics, setGauge, recordHttpRequest, httpErrorSnapshot } from './metrics.js';
 import { createOrderStatusReaction } from './order-reactions.js';
 import { reserveWithFallback, whenStocked } from './fulfilment.js';
@@ -3848,79 +3849,11 @@ function startOrderEventsBusPublisher() {
   }, ORDER_EVENTS_BUS_INTERVAL_MS);
 }
 
-const RENEW_JOB_LEASE_SCRIPT = `
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-  return redis.call('EXPIRE', KEYS[1], ARGV[2])
-end
-return 0
-`;
-const RELEASE_JOB_LEASE_SCRIPT = `
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-  return redis.call('DEL', KEYS[1])
-end
-return 0
-`;
-
-/**
- * Renewable owner-token lease for singleton background jobs. A fixed EX lock
- * could lapse while a slow database sweep was still running, allowing a
- * second monolith instance to overlap it. Renew at one third of the TTL and
- * release only when this worker still owns the key.
- */
-async function runWithRedisJobLease(
-  key: string,
-  ttlSeconds: number,
-  failureMessage: string,
-  work: () => Promise<void>,
-): Promise<void> {
-  const ownerToken = randomUUID();
-  let acquired: string | null;
-  try {
-    acquired = await redis.set(key, ownerToken, 'EX', ttlSeconds, 'NX');
-  } catch (err) {
-    logger.warn({ err }, failureMessage);
-    return;
-  }
-  if (acquired !== 'OK') return;
-
-  const heartbeat = setInterval(() => {
-    void redis.eval(
-      RENEW_JOB_LEASE_SCRIPT,
-      1,
-      key,
-      ownerToken,
-      String(ttlSeconds),
-    ).then((result) => {
-      if (Number(result) !== 1) {
-        clearInterval(heartbeat);
-        logger.error({ key }, 'Background job lease ownership lost');
-      }
-    }).catch((err: unknown) => {
-      // Do not assume the lease is lost on one transient Redis error; the
-      // next heartbeat retries, while the existing TTL remains authoritative.
-      logger.warn({ err, key }, 'Background job lease renewal failed');
-    });
-  }, Math.max(1_000, Math.floor((ttlSeconds * 1_000) / 3)));
-  heartbeat.unref();
-
-  try {
-    await work();
-  } catch (err) {
-    logger.warn({ err }, failureMessage);
-  } finally {
-    clearInterval(heartbeat);
-    try {
-      await redis.eval(RELEASE_JOB_LEASE_SCRIPT, 1, key, ownerToken);
-    } catch (err) {
-      logger.warn({ err, key }, 'Background job lease release failed');
-    }
-  }
-}
-
 function startAcceptanceSweep() {
   if (acceptSweepTimer) return;
   acceptSweepTimer = setInterval(() => {
     void runWithRedisJobLease(
+      redis, logger,
       'faltu:jobs:accept-sweep-lock',
       30,
       'Acceptance SLA sweep failed',
@@ -3936,6 +3869,7 @@ function startSoftHoldSweep() {
   if (softHoldSweepTimer) return;
   softHoldSweepTimer = setInterval(() => {
     void runWithRedisJobLease(
+      redis, logger,
       'faltu:jobs:soft-hold-sweep-lock',
       30,
       'Soft-hold sweep failed',
@@ -3967,6 +3901,7 @@ function startDispatchWatchdog() {
   if (dispatchWatchdogTimer) return;
   dispatchWatchdogTimer = setInterval(() => {
     void runWithRedisJobLease(
+      redis, logger,
       'faltu:jobs:dispatch-watchdog-lock',
       30,
       'Dispatch watchdog sweep failed',
@@ -3982,6 +3917,7 @@ function startOfflineRiderSweep() {
   if (offlineRiderSweepTimer) return;
   offlineRiderSweepTimer = setInterval(() => {
     void runWithRedisJobLease(
+      redis, logger,
       'faltu:jobs:offline-rider-sweep-lock',
       60,
       'Offline-rider sweep failed',
