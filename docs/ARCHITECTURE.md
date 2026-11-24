@@ -1,6 +1,6 @@
 # Architecture Overview
 
-**Last Updated:** 2026-11-15
+**Last Updated:** 2026-11-24
 **Status: Partial**
 
 > **Faltu** — Bihar-first grocery / quick commerce and restaurant delivery. The 10-minute delivery objective is a
@@ -145,80 +145,21 @@ flowchart LR
 
 ### 3.2 Domain Architecture
 
-The system is organised into three domains. **Stage 1 (MVP)** ships a modular monolith on `:3000` with the live spine mounted (`order`, `payment`, `inventory`, `dispatch`, `notification`, `catalog`, `cart`, `config`, `returns`, `compliance`, `payout-settlement`); `picker` and `user` remain Planned. Individual services are extracted only when measured thresholds are crossed (see [ADR-043](adr/043-single-language-mvp.md)). See [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) and [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md).
+**Current source topology (master `047ffb02`, 2026-11-24; not runtime-certified):** seven web clients, five mobile clients, two shared app-domain libraries. The Express monolith on `:3000` hosts domain routers; the separate WebSocket gateway runs on `:3001`. See [BACKEND_CANONICAL.md](./BACKEND_CANONICAL.md) for mount inventory and [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) for acceptance status.
 
 ```mermaid
-graph TB
-    subgraph Client_Layer["Client roles (illustrative; 13 app workspaces in current source inventory)"]
-        BA[Buyer App]
-        RA[Partner App]
-        PA[Picker-Packer App]
-        DA[Delivery App]
-        AA[Admin App]
-        SA[Support Agent App]
-        MA[Manager App]
-        KA[Kitchen App]
-    end
-
-    subgraph Monolith["Monolith — Stage 1 (:3000)"]
-        direction TB
-        OS["order (LIVE)"]
-        PS["payment (LIVE)"]
-        IV["inventory (LIVE)"]
-        DS["dispatch (LIVE)"]
-        NS["notification (LIVE)"]
-        CS["catalog (LIVE)"]
-        CT["cart (LIVE)"]
-        CF["config (LIVE)"]
-        RT["returns (LIVE)"]
-        CO["compliance (LIVE)"]
-        PO["payout-settlement (LIVE)"]
-        PK["picker (planned)"]
-        US["user (planned)"]
-    end
-
-    subgraph Realtime["WS Gateway — Stage 1 (:3001)"]
-        WS[WebSocket Push]
-    end
-
-    subgraph Stage2["Extracted Services — Stage 2+ (per threshold)"]
-        LS[Logistics]
-        DM[Delivery Matching]
-        LI[Location Ingestion]
-        SR[Search / Typesense]
-        SV[Serviceability]
-        RS[Recommendations]
-        DP[Dynamic Pricing]
-        RR[Ratings & Reviews]
-        AN[Analytics]
-        SP[Support]
-        B2B[B2B Supply Chain]
-        QC[Quick Commerce]
-        CM[Content Moderation]
-        FD[Fraud Detection]
-        SM[State Machine]
-    end
-
-    subgraph Async["Async Infrastructure"]
-        K[Redpanda — Event Bus<br/>Tiered: SSD → S3]
-        T[Temporal — Saga Orchestration]
-        R[Redis — Hot Path / Cache]
-        SC[ScyllaDB — Time-Series]
-        TY[Typesense — Product Search]
-        OS2[OpenSearch — Log Analytics]
-    end
-
-    Client_Layer -->|HTTPS / RTK Query| Monolith
-    Client_Layer -->|WS push| Realtime
-    Monolith --> Async
-    Stage2 -.->|extract on threshold| Async
+flowchart TB
+    C["7 web + 5 mobile clients"] -->|HTTP| M["Express modular monolith"]
+    C -->|WebSocket| W["WebSocket gateway"]
+    M --> D["PostgreSQL: orders, money, stock, domain data"]
+    M --> R["Redis: sessions, cache, leases, pub/sub"]
+    W --> R
+    W --> D
 ```
 
-| Domain | Data Sovereignty | Deployment Cadence |
-|---|---|---|
-| **Core Order Fulfilment** | PostgreSQL (source of truth), Redis (hot path), ScyllaDB (time-series) | Conservative — financial integrity critical |
-| **Discovery** | PostgreSQL (metadata), Typesense (search), OpenSearch (logs) | Independent — iterate on product experience |
-| **Ecosystem** | PostgreSQL + ML models | Relaxed — experimental new verticals |
+Domain modules share the Prisma client but must respect domain ownership and explicit injected interfaces; no sibling imports. PostgreSQL is the durable authority for stock, orders and payments. Redis does not replace its transactional guarantees.
+
+**Future options, not approved deployment requirements:** extracted services, Redpanda tiered streaming, Temporal, ScyllaDB, Typesense and OpenSearch. Optional adapters in source do not establish deployed infrastructure. Require measured resource/cost benefit, a migration and rollback plan, and owner approval before adopting or extracting. Retain grocery and restaurant delivery only.
 
 ### 3.3 Modular Monolith — Extract on Threshold
 
@@ -256,6 +197,8 @@ In Stage 1, the monolith at `apps/backend/monolith/` is the HTTP edge and host f
 
 ### 3.5 Cross-Service Communication
 
+> **Target design only:** The table below describes a possible future extracted-service topology. Current cross-domain calls use explicit in-process dependency injection, and current WebSocket fan-out uses Redis pub/sub with an optional broker adapter. No separate REST gateway or Temporal dependency is required.
+
 | Pattern | Protocol | When |
 |---|---|---|
 | Synchronous | HTTP REST through API Gateway | Default for all service-to-service calls |
@@ -266,6 +209,8 @@ In Stage 1, the monolith at `apps/backend/monolith/` is the HTTP edge and host f
 Every request carries an `X-Correlation-ID` (UUID v4) injected by the API Gateway. This is the only mechanism for tracing a request across all services in logs.
 
 ### 3.6 Dead Letter Queue Strategy
+
+> **Planned option, not an operational runbook.** The topic names, replay cadence and alerts below are design proposals; do not assume these consumers or dashboards are deployed.
 
 Every Redpanda consumer group has a corresponding DLQ topic (`{topic}.dlq`):
 
@@ -281,14 +226,16 @@ DLQ messages include original headers, error details, and retry count. A cron jo
 
 ### 3.7 Data Sovereignty Rules
 
-1. **PostgreSQL is the source of truth** for all financial data. All other stores (Redis, Redpanda, Typesense, ScyllaDB, OpenSearch, Firestore) are derived from it.
-2. **The hot path bypasses PostgreSQL** — Redis DECR for inventory, in-memory GeoHash for serviceability, Redpanda for event streaming. This guarantee holds when Redis is warm; under sustained eviction a cache miss falls back to PostgreSQL (~5-20ms).
-3. **No cross-service database access.** Every service owns its data via scoped Prisma clients (`@faltu/db/{service}`). Interservice communication goes through the API Gateway.
-4. **All monetary values are integers** in the smallest currency unit (paisa). Never use floats for money.
+1. **PostgreSQL is the durable source of truth** for financial, order and inventory mutations. Redis and other optional projections are not durable business authority.
+2. **Inventory reservations use PostgreSQL conditional updates and transactions**, with a durable operation journal when keyed. Do not assume Redis-only stock mutation, cache latency guarantees or automatic orphan release.
+3. Domain ownership is enforced through module boundaries and injected interfaces, not separate databases or per-service Prisma clients in the current monolith.
+4. **All monetary values are integer paisa**, never floating-point currency.
 
 ---
 
 ## 4. Technology Stack
+
+> **Mixed inventory and target options:** PostgreSQL, Redis, Express/TypeScript, WebSocket and Expo are current source components. Other engines, separate cache pools, replicas, latency figures and deployment arrangements below are illustrative proposals unless verified by current configuration and runtime evidence.
 
 | Engine | Workload | Consistency | Scaling Strategy | Services Using It |
 |---|---|---|---|---|
