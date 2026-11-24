@@ -110,6 +110,8 @@ export interface RiderData {
   cod: CodView | null;
   /** Photo evidence controls are shown only when the server rollout flag is enabled. */
   photoProofEnabled: boolean;
+  /** Whether the server has an active masked-call provider for this rider. */
+  maskedContactEnabled: boolean;
   history: DispatchHistoryItem[];
   selectedOrderId: string | null;
   activeOrder: Order | null;
@@ -163,6 +165,8 @@ export interface RiderData {
   selectOrder(id: string | null): void;
   markRead(id: string): Promise<void>;
   markAllRead(): Promise<void>;
+  /** Create/reuse a short-lived masked number for the assigned order; returns the virtual number or null. */
+  startMaskedContact(orderId: string): Promise<string | null>;
   routeForNotification(n: Notification): NotificationRoute;
   supportCases: SupportCase[];
   createSupportCase(input: { subject: string; message: string; orderId?: string }): Promise<boolean>;
@@ -218,6 +222,7 @@ export function useRiderData(): RiderData {
   }, [riderId]);
   const [authed, setAuthed] = useState(false);
   const [photoProofEnabled, setPhotoProofEnabled] = useState(false);
+  const [maskedContactEnabled, setMaskedContactEnabled] = useState(false);
   const [booting, setBooting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [status, setStatus] = useState<RiderStatus>({ copy: null });
@@ -291,6 +296,7 @@ export function useRiderData(): RiderData {
     let stale = false;
     if (!authed) {
       setPhotoProofEnabled(false);
+      setMaskedContactEnabled(false);
       return () => {
         stale = true;
       };
@@ -302,6 +308,29 @@ export function useRiderData(): RiderData {
       })
       .catch(() => {
         if (!stale) setPhotoProofEnabled(false);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [authed, client]);
+
+  // Masked contact stays hidden unless the backend reports an active provider.
+  // Lookup failure is fail-closed; the UI falls back to the unavailable label.
+  useEffect(() => {
+    let stale = false;
+    if (!authed) {
+      setMaskedContactEnabled(false);
+      return () => {
+        stale = true;
+      };
+    }
+    void client
+      .getRiderContactCapability()
+      .then((cap) => {
+        if (!stale) setMaskedContactEnabled(cap.enabled === true);
+      })
+      .catch(() => {
+        if (!stale) setMaskedContactEnabled(false);
       });
     return () => {
       stale = true;
@@ -797,6 +826,23 @@ export function useRiderData(): RiderData {
       } catch (e) {
         fail(e);
         return { ok: false };
+      } finally {
+        setPendingAction(null);
+      }
+    },
+    [client, fail],
+  );
+
+  const startMaskedContact = useCallback(
+    async (orderId: string): Promise<string | null> => {
+      setPendingAction('contact:session');
+      try {
+        const res = await client.createRiderContactSession(orderId);
+        setStatus({ copy: null });
+        return res.maskedNumber ?? null;
+      } catch (e) {
+        fail(e);
+        return null;
       } finally {
         setPendingAction(null);
       }
@@ -1452,6 +1498,7 @@ export function useRiderData(): RiderData {
     payout,
     cod,
     photoProofEnabled,
+    maskedContactEnabled,
     history,
     selectedOrderId,
     activeOrder,
@@ -1483,6 +1530,7 @@ export function useRiderData(): RiderData {
     transition,
     reportIssue,
     requestOtp,
+    startMaskedContact,
     submitProof,
     uploadProofPhoto,
     submitPhotoProof,

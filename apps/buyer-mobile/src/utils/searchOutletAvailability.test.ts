@@ -8,7 +8,6 @@ describe('global search outlet delivery availability', () => {
   it('uses only an exact store-scoped hit', () => {
     expect(resolveSearchOutletAvailability({
       scope: 'store',
-      serviceable: true,
       hits: [
         { storeId: 'store-a', serviceable: true },
         { storeId: 'store-b', serviceable: false },

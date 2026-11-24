@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => {
   const api = {
     me: vi.fn(async () => null),
     listCities: vi.fn(async () => []),
-    loadOrders: vi.fn(async () => []),
+    loadOrders: vi.fn(async (): Promise<any[]> => []),
     listFavorites: vi.fn(async () => ({ items: [] })),
     getHomeFeed: vi.fn(async () => null),
     addFavorite: vi.fn(),
@@ -208,7 +208,7 @@ describe('recent order recovery', () => {
   it('ignores a delayed buyer A history response after buyer B signs in', async () => {
     let resolveBuyerA!: (orders: any[]) => void;
     mocks.token = BUYER_A_TOKEN;
-    mocks.api.loadOrders.mockReturnValueOnce(new Promise((resolve) => { resolveBuyerA = resolve; }));
+    mocks.api.loadOrders.mockReturnValueOnce(new Promise<any[]>((resolve) => { resolveBuyerA = resolve; }));
     const view = render(tree());
     await waitFor(() => expect(mocks.api.loadOrders).toHaveBeenCalledTimes(1));
 

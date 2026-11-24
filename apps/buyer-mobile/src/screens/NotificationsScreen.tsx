@@ -80,8 +80,8 @@ export function NotificationsScreen() {
           <Feather name={icon} size={18} color={colors.textSecondary} />
         </View>
         <View style={styles.itemBody}>
-          <Text style={[type.label, { color: colors.text }]} numberOfLines={2}>{humanize(item.title)}</Text>
-          {item.body ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]} numberOfLines={3}>{humanize(item.body)}</Text> : null}
+          <Text style={[type.label, { color: colors.text }]} numberOfLines={2}>{humanize(item.title, t)}</Text>
+          {item.body ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]} numberOfLines={3}>{humanize(item.body, t)}</Text> : null}
           <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>
             {new Date(item.createdAt).toLocaleString(locale === 'en' ? 'en-IN' : 'hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}
           </Text>

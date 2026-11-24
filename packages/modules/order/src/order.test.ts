@@ -1806,7 +1806,7 @@ describe('addItemsToPaidOrder', () => {
     expect(prisma.orderItem.create).not.toHaveBeenCalled();
     expect(prisma.order.update).not.toHaveBeenCalled();
     // The reserved stock went back.
-    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }]);
+    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], undefined, expect.stringContaining(':rollback'));
   });
 
   it('compensates a confirmed-payment decrease rejection without appending items', async () => {
@@ -2583,10 +2583,7 @@ describe('requestReturn / completeReturn', () => {
     vi.mocked(prisma.order.findUnique)
       .mockResolvedValueOnce(deliveredRow as never)
       .mockResolvedValueOnce(deliveredRow as never)
-      .mockResolvedValueOnce({
-        ...deliveredRow,
-        status: 'RETURN_REQUESTED',
-      } as never);
+      .mockResolvedValueOnce(deliveredRow as never);
     vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: deliveredAt } as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     vi.mocked(prisma.order.update).mockResolvedValue({
@@ -2717,7 +2714,7 @@ describe('requestReturn / completeReturn', () => {
       .mockReset()
       .mockResolvedValueOnce(deliveredRow as never)
       .mockResolvedValueOnce(deliveredRow as never)
-      .mockResolvedValueOnce({ ...deliveredRow, status: 'RETURN_REQUESTED' } as never);
+      .mockResolvedValueOnce(deliveredRow as never);
     vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: deliveredAt } as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     vi.mocked(prisma.order.update).mockResolvedValue({
@@ -2764,7 +2761,7 @@ describe('requestReturn / completeReturn', () => {
       .mockReset()
       .mockResolvedValueOnce(deliveredRow as never)
       .mockResolvedValueOnce(deliveredRow as never)
-      .mockResolvedValueOnce({ ...deliveredRow, status: 'RETURN_REQUESTED' } as never);
+      .mockResolvedValueOnce(deliveredRow as never);
     vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: deliveredAt } as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     vi.mocked(prisma.order.update).mockResolvedValue({
@@ -2819,7 +2816,7 @@ describe('requestReturn / completeReturn', () => {
       .mockReset()
       .mockResolvedValueOnce(deliveredRow as never)
       .mockResolvedValueOnce(deliveredRow as never)
-      .mockResolvedValueOnce({ ...deliveredRow, status: 'RETURN_REQUESTED' } as never);
+      .mockResolvedValueOnce(deliveredRow as never);
     vi.mocked(prisma.orderEvent.findFirst).mockResolvedValue({ createdAt: deliveredAt } as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     vi.mocked(prisma.order.update).mockResolvedValue({
@@ -2904,7 +2901,7 @@ describe('cancelOrder', () => {
     vi.mocked(prisma.order.findUnique)
       .mockResolvedValueOnce(row as never) // cancelOrder load
       .mockResolvedValueOnce(row as never) // transitionOrder load
-      .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never) // update tx current
+      .mockResolvedValueOnce(row as never) // update tx current
       .mockResolvedValueOnce({ ...row, status: 'REFUNDED' } as never); // final re-fetch
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     vi.mocked(prisma.order.update).mockResolvedValue({ ...row, status: 'CANCELLED' } as never);
@@ -2947,7 +2944,7 @@ describe('cancelOrder', () => {
     vi.mocked(prisma.order.findUnique)
       .mockResolvedValueOnce(row as never) // cancelOrder load
       .mockResolvedValueOnce(row as never) // transitionOrder load
-      .mockResolvedValueOnce(cancelled as never) // update tx current
+      .mockResolvedValueOnce(row as never) // update tx current
       .mockResolvedValueOnce(cancelled as never) // final re-fetch
       .mockResolvedValueOnce(cancelled as never) // COD reconciliation re-read
       .mockResolvedValueOnce(cancelled as never); // timeline
@@ -2993,7 +2990,7 @@ describe('cancelOrder', () => {
     vi.mocked(prisma.order.findUnique)
       .mockResolvedValueOnce(row as never)
       .mockResolvedValueOnce(row as never)
-      .mockResolvedValueOnce(cancelled as never)
+      .mockResolvedValueOnce(row as never)
       .mockResolvedValueOnce(cancelled as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     vi.mocked(prisma.order.update).mockResolvedValue(cancelled as never);
@@ -3039,7 +3036,7 @@ describe('cancelOrder', () => {
     vi.mocked(prisma.order.findUnique)
       .mockResolvedValueOnce(row as never)
       .mockResolvedValueOnce(row as never)
-      .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never)
+      .mockResolvedValueOnce(row as never)
       .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     vi.mocked(prisma.order.update).mockResolvedValue({ ...row, status: 'CANCELLED' } as never);
@@ -3068,7 +3065,7 @@ describe('cancelOrder', () => {
     vi.mocked(prisma.order.findUnique)
       .mockResolvedValueOnce(row as never) // cancelOrder load
       .mockResolvedValueOnce(row as never) // transitionOrder load
-      .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never) // update tx current
+      .mockResolvedValueOnce(row as never) // update tx current
       .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never); // final re-fetch
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     vi.mocked(prisma.order.update).mockResolvedValue({ ...row, status: 'CANCELLED' } as never);
@@ -3102,7 +3099,7 @@ describe('cancelOrder', () => {
     vi.mocked(prisma.order.findUnique)
       .mockResolvedValueOnce(row as never)
       .mockResolvedValueOnce(row as never)
-      .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never)
+      .mockResolvedValueOnce(row as never)
       .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     vi.mocked(prisma.order.update).mockResolvedValue({ ...row, status: 'CANCELLED' } as never);
@@ -3134,7 +3131,7 @@ describe('cancelOrder', () => {
     vi.mocked(prisma.order.findUnique)
       .mockResolvedValueOnce(row as never)
       .mockResolvedValueOnce(row as never)
-      .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never)
+      .mockResolvedValueOnce(row as never)
       .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     vi.mocked(prisma.order.update).mockResolvedValue({ ...row, status: 'CANCELLED' } as never);
@@ -3989,7 +3986,7 @@ describe('merchantRejectOrder (ETERNAL_SPLIT Mode F)', () => {
       .mockResolvedValueOnce(row as never)
       .mockResolvedValueOnce(row as never)
       .mockResolvedValueOnce(row as never)
-      .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never)
+      .mockResolvedValueOnce(row as never)
       .mockResolvedValueOnce({ ...row, status: 'CANCELLED' } as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     vi.mocked(prisma.order.update).mockResolvedValue({ ...row, status: 'CANCELLED' } as never);
@@ -4119,7 +4116,7 @@ describe('merchant-agreed cancel (Zomato MAC, Mode F)', () => {
       .mockResolvedValueOnce(before as never)
       .mockResolvedValueOnce(before as never)
       .mockResolvedValueOnce(before as never)
-      .mockResolvedValueOnce({ ...before, status: 'CANCELLED' } as never)
+      .mockResolvedValueOnce(before as never)
       .mockResolvedValueOnce({ ...before, status: 'REFUNDED' } as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     const onOrderCancelled = vi.fn().mockResolvedValue({

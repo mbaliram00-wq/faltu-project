@@ -1011,9 +1011,6 @@ export async function addItemsToPaidOrder(
     }
   };
 
-  const requestOrder = await repo.findOrderById(orderId);
-  if (!requestOrder || requestOrder.buyerId !== actorId) throw notFound('Order');
-
   const payloadHash = addItemsMutationHash(orderId, actorId, lines);
   const existing = await repo.findAddItemsMutation(orderId, actorId, idempotencyKey);
   if (existing && existing.payloadHash !== payloadHash) {
@@ -1026,6 +1023,8 @@ export async function addItemsToPaidOrder(
     if (!completedOrder || completedOrder.buyerId !== actorId) throw notFound('Order');
     return addItemsMutationResult(completedOrder, existing);
   }
+  const requestOrder = await repo.findOrderById(orderId);
+  if (!requestOrder || requestOrder.buyerId !== actorId) throw notFound('Order');
   if (existing?.state === 'FAILED') {
     throw conflict('This add-items request was rejected and compensated; use a new key for a new attempt', {
       code: existing.lastErrorCode ?? 'ADD_ITEMS_PREVIOUSLY_FAILED',

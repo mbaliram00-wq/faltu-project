@@ -10,6 +10,7 @@ vi.mock('./repository.js', () => ({
   failDeliveryProof: vi.fn(),
   recordCodCollection: vi.fn(),
   markCodFailed: vi.fn(),
+  findPendingAddItemsMutation: vi.fn(),
 }));
 
 import * as repo from './repository.js';

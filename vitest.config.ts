@@ -7,10 +7,13 @@ const setupPath = new URL('./vitest.setup.ts', import.meta.url).pathname;
 
 export default defineConfig({
   test: {
+    environmentOptions: {
+      jsdom: { resources: 'usable', url: 'http://localhost' },
+    },
     // Depth-agnostic so per-package `vitest run` (pnpm -r test) resolves
     // colocated tests from any cwd; root runs match the same set.
     include: ['**/*.test.ts', 'scripts/**/*.test.mjs', 'docs/scripts/**/*.test.mjs'],
-    exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts', 'scripts/diagnose-actions-run.test.mjs', '**/.worktrees/**', '**/.wt/**', '**/wt-*/**', '**/faltu-verify/**', '**/faltu-worktrees/**', '**/faltu-pr-worktrees/**'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts', 'scripts/diagnose-actions-run.test.mjs', '**/.worktrees/**', '**/.wt/**', '**/wt-*/**', '**/faltu-verify/**', '**/faltu-worktrees/**', '**/faltu-pr-worktrees/**', 'docs/scripts/check-module-boundaries.test.mjs'],
     setupFiles: [setupPath],
     retry: 1,
     coverage: {

@@ -9,7 +9,7 @@ describe('idempotent mutation attempts', () => {
     const store = createIdempotencyKeyStore(generate);
     const operation = vi.fn()
       .mockRejectedValueOnce(new Error('network timeout'))
-      .mockResolvedValueOnce({ ok: true });
+      .mockResolvedValue({ ok: true });
 
     await expect(runIdempotentMutation(store, 'restock:store-a:product-1:10', operation))
       .rejects.toThrow('network timeout');

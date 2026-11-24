@@ -38,6 +38,20 @@ vi.mock('@faltu/db', () => {
         findUnique: vi.fn().mockResolvedValue(null),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
+      orderMutationIdempotency: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: 'mutation-1' }),
+        update: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      orderMutationLease: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        upsert: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
       staff: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(async (fn: (t: unknown) => unknown) =>
         fn({
@@ -45,6 +59,9 @@ vi.mock('@faltu/db', () => {
           orderEvent: prisma.orderEvent,
           deliveryProof: prisma.deliveryProof,
           pickupHandover: prisma.pickupHandover,
+          orderMutationIdempotency: prisma.orderMutationIdempotency,
+          orderMutationLease: prisma.orderMutationLease,
+          $queryRaw: vi.fn().mockResolvedValue([]),
         }),
       ),
     },

@@ -139,6 +139,7 @@ export interface PickerActions {
   /** Resolve a scanned GTIN to a catalogue product in this store. */
   scanBarcode: (barcode: string) => Promise<StoreProduct | null>;
   markTouched: (orderId: string) => void;
+  markAlertsRead: (id?: string) => Promise<void>;
   mutate: PickerMutations;
 }
 
@@ -582,6 +583,17 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     /* kept for symmetry with the other consoles; no local order flag needed */
   }, []);
 
+  const markAlertsRead = useCallback(async (id?: string) => {
+    if (id) {
+      await api.markNotificationRead(id);
+      setNotifications((prev) => prev.map((n) => (String(n.id) === String(id) ? { ...n, read: true } : n)));
+    } else {
+      const r = await api.markAllNotificationsRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      void r;
+    }
+  }, [api]);
+
   const productMap = useMemo(() => {
     const m = new Map<string, StoreProduct>();
     for (const p of products) m.set(String(p.id), p);
@@ -917,6 +929,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     loadPicklist,
     scanBarcode,
     markTouched,
+    markAlertsRead,
     mutate,
   };
 

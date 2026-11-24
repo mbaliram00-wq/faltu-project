@@ -43,6 +43,6 @@ describe('checkout payment-entry resilience', () => {
     expect(payBody.indexOf('inFlight.current = true;')).toBeGreaterThan(-1);
     expect(payBody.indexOf('inFlight.current = true;')).toBeLessThan(payBody.indexOf('await requireBiometric('));
     expect(checkout).toContain('const submitting = placing || payStarting;');
-    expect(checkout).toContain("payStarting ? 'Authenticating…'");
+    expect(checkout).toContain("payStarting ? t('checkout.authenticating')");
   });
 });

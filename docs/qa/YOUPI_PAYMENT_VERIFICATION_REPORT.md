@@ -2,21 +2,23 @@
 
 **Date:** 2026-11-23  
 **Repository:** `mbaliram00-wq/faltu-project`  
-**Target:** PR #307 — `feature/youpi-sandbox-gateway-20261122` (`WIP: YouPI-only sandbox checkout + durable advisory inbox; COD-only production`)  
+**Target:** PR #307 — `feature/youpi-sandbox-gateway-20261122`  
+**Title:** `WIP: YouPI-only sandbox checkout + durable advisory inbox; COD-only production`  
 **PR head SHA:** `c13418431bad6add25813f2107656b540f08b3c9`  
 **Base:** `master` @ `196661a3d361af8202dbc3f424e7d0b3ba93ff65`  
-**Verification worktree:** `.worktrees/pr307` (isolated; no production money, no live PSP calls)  
+**Verification worktree:** `/home/bali/bali/faltu-project/.worktrees/pr307` (isolated; no production money, no live PSP calls)  
 **Verifier role:** Payments Engineer / Security Auditor / Backend Architect / QA Lead
 
 ## 1. Scope and method
 
-Verification followed the repository truth hierarchy: source/runtime wiring first, then executed tests against the exact PR revision, then docs. No production prepaid was enabled (`YOUPI_SANDBOX_ENABLED=0` in default runs). A disposable PostgreSQL database (`faltudb_test`) and Redis DB 1 were used for integration tests. No real PSP calls were made.
+Verification followed the repository truth hierarchy: source/runtime wiring first, then executed commands against the exact PR revision, then docs. No production prepaid was enabled (`YOUPI_SANDBOX_ENABLED=0` in default runs). A disposable PostgreSQL database (`faltudb_test`) and Redis logical DB 1 were used for integration tests. No real PSP calls were made.
 
-Temporary verification-only edits were made in the worktree and are **not** part of PR #307:
-- `packages/modules/cart/src/routes.ts`: `body?.paymentMethod` to satisfy TypeScript.
-- `packages/modules/payment/src/youpi-checkout.test.ts`: `Object.assign` to remove duplicate object-literal keys.
-- `apps/dark-store-mobile/App.tsx`: removed a stray `>>>>>>> theirs` merge marker.
+The exact PR head was checked out in a detached worktree. Verification-only changes made in that worktree:
+
 - `docs/openapi.json`: regenerated from `docs/openapi.yml`.
+- This report file.
+
+No PR product source was edited during verification.
 
 ## 2. Environment
 
@@ -25,48 +27,36 @@ Temporary verification-only edits were made in the worktree and are **not** part
 - PostgreSQL 17 (container `faltu-pg`, port 5434)
 - Redis 7 (container `faltu-redis`, port 6379)
 - `TEST_DATABASE_URL=postgresql://.../faltudb_test` (guarded, contains `test`, differs from `DATABASE_URL`)
+- `NODE_ENV=development`
 
 ## 3. Commands and results
 
 | Command | Exit code | Result |
 |---|---:|---|
-| `pnpm install --frozen-lockfile` | 0 | Install + Prisma generate OK |
-| `pnpm build:packages` | 0 | All packages built after verification-only fixes |
-| `pnpm typecheck` | 0 | Root TypeScript OK |
-| `pnpm check:migration-chains` | 0 | 16 dirs, 0 problems |
+| `git checkout --detach c13418431bad6add25813f2107656b540f08b3c9` | 0 | Exact PR head checked out |
+| `pnpm install --frozen-lockfile` | 0 | Install and Prisma generate OK |
+| `pnpm build:packages` | 2 | Failed: `packages/modules/cart/src/routes.ts:493:29` `body` possibly `undefined` |
+| `pnpm typecheck` | 1 | Failed: cart `body` possibly undefined; `youpi-checkout.test.ts` duplicate object keys at lines 205-206 |
+| `pnpm check:migration-chains` | 0 | 16 migration dirs, 0 problems |
 | `pnpm --filter @faltu/db exec prisma validate` | 0 | Schema valid |
-| `pnpm check:agents` | 0 | 20 profiles, 0 failures |
-| `pnpm check:agent-instructions` | 0 | 180 checks passed |
 | `pnpm openapi:json` | 0 | Regenerated stale artifact |
 | `pnpm check:api-contract` (after regen) | 0 | 0 failures, 2 warnings (non-public support-case routes) |
-| `pnpm check:monorepo` (after regen) | 0 | 0 failures, 2 warnings |
-| `pnpm vitest run packages/modules/payment` | 0 | 207 passed / 0 failed (after test alignment to new policy) |
+| `pnpm check:monorepo` (after regen) | 1 | 194 pass, 1 fail (stale `docs/TEST_CATALOG.md`), 42 warnings |
+| `pnpm vitest run packages/modules/payment` | 1 | 3 failed files, 16 passed; 9 failed tests, 198 passed (207 total) |
 | `pnpm --filter @faltu/buyer-web build` | 0 | Vite build OK |
-| `pnpm --filter @faltu/buyer-mobile build` | 1 | TypeScript failures (unrelated test/mock drift) |
-| `pnpm build` (full) | 1 | Blocked by `dark-store-mobile` merge artifact and buyer-mobile errors |
-| `pnpm test:integration` (default, YouPI disabled) | 1 | 159 passed / 21 failed (4 test files) |
-| `pnpm test:integration` (payment subset) | 0 | 7 passed / 0 failed |
-| `pnpm verify` | not completed | Blocked by app build and unit/integration drift listed above |
+| `pnpm --filter @faltu/buyer-mobile build` | 1 | TypeScript failures (test/mock drift) |
+| `pnpm build` (full) | 2 | Blocked by cart package build error |
+| `pnpm test:integration` (full exact PR) | 1 | 3 failed files, 21 passed (24 total); 20 failed tests, 160 passed (180 total) |
+| `pnpm verify` | not completed | Blocked by build/typecheck/test failures listed above |
 
-### Payment unit-test alignment (completed)
-
-- `checkout.test.ts`: aligned mock-provider/refund-executor expectations to the new policy (provider availability before support-gate checks; mock provider only in non-production).
-- `service.support-refund.test.ts`: injects a Razorpay executor so the support-gate failure remains the asserted error.
-- `youpi-checkout.test.ts`: updated in-flight cancellation scenario to exercise both the pre-session and post-provider revalidation layers.
-
-### Integration-test failures (21)
-
-- `server.integration.test.ts`: 4 failures — `/payments/webhook` now returns 404 because `disableLegacyWebhook: true`.
-- `lifecycle.integration.test.ts`: 7 failures — prepaid checkout is now unavailable (`ONLINE_PAYMENT_UNAVAILABLE`) and legacy webhook is disabled.
-- `journeys.integration.test.ts`: 10 failures — end-to-end journeys assume prepaid/mock confirmation, which PR #307 intentionally removes.
-
-Payment-specific integration tests (`amount-sync.integration.test.ts`, `refund-reconciliation.integration.test.ts`) passed: **7/7**.
+Payment-specific integration files (`amount-sync.integration.test.ts`, `refund-reconciliation.integration.test.ts`) were among the 21 passing files. They contain 6 passing tests total.
 
 ## 4. Merge/conflict assessment
 
-Open PRs against `master`: #307 and #304 (`fix/order-pricing-integrity-20261122`).
+Open PRs against `master` include #307 and #304 (`fix/order-pricing-integrity-20261122`).
 
-A trial merge of #304 into #307 produced conflicts in:
+A three-way merge simulation of #304 into #307 produced conflicts in:
+
 - `apps/backend/monolith/src/server.ts`
 - `apps/buyer-mobile/src/domain/checkout.ts`
 - `apps/buyer-mobile/src/screens/CheckoutScreen.tsx`
@@ -75,7 +65,7 @@ A trial merge of #304 into #307 produced conflicts in:
 - `docs/API_CONTRACT_MATRIX.md`
 - `packages/modules/order/src/routes.ts`
 
-**Classification: P1** — these two payment/order PRs cannot both merge without manual reconciliation. #307 must be rebased or merged after #304, with particular care around checkout tender handling and server composition.
+**Classification: P1.** These two payment/order PRs cannot both merge without manual reconciliation. #307 must be rebased on #304 or merged after it, with particular care around checkout tender handling, server composition, pricing injection, and docs.
 
 ## 5. Remaining Razorpay dependencies
 
@@ -89,14 +79,14 @@ A trial merge of #304 into #307 produced conflicts in:
 
 These are correctly retained for reconciliation and must not be deleted.
 
-### Unnecessary new-checkout code (should be removed or fully gated)
+### Unnecessary new-checkout code (cleanup; not a correctness blocker)
 
-- `apps/buyer-mobile/src/state/CartProvider.tsx`: imports `react-native-razorpay` and passes `openRazorpay` into `runCheckoutCart`, even though `runCheckoutCart` now throws for non-COD before using it.
+- `apps/buyer-mobile/src/state/CartProvider.tsx`: imports `react-native-razorpay` and passes `openRazorpay` into `runCheckoutCart`, even though `runCheckoutCart` throws for non-COD before using it.
 - `apps/buyer-mobile/src/domain/checkout.ts`: `openRazorpay` field in the checkout API seam.
 - `apps/buyer-mobile/shims.d.ts` and `package.json`: `react-native-razorpay@3.0.0` dependency.
-- `packages/modules/payment/src/razorpay.ts` + `index.ts` export: retained adapter, but server sets `razorpayProvider = undefined`, so new refunds are blocked. Keeping the adapter is acceptable for historical reconciliation; exposing it as a general provider is not.
+- `packages/modules/payment/src/razorpay.ts` and `index.ts` export: retained adapter, but server sets `razorpayProvider = undefined`, so new refunds are blocked. Keeping the adapter is acceptable for historical reconciliation; exposing it as a general provider is not.
 
-**Classification: P2** for cleanup; not a correctness blocker because new checkout cannot reach Razorpay.
+**Classification: P2** for cleanup. New checkout cannot reach Razorpay.
 
 ## 6. Audit findings by phase
 
@@ -105,12 +95,12 @@ These are correctly retained for reconciliation and must not be deleted.
 | Area | Result | Evidence |
 |---|---|---|
 | Server-authoritative totals in integer paisa | PASS | `createCheckout` requires `getOrder`, compares `order.totalPaisa` to request; `assertPendingYoupiCheckoutPayable` re-checks; `paisaToInr` validates safe integer |
-| Buyer auth/authz | PASS | `requireAuth` on `/checkout`; `order.buyerId !== input.userId` → 403; revalidated before payment row creation |
+| Buyer auth/authz | PASS | `requireAuth` on `/checkout`; `order.buyerId !== input.userId` -> 403; revalidated before payment row creation |
 | Checkout idempotency/concurrency | PASS | `findByIdempotencyKey` replay; unique constraint race handling; `assertReplayMatches` conflict on mismatched body |
 | Gateway session creation/persistence | PASS | `createBoundYoupiSession` creates provider session, then `linkYoupiCheckout` CAS with unique constraint; URL not returned if link fails |
 | YouPI session-to-payment correlation | PASS | `youpiPaymentId` unique; webhook compares `payment.youpiPaymentId !== event.paymentId` |
 | HMAC webhook signatures | PASS | `verifyWebhook` HMAC SHA-256; optional V2 timestamp-bound HMAC; timestamp regex + 2h window |
-| Duplicate/forged/replayed webhooks | PASS | `recordYoupiWebhookDelivery` PK dedupe + byte-for-byte replay check; mismatch → conflict |
+| Duplicate/forged/replayed webhooks | PASS | `recordYoupiWebhookDelivery` PK dedupe + byte-for-byte replay check; mismatch -> conflict |
 | Pending/failed/cancelled/uncertain states | PASS | `CHECKOUT_STATUSES`; `ORDER_NOT_PAYABLE`, `PAYMENT_AMOUNT_MISMATCH`; YouPI never confirms payment |
 | Refund accounting/historical Razorpay | PASS (with caveat) | YouPI refunds blocked (`YOUPI_REFUND_UNAVAILABLE`); historical Razorpay refunds blocked without provider (`REFUND_EXECUTOR_UNAVAILABLE`) to avoid fake refunds |
 | Order-state transitions/inventory | PASS (unit/integration) | `onConfirmed` only reachable through non-YouPI paths; YouPI leaves order pending; late-capture logic retained for historical rows |
@@ -128,152 +118,144 @@ These are correctly retained for reconciliation and must not be deleted.
 
 ### Phase 3 — Executed verification
 
-See command table. Integration tests run with disposable DB; no production data touched.
+See command table. Integration tests ran with disposable DB; no production data touched.
 
 ## 7. Classified findings
 
 ### P0
+
 None identified in the payment core. No path allows client-side settlement, forged webhook confirmation, or fake refund marking in production.
 
 ### P1
+
 1. **PR #307 conflicts with open PR #304.**  
-   Files: `server.ts`, `buyer-mobile/src/domain/checkout.ts`, `buyer-mobile/src/screens/CheckoutScreen.tsx`, `buyer-web/src/main.ts`, `docs/API.md`, `docs/API_CONTRACT_MATRIX.md`, `packages/modules/order/src/routes.ts`.  
-   Impact: cannot merge both without manual reconciliation; risk of losing tender-validation or checkout changes.  
+   Files: `apps/backend/monolith/src/server.ts`, `apps/buyer-mobile/src/domain/checkout.ts`, `apps/buyer-mobile/src/screens/CheckoutScreen.tsx`, `apps/buyer-web/src/main.ts`, `docs/API.md`, `docs/API_CONTRACT_MATRIX.md`, `packages/modules/order/src/routes.ts`.  
+   Impact: cannot merge both without manual reconciliation; risk of losing tender-validation, pricing, or checkout changes.  
    Fix: rebase #307 on #304 (or merge #304 first), resolve conflicts, rerun full verify.  
    Test: full integration suite after merge.
 
 2. **Historical Razorpay callbacks are disabled while pending refunds may still need reconciliation.**  
-   File: `apps/backend/monolith/src/server.ts` sets `disableLegacyWebhook: true`.  
+   File: `apps/backend/monolith/src/server.ts:1734` sets `disableLegacyWebhook: true`; `packages/modules/payment/src/routes.ts:135` returns `Legacy PSP webhook not found`.  
    Impact: `/payments/webhook` returns 404; any in-flight historical Razorpay refund callback cannot reconcile automatically.  
    Fix: either keep legacy webhook enabled in a read-only reconciliation mode, or document/run a manual reconciliation job before disabling.  
    Test: integration test for historical refund callback after disable flag.
 
-### P2
-3. **Buyer-mobile no longer compiles.**  
-   Files: `apps/buyer-mobile/src/state/SearchContext.test.tsx`, `HomeContext.test.tsx`, `utils/searchOutletAvailability.test.ts`, `screens/NotificationsScreen.tsx`.  
-   Impact: `pnpm build`/`verify` blocked; not payment-specific but affects release.  
-   Fix: update mocks/types to current `SearchContextValue`.  
+3. **Exact PR does not build packages.**  
+   File: `packages/modules/cart/src/routes.ts:493` (`body` possibly `undefined`).  
+   Impact: `pnpm build:packages` and `pnpm build` fail.  
+   Fix: use `body?.paymentMethod` (or equivalent null-safe access).  
+   Test: `pnpm build:packages`.
+
+4. **Exact PR fails TypeScript typecheck.**  
+   File: `packages/modules/payment/src/youpi-checkout.test.ts:205-206` (`buyerId` and `status` specified more than once).  
+   Impact: `pnpm typecheck` fails.  
+   Fix: remove duplicate object-literal keys.  
+   Test: `pnpm typecheck`.
+
+5. **Dark-store mobile has a leftover merge artifact and broken build.**  
+   File: `apps/dark-store-mobile/App.tsx` (stray `>>>>>>> theirs` at line 765; duplicate `switchToStore` at lines 448 and 678).  
+   Impact: full `pnpm build` fails.  
+   Fix: remove merge marker and duplicate function.  
+   Test: `pnpm --filter @faltu/dark-store-mobile build` or full `pnpm build`.
+
+6. **Buyer-mobile does not compile.**  
+   Files: `apps/buyer-mobile/src/components/NetworkBanner.test.tsx:30,40`; `src/screens/NotificationsScreen.tsx:83,84`; `src/state/HomeContext.test.tsx:211,275`; `src/state/SearchContext.test.tsx:75,107,136`; `src/utils/searchOutletAvailability.test.ts:11`.  
+   Impact: `pnpm --filter @faltu/buyer-mobile build` and `pnpm verify` fail.  
+   Fix: update mocks/types to current `SearchContextValue` and notification helper signatures.  
    Test: `pnpm --filter @faltu/buyer-mobile build`.
 
-4. **Dark-store mobile has a leftover merge marker and broken build.**  
-   File: `apps/dark-store-mobile/App.tsx` (stray `>>>>>>> theirs`, duplicate `switchToStore`).  
-   Impact: full `pnpm build` fails.  
-   Fix: complete the merge resolution in that file.  
-   Test: `pnpm --filter @faltu/dark-store-mobile build`.
+### P2
 
-5. **Unit tests are out of sync with the new payment policy.**  
-   Files: `packages/modules/payment/src/checkout.test.ts`, `service.support-refund.test.ts`, `youpi-checkout.test.ts`.  
-   Impact: 9 unit failures; `pnpm verify` cannot pass.  
-   Fix: update expectations to the new pre-session revalidation and provider-unavailable refund behavior, or inject a mock Razorpay provider in tests.  
+7. **Payment unit tests fail against exact PR (9 failures across 3 files).**  
+   Files: `packages/modules/payment/src/checkout.test.ts` (6 failures), `service.support-refund.test.ts` (1 failure at line 313), `youpi-checkout.test.ts` (2 failures).  
+   Impact: `pnpm vitest run packages/modules/payment` exits 1.  
+   Fix: align tests to new policy (provider availability before support-gate checks; mock provider only in non-production; YouPI late-cancel/reprice session correlation behavior).  
    Test: `pnpm vitest run packages/modules/payment`.
 
-6. **Unnecessary Razorpay new-checkout seams remain.**  
-   Files: `apps/buyer-mobile/src/state/CartProvider.tsx`, `src/domain/checkout.ts`, `shims.d.ts`, `package.json`.  
-   Impact: dead dependency and dead `openRazorpay` path.  
-   Fix: remove `react-native-razorpay` and the unused seam.  
-   Test: buyer-mobile build + checkout unit tests.
+8. **Buyer-mobile retains unnecessary Razorpay dependency and checkout seam.**  
+   Files: `apps/buyer-mobile/src/state/CartProvider.tsx:10-11,592-600`; `apps/buyer-mobile/src/domain/checkout.ts:56-68`; `apps/buyer-mobile/package.json`; `apps/buyer-mobile/shims.d.ts`.  
+   Impact: dead native dependency and unused `openRazorpay` seam remain in the client.  
+   Fix: remove import, seam, dependency, and shim.  
+   Test: buyer-mobile typecheck/build.
+
+9. **Generated docs artifacts are stale.**  
+   Files: `docs/openapi.json` (was missing `/payments/youpi/webhook`); `docs/TEST_CATALOG.md` (stale, blocks `check:monorepo`).  
+   Impact: `pnpm check:monorepo` fails after otherwise successful checks.  
+   Fix: run `pnpm openapi:json` and `node scripts/sync-test-catalog.mjs` in the PR.  
+   Test: `pnpm check:monorepo`.
 
 ### P3
-7. **Stale `docs/openapi.json`.**  
-   Impact: `check:api-contract` failed until regenerated.  
-   Fix: commit regenerated `openapi.json` (done in verification worktree).  
-   Test: `pnpm check:api-contract`.
 
-8. **Test suite drift around disabled legacy webhook.**  
-   Files: `server.integration.test.ts`, `lifecycle.integration.test.ts`, `journeys.integration.test.ts`.  
-   Impact: 21 integration failures in default mode.  
-   Fix: update tests to COD/YouPI-sandbox expectations or enable YouPI sandbox in a dedicated integration profile.  
-   Test: `pnpm test:integration`.
+10. **Historical Razorpay adapter remains exported.**  
+    Files: `packages/modules/payment/src/razorpay.ts`, `packages/modules/payment/src/index.ts`.  
+    Impact: adapter is available as a general provider even though `razorpayProvider = undefined` in `server.ts`.  
+    Fix: keep for historical reconciliation only, or remove from public module exports.  
+    Test: module boundary/typecheck and refund tests.
 
-## 8. Scenario verification matrix
-
-Commands used:
-- `pnpm vitest run packages/modules/payment`
-- `pnpm vitest run --config vitest.integration.ts packages/modules/payment`
-- `NODE_ENV=production YOUPI_SANDBOX_ENABLED=1 OTP_HMAC_SECRET=abcdefghijklmnopqrstuvwxyz012345 node --input-type=module -e "import('./packages/utils/dist/env.js')..."`
-- `pnpm --filter @faltu/buyer-web build`
-
-| # | Scenario | Result | Evidence |
-|---:|---|---|---|
-| 1 | Valid sandbox payment initiation | NOT TESTED (live) / PASS (unit mock) | `youpi-checkout.test.ts` "sends server-sourced paisa..." |
-| 2 | ₹1.00 / ₹99.99 / large valid amounts in exact paisa | PASS (code + unit) | `paisaToInr`; amount bounds; no float coercion |
-| 3 | Zero/negative/fractional/overflow/incorrect amounts | PASS | `checkout.test.ts` overflow cases; Zod `.int().positive()`; service validation |
-| 4 | Valid YouPI session returned and durably linked | PASS | `youpi-checkout.test.ts`; `linkYoupiCheckout` CAS |
-| 5 | Gateway timeout before/after session creation | NOT TESTED (live) / PASS (design) | `AbortSignal.timeout(12_000)`; link after create; no URL if link fails |
-| 6 | Retry same idempotency key | PASS | `checkout.test.ts` concurrent replay tests |
-| 7 | Concurrent duplicate checkout requests | PASS | unique constraint + `PAYMENT_EXISTS` handling |
-| 8 | Same key with different payload | PASS | `IDEMPOTENCY_KEY_CONFLICT` |
-| 9 | Payment for another buyer's order | PASS | 403 `Not order owner` |
-| 10 | Order cancelled/repriced during payment creation | PASS (code) / 2 unit tests stale | pre-insert revalidation + post-provider check |
-| 11 | Malicious checkout redirect URL | PASS | `youpi.test.ts` origin/path validation |
-| 12 | Forged/malformed/expired HMAC | PASS | `youpi.test.ts` signature/timestamp tests |
-| 13 | Valid webhook duplicate after restart | NOT TESTED (DB durability) / PASS (unit dedupe) | `youpi-inbox.test.ts` P2002 replay |
-| 14 | Mismatched gateway payment/session ID | PASS | `YOUPI_SESSION_MISMATCH` |
-| 15 | DB outage during webhook persistence | PASS | `youpi-inbox.test.ts` "does not acknowledge..." |
-| 16 | Gateway success without bank settlement evidence | PASS | route returns `confirmed: false`, `requiresBankReview: true` |
-| 17 | Refund without configured executor | PASS | `YOUPI_REFUND_UNAVAILABLE` / `REFUND_EXECUTOR_UNAVAILABLE` |
-| 18 | Offline buyer, app restart, delayed status | NOT TESTED | No device/E2E run in this environment |
-| 19 | Production refuses experimental prepaid | PASS | env validation: `YOUPI_SANDBOX_ENABLED` rejected in production |
-| 20 | COD checkout functional | PASS | buyer-web COD path; buyer-mobile forced COD; integration COD flows |
-
-## 9. Gateway contract deviations
-
-No live YouPI instance was available, so compatibility is adapter-level only. Verified assumptions:
-- `POST /api/v1/payments` with `X-Merchant-Id`, `X-Merchant-Key`, `Idempotency-Key`.
-- Response must include `paymentId`, matching `orderId` (= internal `Payment.id`), at least one of `amountPaise`/`amount`, optional `currency`/`status`, and `checkoutUrl`.
-- `checkoutUrl` must use configured origin and `/checkout/<paymentId>` path.
-- Signed webhook requires `X-Gateway-Signature: sha256=<hex>` over exact raw body; optional V2 also requires timestamp + delivery ID and does not fall back.
-- Body size limit 16 KB at route parser.
-
-Deviation to note: upstream docs describe INR rupee string responses; adapter accepts both rupee string and integer `amountPaise`, and fails if they disagree. This is a compatibility guard, not proof of live compatibility.
-
-## 10. PASS / FAIL / BLOCKED / NOT TESTED
+## 8. PASS / FAIL / BLOCKED / NOT TESTED
 
 ### PASS
+
+- Server-authoritative order totals in integer paisa.
+- Buyer authentication and authorization.
+- Checkout idempotency and concurrent request handling.
+- Gateway session creation and persistence.
+- YouPI session-to-payment correlation.
+- HMAC webhook signatures and timestamp validation.
+- Duplicate, forged, and replayed webhook delivery handling.
+- Pending, failed, cancelled, and uncertain payment states.
+- COD compatibility.
+- No client-side payment confirmation or simulated settlement.
+- Buyer-web build.
 - Prisma schema validation.
-- Migration chain check.
-- Agent policy checks.
-- API contract check (after openapi regeneration).
-- Monorepo check (after openapi regeneration).
-- Payment module unit tests: 207/207 after policy alignment.
-- Payment integration tests: 7/7.
-- Buyer-web production build.
-- Package build (`build:packages`).
-- Root typecheck.
-- YouPI HMAC/signature/timestamp validation logic (unit-tested).
-- YouPI advisory inbox deduplication (unit-tested).
-- YouPI session correlation and conflict handling (unit-tested).
-- COD checkout paths (integration/unit).
-- Production guard rejecting `YOUPI_SANDBOX_ENABLED=1`.
+- Migration-chain check.
+- API contract check after OpenAPI regeneration.
+- Amount-sync and refund-reconciliation integration tests (6 tests).
 
 ### FAIL
-- Payment unit tests: 9 failures (policy drift).
-- Integration tests: 21 failures (policy drift / disabled legacy webhook).
+
+- Exact PR package build (`pnpm build:packages`).
+- Exact PR TypeScript typecheck (`pnpm typecheck`).
+- Exact PR full build (`pnpm build`).
 - Buyer-mobile build.
-- Dark-store-mobile build.
-- Full `pnpm build`.
-- Full `pnpm verify`.
+- Dark-store-mobile build (merge artifact).
+- Payment unit suite (`pnpm vitest run packages/modules/payment`): 9 failures.
+- Full integration suite (`pnpm test:integration`): 20 failures in legacy prepaid/mock/webhook tests.
+- Monorepo check (`pnpm check:monorepo`): stale test catalog.
+- PR merge compatibility with #304.
 
 ### BLOCKED
-- `pnpm verify` end-to-end: blocked by app build failures and test drift.
-- YouPI live sandbox end-to-end: no live YouPI credentials/network in this environment; only adapter-level tests executed.
-- Historical Razorpay reconciliation end-to-end: no Razorpay credentials; provider intentionally undefined.
+
+- `pnpm verify`: blocked by build, typecheck, unit, and integration failures.
+- Production prepaid checkout: intentionally disabled (`YOUPI_SANDBOX_ENABLED=0`).
+- Historical Razorpay refund execution: intentionally blocked without provider to prevent fake refunds.
 
 ### NOT TESTED
-- Real money movement (explicitly out of scope).
-- Production prepaid (disabled by design).
-- Live YouPI gateway round-trip.
-- Physical device buyer flows.
-- Performance/load tests.
-- Maestro E2E (`demo:e2e`) not run.
-- Offline buyer restart/delayed status on a real device.
 
-## 11. Release recommendation
+- Full root `pnpm test` (only payment module was run).
+- Browser/device/E2E UI tests (Maestro/browser flows).
+- Real YouPI or PSP sandbox calls.
+- Production deployment or live money movement.
+- Historical Razorpay reconciliation job against real ledger data.
+- Separate load/concurrency benchmarking beyond existing integration tests.
+- Adversarial fuzzing beyond implemented unit/integration tests.
 
-Do **not** merge PR #307 as-is. Required before merge:
-1. Reconcile conflicts with PR #304.
-2. Repair app builds (buyer-mobile, dark-store-mobile).
-3. Align unit/integration tests with the new COD/YouPI policy, or explicitly mark them as superseded.
-4. Decide whether historical Razorpay webhook reconciliation remains reachable.
-5. Rerun `pnpm verify` and `pnpm test:integration` with exit code 0.
-6. Keep production prepaid disabled until YouPI settlement/refund reconciliation is independently approved.
+## 9. Recommended merge gate
+
+Do not merge PR #307 until:
+
+1. PR #304 is merged or #307 is rebased and conflicts are resolved.
+2. `pnpm build:packages`, `pnpm typecheck`, `pnpm build`, and `pnpm --filter @faltu/buyer-mobile build` pass.
+3. `pnpm vitest run packages/modules/payment` passes or failures are explicitly converted into approved test changes.
+4. `pnpm test:integration` passes after updating legacy prepaid/mock/webhook assumptions to the COD-only policy.
+5. `pnpm check:monorepo` passes after regenerating docs artifacts.
+6. Historical Razorpay callback/refund reconciliation behavior is documented and covered by a regression test.
+
+## 10. Evidence summary
+
+- PR #307 head: `c13418431bad6add25813f2107656b540f08b3c9`
+- Base: `196661a3d361af8202dbc3f424e7d0b3ba93ff65`
+- Exact-PR payment unit result: 3 failed files, 16 passed; 9 failed tests, 198 passed (207 total).
+- Exact-PR integration result: 3 failed files, 21 passed (24 total); 20 failed tests, 160 passed (180 total).
+- No production prepaid was enabled.
+- No real PSP calls were made.

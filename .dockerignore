@@ -1,8 +1,12 @@
 node_modules
+**/node_modules
+dist
+**/dist
 .git
 .gitignore
 dist
 *.tsbuildinfo
+**/*.tsbuildinfo
 *.md
 .env
 .env.*

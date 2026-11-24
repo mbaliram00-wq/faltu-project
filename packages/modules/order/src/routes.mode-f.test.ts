@@ -35,10 +35,12 @@ vi.mock('@faltu/db', () => {
     orderItem: {},
     deliveryProof: { findUnique: vi.fn().mockResolvedValue(null) },
     pickupHandover: { updateMany: vi.fn().mockResolvedValue({ count: 0 }), findUnique: vi.fn().mockResolvedValue(null) },
+    orderMutationIdempotency: { findUnique: vi.fn().mockResolvedValue(null), findFirst: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: 'm-1' }), update: vi.fn().mockResolvedValue({}), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    orderMutationLease: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn().mockResolvedValue({}), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
   };
-  return {
-    prisma: {
-      order: {
+  const prisma = {
+    order: {
         findUnique: vi.fn().mockResolvedValue(orderRow),
         findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn(),
@@ -52,13 +54,18 @@ vi.mock('@faltu/db', () => {
       product: { findFirst: vi.fn(), findMany: vi.fn() },
       store: { findUnique: vi.fn().mockResolvedValue({ isOpen: true, partnerId: 'partner-1' }) },
       staff: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
+      orderMutationIdempotency: { findUnique: vi.fn().mockResolvedValue(null), findFirst: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: 'm-1' }), update: vi.fn().mockResolvedValue({}), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      orderMutationLease: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn().mockResolvedValue({}), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      $queryRaw: vi.fn().mockResolvedValue([]),
       $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
-    },
   };
+  tx.order.findUnique = prisma.order.findUnique;
+  return { prisma };
 });
 
 import { prisma } from '@faltu/db';
 import { createOrderRoutes } from './routes.js';
+import { AppError } from '@faltu/utils/error';
 
 /**
  * The one row every read resolves to. Mutated in place rather than reassigned,
@@ -109,6 +116,7 @@ describe('Mode F route-level guard', () => {
     vi.mocked(prisma.staff.findMany).mockResolvedValue([
       { storeId: 'store-1', active: true },
     ] as never);
+    vi.mocked(prisma.picklist.findUnique).mockResolvedValue(null as never);
     vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
 
     const app: Express = express();
@@ -126,6 +134,10 @@ describe('Mode F route-level guard', () => {
         assertSupportCancellationRefundAllowed: async () => {},
       }) as never,
     );
+    app.use((err: unknown, _req: any, res: any, _next: any) => {
+      if (err instanceof AppError) { res.status(err.statusCode).json(err.toJson()); return; }
+      res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
+    });
     server = app.listen(0);
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   });

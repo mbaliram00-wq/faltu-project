@@ -182,7 +182,7 @@ describe('buyer-mobile semantic colour contrast', () => {
 
   it('destructive order cancellation uses the destructive foreground token', () => {
     const orderDetail = readFileSync(new URL('../screens/OrderDetailScreen.tsx', import.meta.url), 'utf8');
-    expect(orderDetail).toContain('color: colors.textOnError }]}>Cancel Order</Text>');
+    expect(orderDetail).toContain("color: colors.textOnError }]}>{t('orderDetail.cancel')}</Text>");
   });
 
   it.each(themeVariantTextPairs)('%s meets WCAG AA', (_label, foreground, background) => {
