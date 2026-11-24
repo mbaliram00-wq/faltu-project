@@ -243,10 +243,10 @@ export function OrderDetailScreen() {
           subtotalPaisa={(order.items ?? []).reduce((s: number, it: any) => s + (it.unitPricePaisa ?? 0) * (it.quantity ?? 0), 0)}
           deliveryPaisa={typeof order.deliveryFeePaisa === 'number' ? order.deliveryFeePaisa : null}
         />
-        <Text style={[type.bodyStrong, { color: colors.text }]}>{order.paymentMethod === 'COD' ? 'Cash on Delivery' : payment?.provider === 'youpi' ? 'UPI via YouPI' : 'Online payment'}</Text>
+        <Text style={[type.bodyStrong, { color: colors.text }]}>{order.paymentMethod === 'COD' ? 'Pay on delivery' : payment?.provider === 'youpi' ? 'UPI via YouPI' : 'Online payment'}</Text>
         {order.paymentMethod === 'COD' ? (
           <>
-            <Text style={styles.muted}>Collection status: {order.codStatus ?? 'Unknown'}</Text>
+            <Text style={styles.muted}>Recorded collection status: {order.codStatus ?? 'Unknown'}</Text>
             {typeof order.codDuePaisa === 'number' && typeof order.codCollectedPaisa === 'number' &&
               Number.isSafeInteger(order.codDuePaisa) && Number.isSafeInteger(order.codCollectedPaisa) &&
               order.codDuePaisa >= 0 && order.codCollectedPaisa >= 0 && order.codCollectedPaisa <= order.codDuePaisa ? (

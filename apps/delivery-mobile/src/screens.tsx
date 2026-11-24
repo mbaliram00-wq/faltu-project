@@ -907,7 +907,14 @@ export function ActiveDeliveryScreen({
   const [proofOpen, setProofOpen] = useState(false);
   const [handoverCode, setHandoverCode] = useState('');
   const [codAmount, setCodAmount] = useState('');
+  const [collectionMethod, setCollectionMethod] = useState<'CASH' | 'UPI'>('CASH');
+  const [collectionConfirm, setCollectionConfirm] = useState<{ orderId: string; amount: number; method: 'CASH' | 'UPI' } | null>(null);
   const order = data.activeOrder;
+  useEffect(() => {
+    setCodAmount('');
+    setCollectionMethod('CASH');
+    setCollectionConfirm(null);
+  }, [order?.id]);
   useEffect(() => {
     if (!order || String(order.status) !== 'ASSIGNED') setHandoverCode('');
   }, [order?.id, order?.status]);
@@ -1254,12 +1261,19 @@ export function ActiveDeliveryScreen({
             <Body muted>{i18n('cod.done')}</Body>
           ) : (
             <>
+              <Body muted>{i18n('cod.chooseTender')}</Body>
+              <Row>
+                <ActionButton label={i18n('cod.cashTender')} tone={collectionMethod === 'CASH' ? 'primary' : 'neutral'} disabled={!!data.pendingAction} onPress={() => setCollectionMethod('CASH')} />
+                <ActionButton label={i18n('cod.upiTender')} tone={collectionMethod === 'UPI' ? 'primary' : 'neutral'} disabled={!!data.pendingAction} onPress={() => setCollectionMethod('UPI')} />
+              </Row>
+              {collectionMethod === 'UPI' ? <Body muted>{i18n('cod.upiWarning')}</Body> : null}
               <ActionButton
                 label={i18n('cod.collectAmount', { amount: formatPaisa(data.cod.outstandingPaisa) })}
                 icon="dollar-sign"
                 size="lg"
                 loading={data.pendingAction === 'cod:collect'}
-                onPress={() => void data.collectCod(String(order.id))}
+                disabled={!!data.pendingAction || data.cod.outstandingPaisa <= 0}
+                onPress={() => setCollectionConfirm({ orderId: String(order.id), amount: data.cod!.outstandingPaisa, method: collectionMethod })}
                 accessibilityHint={i18n('cod.collectDueHint')}
               />
               {/* Partial collections are allowed by the backend; a rider who gets
@@ -1284,26 +1298,40 @@ export function ActiveDeliveryScreen({
               <ActionButton
                 label={i18n('cod.recordAmount')}
                 tone="neutral"
-                disabled={codAmount.trim().length === 0 || codError !== null}
+                disabled={!!data.pendingAction || codAmount.trim().length === 0 || codError !== null}
                 loading={data.pendingAction === 'cod:collect'}
                 onPress={() => {
                   const paisa = parseRupeesToPaisa(codAmount);
                   if (paisa == null) return;
-                  void data.collectCod(String(order.id), paisa).then((ok) => {
-                    if (ok) setCodAmount('');
-                  });
+                  setCollectionConfirm({ orderId: String(order.id), amount: paisa, method: collectionMethod });
                 }}
                 accessibilityHint={i18n('cod.recordAmountHint')}
               />
               <ActionButton
                 label={i18n('cod.paymentFailed')}
                 tone="neutral"
+                disabled={!!data.pendingAction}
                 loading={data.pendingAction === 'cod:fail'}
                 onPress={() => void data.failCod(String(order.id))}
                 accessibilityHint={i18n('cod.paymentFailedHint')}
               />
             </>
           )}
+          <ActionButton label={i18n('cod.recoverAttempt')} tone="neutral" disabled={!!data.pendingAction} onPress={() => void data.collectCod(String(order.id))} />
+          <ConfirmDialog
+            visible={collectionConfirm !== null}
+            title={i18n('cod.confirmCollection')}
+            message={collectionConfirm ? i18n(collectionConfirm.method === 'UPI' ? 'cod.confirmUpi' : 'cod.confirmCash', { amount: formatPaisa(collectionConfirm.amount) }) : undefined}
+            confirmLabel={i18n('cod.recordAmount')}
+            cancelLabel={i18n('common.cancel')}
+            onCancel={() => setCollectionConfirm(null)}
+            onConfirm={() => {
+              const receipt = collectionConfirm;
+              setCollectionConfirm(null);
+              if (!receipt || receipt.orderId !== String(order.id)) return;
+              void data.collectCod(receipt.orderId, receipt.amount, receipt.method).then(ok => { if (ok) setCodAmount(''); });
+            }}
+          />
         </Card>
       ) : null}
 

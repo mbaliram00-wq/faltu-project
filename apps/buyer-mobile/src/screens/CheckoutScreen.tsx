@@ -387,7 +387,7 @@ export function CheckoutScreen() {
         setTimeout(() => nav.navigate('orders', { screen: 'orderTracking', params: { orderId: order.id } }), 0);
         return;
       }
-      toast('success', 'Order placed · pay Cash on Delivery');
+      toast('success', 'Order placed · pay on delivery');
       (navigation as any).navigate('orderSuccess', { orderId: order.id, totalPaisa: order.totalPaisa ?? subtotalPaisa, eta });
     } catch (e) {
       const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);
@@ -673,14 +673,14 @@ export function CheckoutScreen() {
                 }]}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: selected, disabled }}
-                accessibilityLabel={m === 'UPI' ? 'UPI via YouPI, sandbox only' : 'Cash on Delivery'}
+                accessibilityLabel={m === 'UPI' ? 'UPI via YouPI, sandbox only' : 'Pay on delivery, cash or supported UPI'}
                 accessibilityHint={m === 'UPI' ? 'Opens an external test payment page' : 'Pay the verified total when your order arrives'}
               >
                 <Feather name={m === 'COD' ? 'dollar-sign' : 'smartphone'} size={22} color={colors.text} />
                 <View style={styles.paymentCopy}>
-                  <Text style={[type.bodyStrong, { color: colors.text }]}>{m === 'UPI' ? 'UPI via YouPI' : 'Cash on Delivery'}</Text>
+                  <Text style={[type.bodyStrong, { color: colors.text }]}>{m === 'UPI' ? 'UPI via YouPI' : 'Pay on delivery'}</Text>
                   <Text style={[type.caption, { color: colors.textMuted }]}>{m === 'COD'
-                    ? 'Pay when your order arrives'
+                    ? 'Cash or UPI at handover, if available'
                     : upiChecking ? 'Checking availability…' : upiAvailable ? 'Hosted checkout · sandbox only' : 'Currently unavailable'}</Text>
                 </View>
                 <Feather name={selected ? 'check-circle' : 'circle'} size={20} color={selected ? colors.accentDeep : colors.textMuted} />
@@ -689,7 +689,7 @@ export function CheckoutScreen() {
           })}
         </View>
         <Text style={[type.caption, { color: colors.textMuted }]} accessibilityLiveRegion="polite">
-          {method === 'COD' ? 'No online payment will be collected.' : upiAvailable
+          {method === 'COD' ? 'No payment now. Ask the rider about approved UPI collection at delivery, or pay cash.' : upiAvailable
             ? 'Sandbox only. Do not send real money. Payment stays pending independent verification.'
             : 'UPI is unavailable. Choose Cash on Delivery or retry the availability check.'}
         </Text>

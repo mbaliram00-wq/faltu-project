@@ -4,6 +4,7 @@
  * reverted) against the server answer.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError } from '@faltu/api-client';
 import type {
   CodView,
   DispatchHistoryItem,
@@ -23,7 +24,6 @@ import {
   PING_INTERVAL_MS,
   shouldPingLocation,
   COD_MIN_PAISA,
-  codRetryOutcome,
   newCodIdempotencyKey,
   confirmAvailability,
   createOfflineQueue,
@@ -65,6 +65,9 @@ import {
   saveVehicle,
   type RiderVehicle,
   loadActiveOrder,
+  loadCodAttempts,
+  saveCodAttempt,
+  clearCodAttempt,
   openLocationSettings,
   saveLocalePref,
   saveActiveOrder,
@@ -154,7 +157,8 @@ export interface RiderData {
   uploadProofPhoto(orderId: string, base64: string, contentType?: string): Promise<{ id: string; url: string } | null>;
   /** Complete delivery using a server-issued evidence id. */
   submitPhotoProof(orderId: string, photoId: string): Promise<boolean>;
-  collectCod(orderId: string, amountPaisa?: number): Promise<boolean>;
+  /** Omitted method recovers an existing exact receipt; never creates a new one. */
+  collectCod(orderId: string, amountPaisa?: number, method?: 'CASH' | 'UPI'): Promise<boolean>;
   failCod(orderId: string): Promise<boolean>;
   vehicle?: RiderVehicle;
   setVehicle(value?: RiderVehicle): void;
@@ -361,12 +365,9 @@ export function useRiderData(): RiderData {
     { pinging: false, lastPingAt: null, permission: 'undetermined' },
   );
 
-  /**
-   * In-flight COD attempt per order: the key is reused only for the same
-   * amount, so a retry after a timeout is a server-side replay, never a
-   * second collection. Cleared once the outcome is settled.
-   */
-  const codAttemptRef = useRef<Record<string, { key: string; amountPaisa: number }>>({});
+  // Serialize collection, exact-key recovery and failure marking on-device.
+  // Secure storage retains a pending receipt across process death.
+  const codActionLock = useRef(false);
 
   // Keep the handler stable for existing async callbacks while always using
   // the currently selected rider locale when an error is surfaced.
@@ -889,78 +890,101 @@ export function useRiderData(): RiderData {
   );
 
   const collectCod = useCallback(
-    async (orderId: string, amountPaisa?: number): Promise<boolean> => {
+    async (orderId: string, amountPaisa?: number, method?: 'CASH' | 'UPI'): Promise<boolean> => {
+      const session = tokenRef.current;
+      if (!session || codActionLock.current) return false;
+      codActionLock.current = true;
       setPendingAction('cod:collect');
-      let collectedBefore = 0;
-      let attempted = false;
+      const sessionClient = createClient(() => session);
       try {
-        const view = await client.getOrderCod(orderId);
-        collectedBefore = view.collectedPaisa;
-        // Partial collections are allowed server-side; default to the full
-        // outstanding amount so the one-tap path needs no typing.
-        const amount = Math.min(
-          Math.max(COD_MIN_PAISA, Math.round(amountPaisa ?? view.outstandingPaisa)),
-          view.outstandingPaisa,
-        );
-        attempted = true;
-        // Reuse the in-flight key only for the same amount: a retry is then an
-        // idempotent replay on the server instead of a second collection.
-        const pending = codAttemptRef.current[orderId];
-        const attempt =
-          pending && pending.amountPaisa === amount
-            ? pending
-            : { key: newCodIdempotencyKey(), amountPaisa: amount };
-        codAttemptRef.current[orderId] = attempt;
-        const updated = await client.collectOrderCod(orderId, amount, {
-          idempotencyKey: attempt.key,
-        });
-        delete codAttemptRef.current[orderId];
-        setCod(updated);
-        setStatus({ copy: null });
-        return true;
-      } catch (e) {
-        // The server ADDS the amount. A timed-out collect may have landed, so a
-        // blind retry would record the same cash twice — re-read before
-        // deciding. Only an ambiguous transport failure is worth reconciling.
-        // `attempted` matters: if the initial read failed too, a later non-zero
-        // total is someone else's collection, not proof that this one landed.
-        const code = errorCode(e);
-        if (attempted && (code === undefined || code === 'NETWORK')) {
-          const after = await client.getOrderCod(orderId).catch(() => null);
-          if (codRetryOutcome(collectedBefore, after?.collectedPaisa ?? null) === 'LANDED' && after) {
-            delete codAttemptRef.current[orderId];
-            setCod(after);
-            setStatus({ copy: null });
-            return true;
-          }
+        const pending = (await loadCodAttempts())[orderId];
+        if (tokenRef.current !== session) return false;
+        if (pending && method) {
+          throw Object.assign(new Error('Recover the previous collection before recording another.'), { code: 'COD_ATTEMPT_PENDING' });
         }
-        // A definitive server rejection means nothing was recorded: the next
-        // attempt (possibly another amount) is a new operation, not a retry.
-        if (code !== undefined && code !== 'NETWORK') delete codAttemptRef.current[orderId];
-        fail(e);
+        if (!pending && !method) {
+          setCod(await sessionClient.getOrderCod(orderId));
+          return true;
+        }
+        let attempt = pending;
+        if (attempt) {
+          // A changed aggregate balance is NOT evidence that our receipt landed.
+          // Recover this exact immutable key, amount and tender first.
+          try {
+            const receipt = await sessionClient.getOrderCodCollectionAttempt(orderId, attempt.idempotencyKey);
+            if (receipt.amountPaisa !== attempt.amountPaisa || receipt.method !== attempt.method) {
+              throw Object.assign(new Error('Saved collection does not match the ledger. Contact operations.'), { code: 'COD_ATTEMPT_MISMATCH' });
+            }
+            const view = await sessionClient.getOrderCod(orderId);
+            if (tokenRef.current !== session) return false;
+            await clearCodAttempt(orderId);
+            if (tokenRef.current === session) { setCod(view); setStatus({ copy: null }); }
+            return true;
+          } catch (error) {
+            if (!(error instanceof ApiError && error.status === 404)) throw error;
+            // Only a missing exact receipt permits replay of the saved intent.
+            // Never adjust the amount or switch to another tender on retry.
+          }
+        } else {
+          const view = await sessionClient.getOrderCod(orderId);
+          if (tokenRef.current !== session) return false;
+          const amount = amountPaisa ?? view.outstandingPaisa;
+          if (view.paymentMethod !== 'COD' || !Number.isSafeInteger(amount) ||
+              amount < COD_MIN_PAISA || amount > view.outstandingPaisa ||
+              (method !== 'CASH' && method !== 'UPI')) {
+            throw Object.assign(new Error('Check the outstanding amount and collection method.'), { code: 'COD_COLLECTION_INVALID' });
+          }
+          attempt = { idempotencyKey: newCodIdempotencyKey(), amountPaisa: amount, method, createdAt: Date.now() };
+          // If durable local storage fails, no collection POST is sent.
+          await saveCodAttempt(orderId, attempt);
+        }
+        if (tokenRef.current !== session) return false;
+        const updated = await sessionClient.collectOrderCod(orderId, attempt.amountPaisa, {
+          idempotencyKey: attempt.idempotencyKey,
+          method: attempt.method,
+        });
+        if (tokenRef.current !== session) return false;
+        await clearCodAttempt(orderId);
+        if (tokenRef.current === session) { setCod(updated); setStatus({ copy: null }); }
+        return true;
+      } catch (error) {
+        // Retain unresolved keys on ALL failures. Operations must reconcile
+        // definitive conflicts; a timeout must never create a second receipt.
+        if (tokenRef.current === session) fail(error);
         return false;
       } finally {
-        setPendingAction(null);
+        codActionLock.current = false;
+        if (tokenRef.current === session) setPendingAction(null);
       }
     },
-    [client],
+    [fail],
   );
 
   const failCod = useCallback(
     async (orderId: string): Promise<boolean> => {
+      const session = tokenRef.current;
+      if (!session || codActionLock.current) return false;
+      codActionLock.current = true;
       setPendingAction('cod:fail');
       try {
-        setCod(await client.failOrderCod(orderId));
+        if ((await loadCodAttempts())[orderId]) {
+          throw Object.assign(new Error('Recover the previous collection before marking payment failed.'), { code: 'COD_ATTEMPT_PENDING' });
+        }
+        if (tokenRef.current !== session) return false;
+        const view = await createClient(() => session).failOrderCod(orderId);
+        if (tokenRef.current !== session) return false;
+        setCod(view);
         setStatus({ copy: null });
         return true;
-      } catch (e) {
-        fail(e);
+      } catch (error) {
+        if (tokenRef.current === session) fail(error);
         return false;
       } finally {
-        setPendingAction(null);
+        codActionLock.current = false;
+        if (tokenRef.current === session) setPendingAction(null);
       }
     },
-    [client],
+    [fail],
   );
 
   const pingLocation = useCallback(async (requestIfDenied = false) => {

@@ -1699,7 +1699,7 @@ async function checkoutCartAndPay() {
       await Promise.allSettled([loadNotifications(), loadCart(), loadOrders()]);
       // Order placement succeeded; no online money was collected.
       setSharedState({ paymentStatus: 'idle' });
-      setStatus('Order placed · pay Cash on Delivery', 'success');
+      setStatus('Order placed · pay on delivery', 'success');
       checkoutStep = null;
       if (reactShell) navigate('/orders/' + order.id);
       return;
@@ -6484,7 +6484,7 @@ function checkoutPaymentStep(): string {
         <div class="checkout-payment-options">
           <label class="checkout-payment-option ${checkoutPaymentMethod === 'cod' ? 'checkout-payment-option--selected' : ''}">
             <input type="radio" name="payment" value="cod" ${checkoutPaymentMethod === 'cod' ? 'checked' : ''} ${checkoutInFlight ? 'disabled' : ''} />
-            <span class="checkout-payment-label"><strong>Cash on Delivery</strong><small>Pay when your order arrives</small></span>
+            <span class="checkout-payment-label"><strong>Pay on delivery</strong><small>Cash or approved UPI at handover, if available</small></span>
           </label>
           <label class="checkout-payment-option ${checkoutPaymentMethod === 'prepaid' ? 'checkout-payment-option--selected' : ''}">
             <input type="radio" name="payment" value="prepaid" ${(!youpiUpiAvailable || paymentMethodsChecking || checkoutInFlight) ? 'disabled' : ''} ${checkoutPaymentMethod === 'prepaid' ? 'checked' : ''} />
