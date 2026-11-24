@@ -37,14 +37,14 @@ describe('buyer-web checkout address gate', () => {
     expect(submit).toContain('const options = checkoutQuoteOptions();');
   });
 
-  it('gates buy-now orders and derives coordinates from the selected saved pin', () => {
+  it('does not let legacy buy-now bypass the saved address and quote-first cart flow', () => {
     const main = readSource('../main.ts');
     const buyNow = main.slice(main.indexOf('async function placeAndPay'), main.indexOf('/** Available add-ons'));
-    expect(buyNow).toContain('const deliveryAddress = selectedDeliveryAddress();');
-    expect(buyNow).toContain('if (!deliveryAddress)');
-    expect(buyNow).toContain('const lat = Number(deliveryAddress.lat);');
-    expect(buyNow).toContain('const lng = Number(deliveryAddress.lng);');
-    expect(buyNow).not.toContain('Number(pinLat)');
+    expect(buyNow).toContain('Add the item to your cart');
+    expect(buyNow).not.toContain('createOrder(');
+    expect(buyNow).not.toContain('createPaymentCheckout(');
+    expect(buyNow).not.toContain('window.location.assign');
+    expect(main).not.toContain('title="Pay now for this item"');
   });
 
   it('disables Continue and hides invalid saved pins from address selection', () => {
