@@ -341,7 +341,7 @@ export function CheckoutScreen() {
         toast('error', 'Not serviceable at this pin');
         return;
       }
-      if (method === 'UPI' && !upiAvailable) {
+      if (method === 'UPI' && (!__DEV__ || !upiAvailable || upiChecking)) {
         setError('UPI via YouPI is unavailable. Select Cash on Delivery or retry when connected.');
         return;
       }
@@ -421,7 +421,7 @@ export function CheckoutScreen() {
       inFlight.current = false;
       setPayStarting(false);
     }
-  }, [token, serviceable, doCheckout, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa, checkoutQuote, refreshQuote, cookingNote, noCutlery, upiAvailable]);
+  }, [token, serviceable, doCheckout, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa, checkoutQuote, refreshQuote, cookingNote, noCutlery, upiAvailable, upiChecking]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   // Same O(n)-per-render lookup the cart had — indexed once instead.
@@ -447,7 +447,7 @@ export function CheckoutScreen() {
     serviceable,
     pinsLoaded,
     hasPin: pin != null,
-  }) || (method === 'UPI' && !upiAvailable) || quoteLoading || !checkoutQuote || quotedTender.current !== method || Date.parse(checkoutQuote.expiresAt) <= Date.now();
+  }) || (method === 'UPI' && (!__DEV__ || !upiAvailable || upiChecking)) || quoteLoading || !checkoutQuote || quotedTender.current !== method || Date.parse(checkoutQuote.expiresAt) <= Date.now();
   const pinCoords =
     pin && pin.lat != null && pin.lng != null ? `${Number(pin.lat).toFixed(3)}, ${Number(pin.lng).toFixed(3)}` : null;
   // AddressPicker stores "Label — line1"; show the line as the subtitle and
@@ -649,9 +649,9 @@ export function CheckoutScreen() {
 
         <Text style={styles.section}>{t('checkout.payWith')}</Text>
         <View style={styles.paymentOptions} testID="checkout-payment">
-          {METHODS.map((m) => {
+          {METHODS.filter((m) => __DEV__ || m === 'COD').map((m) => {
             const selected = method === m;
-            const disabled = submitting || (m === 'UPI' && !upiAvailable);
+            const disabled = submitting || (m === 'UPI' && (!upiAvailable || upiChecking));
             return (
               <TouchableOpacity
                 key={m}
@@ -678,9 +678,9 @@ export function CheckoutScreen() {
               >
                 <Feather name={m === 'COD' ? 'dollar-sign' : 'smartphone'} size={22} color={colors.text} />
                 <View style={styles.paymentCopy}>
-                  <Text style={[type.bodyStrong, { color: colors.text }]}>{m === 'UPI' ? 'UPI via YouPI' : 'Pay on delivery'}</Text>
+                  <Text style={[type.bodyStrong, { color: colors.text }]}>{m === 'UPI' ? 'UPI via YouPI (test)' : 'Cash on delivery'}</Text>
                   <Text style={[type.caption, { color: colors.textMuted }]}>{m === 'COD'
-                    ? 'Cash at handover · UPI not yet enabled'
+                    ? 'Pay cash when your order arrives'
                     : upiChecking ? 'Checking availability…' : upiAvailable ? 'Hosted checkout · sandbox only' : 'Currently unavailable'}</Text>
                 </View>
                 <Feather name={selected ? 'check-circle' : 'circle'} size={20} color={selected ? colors.accentDeep : colors.textMuted} />
@@ -689,7 +689,7 @@ export function CheckoutScreen() {
           })}
         </View>
         <Text style={[type.caption, { color: colors.textMuted }]} accessibilityLiveRegion="polite">
-          {method === 'COD' ? 'No payment now. Pay cash at delivery. UPI on delivery is not yet enabled.' : upiAvailable
+          {method === 'COD' ? 'No payment now. Pay cash at delivery.' : upiAvailable
             ? 'Sandbox only. Do not send real money. Payment stays pending independent verification.'
             : 'UPI is unavailable. Choose Cash on Delivery or retry the availability check.'}
         </Text>
