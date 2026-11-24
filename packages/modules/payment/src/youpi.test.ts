@@ -239,6 +239,41 @@ describe('YouPI experimental adapter', () => {
     })).toThrow('Expired YouPI webhook timestamp');
   });
 
+  it('rejects non-canonical signed webhook timestamps without coercion', () => {
+    const timestamp = Date.now();
+    const deliveryId = 'timestamp-test-delivery';
+    const base = {
+      event: 'OBSERVED_SUCCESS',
+      orderId: 'internal-payment-1',
+      paymentId: 'external-session-1',
+      amountPaise: 9000,
+      currency: 'INR',
+      deliveryId,
+    };
+    for (const value of [[timestamp], [String(timestamp)], ' ' + timestamp,
+      timestamp + ' ', timestamp + '.0', timestamp + 'e0', null, true]) {
+      const raw = JSON.stringify({ ...base, timestamp: value });
+      const v1 = 'sha256=' + createHmac('sha256', 'sandbox-signed-secret')
+        .update(raw).digest('hex');
+      expect(() => gateway().verifyWebhook(raw, v1)).toThrow('Invalid YouPI webhook timestamp');
+    }
+    // A signed array must not become a valid V2 timestamp via String(array).
+    const raw = JSON.stringify({ ...base, timestamp: [timestamp] });
+    const v1 = 'sha256=' + createHmac('sha256', 'sandbox-signed-secret').update(raw).digest('hex');
+    const v2 = 'sha256=' + createHmac('sha256', 'sandbox-signed-secret')
+      .update(String(timestamp) + '.' + raw).digest('hex');
+    expect(() => gateway().verifyWebhook(raw, v1, {
+      signatureV2: v2, timestamp: String(timestamp), deliveryId,
+    })).toThrow('Invalid YouPI webhook timestamp');
+
+    for (const value of [timestamp, String(timestamp)]) {
+      const valid = JSON.stringify({ ...base, timestamp: value });
+      const signature = 'sha256=' + createHmac('sha256', 'sandbox-signed-secret')
+        .update(valid).digest('hex');
+      expect(gateway().verifyWebhook(valid, signature).timestamp).toBe(value);
+    }
+  });
+
   it('rejects non-integer and non-positive webhook paise', () => {
     for (const amountPaise of [0, -1, null, 10.5, true, '1e3', '']) {
       const raw = JSON.stringify({
