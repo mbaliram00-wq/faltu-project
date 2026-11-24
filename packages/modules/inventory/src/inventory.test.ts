@@ -121,7 +121,7 @@ vi.mock('@faltu/db', () => {
       stockOperation,
       $transaction: vi.fn(async (fn: (tx: never) => Promise<void>) => {
         const inventoryAdjustment = { create: vi.fn().mockResolvedValue({}) };
-        await fn({ stockSlot, stockOperation, inventoryAdjustment } as never);
+        return fn({ stockSlot, stockOperation, inventoryAdjustment } as never);
       }),
     },
   };
@@ -846,12 +846,12 @@ describe('expireSoftReservations (service)', () => {
 
   it('skips rows a concurrent expirer already drained', async () => {
     vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([
-      { id: 'soft-1', storeId, productId: p1, quantity: 3 },
+      { id: 'soft-1', storeId, productId: p1, quantity: 3, reservedUntil: new Date('2026-08-03T00:00:00Z') },
     ] as never);
     vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 0 } as never);
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
 
-    expect(await expireSoftReservations(new Date('2026-08-03T00:01:00Z'))).toBe(1);
+    expect(await expireSoftReservations(new Date('2026-08-03T00:01:00Z'))).toBe(0);
     expect(prisma.stockSlot.upsert).not.toHaveBeenCalled();
   });
 
