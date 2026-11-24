@@ -368,7 +368,7 @@ describe('isolated YouPI checkout persistence', () => {
     let providerCalls = 0;
     const deps: PaymentServiceDeps = {
       getOrder: async (id) => prisma.order.findUnique({
-        where: { id }, select: { id: true, buyerId: true, totalPaisa: true, status: true },
+        where: { id }, select: { id: true, buyerId: true, totalPaisa: true, status: true, paymentMethod: true },
       }),
       youpi: {
         async createPayment({ paymentId }) {
