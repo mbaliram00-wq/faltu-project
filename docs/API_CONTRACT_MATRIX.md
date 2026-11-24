@@ -138,6 +138,7 @@ Mount prefix: `/payments`
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
 | `payment-list` | GET | `/payments` | `packages/modules/payment/src/routes.ts` | admin/support | `listPayments` | Optional `?status=` |
+| `payment-methods` | GET | `/payments/methods` | `packages/modules/payment/src/routes.ts` | Public; read-only | `getPaymentMethods` | Non-cacheable COD and YouPI sandbox UPI availability. No credentials or financial authority. |
 | `payment-checkout` | POST | `/payments/checkout` | `packages/modules/payment/src/routes.ts` | JWT; `userId` = `sub` | `createPaymentCheckout` | Require authoritative order owner/total/status validation; create `PENDING` YouPI-only payment and persist unique `youpiPaymentId`, recheck after provider I/O, and withhold hosted URL if cancelled or repriced; optional `Idempotency-Key` → same key+body reuses existing payment and provider session (200), different body → `409 IDEMPOTENCY_KEY_CONFLICT`; `cardToken` is rejected (UPI-only). Production prepaid is disabled. |
 | `payment-get` | GET | `/payments/:id` | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `getPayment` | Read payment; `404` if missing/unauthorized |
 | `payment-confirm` | POST | `/payments/:id/confirm` 🔑 | `packages/modules/payment/src/routes.ts` | JWT; owner or admin | `confirmPayment` | Always 403 in deployed monolith; provider payments cannot be confirmed directly, even with no PSP configured |

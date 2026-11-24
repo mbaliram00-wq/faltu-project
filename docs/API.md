@@ -521,6 +521,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `POST` | `/orders/:id/settle` | admin/support/manager | RETURNED/REFUNDED → SETTLED |
 | `GET` | `/orders` | Yes | List; optional `?status=` / admin `?buyerId=` |
 | `GET` | `/payments` | admin/support | Payments; filters · Stage 159 providerPrefix · Stage 172 statusPrefix |
+| `GET` | `/payments/methods` | No | Read-only COD and YouPI sandbox UPI availability; no-store; never settlement evidence |
 | `POST` | `/payments/checkout` | Yes | Create payment checkout (idempotent with optional `Idempotency-Key` header) |
 | `GET` | `/payments/:id` | Yes | Get payment by id |
 | `POST` | `/payments/:id/confirm` | Yes | Disabled in deployed monolith (403), even with no online provider configured. Only explicit non-production mock payments may be directly confirmed in isolated unit tests. |

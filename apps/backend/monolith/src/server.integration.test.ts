@@ -162,6 +162,12 @@ describe('server integration', () => {
     });
   });
 
+  it('advertises COD only when YouPI is disabled in the integration runtime', async () => {
+    const { status, body } = await fetchJson('/payments/methods');
+    expect(status).toBe(200);
+    expect(body).toEqual({ cod: true, upi: { available: false, provider: 'youpi', mode: 'sandbox' } });
+  });
+
   describe('POST /payments/checkout (gateway)', () => {
     const userId = '11111111-1111-4111-8111-111111111111';
 

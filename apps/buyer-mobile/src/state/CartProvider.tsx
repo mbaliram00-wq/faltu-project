@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
-import { getAlreadyPlacedCheckoutOrderId, type Cart, type Order } from '@faltu/api-client';
+import { getAlreadyPlacedCheckoutOrderId, isYoupiSandboxAvailable, type Cart, type Order } from '@faltu/api-client';
 import { buyerIdFromAccessToken, cartCacheKeyForBuyer, pendingOrderKeyForBuyer } from '../utils/buyerIdentity';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -603,6 +603,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       setCheckoutState({ phase: 'CHECKING_OUT', orderId: null, error: null });
       logEvent('cart.checkout_start', { tipPaisa: opts.tipPaisa, promoCode: opts.promoCode ?? null });
 
+      // Recheck actual provider capability before prepaid order creation.
+      // COD needs no capability request.
+      const onlineSandboxEnabled = opts.paymentMethod === 'PREPAID' && __DEV__ &&
+        isYoupiSandboxAvailable(await api.getPaymentMethods().catch(() => null));
+      if (!isCurrentBuyer(buyerId)) throw new Error('Account changed while checkout was in progress.');
       const { order, hostedCheckoutUrl } = await runCheckoutCart(
         {
           checkoutCart: async (o) => {
@@ -611,7 +616,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           },
           createPaymentCheckout: api.createPaymentCheckout.bind(api),
           confirmPayment: api.confirmPayment.bind(api),
-          onlineSandboxEnabled: __DEV__,
+          onlineSandboxEnabled,
         },
         opts,
         abort.signal,

@@ -3727,6 +3727,38 @@ paths:
                 $ref: '#/components/schemas/ErrorBody'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /payments/methods:
+    get:
+      tags:
+      - Payments
+      summary: Discover available payment methods
+      description: Public, non-cacheable capability discovery; COD is always offered, YouPI UPI is sandbox-only and requires explicit server configuration. Does not confirm payments.
+      operationId: getPaymentMethods
+      security: []
+      responses:
+        '200':
+          description: Current tender capabilities
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cod, upi]
+                properties:
+                  cod:
+                    type: boolean
+                    enum: [true]
+                  upi:
+                    type: object
+                    required: [available, provider, mode]
+                    properties:
+                      available:
+                        type: boolean
+                      provider:
+                        type: string
+                        enum: [youpi]
+                      mode:
+                        type: string
+                        enum: [sandbox]
   /payments/checkout:
     post:
       tags:

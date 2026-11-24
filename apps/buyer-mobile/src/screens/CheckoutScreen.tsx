@@ -16,7 +16,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Feather } from '@expo/vector-icons';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
-import { getAlreadyPlacedCheckoutOrderId, type CheckoutQuote } from '@faltu/api-client';
+import { getAlreadyPlacedCheckoutOrderId, isYoupiSandboxAvailable, type CheckoutQuote } from '@faltu/api-client';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
@@ -41,7 +41,7 @@ import { useLocale } from '../i18n/LocaleProvider';
 import { resolveCheckoutLocation } from '../utils/resolveCheckoutLocation';
 import { PendingOnlinePaymentError } from '../domain/checkout';
 
-const METHODS = ['UPI', 'CARD', 'COD'] as const;
+const METHODS = ['UPI', 'COD'] as const;
 // Tip presets in rupees — '0' clears the field (no tip), custom stays in the
 // input below.
 const TIP_PRESETS = ['0', '10', '20', '30'];
@@ -98,6 +98,19 @@ export function CheckoutScreen() {
   const [tipRupees, setTipRupees] = useState(String(route.params?.tipRupees ?? ''));
   const selectedTipPaisa = Math.min(Math.max(Math.round(Number(tipRupees) * 100) || 0, 0), 50_000);
   const [method, setMethod] = useState<(typeof METHODS)[number]>('COD');
+  const [upiAvailable, setUpiAvailable] = useState(false);
+  const [upiChecking, setUpiChecking] = useState(__DEV__);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setUpiAvailable(false);
+    if (!__DEV__) return () => { active = false; };
+    setUpiChecking(true);
+    void api.raw.getPaymentMethods()
+      .then((methods) => { if (active) setUpiAvailable(isYoupiSandboxAvailable(methods)); })
+      .catch(() => { if (active) setUpiAvailable(false); })
+      .finally(() => { if (active) setUpiChecking(false); });
+    return () => { active = false; };
+  }, [api]));
   // A tap before AsyncStorage resolves must win (ServiceContext pattern) —
   // late hydration must not flip the chip the buyer just chose.
   const methodChosen = useRef(false);
@@ -309,9 +322,9 @@ export function CheckoutScreen() {
       if (methodChosen.current) return;
       // UPI is sandbox-only in development builds; never restore card/online
       // selections in a release build where payment cannot be initiated.
-      if (stored === 'COD' || (__DEV__ && stored === 'UPI')) setMethod(stored);
-    });
-  }, []);
+      if (stored === 'COD' || (upiAvailable && stored === 'UPI')) setMethod(stored);
+    }).catch(() => undefined);
+  }, [upiAvailable]);
 
   const pay = useCallback(async () => {
     // Lock before biometric auth so rapid taps cannot open concurrent prompts
@@ -338,8 +351,8 @@ export function CheckoutScreen() {
         toast('error', 'Not serviceable at this pin');
         return;
       }
-      if (method === 'CARD' || (method === 'UPI' && !__DEV__)) {
-        setError('Card payments are unavailable. YouPI UPI test checkout works only in development builds; choose Cash on Delivery.');
+      if (method === 'UPI' && !upiAvailable) {
+        setError('UPI via YouPI is unavailable. Select Cash on Delivery or retry when connected.');
         return;
       }
       const authed = await requireBiometric('Authenticate to checkout');
@@ -419,7 +432,7 @@ export function CheckoutScreen() {
       inFlight.current = false;
       setPayStarting(false);
     }
-  }, [token, serviceable, doCheckout, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa, checkoutQuote, refreshQuote, cookingNote, noCutlery]);
+  }, [token, serviceable, doCheckout, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa, checkoutQuote, refreshQuote, cookingNote, noCutlery, upiAvailable]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   // Same O(n)-per-render lookup the cart had — indexed once instead.
@@ -650,9 +663,9 @@ export function CheckoutScreen() {
           {METHODS.map((m) => (
             <TouchableOpacity
               key={m}
-              disabled={m === 'CARD' || (m === 'UPI' && !__DEV__)}
+              disabled={m === 'UPI' && !upiAvailable}
               onPress={() => {
-                if (m === 'CARD' || (m === 'UPI' && !__DEV__)) return;
+                if (m === 'UPI' && !upiAvailable) return;
                 methodChosen.current = true;
                 setMethod(m);
               }}
@@ -661,20 +674,20 @@ export function CheckoutScreen() {
                 {
                   borderColor: method === m ? colors.accent : colors.border,
                   backgroundColor: method === m ? colors.accentPale : colors.surface,
-                  opacity: m === 'COD' || (__DEV__ && m === 'UPI') ? 1 : 0.45,
+                  opacity: m === 'COD' || upiAvailable ? 1 : 0.45,
                   borderRadius: radius.full,
                 },
               ]}
               accessibilityRole="button"
-              accessibilityState={{ selected: method === m, disabled: m === 'CARD' || (m === 'UPI' && !__DEV__) }}
-              accessibilityLabel={m === 'UPI' ? 'UPI test payment, development only' : m}
+              accessibilityState={{ selected: method === m, disabled: m === 'UPI' && !upiAvailable }}
+              accessibilityLabel={m === 'UPI' ? 'UPI via YouPI sandbox' : m}
             >
-              <Text style={[type.label, { color: method === m ? colors.accentDeep : colors.text }]}>{m === 'UPI' ? 'UPI test' : m}</Text>
+              <Text style={[type.label, { color: method === m ? colors.accentDeep : colors.text }]}>{m === 'UPI' ? 'UPI · YouPI' : 'COD'}</Text>
             </TouchableOpacity>
           ))}
         </View>
         <Text style={[type.caption, { color: colors.textMuted }]} accessibilityLiveRegion="polite">
-          {__DEV__ ? 'YouPI UPI is a sandbox test only. Do not send real money. A test payment does not confirm an order; Cash on Delivery remains available.' : 'Online payments are unavailable in this release. Cash on Delivery is available.'}
+          {upiAvailable ? 'UPI via YouPI is sandbox-only. Do not send real money. Payment remains pending until independent verification.' : upiChecking ? 'Checking UPI availability… Cash on Delivery remains available.' : 'UPI is unavailable. Cash on Delivery remains available.'}
         </Text>
 
         {promoCode.trim() ? (
