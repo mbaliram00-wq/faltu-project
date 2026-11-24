@@ -1,10 +1,12 @@
 import { execSync, spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { connect } from 'node:net';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
+import Redis from 'ioredis';
 import type { ChildProcess } from 'node:child_process';
 
 import { assertIsolatedTestDatabase, readRootEnv, resolveOtpHmacSecret, type IsolatedTestDb } from './test-db-guard.js';
+import { resolveIntegrationRedis } from './test-redis-guard.js';
 
 /**
  * Integration global setup/teardown — ISOLATED test database.
@@ -24,11 +26,11 @@ import { assertIsolatedTestDatabase, readRootEnv, resolveOtpHmacSecret, type Iso
  *   - teardown drops ONLY a database successfully created by this run and never resets,
  *     truncates or drops anything else.
  *
- * Env: TEST_DATABASE_URL (required), REDIS_URL (optional), INTEGRATION_PORT
+ * Redis must be a fresh, separately provisioned instance; never flush or stop a shared service.
+ * Env: TEST_DATABASE_URL and TEST_REDIS_URL (required), INTEGRATION_PORT
  * (default 3199), DATABASE_URL (read only to detect the working database).
  */
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
-const composeFile = join(ROOT, 'docker-compose.yml');
 const SERVER_PORT = Number(readRootEnv('INTEGRATION_PORT') ?? 3199);
 const SERVER_URL = `http://localhost:${SERVER_PORT}`;
 
@@ -58,10 +60,18 @@ async function waitForServer(port: number, timeoutMs: number): Promise<boolean> 
 }
 
 /** Run a Prisma CLI command against a given database URL. */
-function prisma(args: string, databaseUrl: string): void {
+function prisma(args: string, databaseUrl: string, redisUrl: string): void {
   execSync(`pnpm --filter @faltu/db exec prisma ${args}`, {
     stdio: 'inherit',
-    env: { ...process.env, DATABASE_URL: databaseUrl } as Record<string, string>,
+    env: {
+      ...process.env,
+      DATABASE_URL: databaseUrl,
+      REDIS_URL: redisUrl,
+      REDIS_FALLBACK_URL: '',
+      TYPESENSE_URL: '',
+      ALLOW_DEMO_SEED: 'yes',
+      ALLOW_REMOTE_DEMO_SEED: 'no',
+    },
   });
 }
 
@@ -118,7 +128,6 @@ function dropTestDatabase(db: IsolatedTestDb): void {
   }
 }
 
-let composeStartedByUs = false;
 let serverProc: ChildProcess | undefined;
 let ownedTestDb: IsolatedTestDb | undefined;
 
@@ -319,23 +328,35 @@ export async function setup(): Promise<void> {
   });
   console.log(`[integration] isolated test database: ${testDb.dbName} on ${testDb.host}:${testDb.port}`);
 
-  // Isolate Redis state (locations, geo index, availability, rate limits) from
-  // the developer's working Redis by using logical DB 1. A real rider app's
-  // pings (below) then populate only the isolated DB.
-  const rawRedisUrl = readRootEnv('REDIS_URL') ?? 'redis://localhost:6379';
-  const redisUrl = /\/\d+$/.test(rawRedisUrl) ? rawRedisUrl : `${rawRedisUrl}/1`;
-  const dbUp = await reachable(testDb.url, testDb.port);
-  const redisUp = await reachable(redisUrl, 6379);
-  if (!dbUp || !redisUp) {
-    execSync(`docker compose -f ${composeFile} up -d postgres redis-state --wait`, { stdio: 'inherit' });
-    composeStartedByUs = true;
+  // Require an externally provisioned, exclusive fresh Redis instance before
+  // creating the database or seeding anything. Never flush or stop shared services.
+  const redisUrl = resolveIntegrationRedis(
+    readRootEnv('TEST_REDIS_URL'),
+    readRootEnv('REDIS_URL'),
+    readRootEnv('REDIS_FALLBACK_URL'),
+  );
+  const probe = new Redis(redisUrl, {
+    lazyConnect: true,
+    connectTimeout: 3000,
+    maxRetriesPerRequest: 1,
+    retryStrategy: () => null,
+    enableOfflineQueue: false,
+  });
+  try {
+    await probe.connect();
+    const keyspace = await probe.info('keyspace');
+    if (await probe.dbsize() !== 0 || /^db\d+:keys=[1-9]/m.test(keyspace)) {
+      throw new Error('Integration Redis is not empty — provision a fresh dedicated instance');
+    }
+  } finally {
+    probe.disconnect();
   }
 
   ownedTestDb = ensureTestDatabase(testDb);
   // The newly created test database is empty: pushing the schema cannot lose
   // data, so no destructive flag and no agent-detection evasion.
-  prisma('db push', testDb.url);
-  prisma('db seed', testDb.url);
+  prisma('db push', testDb.url, redisUrl);
+  prisma('db seed', testDb.url, redisUrl);
 
   // The suite's API base URL — exported for the test workers.
   process.env['API_URL'] = SERVER_URL;
@@ -356,7 +377,9 @@ export async function setup(): Promise<void> {
     env: {
       ...process.env,
       DATABASE_URL: testDb.url,
-      REDIS_URL: redisUrl ?? '',
+      REDIS_URL: redisUrl,
+      REDIS_FALLBACK_URL: '',
+      TYPESENSE_URL: '',
       PORT: String(SERVER_PORT),
       // OTP_HMAC_SECRET: shared resolver — must be a real ≥32-char secret in raw
       // process.env — @faltu/utils/auth getSecretKey() rejects unset AND the
@@ -380,14 +403,6 @@ export async function setup(): Promise<void> {
       /* already gone */
     }
     throw new Error(`Monolith did not start on :${SERVER_PORT} within 60s`);
-  }
-
-  // Isolate the dispatch environment: drop any stale geo/location/availability
-  // state from previous runs so the matcher sees only this run's riders.
-  try {
-    execSync(`docker exec faltu-project-redis-state-1 redis-cli -n 1 FLUSHDB`, { stdio: 'ignore' });
-  } catch {
-    /* redis may not be dockerised (CI service) — fall back to a no-op */
   }
 
   // Riders on shift + a heartbeat, so the dispatch matcher has candidates.
@@ -428,8 +443,4 @@ export async function teardown(): Promise<void> {
   const dbToDrop = ownedTestDb;
   ownedTestDb = undefined;
   if (dbToDrop) dropTestDatabase(dbToDrop);
-  if (composeStartedByUs) {
-    // `down` without `-v` keeps the volumes — the developer's data stays.
-    execSync(`docker compose -f ${composeFile} down`, { stdio: 'inherit' });
-  }
 }
