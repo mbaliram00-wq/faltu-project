@@ -980,12 +980,12 @@ describe('createOrder (service)', () => {
       { buyerId, storeId, items: [{ productId, quantity: 1 }] },
       { reserveLines },
       undefined,
-      { key, payloadHash },
+      { key, payloadHash, claimId: 'claim-1' },
     );
     expect(order.id).toBe(id);
     expect(prisma.$transaction).toHaveBeenCalled();
     expect(prisma.orderCreationIdempotency.updateMany).toHaveBeenCalledWith({
-      where: { buyerId, key, payloadHash, orderId: null },
+      where: { buyerId, key, payloadHash, id: 'claim-1', orderId: null },
       data: { orderId: id },
     });
     expect(reserveLines).toHaveBeenCalledWith(
@@ -1006,7 +1006,7 @@ describe('createOrder (service)', () => {
       { buyerId, storeId, items: [{ productId, quantity: 1 }] },
       {},
       undefined,
-      { key: 'lost-claim-atomic-001', payloadHash: 'unchanged-request' },
+      { key: 'lost-claim-atomic-001', payloadHash: 'unchanged-request', claimId: 'claim-1' },
     )).rejects.toMatchObject({ statusCode: 409, details: { code: 'ORDER_CREATION_CLAIM_LOST' } });
   });
 
@@ -1033,7 +1033,7 @@ describe('createOrder (service)', () => {
     const reserveLines = vi.fn().mockResolvedValue(true);
     const releaseLines = vi.fn().mockResolvedValue(true);
     const input = { buyerId, storeId, items: [{ productId, quantity: 1 }] };
-    const identity = { key: 'retry-intent-atomic-001', payloadHash: 'same-request-hash' };
+    const identity = { key: 'retry-intent-atomic-001', payloadHash: 'same-request-hash', claimId: 'claim-1' };
     await expect(createOrder(input, { reserveLines, releaseLines }, undefined, identity))
       .rejects.toThrow('commit acknowledgement lost');
     expect(releaseLines).not.toHaveBeenCalled();

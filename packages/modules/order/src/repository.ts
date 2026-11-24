@@ -664,7 +664,7 @@ export async function createOrder(
   items: { productId: string; quantity: number; unitPricePaisa: number }[],
   totalPaisa: number,
   appliedDeliveryFeePaisa: number,
-  idempotency?: { key: string; payloadHash: string },
+  idempotency?: { key: string; payloadHash: string; claimId: string },
 ): Promise<Order> {
   const method = input.paymentMethod === 'COD' ? 'COD' : 'PREPAID';
   const data = {
@@ -699,6 +699,7 @@ export async function createOrder(
             buyerId: input.buyerId,
             key: idempotency.key,
             payloadHash: idempotency.payloadHash,
+            id: idempotency.claimId,
             orderId: null,
           },
           data: { orderId: created.id },
@@ -1943,9 +1944,10 @@ export async function commitOrderCreationIdempotency(
 export async function releaseOrderCreationIdempotency(
   buyerId: string,
   key: string,
+  claimId: string,
 ): Promise<void> {
   await prisma.orderCreationIdempotency.deleteMany({
-    where: { buyerId, key, orderId: null },
+    where: { buyerId, key, id: claimId, orderId: null },
   });
 }
 

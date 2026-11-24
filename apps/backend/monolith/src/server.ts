@@ -3527,7 +3527,7 @@ const cartDeps = {
   createOrder: (
     input: Parameters<typeof createOrder>[0],
     expectedPricingFingerprint?: string,
-    creationIdempotency?: { key: string; payloadHash: string },
+    creationIdempotency?: { key: string; payloadHash: string; claimId: string },
   ) => {
     incCounter('orders_total', {});
     return createOrder(input, orderStock, expectedPricingFingerprint, creationIdempotency);

@@ -602,7 +602,7 @@ export async function createOrder(
   input: CreateOrderInput,
   deps: CreateOrderDeps = {},
   expectedPricingFingerprint?: string,
-  creationIdempotency?: { key: string; payloadHash: string },
+  creationIdempotency?: { key: string; payloadHash: string; claimId: string },
 ): Promise<CreatedOrder> {
   const pricing = await quoteOrderPricing(input);
   if (expectedPricingFingerprint && pricing.pricingFingerprint !== expectedPricingFingerprint) {

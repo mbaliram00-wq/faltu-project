@@ -708,6 +708,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     // index in Postgres is the authority; Redis is no longer on this path.
     // X-Idempotency-Key accepted as legacy alias (architecture §12.1).
     let claimedKey: string | null = null;
+    let claimId: string | null = null;
     let payloadHash: string | null = null;
     if (idemKey !== undefined) {
       const key = String(idemKey);
@@ -769,6 +770,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
           code: 'IDEMPOTENCY_IN_FLIGHT',
         });
       }
+      claimId = claim.record.id;
     }
 
     let order;
@@ -787,16 +789,16 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       orderCreationStarted = true;
       // The Order INSERT and buyer/key pointer must commit in ONE transaction.
       // Calling commitOrderCreationIdempotency after INSERT loses this property.
-      order = claimedKey && payloadHash
-        ? await service.createOrder(pricedInput, deps, undefined, { key: claimedKey, payloadHash })
+      order = claimedKey && payloadHash && claimId
+        ? await service.createOrder(pricedInput, deps, undefined, { key: claimedKey, payloadHash, claimId })
         : await service.createOrder(pricedInput, deps);
     } catch (err) {
       // Only pre-creation policy/pricing failures are safe to free immediately.
       // Once stock/order work starts, a failed response can hide a COMMIT;
       // preserve the original key for recovery, never blindly release stock.
-      if (claimedKey && !orderCreationStarted) {
+      if (claimedKey && claimId && !orderCreationStarted) {
         try {
-          await repo.releaseOrderCreationIdempotency(user.sub, claimedKey);
+          await repo.releaseOrderCreationIdempotency(user.sub, claimedKey, claimId);
         } catch {
           /* best-effort; stale claim reclaims after 30s */
         }

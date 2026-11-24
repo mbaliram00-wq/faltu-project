@@ -12,6 +12,7 @@ import type { Order } from './types.js';
 
 export interface CheckoutClaimResult {
   claimed: true;
+  claimId: string;
 }
 
 export interface CheckoutReplayResult {
@@ -34,7 +35,7 @@ export async function claimCheckoutOrder(
   payloadHash: string,
 ): Promise<CheckoutClaimResult | CheckoutReplayResult> {
   const first = await repo.claimOrderCreationIdempotency(buyerId, key, payloadHash);
-  if (first.claimed) return { claimed: true };
+  if (first.claimed) return { claimed: true, claimId: first.record.id };
   if (first.record.orderId) {
     return { claimed: false, orderId: first.record.orderId, payloadHashMismatch: first.record.payloadHash !== payloadHash };
   }
@@ -46,7 +47,7 @@ export async function claimCheckoutOrder(
   }
   if (await repo.reclaimStaleOrderCreationIdempotency(buyerId, key, 30_000, payloadHash)) {
     const retry = await repo.claimOrderCreationIdempotency(buyerId, key, payloadHash);
-    if (retry.claimed) return { claimed: true };
+    if (retry.claimed) return { claimed: true, claimId: retry.record.id };
     if (retry.record.orderId) {
       return { claimed: false, orderId: retry.record.orderId, payloadHashMismatch: retry.record.payloadHash !== payloadHash };
     }
@@ -77,8 +78,8 @@ export async function commitCheckoutOrder(buyerId: string, key: string, orderId:
 }
 
 /** Release a claimed-but-never-started claim (order creation failed). */
-export async function releaseCheckoutOrder(buyerId: string, key: string): Promise<void> {
-  await repo.releaseOrderCreationIdempotency(buyerId, key);
+export async function releaseCheckoutOrder(buyerId: string, key: string, claimId: string): Promise<void> {
+  await repo.releaseOrderCreationIdempotency(buyerId, key, claimId);
 }
 
 /**
