@@ -900,3 +900,11 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Prevention rule:** for every async money/order race test, explicitly count and assert each authoritative state read and external side-effect before and after the injected race. Do not mark the test as passed until `pnpm vitest run packages/modules/payment/src/youpi-checkout.test.ts` executes on its exact SHA.
 - **Verification:** source patch on draft PR #307; Node 24/pnpm 10 tests, database, sandbox and Android **not run** in this GitHub-only session. CI #54 still prevents exact-head evidence.
 - **Promoted:** no new rule in AGENTS.md; payment tests already required and this assertion now guards the precise race.
+
+## 2026-11-24 — PR #347 exact-head verification: base parity separated PR defects from master debt
+
+- **Symptom:** PR #347's GitHub Actions runs all failed in 2–4 seconds with zero steps; the check-run annotation blamed failed account payments / spending limit. The branch's own `pnpm test` showed 25 failures and `check:monorepo` failed on a stale test catalog.
+- **Root cause:** three new test files were added without running `node scripts/sync-test-catalog.mjs`, and `expireSoftReservations` began returning the transaction callback result while its `$transaction` test mock still discarded it. Re-running the same files on base `047ffb02` showed 22 identical unit failures and 20 identical integration failures, proving those were pre-existing master debt rather than regressions.
+- **Fix:** regenerate `docs/TEST_CATALOG.md`; make the inventory transaction mock return the callback result and assert the new `released` count in the concurrent-drain case. After the fixes the PR had zero failures not present on base.
+- **Prevention rule:** before attributing a red gate to a PR, run the same command at the merge-base and diff the failing test titles. Treat a zero-step Actions job as blocked billing/infrastructure, never as a code verdict. Any change to a function's return contract must update its transaction mocks and every assertion that encoded the old aggregate count.
+- **Verification:** exact head `60f3fb05`; local PostgreSQL 17/Redis 7; guarded disposable `faltudb_test`. Device/browser UAT and multi-process runtime fencing were not run.
