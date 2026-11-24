@@ -114,6 +114,65 @@ describe('YouPI sandbox integration invariants', () => {
     expect(createPayment).not.toHaveBeenCalled();
   });
 
+  it('refuses a pending checkout replay if the order changes from prepaid to COD after initial lookup', async () => {
+    const original = {
+      id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000,
+      status: 'PENDING_PAYMENT', paymentMethod: 'PREPAID',
+    };
+    const key = 'checkout-replay-key';
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+      ...paymentRow, idempotencyKey: key,
+    } as never);
+    const getOrder = vi.fn()
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce({ ...original, paymentMethod: 'COD' });
+    const createPayment = vi.fn();
+    const onConfirmed = vi.fn();
+
+    await expect(createCheckout(
+      { orderId: 'order-1', userId: 'buyer-1', amountPaisa: 9000, idempotencyKey: key },
+      { getOrder, youpi: { createPayment, verifyWebhook: vi.fn() }, onConfirmed },
+    )).rejects.toMatchObject({
+      statusCode: 409, details: { code: 'DELIVERY_TENDER_NOT_PREPAID' },
+    });
+    expect(getOrder).toHaveBeenCalledTimes(2);
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+    expect(createPayment).not.toHaveBeenCalled();
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
+  it('keeps a remote session correlated but withholds its URL when tender changes to COD during gateway I/O', async () => {
+    const original = {
+      id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000,
+      status: 'PENDING_PAYMENT', paymentMethod: 'PREPAID',
+    };
+    const getOrder = vi.fn()
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce({ ...original, paymentMethod: 'COD' });
+    const createPayment = vi.fn().mockResolvedValue({
+      paymentId: 'external-session',
+      checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session',
+    });
+    const onConfirmed = vi.fn();
+
+    await expect(createCheckout(
+      { orderId: 'order-1', userId: 'buyer-1', amountPaisa: 9000 },
+      { getOrder, youpi: { createPayment, verifyWebhook: vi.fn() }, onConfirmed },
+    )).rejects.toMatchObject({
+      statusCode: 409, details: { code: 'DELIVERY_TENDER_NOT_PREPAID' },
+    });
+    expect(getOrder).toHaveBeenCalledTimes(4);
+    expect(createPayment).toHaveBeenCalledOnce();
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'pay-1', provider: 'youpi', status: 'PENDING', youpiPaymentId: null },
+      data: { youpiPaymentId: 'external-session' },
+    });
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
   it('rejects card tokens before any payment row or PSP request is created', async () => {
     const createPayment = vi.fn();
     await expect(createCheckout(
