@@ -254,8 +254,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           setCheckoutState({ phase: 'PAYMENT_PENDING', orderId, error: null });
         } else {
           pendingQuoteIdRef.current = null;
-          pendingQuoteIdRef.current = null;
-          void AsyncStorage.removeMany([pendingKey, pendingKey + ':quote']);
+          void AsyncStorage.removeMany([pendingKey, pendingKey + ':quote']).catch(() => undefined);
         }
       }).catch(() => {
         if (live && buyerIdFromAccessToken(tokenRef.current) === buyerId) {
