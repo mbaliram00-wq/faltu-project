@@ -128,6 +128,38 @@ describe('YouPI experimental adapter', () => {
     }
   });
 
+  it('rejects non-scalar checkout amounts and statuses rather than coercing them', async () => {
+    const base = {
+      paymentId: 'external-session-1',
+      orderId: 'internal-payment-1',
+      amountPaise: '9000',
+      currency: 'INR',
+      status: 'ACTIVE',
+      checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session-1',
+    };
+    const mockFetch = vi.fn();
+    vi.stubGlobal('fetch', mockFetch);
+    try {
+      const input = { paymentId: 'internal-payment-1', orderId: 'order-1', amountPaisa: 9000 };
+      for (const change of [
+        { amountPaise: ['9000'] },
+        { amountPaise: [9000] },
+        { amountPaise: null },
+        { status: ['ACTIVE'] },
+        { status: null },
+        { currency: ['INR'] },
+        { paymentId: 'a'.repeat(129), checkoutUrl: 'http://127.0.0.1:7000/checkout/' + 'a'.repeat(129) },
+      ]) {
+        mockFetch.mockResolvedValueOnce(gatewayReply({ ...base, ...change }));
+        await expect(gateway().createPayment(input)).rejects.toThrow('does not match');
+      }
+      mockFetch.mockResolvedValueOnce(gatewayReply({ ...base, amountPaise: 9000 }));
+      await expect(gateway().createPayment(input)).resolves.toMatchObject({ paymentId: base.paymentId });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('rejects oversized gateway HTTP JSON bodies and malformed response JSON before parsing checkout', async () => {
     const valid = {
       paymentId: 'external-session-1',
