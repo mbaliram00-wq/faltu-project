@@ -187,3 +187,21 @@ describe('YouPI hosted checkout session binding', () => {
     ]) expect(() => boundYoupiCheckoutUrl(bad, order)).toThrow();
   });
 });
+
+
+describe('payment tender UI safety', () => {
+  it('blocks payment changes while submitting and invalidates the previous quote', async () => {
+    const { readFileSync } = await import('node:fs');
+    const source = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
+    const start = source.indexOf('function selectCheckoutPaymentMethod(');
+    const end = source.indexOf('function isValidSavedDeliveryPin(', start);
+    const selection = source.slice(start, end);
+    expect(selection).toContain('if (checkoutInFlight');
+    expect(selection).toContain('!youpiUpiAvailable || paymentMethodsChecking');
+    expect(selection).toContain('activeCheckoutQuote = null');
+    expect(selection).toContain('invalidateCartTotalsCache()');
+    const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+    expect(css).toContain('.checkout-payment-option input { display: block;');
+    expect(css).toContain('.checkout-payment-option:focus-within');
+  });
+});

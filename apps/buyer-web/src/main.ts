@@ -305,11 +305,33 @@ let addressSelectionBusy = false;
 let checkoutPromo: any = null;
 let checkoutPaymentMethod: string = 'cod';
 let youpiUpiAvailable = false;
+let paymentMethodsChecking = false;
+let paymentMethodsRequest: Promise<boolean> | null = null;
 
-async function refreshPaymentMethods(): Promise<boolean> {
-  youpiUpiAvailable = !import.meta.env.PROD &&
-    isYoupiSandboxAvailable(await client().getPaymentMethods().catch(() => null));
-  return youpiUpiAvailable;
+function refreshPaymentMethods(): Promise<boolean> {
+  if (paymentMethodsRequest) return paymentMethodsRequest;
+  if (import.meta.env.PROD) return Promise.resolve(false);
+  paymentMethodsChecking = true;
+  paymentMethodsRequest = client().getPaymentMethods()
+    .then(isYoupiSandboxAvailable, () => false)
+    .then(available => {
+      youpiUpiAvailable = available;
+      return available;
+    })
+    .finally(() => {
+      paymentMethodsChecking = false;
+      paymentMethodsRequest = null;
+    });
+  return paymentMethodsRequest;
+}
+
+function selectCheckoutPaymentMethod(method: string): void {
+  if (checkoutInFlight || method === checkoutPaymentMethod) return;
+  if (method !== 'cod' && (method !== 'prepaid' || !youpiUpiAvailable || paymentMethodsChecking)) return;
+  checkoutPaymentMethod = method;
+  activeCheckoutQuote = null;
+  invalidateCartTotalsCache();
+  render();
 }
 
 function isValidSavedDeliveryPin(address: any): boolean {
@@ -1592,6 +1614,7 @@ function currentCheckoutQuote(): CheckoutQuote | null {
 async function checkoutCartAndPay() {
   if (checkoutInFlight) return;
   checkoutInFlight = true;
+  setSharedState({ checkoutBusy: true });
   const startButton = document.getElementById('checkoutCart') as HTMLButtonElement | null;
   if (startButton) { startButton.disabled = true; startButton.textContent = 'Verifying total…'; }
   setSharedState({ paymentStatus: 'idle' });
@@ -1673,7 +1696,7 @@ async function checkoutCartAndPay() {
     activeCheckoutQuote = null;
     if (checkoutOptions.paymentMethod === 'COD') {
       lastOrder = await api.getOrder(order.id);
-      await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
+      await Promise.allSettled([loadNotifications(), loadCart(), loadOrders()]);
       // Order placement succeeded; no online money was collected.
       setSharedState({ paymentStatus: 'idle' });
       setStatus('Order placed · pay Cash on Delivery', 'success');
@@ -1684,7 +1707,10 @@ async function checkoutCartAndPay() {
     const payment = await api.createPaymentCheckout(order.id, { provider: 'youpi', idempotencyKey: 'checkout_' + order.id });
     const url = boundYoupiCheckoutUrl(payment, order);
     setStatus('YouPI test checkout opened. Payment remains pending until independently reconciled.', 'info');
-    setSharedState({ paymentStatus: 'processing' });
+    // The order is already committed. Never leave a new checkout spinner
+    // or interpret a browser return as payment success.
+    checkoutStep = null;
+    setSharedState({ paymentStatus: 'idle' });
     window.location.assign(url);
     return;
   } catch (e) {
@@ -1726,6 +1752,7 @@ async function checkoutCartAndPay() {
     }
   } finally {
     checkoutInFlight = false;
+    setSharedState({ checkoutBusy: false });
     overlay?.remove();
     render();
   }
@@ -3152,7 +3179,7 @@ function render() {
               ${serviceMode === 'grocery' && cartStock && !cartStock.ok
                 ? 'Update stock & review total'
                 : currentCheckoutQuote()
-                  ? 'Pay ' + fmtPaisa(currentCheckoutQuote()!.pricing.totalPaisa) + ' →'
+                  ? (checkoutPaymentMethod === 'cod' ? 'Place COD order · ' : 'Continue to YouPI · ') + fmtPaisa(currentCheckoutQuote()!.pricing.totalPaisa)
                   : 'Review total ' + fmtPaisa(cartTotals().totalPaisa) + ' →'}
             </button>
           </div>
@@ -5698,10 +5725,7 @@ bindEvent(document.querySelector('#clearAllNotifs'), 'click', async () => {
   // Payment method selection
   document.querySelectorAll('input[name="payment"]').forEach(radio => {
     bindEvent(radio, 'change', () => {
-      const selected = (radio as HTMLInputElement).value;
-      if (selected === 'prepaid' && !youpiUpiAvailable) return;
-      checkoutPaymentMethod = selected;
-      render();
+      selectCheckoutPaymentMethod((radio as HTMLInputElement).value);
     });
   });
 
@@ -5853,6 +5877,8 @@ function syncReactState(): void {
     addressSelectionBusy,
     checkoutPaymentMethod,
     youpiUpiAvailable,
+    paymentMethodsChecking,
+    checkoutBusy: checkoutInFlight,
     productQuery,
     productCategory,
     productSort,
@@ -6078,9 +6104,12 @@ function getReactHandlers(): Partial<AppState> {
       else if (checkoutStep === 'confirm') checkoutStep = 'payment';
       render();
     },
-    setCheckoutPaymentMethod: (method: string) => {
-      if (method === 'prepaid' && !youpiUpiAvailable) return;
-      checkoutPaymentMethod = method;
+    setCheckoutPaymentMethod: selectCheckoutPaymentMethod,
+    refreshPaymentMethods: async () => {
+      if (checkoutInFlight) return;
+      const pending = refreshPaymentMethods();
+      render();
+      await pending;
       render();
     },
     placeOrder: async () => {
@@ -6454,14 +6483,12 @@ function checkoutPaymentStep(): string {
         <legend class="checkout-section-title">Payment Method</legend>
         <div class="checkout-payment-options">
           <label class="checkout-payment-option ${checkoutPaymentMethod === 'cod' ? 'checkout-payment-option--selected' : ''}">
-            <input type="radio" name="payment" value="cod" ${checkoutPaymentMethod === 'cod' ? 'checked' : ''} />
-            <span class="checkout-payment-icon">${icon('creditCard')}</span>
-            <span class="checkout-payment-label">Cash on Delivery</span>
+            <input type="radio" name="payment" value="cod" ${checkoutPaymentMethod === 'cod' ? 'checked' : ''} ${checkoutInFlight ? 'disabled' : ''} />
+            <span class="checkout-payment-label"><strong>Cash on Delivery</strong><small>Pay when your order arrives</small></span>
           </label>
           <label class="checkout-payment-option ${checkoutPaymentMethod === 'prepaid' ? 'checkout-payment-option--selected' : ''}">
-            <input type="radio" name="payment" value="prepaid" ${!youpiUpiAvailable ? 'disabled aria-disabled="true"' : ''} ${checkoutPaymentMethod === 'prepaid' && youpiUpiAvailable ? 'checked' : ''} />
-            <span class="checkout-payment-icon">${icon('phone')}</span>
-            <span class="checkout-payment-label">${youpiUpiAvailable ? 'UPI via YouPI (sandbox only)' : 'UPI unavailable — choose COD'}</span>
+            <input type="radio" name="payment" value="prepaid" ${(!youpiUpiAvailable || paymentMethodsChecking || checkoutInFlight) ? 'disabled' : ''} ${checkoutPaymentMethod === 'prepaid' ? 'checked' : ''} />
+            <span class="checkout-payment-label"><strong>UPI via YouPI</strong><small>${paymentMethodsChecking ? 'Checking availability…' : youpiUpiAvailable ? 'Hosted checkout · Sandbox only' : 'Currently unavailable'}</small></span>
           </label>
         </div>
       </fieldset>

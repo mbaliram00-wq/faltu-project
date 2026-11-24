@@ -92,6 +92,9 @@ export interface AppState {
   addressSelectionBusy?: boolean;
   checkoutPaymentMethod: string;
   youpiUpiAvailable?: boolean;
+  paymentMethodsChecking?: boolean;
+  checkoutBusy?: boolean;
+  refreshPaymentMethods?: () => Promise<void>;
   paymentStatus: PaymentUiStatus;
   orderTimeline: unknown;
   productQuery: string;
