@@ -566,21 +566,25 @@ const SHARED_HOLDER = '';
 export async function expireSoftReservations(now: Date = new Date()): Promise<number> {
   const expired = await prisma.stockSlot.findMany({
     where: { status: 'SOFT', reservedUntil: { lt: now } },
-    select: { id: true, productId: true, storeId: true, quantity: true },
+    select: { id: true, productId: true, storeId: true, quantity: true, reservedUntil: true },
     take: 500,
   });
   if (expired.length === 0) return 0;
-  await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+  return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    let released = 0;
     for (const row of [...expired].sort((a, b) =>
       stockKeyCompare(a.storeId, b.storeId) ||
       stockKeyCompare(a.productId, b.productId) ||
       stockKeyCompare(a.id, b.id)
     )) {
       const dec = await tx.stockSlot.updateMany({
-        where: { id: row.id, quantity: { gte: row.quantity } },
+        // Recheck the scanned generation and exact quantity. A renewed or
+        // partially promoted hold must not be returned to AVAILABLE.
+        where: { id: row.id, status: 'SOFT', reservedUntil: { equals: row.reservedUntil, lt: now }, quantity: row.quantity },
         data: { quantity: { decrement: row.quantity }, reservedUntil: null },
       });
       if (dec.count !== 1) continue;
+      released++;
       await tx.stockSlot.deleteMany({ where: { id: row.id, quantity: 0 } });
       await tx.stockSlot.upsert({
         where: { storeId_productId_status_holderKey: { storeId: row.storeId, productId: row.productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
@@ -588,8 +592,8 @@ export async function expireSoftReservations(now: Date = new Date()): Promise<nu
         update: { quantity: { increment: row.quantity } },
       });
     }
+    return released;
   });
-  return expired.length;
 }
 
 export async function softReserveLines(
