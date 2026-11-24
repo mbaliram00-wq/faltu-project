@@ -394,7 +394,7 @@ describe('lifecycle integration (optional)', () => {
     expect(replayed.id).toBe((winner as { id: string }).id);
   });
 
-  it('orders Idempotency-Key: replay same key → same order; different body ignored (200)', async (ctx) => {
+  it('orders Idempotency-Key: replay same key → same COD order; different body rejected (409)', async (ctx) => {
     if (!live || !token) {
       ctx.skip();
       return;
@@ -406,6 +406,7 @@ describe('lifecycle integration (optional)', () => {
     const key = `order_create_${Date.now()}`;
     const body = {
       storeId: SEED.storeId,
+      paymentMethod: 'COD',
       items: [{ productId: SEED.productId, quantity: 1 }],
     };
 
@@ -437,6 +438,7 @@ describe('lifecycle integration (optional)', () => {
       headers: { ...headers, 'Idempotency-Key': key },
       body: JSON.stringify({
         storeId: SEED.storeId,
+        paymentMethod: 'COD',
         items: [{ productId: SEED.productId, quantity: 2 }],
       }),
     });
@@ -464,6 +466,7 @@ describe('lifecycle integration (optional)', () => {
         headers: { ...headers, 'Idempotency-Key': bad },
         body: JSON.stringify({
           storeId: SEED.storeId,
+          paymentMethod: 'COD',
           items: [{ productId: SEED.productId, quantity: 1 }],
         }),
       });
@@ -486,6 +489,7 @@ describe('lifecycle integration (optional)', () => {
     const key = `order_race_${Date.now()}`;
     const body = {
       storeId: SEED.storeId,
+      paymentMethod: 'COD',
       items: [{ productId: SEED.productId, quantity: 1 }],
     };
     const [a, b] = await Promise.all([
@@ -500,12 +504,25 @@ describe('lifecycle integration (optional)', () => {
         body: JSON.stringify(body),
       }),
     ]);
-    // SETNX claim-before-create: one order row, one stock reservation; the
-    // loser replays the winner's order id (200).
-    expect([a.status, b.status].sort()).toEqual([200, 201]);
-    const orderA = (await a.json()) as { id: string };
-    const orderB = (await b.json()) as { id: string };
-    expect(orderA.id).toBe(orderB.id);
+    // One durable claim wins. A concurrent loser can replay immediately or
+    // receive the documented in-flight response if the winner takes longer.
+    expect([a.status, b.status].filter(status => status === 201)).toHaveLength(1);
+    const winner = a.status === 201 ? a : b;
+    const loser = a.status === 201 ? b : a;
+    const orderA = (await winner.json()) as { id: string };
+    if (loser.status === 409) {
+      expect(await loser.json()).toMatchObject({ error: { details: { code: 'IDEMPOTENCY_IN_FLIGHT' } } });
+    } else {
+      expect(loser.status).toBe(200);
+      expect(await loser.json()).toMatchObject({ id: orderA.id });
+    }
+    const replay = await fetch(`${BASE}/orders`, {
+      method: 'POST',
+      headers: { ...headers, 'Idempotency-Key': key },
+      body: JSON.stringify(body),
+    });
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({ id: orderA.id });
     const list = (await fetch(`${BASE}/orders`, { headers }).then((r) => r.json())) as {
       id: string;
     }[];

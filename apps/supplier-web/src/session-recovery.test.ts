@@ -56,7 +56,13 @@ async function signIn() {
   expect(code).not.toBeNull();
   code!.value = '123456';
   document.querySelector<HTMLButtonElement>('#verify-otp')?.click();
-  await wait(() => !!document.querySelector('#logout') && !!document.querySelector('[data-tab="replenish"]'));
+  // The navigation renders as soon as /me returns, before store/receipt
+  // refresh and the login finally block have finished. Wait for the actual
+  // usable authenticated state, not merely the presence of markup.
+  await wait(() => {
+    const logout = document.querySelector<HTMLButtonElement>('#logout');
+    return !!logout && !logout.disabled && !!document.querySelector('[data-tab="replenish"]');
+  });
 }
 
 function deferred<T>() {
@@ -124,13 +130,17 @@ describe('supplier OTP, WebSocket lifecycle and tenant isolation', () => {
     const second = mocks.api.receiveReplenishment.mock.calls[1]?.[0] as { receiptId: string };
     expect(second.receiptId).toBe(first.receiptId);
     await wait(() => (document.querySelector('#app')?.textContent ?? '').includes('Received 2'));
+    await wait(() => document.querySelector<HTMLButtonElement>('#logout')?.disabled === false);
     confirm.mockRestore();
     mocks.api.listReplenishments.mockResolvedValue([]);
   });
 
   it('closes the authenticated channel and clears data after server-confirmed logout', async () => {
     document.querySelector<HTMLButtonElement>('#logout')?.click();
-    await wait(() => !!document.querySelector('#auth-phone'));
+    await wait(() => {
+      const send = document.querySelector<HTMLButtonElement>('#send-otp');
+      return !!send && !send.disabled;
+    });
     expect(mocks.options?.getToken()).toBeNull();
     expect(mocks.socket.reconnect).toHaveBeenCalledTimes(2);
     expect(document.querySelector('[data-tab="replenish"]')).toBeNull();
