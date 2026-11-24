@@ -844,45 +844,64 @@ async function inspectStaleCreateReservations(
   }
 
   for (const claim of pendingRows.slice(0, MAX_CREATE_RESERVATION_AUDIT_ROWS)) {
-    const operationKey = 'order:create:reserve:' + sha256(JSON.stringify({
+    const baseKey = 'order:create:reserve:' + sha256(JSON.stringify({
       buyerId: claim.buyerId,
       key: claim.key,
     }));
-    const operation = journalByKey.get(operationKey);
-    if (!operation) continue;
+    // The legacy reserve hook writes the base key; the monolith fulfilment
+    // adapter writes distinct promotion and fallback reservation keys.
+    const candidates = [
+      { operationKey: baseKey, kind: 'reserve' },
+      { operationKey: baseKey + ':promote', kind: 'promote' },
+      { operationKey: baseKey + ':reserve', kind: 'reserve' },
+    ];
+    let verifiedEffects = 0;
+    for (const { operationKey, kind } of candidates) {
+      const operation = journalByKey.get(operationKey);
+      if (!operation) continue;
 
-    if (operation.kind !== 'reserve' || operation.status !== 'committed') {
-      discrepancies.push({
-        kind: 'unlinked_create_reservation_journal_invalid',
-        detail: operationKey + ': aged unlinked claim has journal kind=' +
-          operation.kind + ', status=' + operation.status +
-          '; operator must verify actual stock effect',
+      if (operation.kind !== kind || operation.status !== 'committed') {
+        discrepancies.push({
+          kind: 'unlinked_create_reservation_journal_invalid',
+          detail: operationKey + ': aged unlinked claim has journal kind=' +
+            operation.kind + ', status=' + operation.status +
+            '; operator must verify actual stock effect',
+        });
+        continue;
+      }
+      const lines = readEffectSnapshot(operation.response);
+      if (!lines || operation.requestHash !== sha256(JSON.stringify({
+        storeId,
+        lines: [...lines.entries()],
+        ...(kind === 'promote' ? { holderKey: claim.buyerId } : {}),
+      }))) {
+        discrepancies.push({
+          kind: 'unlinked_create_reservation_effect_unverifiable',
+          detail: operationKey +
+            ': committed reservation journal effect snapshot or hash is unverifiable; inspect ledger and physical stock',
+        });
+        continue;
+      }
+      verifiedEffects++;
+      stuckOperations.push({
+        operationKey,
+        kind: 'potential_unlinked_create_reservation',
+        createdAt: claim.createdAt.toISOString(),
       });
-      continue;
-    }
-    const lines = readEffectSnapshot(operation.response);
-    if (!lines || operation.requestHash !== sha256(JSON.stringify({
-      storeId,
-      lines: [...lines.entries()],
-    }))) {
       discrepancies.push({
-        kind: 'unlinked_create_reservation_effect_unverifiable',
-        detail: operationKey +
-          ': committed reserve journal effect snapshot or hash is unverifiable; inspect ledger and physical stock',
+        kind: 'potential_unlinked_create_reservation',
+        detail: operationKey + ': aged pending claim and mature committed HARD reservation journal; ' +
+          'this is a read-only snapshot, not proof the claim is still unlinked or the stock can be released. ' +
+          'Review the Order, claim, journal and physical stock before manual intervention',
       });
-      continue;
     }
-    stuckOperations.push({
-      operationKey,
-      kind: 'potential_unlinked_create_reservation',
-      createdAt: claim.createdAt.toISOString(),
-    });
-    discrepancies.push({
-      kind: 'potential_unlinked_create_reservation',
-      detail: operationKey + ': aged pending claim and mature committed HARD reservation journal; ' +
-        'this is a read-only snapshot, not proof the claim is still unlinked or the stock can be released. ' +
-        'Review the Order, claim, journal and physical stock before manual intervention',
-    });
+    if (verifiedEffects > 1) {
+      discrepancies.push({
+        kind: 'multiple_unlinked_create_reservation_effects',
+        detail: baseKey + ': multiple mature committed reservation effects match one checkout intent; ' +
+          'inspect all journal rows before any manual intervention',
+      });
+    }
   }
 }
 
