@@ -22,6 +22,18 @@ describe('buyer-mobile YouPI checkout handoff', () => {
     expect(handoff).toContain('isCurrentBuyer(buyerId)');
   });
 
+  it('preserves the durable checkout pointer when startup order recovery fails', () => {
+    const start = source.indexOf('// A failed status read cannot disprove a committed order.');
+    const end = source.indexOf('}).catch(() => {', start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const recovery = source.slice(start, end);
+    expect(recovery).toContain('setPendingOrderId(orderId)');
+    expect(recovery).toContain("phase: 'UNKNOWN'");
+    expect(recovery).not.toContain('multiRemove');
+    expect(recovery).not.toContain('pendingQuoteIdRef.current = null');
+  });
+
   it('never revives another buyer or an unrelated old quote', () => {
     expect(source).toContain('matchesPendingCheckoutQuote(pendingQuoteIdRef.current, opts.quoteId)');
     expect(source).toContain('if (!isCurrentBuyer(buyerId))');
