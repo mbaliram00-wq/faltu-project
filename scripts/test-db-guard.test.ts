@@ -66,11 +66,21 @@ describe('integration test database guard', () => {
     expect(() => assertIsolatedTestDatabase({ testUrl: devNamed, devUrl: devNamed })).toThrow(
       /working development database/,
     );
-    for (const host of ['LOCALHOST', 'localhost.']) {
+    for (const host of ['LOCALHOST', 'localhost.', '127.0.0.1']) {
       expect(() => assertIsolatedTestDatabase({
         testUrl: `postgresql://faltu:secret@${host}:5434/devtest`, devUrl: devNamed,
       })).toThrow(/working development database/);
     }
+    expect(() => assertIsolatedTestDatabase({
+      testUrl: 'postgresql://localhost:5432/devtest', devUrl: devNamed,
+    })).toThrow(/working development database/);
+    expect(() => assertIsolatedTestDatabase({
+      testUrl: devNamed, devUrl: 'postgresql://localhost:5434/dev%74est',
+    })).toThrow(/working development database/);
+    expect(() => assertIsolatedTestDatabase({ testUrl: TEST_URL, devUrl: 'invalid' })).toThrow(/DATABASE_URL/);
+    expect(assertIsolatedTestDatabase({
+      testUrl: 'postgresql://127.0.0.1:5434/faltudb_test', devUrl: DEV_URL,
+    }).dbName).toBe('faltudb_test');
   });
 
   it('rejects production', () => {
