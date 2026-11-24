@@ -83,6 +83,19 @@ describe('integration test database guard', () => {
     }).dbName).toBe('faltudb_test');
   });
 
+  it('rejects ambiguous connection targets and unsupported or repeated options', () => {
+    for (const suffix of ['?host=other.example', '?dbname=faltudb', '?schema=public&schema=public', '?schema=private', '#ignored']) {
+      expect(() => assertIsolatedTestDatabase({ testUrl: TEST_URL + suffix, devUrl: DEV_URL })).toThrow(/TEST_DATABASE_URL/);
+    }
+    for (const url of ['postgresql:///faltudb_test', 'postgresql://%2Ftmp/faltudb_test', 'postgresql://localhost,other.example/faltudb_test']) {
+      expect(() => assertIsolatedTestDatabase({ testUrl: url, devUrl: DEV_URL })).toThrow(/TEST_DATABASE_URL/);
+    }
+    for (const suffix of ['?dbname=faltudb_test', '?host=other.example', '#ignored']) {
+      expect(() => assertIsolatedTestDatabase({ testUrl: TEST_URL, devUrl: DEV_URL + suffix })).toThrow(/DATABASE_URL/);
+    }
+    expect(assertIsolatedTestDatabase({ testUrl: TEST_URL + '?schema=public', devUrl: DEV_URL + '?schema=public&sslmode=require' }).dbName).toBe('faltudb_test');
+  });
+
   it('rejects production', () => {
     expect(() =>
       assertIsolatedTestDatabase({ testUrl: TEST_URL, devUrl: DEV_URL, nodeEnv: 'production' }),
