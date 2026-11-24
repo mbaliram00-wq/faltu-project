@@ -228,8 +228,16 @@ export function createYoupiProvider(config: YoupiConfig) {
         throw new Error('Invalid YouPI webhook event fields');
       }
       if (event['timestamp'] !== undefined) {
-        const timestamp = Number(event['timestamp']);
-        if (!Number.isSafeInteger(timestamp) || Math.abs(Date.now() - timestamp) > 2 * 60 * 60 * 1000) {
+        const signedTimestamp = event['timestamp'];
+        // Accept only canonical millisecond integers (numeric or decimal text).
+        // Arrays and other coercible JSON values are not signed timestamp scalars.
+        if (!((typeof signedTimestamp === 'number' && Number.isSafeInteger(signedTimestamp) &&
+          /^\d{13}$/.test(String(signedTimestamp))) ||
+          (typeof signedTimestamp === 'string' && /^\d{13}$/.test(signedTimestamp)))) {
+          throw new Error('Invalid YouPI webhook timestamp');
+        }
+        const timestamp = Number(signedTimestamp);
+        if (Math.abs(Date.now() - timestamp) > 2 * 60 * 60 * 1000) {
           throw new Error('Expired YouPI webhook timestamp');
         }
       }
