@@ -1795,8 +1795,8 @@ export async function acceptOffer(
     throw conflict('Offer not found or not open', { code: 'OFFER_NOT_OPEN' });
   }
   if (offer.expiresAt < new Date()) {
-    await prisma.dispatchOffer.update({
-      where: { id: offer.id },
+    await prisma.dispatchOffer.updateMany({
+      where: { id: offer.id, status: 'OFFERED', createdAt: offer.createdAt, expiresAt: offer.expiresAt },
       data: { status: 'EXPIRED' },
     });
     throw conflict('Offer expired', { code: 'OFFER_EXPIRED' });
@@ -1818,7 +1818,7 @@ export async function acceptOffer(
       });
       const claim = await tx.dispatchOffer.updateMany({
         where: {
-          id: offer.id, status: 'OFFERED',
+          id: offer.id, status: 'OFFERED', createdAt: offer.createdAt,
           expiresAt: { equals: offer.expiresAt, gte: new Date() },
         },
         data: { status: 'ACCEPTED' },
@@ -1836,7 +1836,7 @@ export async function acceptOffer(
       // Preserve losing-offer semantics, but never overwrite an accepted or
       // freshly reissued offer after an uncertain transaction outcome.
       await prisma.dispatchOffer.updateMany({
-        where: { id: offer.id, status: 'OFFERED', expiresAt: offer.expiresAt },
+        where: { id: offer.id, status: 'OFFERED', createdAt: offer.createdAt, expiresAt: offer.expiresAt },
         data: { status: 'WITHDRAWN' },
       });
       throw conflict('Offer already taken by another rider', { code: 'OFFER_TAKEN' });
@@ -2054,16 +2054,18 @@ export async function declineOffer(
     throw conflict('Offer not found or not open', { code: 'OFFER_NOT_OPEN' });
   }
   if (offer.expiresAt < new Date()) {
-    await prisma.dispatchOffer.update({
-      where: { id: offer.id },
+    await prisma.dispatchOffer.updateMany({
+      where: { id: offer.id, status: 'OFFERED', createdAt: offer.createdAt, expiresAt: offer.expiresAt },
       data: { status: 'EXPIRED' },
     });
     throw conflict('Offer expired', { code: 'OFFER_EXPIRED' });
   }
-  await prisma.dispatchOffer.update({
-    where: { id: offer.id },
+  const declined = await prisma.dispatchOffer.updateMany({
+    where: { id: offer.id, status: 'OFFERED', createdAt: offer.createdAt,
+      expiresAt: { equals: offer.expiresAt, gte: new Date() } },
     data: { status: 'DECLINED' },
   });
+  if (declined.count !== 1) throw conflict('Offer no longer open', { code: 'OFFER_NOT_OPEN' });
   // Record decline for surge acceptance rate (rolling window of last 20 offers).
   if (deps.surgeAcceptanceKv) {
     const key = `surge:acceptance:${riderId}`;
