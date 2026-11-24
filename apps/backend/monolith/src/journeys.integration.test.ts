@@ -370,16 +370,16 @@ describe('E2E journeys (optional, live server)', () => {
     rider = await mint(SEED.riderId, 'rider');
   });
 
-  it('J1 — food journey: pay → accept → prep → pack → assign → deliver; rider payout stays blocked without an approved rate card', async (ctx) => {
+  it('J1 — food journey: COD → accept → prep → pack → assign → deliver; rider payout stays blocked without an approved rate card', async (ctx) => {
     if (!live || !buyer || !admin || !partner || !rider) {
       ctx.skip();
       return;
     }
-    const { order, payment } = await createPaidOrder(buyer, SEED.menuStoreId, SEED.menuProductId);
+    const { order } = await createCodOrder(buyer, SEED.menuStoreId, SEED.menuProductId);
 
     // Menu store does NOT auto-accept: it waits for the kitchen.
-    const afterPay = await call('GET', `/orders/${order.id}`, { token: buyer });
-    expect(afterPay.body.status).toBe('PAYMENT_CONFIRMED');
+    const afterPlacement = await call('GET', `/orders/${order.id}`, { token: buyer });
+    expect(afterPlacement.body.status).toBe('PAYMENT_CONFIRMED');
 
     // Partner accepts + preps + packs (menu store verbs).
     for (const status of ['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED']) {
@@ -409,13 +409,14 @@ describe('E2E journeys (optional, live server)', () => {
     // Delivery closes only after verified proof of delivery (server-enforced).
     await proveDelivery(order.id, deliveryToken!, buyer);
 
-    // The payment remains CONFIRMED after normal delivery. Rider weekly
-    // settlement is deliberately fail-closed until Finance/Operations approve
-    // a versioned rate card; never manufacture earnings from a placeholder.
-    const pay = await call('GET', `/payments/${payment.id}`, { token: buyer });
-    expect(pay.body.status).toBe('CONFIRMED');
-    expect(pay.body.amountPaisa).toBe(order.totalPaisa);
+    // COD delivery is not proof of cash collection. Verify the outstanding
+    // amount through the authorized collection view, not a synthetic PSP.
+    const cod = await call('GET', `/orders/${order.id}/cod`, { token: deliveryToken! });
+    expect(cod.status, JSON.stringify(cod.body)).toBe(200);
+    expect(cod.body.duePaisa).toBe(order.totalPaisa);
+    expect(cod.body.collectedPaisa).toBe(0);
 
+    // Rider settlement remains fail-closed until Finance/Operations approve a rate card.
     const week = isoWeek(new Date());
     const weekly = await call('POST', '/payouts/weekly', { token: admin, body: { week } });
     expect(weekly.status, JSON.stringify(weekly.body)).toBe(409);
@@ -438,14 +439,14 @@ describe('E2E journeys (optional, live server)', () => {
     }
   });
 
-  it('J2 — grocery journey: pay → auto-accept → pick (short-pick) → pack → assign → deliver', async (ctx) => {
+  it('J2 — grocery journey: COD → auto-accept → pick (short-pick) → pack → assign → deliver', async (ctx) => {
     if (!live || !buyer || !admin || !picker || !rider) {
       ctx.skip();
       return;
     }
-    const { order } = await createPaidOrder(buyer, SEED.storeId, SEED.groceryProductId);
+    const { order } = await createCodOrder(buyer, SEED.storeId, SEED.groceryProductId);
 
-    // Dark store auto-accepts a paid order (no human accept step).
+    // Dark store auto-accepts a COD order (no human accept step).
     const accepted = await call('GET', `/orders/${order.id}`, { token: buyer });
     expect(accepted.body.status).toBe('STORE_ACCEPTED');
 
@@ -898,8 +899,8 @@ describe('E2E journeys (optional, live server)', () => {
       return;
     }
 
-    const { order } = await createPaidOrder(buyer, SEED.storeId, SEED.groceryProductId);
-    expect(order.totalPaisa).toBeLessThan(50_000); // prepaid, below the OTP-only high-value threshold
+    const { order } = await createCodOrder(buyer, SEED.storeId, SEED.groceryProductId);
+    // COD requires OTP; photo evidence must remain unavailable when the flag is off.
     const deliveryToken = await pickPackAndAssign(order.id, picker, rider);
 
     for (const status of ['PICKED_UP', 'IN_TRANSIT']) {
@@ -945,7 +946,7 @@ describe('E2E journeys (optional, live server)', () => {
       ctx.skip();
       return;
     }
-    const { order } = await createPaidOrder(buyer, SEED.menuStoreId, SEED.menuProductId);
+    const { order } = await createCodOrder(buyer, SEED.menuStoreId, SEED.menuProductId);
 
     for (const status of ['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED']) {
       const prepared = await call('PATCH', `/orders/${order.id}/status`, {
@@ -970,7 +971,7 @@ describe('E2E journeys (optional, live server)', () => {
       ctx.skip();
       return;
     }
-    const { order } = await createPaidOrder(buyer, SEED.storeId, SEED.groceryProductId);
+    const { order } = await createCodOrder(buyer, SEED.storeId, SEED.groceryProductId);
     const deliveryToken = await pickPackAndAssign(order.id, picker, rider);
     await failRetryAndReturn(order.id, deliveryToken, buyer);
   });
