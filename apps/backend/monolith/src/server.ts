@@ -15,6 +15,7 @@ import { incCounter, observeDuration, renderMetrics, setGauge, recordHttpRequest
 import { createOrderStatusReaction } from './order-reactions.js';
 import { reserveWithFallback, whenStocked } from './fulfilment.js';
 import { apiVersionMiddleware } from './versioning.js';
+import { requestLogRoute, resolveCorrelationId } from './request-observability.js';
 import { ordersListFork } from './versioned-handlers.js';
 import { assertCheckoutStoreCityMatch, resolveCheckoutStoreCity } from './checkout-store-city.js';
 import { resolveDirectOrderPricing as resolveLegacyDirectOrderPricing } from './direct-order-pricing.js';
@@ -579,10 +580,9 @@ app.use(
 app.use((req: Request, res: Response, next: NextFunction) => {
   // X-Correlation-ID is the canonical trace header (architecture doc §3.4/§19.1);
   // X-Request-Id kept as a legacy alias — accept either, echo both downstream.
-  const id =
-    (req.headers['x-correlation-id'] as string) ??
-    (req.headers['x-request-id'] as string) ??
-    crypto.randomUUID();
+  // Accept only bounded, single-line trace IDs; never echo or log arbitrary
+  // client-supplied header values such as URLs, tokens, or control characters.
+  const id = resolveCorrelationId(req.headers);
   req.headers['x-correlation-id'] = id;
   req.headers['x-request-id'] = id;
   res.setHeader('X-Correlation-ID', id);
@@ -691,14 +691,16 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   const start = Date.now();
   res.on('finish', () => {
     const durationMs = Date.now() - start;
-    const route = req.route?.path ?? 'unmatched';
+    // Only the matched Express route template is safe for metrics and logs.
+    // req.originalUrl may contain coordinates, addresses, tokens and free text.
+    const route = requestLogRoute(req);
     const labels = { route, method: req.method, status: String(res.statusCode) };
     incCounter('http_requests_total', labels);
     recordHttpRequest(route, res.statusCode);
     observeDuration('http_request_duration_seconds', { route, method: req.method }, durationMs / 1000);
     logger.info({
       method: req.method,
-      url: req.originalUrl,
+      route,
       status: res.statusCode,
       duration: durationMs,
       requestId: req.headers['x-request-id'],
