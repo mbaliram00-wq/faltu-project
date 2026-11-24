@@ -9,7 +9,7 @@ Date: 2026-11-24. Source inspection only; runtime unverified.
 - Upstream README describes experimental research software; signed notifications and screenshots are not bank-credit evidence.
 
 ## Implemented safety boundary
-- Prepaid YouPI checkout rejects COD obligations, including pending replay and revalidation after provider I/O.
+- Sandbox YouPI checkout requires explicit PREPAID tender at initial lookup, pre-insert, pending replay and post-provider revalidation; COD, absent and unsupported tenders are refused.
 - Delivery collection route refuses new rider-reported UPI until an approved bank-credit mechanism exists. Exact historical UPI receipt recovery remains read-only; cash collection is unaffected.
 - Rider and buyer UI describe the unavailable tender; unresolved transfers must be reconciled without charging again.
 - No live payable QR is generated or displayed.
@@ -52,11 +52,7 @@ remains the commercial, licensing and compliance gate.
   request, amount binding, and rejection of contradictory response fields;
   verify the actual gateway version and independently validate currency for
   future financial confirmation.
-- The current `OrderCheckoutView.paymentMethod` is optional and the guard
-  rejects explicit COD. The mounted composition supplies the tender. Before
-  any production prepaid implementation, require an explicit PREPAID tender
-  from every authoritative lookup and update affected fixtures in a reviewed
-  payment-module change. Unknown tender must not grant financial authority.
+- PR #347 [b788d13](https://github.com/mbaliram00-wq/faltu-project/commit/b788d138d4fc180cc84e196044e49bc75895c966) requires explicit PREPAID for sandbox checkout at every existing tender guard. The mounted composition already supplies the tender; the lookup type remains optional for legacy refund-only paths, not as permission to start YouPI. The unit and isolated DB fixtures now declare the actual tender. Regression cases include missing/unsupported tender at initial lookup and COD/missing/unknown tender during pending replay and remote I/O ([bee5f32](https://github.com/mbaliram00-wq/faltu-project/commit/bee5f3271fbc147879164bc7831f655ebd70d736)). Tests authored, not run. No financial confirmation authority added.
 - A hosted URL withheld after remote creation does not prove cancellation or
   release an obligation. Retain session correlation; investigate possible
   late credit before reissue or conversion to another tender.
