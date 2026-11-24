@@ -43,11 +43,29 @@ describe('direct order creation claim (guarded real PostgreSQL)', () => {
       expect(claim.claimed).toBe(true);
       const order = await insertOrder(input, priced, 1200, 0, { key, payloadHash });
       expect((await findOrderCreationIdempotency(f.buyerId, key))?.orderId).toBe(order.id);
-      expect(await reclaimStaleOrderCreationIdempotency(f.buyerId, key, 0)).toBe(false);
+      expect(await reclaimStaleOrderCreationIdempotency(f.buyerId, key, 0, payloadHash)).toBe(false);
 
       await expect(insertOrder(input, priced, 1200, 0, { key, payloadHash }))
         .rejects.toMatchObject({ details: { code: 'ORDER_CREATION_CLAIM_LOST' } });
       expect(await prisma.order.count({ where: { buyerId: f.buyerId } })).toBe(1);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it('never reclaims a stale key for a different payload', async () => {
+    const f = await fixture();
+    const key = 'pg-create-intent-stale';
+    const original = 'd'.repeat(64);
+    try {
+      await claimOrderCreationIdempotency(f.buyerId, key, original);
+      await prisma.orderCreationIdempotency.update({
+        where: { buyerId_key: { buyerId: f.buyerId, key } },
+        data: { createdAt: new Date(Date.now() - 60_000) },
+      });
+      expect(await reclaimStaleOrderCreationIdempotency(f.buyerId, key, 30_000, 'e'.repeat(64))).toBe(false);
+      expect((await findOrderCreationIdempotency(f.buyerId, key))?.payloadHash).toBe(original);
+      expect(await reclaimStaleOrderCreationIdempotency(f.buyerId, key, 30_000, original)).toBe(true);
     } finally {
       await f.cleanup();
     }

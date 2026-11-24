@@ -11,10 +11,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
+import { runWithRedisJobLease, RELEASE_JOB_LEASE_SCRIPT } from './redis-job-lease.js';
 import { incCounter, observeDuration, renderMetrics, setGauge, recordHttpRequest, httpErrorSnapshot } from './metrics.js';
 import { createOrderStatusReaction } from './order-reactions.js';
 import { reserveWithFallback, whenStocked } from './fulfilment.js';
 import { apiVersionMiddleware } from './versioning.js';
+import { requestLogRoute, resolveCorrelationId } from './request-observability.js';
 import { ordersListFork } from './versioned-handlers.js';
 import { assertCheckoutStoreCityMatch, resolveCheckoutStoreCity } from './checkout-store-city.js';
 import { resolveDirectOrderPricing as resolveLegacyDirectOrderPricing } from './direct-order-pricing.js';
@@ -579,10 +581,9 @@ app.use(
 app.use((req: Request, res: Response, next: NextFunction) => {
   // X-Correlation-ID is the canonical trace header (architecture doc §3.4/§19.1);
   // X-Request-Id kept as a legacy alias — accept either, echo both downstream.
-  const id =
-    (req.headers['x-correlation-id'] as string) ??
-    (req.headers['x-request-id'] as string) ??
-    crypto.randomUUID();
+  // Accept only bounded, single-line trace IDs; never echo or log arbitrary
+  // client-supplied header values such as URLs, tokens, or control characters.
+  const id = resolveCorrelationId(req.headers);
   req.headers['x-correlation-id'] = id;
   req.headers['x-request-id'] = id;
   res.setHeader('X-Correlation-ID', id);
@@ -691,14 +692,16 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   const start = Date.now();
   res.on('finish', () => {
     const durationMs = Date.now() - start;
-    const route = req.route?.path ?? 'unmatched';
+    // Only the matched Express route template is safe for metrics and logs.
+    // req.originalUrl may contain coordinates, addresses, tokens and free text.
+    const route = requestLogRoute(req);
     const labels = { route, method: req.method, status: String(res.statusCode) };
     incCounter('http_requests_total', labels);
     recordHttpRequest(route, res.statusCode);
     observeDuration('http_request_duration_seconds', { route, method: req.method }, durationMs / 1000);
     logger.info({
       method: req.method,
-      url: req.originalUrl,
+      route,
       status: res.statusCode,
       duration: durationMs,
       requestId: req.headers['x-request-id'],
@@ -3776,6 +3779,13 @@ const ORDER_EVENTS_BUS_BATCH = 200;
 const ORDER_EVENTS_CURSOR_KEY = 'faltu:bus:order-events-cursor';
 const ORDER_EVENTS_LOCK_KEY = 'faltu:bus:order-events-lock';
 const ORDER_EVENTS_LOCK_TTL_SEC = 30;
+const ADVANCE_ORDER_EVENTS_CURSOR_SCRIPT = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  redis.call('SET', KEYS[2], ARGV[2])
+  return 1
+end
+return 0
+`;
 let orderEventsBusTimer: ReturnType<typeof setInterval> | null = null;
 
 async function publishOrderEventsToBus(): Promise<void> {
@@ -3789,12 +3799,9 @@ async function publishOrderEventsToBus(): Promise<void> {
   }
   if (acquired !== 'OK') return; // another replica is publishing
   try {
-    let raw: string | null = null;
-    try {
-      raw = await redis.get(ORDER_EVENTS_CURSOR_KEY);
-    } catch {
-      // fresh cursor
-    }
+    // A failed read is not an absent cursor. Retry on the next tick rather
+    // than replaying the entire history during a transient Redis failure.
+    const raw = await redis.get(ORDER_EVENTS_CURSOR_KEY);
     const cursor = parseOrderEventsCursor(raw);
     const rows = await prisma.orderEvent.findMany({
       where: orderEventsKeysetWhere(cursor),
@@ -3816,11 +3823,17 @@ async function publishOrderEventsToBus(): Promise<void> {
       });
     }
     const last = rows[rows.length - 1]!;
-    await redis.set(ORDER_EVENTS_CURSOR_KEY, serializeOrderEventsCursor(last.createdAt.getTime(), last.id));
+    // A slow publisher may have lost its lease. Do not overwrite the cursor
+    // advanced by a newer owner. The ownership check and write are atomic.
+    const advanced = await redis.eval(
+      ADVANCE_ORDER_EVENTS_CURSOR_SCRIPT, 2, ORDER_EVENTS_LOCK_KEY,
+      ORDER_EVENTS_CURSOR_KEY, token, serializeOrderEventsCursor(last.createdAt.getTime(), last.id),
+    );
+    if (Number(advanced) !== 1) logger.warn('Order-events publisher lost lease before cursor advance');
   } finally {
     // Release only our own lock; a failed release is covered by the TTL.
     try {
-      if ((await redis.get(ORDER_EVENTS_LOCK_KEY)) === token) await redis.del(ORDER_EVENTS_LOCK_KEY);
+      await redis.eval(RELEASE_JOB_LEASE_SCRIPT, 1, ORDER_EVENTS_LOCK_KEY, token);
     } catch {
       /* TTL will clear it */
     }
@@ -3838,79 +3851,11 @@ function startOrderEventsBusPublisher() {
   }, ORDER_EVENTS_BUS_INTERVAL_MS);
 }
 
-const RENEW_JOB_LEASE_SCRIPT = `
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-  return redis.call('EXPIRE', KEYS[1], ARGV[2])
-end
-return 0
-`;
-const RELEASE_JOB_LEASE_SCRIPT = `
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-  return redis.call('DEL', KEYS[1])
-end
-return 0
-`;
-
-/**
- * Renewable owner-token lease for singleton background jobs. A fixed EX lock
- * could lapse while a slow database sweep was still running, allowing a
- * second monolith instance to overlap it. Renew at one third of the TTL and
- * release only when this worker still owns the key.
- */
-async function runWithRedisJobLease(
-  key: string,
-  ttlSeconds: number,
-  failureMessage: string,
-  work: () => Promise<void>,
-): Promise<void> {
-  const ownerToken = randomUUID();
-  let acquired: string | null;
-  try {
-    acquired = await redis.set(key, ownerToken, 'EX', ttlSeconds, 'NX');
-  } catch (err) {
-    logger.warn({ err }, failureMessage);
-    return;
-  }
-  if (acquired !== 'OK') return;
-
-  const heartbeat = setInterval(() => {
-    void redis.eval(
-      RENEW_JOB_LEASE_SCRIPT,
-      1,
-      key,
-      ownerToken,
-      String(ttlSeconds),
-    ).then((result) => {
-      if (Number(result) !== 1) {
-        clearInterval(heartbeat);
-        logger.error({ key }, 'Background job lease ownership lost');
-      }
-    }).catch((err: unknown) => {
-      // Do not assume the lease is lost on one transient Redis error; the
-      // next heartbeat retries, while the existing TTL remains authoritative.
-      logger.warn({ err, key }, 'Background job lease renewal failed');
-    });
-  }, Math.max(1_000, Math.floor((ttlSeconds * 1_000) / 3)));
-  heartbeat.unref();
-
-  try {
-    await work();
-  } catch (err) {
-    logger.warn({ err }, failureMessage);
-  } finally {
-    clearInterval(heartbeat);
-    try {
-      await redis.eval(RELEASE_JOB_LEASE_SCRIPT, 1, key, ownerToken);
-    } catch (err) {
-      logger.warn({ err, key }, 'Background job lease release failed');
-    }
-  }
-}
-
 function startAcceptanceSweep() {
   if (acceptSweepTimer) return;
   acceptSweepTimer = setInterval(() => {
     void runWithRedisJobLease(
+      redis, logger,
       'faltu:jobs:accept-sweep-lock',
       30,
       'Acceptance SLA sweep failed',
@@ -3926,6 +3871,7 @@ function startSoftHoldSweep() {
   if (softHoldSweepTimer) return;
   softHoldSweepTimer = setInterval(() => {
     void runWithRedisJobLease(
+      redis, logger,
       'faltu:jobs:soft-hold-sweep-lock',
       30,
       'Soft-hold sweep failed',
@@ -3957,6 +3903,7 @@ function startDispatchWatchdog() {
   if (dispatchWatchdogTimer) return;
   dispatchWatchdogTimer = setInterval(() => {
     void runWithRedisJobLease(
+      redis, logger,
       'faltu:jobs:dispatch-watchdog-lock',
       30,
       'Dispatch watchdog sweep failed',
@@ -3972,6 +3919,7 @@ function startOfflineRiderSweep() {
   if (offlineRiderSweepTimer) return;
   offlineRiderSweepTimer = setInterval(() => {
     void runWithRedisJobLease(
+      redis, logger,
       'faltu:jobs:offline-rider-sweep-lock',
       60,
       'Offline-rider sweep failed',
@@ -4019,6 +3967,8 @@ function shutdown(signal: string) {
   if (orderEventsBusTimer) clearInterval(orderEventsBusTimer);
   if (acceptSweepTimer) clearInterval(acceptSweepTimer);
   if (softHoldSweepTimer) clearInterval(softHoldSweepTimer);
+  if (dispatchWatchdogTimer) clearInterval(dispatchWatchdogTimer);
+  if (offlineRiderSweepTimer) clearInterval(offlineRiderSweepTimer);
   server.close(() => {
     void Promise.all([prisma.$disconnect(), redis.quit()]).finally(() => {
       logger.info('Connections closed');

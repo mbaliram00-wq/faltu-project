@@ -1953,10 +1953,11 @@ export async function reclaimStaleOrderCreationIdempotency(
   buyerId: string,
   key: string,
   olderThanMs: number,
+  payloadHash: string,
 ): Promise<boolean> {
   const cutoff = new Date(Date.now() - olderThanMs);
   const res = await prisma.orderCreationIdempotency.deleteMany({
-    where: { buyerId, key, orderId: null, createdAt: { lt: cutoff } },
+    where: { buyerId, key, payloadHash, orderId: null, createdAt: { lt: cutoff } },
   });
   return (res.count ?? 0) > 0;
 }
