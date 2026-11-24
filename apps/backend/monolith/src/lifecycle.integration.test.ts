@@ -69,6 +69,31 @@ describe('lifecycle integration (optional)', () => {
       return;
     }
 
+    // Use an exclusive SKU: other integration files concurrently reserve the
+    // shared demo product. Keep the exact quantity assertions, and require the
+    // guarded disposable DB before creating synthetic fixture records.
+    assertIsolatedTestDatabase({
+      testUrl: process.env.TEST_DATABASE_URL,
+      devUrl: process.env.DEV_DATABASE_URL,
+      nodeEnv: process.env.NODE_ENV,
+    });
+    if (process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL ||
+        !process.env.API_URL || BASE !== process.env.API_URL) {
+      throw new Error('COD stock fixture requires the isolated integration runtime');
+    }
+    expect(adminToken).toBeTruthy();
+    const productId = randomUUID();
+    await prisma.$transaction(async (tx) => {
+      await tx.product.create({ data: {
+        id: productId, storeId: SEED.storeId, name: 'Isolated COD cancellation SKU',
+        pricePaisa: SEED.productPricePaisa,
+      } });
+      await tx.stockSlot.create({ data: {
+        storeId: SEED.storeId, productId, quantity: 10, status: 'AVAILABLE',
+      } });
+    });
+    // The disposable test database is dropped by global teardown.
+
     const headers = {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
@@ -80,9 +105,12 @@ describe('lifecycle integration (optional)', () => {
       Authorization: `Bearer ${adminToken}`,
       'Content-Type': 'application/json',
     };
-    const invBefore = (await fetch(`${BASE}/inventory/${SEED.storeId}/${SEED.productId}`, {
+    const invBefore = (await fetch(`${BASE}/inventory/${SEED.storeId}/${productId}`, {
       headers: adminHeaders,
     }).then((r) => r.json())) as { available: number; reserved: number };
+
+    expect(invBefore.available).toBe(10);
+    expect(invBefore.reserved).toBe(0);
 
     const orderRes = await fetch(`${BASE}/orders`, {
       method: 'POST',
@@ -90,7 +118,7 @@ describe('lifecycle integration (optional)', () => {
       body: JSON.stringify({
         storeId: SEED.storeId,
         paymentMethod: 'COD',
-        items: [{ productId: SEED.productId, quantity: 1 }],
+        items: [{ productId: productId, quantity: 1 }],
       }),
     });
     expect(orderRes.status).toBe(201);
@@ -110,7 +138,7 @@ describe('lifecycle integration (optional)', () => {
     // would stop at PAYMENT_CONFIRMED for the kitchen.
     expect(orderAfter.status).toBe('STORE_ACCEPTED');
 
-    const invMid = (await fetch(`${BASE}/inventory/${SEED.storeId}/${SEED.productId}`, {
+    const invMid = (await fetch(`${BASE}/inventory/${SEED.storeId}/${productId}`, {
       headers: adminHeaders,
     }).then((r) => r.json())) as { available: number; reserved: number };
     expect(invMid.available).toBe(invBefore.available - 1);
@@ -124,7 +152,7 @@ describe('lifecycle integration (optional)', () => {
     });
     expect(cancelRes.status).toBe(200);
 
-    const invEnd = (await fetch(`${BASE}/inventory/${SEED.storeId}/${SEED.productId}`, {
+    const invEnd = (await fetch(`${BASE}/inventory/${SEED.storeId}/${productId}`, {
       headers: adminHeaders,
     }).then((r) => r.json())) as { available: number; reserved: number };
     expect(invEnd.available).toBe(invBefore.available);
