@@ -14,13 +14,14 @@ import { assertIsolatedTestDatabase, readRootEnv, resolveOtpHmacSecret, type Iso
  *     and validated by scripts/test-db-guard.ts (fails closed on a missing
  *     config, a production run, a non-test database name, or a URL that
  *     resolves to the working development database);
- *   - the database is created if missing and the schema is pushed into the
+ *   - a fresh database is created or setup fails without dropping an existing one;
+ *     the schema is pushed into the
  *     EMPTY database — nothing can be lost, so no `--accept-data-loss` flag
  *     and no agent-detection evasion;
  *   - the monolith for the suite is started by us on a dedicated port and
  *     bound to the test database (a dev server on :3000 is never reused —
  *     it would point the suite at the working database);
- *   - teardown drops ONLY the guarded test database and never resets,
+ *   - teardown drops ONLY a database successfully created by this run and never resets,
  *     truncates or drops anything else.
  *
  * Env: TEST_DATABASE_URL (required), REDIS_URL (optional), INTEGRATION_PORT
@@ -83,27 +84,20 @@ function prismaDbExecute(databaseUrl: string, sql: string): { ok: boolean; outpu
   }
 }
 
-/** Create the disposable test database if it does not exist yet. */
-function ensureTestDatabase(db: IsolatedTestDb): void {
-  // Probe with a statement that fails when the database is missing.
-  const probe = prismaDbExecute(
-    db.adminUrl,
-    `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '${db.dbName}') ` +
-      `THEN RAISE EXCEPTION 'missing'; END IF; END $$;`,
-  );
-  if (probe.ok) {
-    // The DB is disposable by contract: a leftover (e.g. a killed run) would
-    // leak state that breaks determinism, so a stale copy is dropped first.
-    console.log(`[integration] dropping STALE disposable test database "${db.dbName}"`);
-    dropTestDatabase(db);
-  }
+/** Claim a fresh disposable database; never replace an existing one. */
+export function ensureTestDatabase(
+  db: IsolatedTestDb,
+  execute = prismaDbExecute,
+): IsolatedTestDb {
+  // CREATE is the ownership claim. Never drop or reuse an existing database.
   console.log(`[integration] creating disposable test database "${db.dbName}"`);
-  const created = prismaDbExecute(db.adminUrl, `CREATE DATABASE "${db.dbName}";`);
+  const created = execute(db.adminUrl, `CREATE DATABASE "${db.dbName}";`);
   if (!created.ok) {
     throw new Error(
-      `could not create the test database "${db.dbName}": ${created.output.slice(0, 200)}`,
+      `could not create the test database "${db.dbName}" — use a fresh disposable name; no existing database was removed`,
     );
   }
+  return db;
 }
 
 /** Drop ONLY the guarded test database (never anything else). */
@@ -126,7 +120,7 @@ function dropTestDatabase(db: IsolatedTestDb): void {
 
 let composeStartedByUs = false;
 let serverProc: ChildProcess | undefined;
-let testDb: IsolatedTestDb | undefined;
+let ownedTestDb: IsolatedTestDb | undefined;
 
 /**
  * Do not let background timers keep Node alive when Vitest exits before
@@ -318,7 +312,7 @@ async function seedDispatchHistory(): Promise<void> {
 
 export async function setup(): Promise<void> {
   // Fail closed before anything else happens.
-  testDb = assertIsolatedTestDatabase({
+  const testDb = assertIsolatedTestDatabase({
     testUrl: readRootEnv('TEST_DATABASE_URL'),
     devUrl: readRootEnv('DATABASE_URL'),
     nodeEnv: process.env['NODE_ENV'],
@@ -337,8 +331,8 @@ export async function setup(): Promise<void> {
     composeStartedByUs = true;
   }
 
-  ensureTestDatabase(testDb);
-  // The test database is empty (or ours): pushing the schema cannot lose
+  ownedTestDb = ensureTestDatabase(testDb);
+  // The newly created test database is empty: pushing the schema cannot lose
   // data, so no destructive flag and no agent-detection evasion.
   prisma('db push', testDb.url);
   prisma('db seed', testDb.url);
@@ -431,7 +425,9 @@ export async function teardown(): Promise<void> {
       }
     }
   }
-  if (testDb) dropTestDatabase(testDb);
+  const dbToDrop = ownedTestDb;
+  ownedTestDb = undefined;
+  if (dbToDrop) dropTestDatabase(dbToDrop);
   if (composeStartedByUs) {
     // `down` without `-v` keeps the volumes — the developer's data stays.
     execSync(`docker compose -f ${composeFile} down`, { stdio: 'inherit' });

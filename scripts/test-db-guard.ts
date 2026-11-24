@@ -94,13 +94,29 @@ function parsePostgresUrl(url: string, label: string): URL {
   return parsed;
 }
 
+/** Only explicit TCP targets and non-routing connection options are accepted. */
+function assertPlainDatabaseTarget(parsed: URL, label: string, isTest: boolean): void {
+  if (parsed.hash || !/^(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])$/i.test(parsed.hostname)) {
+    throw new TestDbGuardError(`${label} must use an explicit TCP host and no URL fragment`);
+  }
+  const seen = new Set<string>();
+  for (const [key, value] of parsed.searchParams) {
+    const valid = (key === 'schema' && (isTest ? value === 'public' : value.length > 0)) ||
+      (key === 'sslmode' && ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'].includes(value));
+    if (!valid || seen.has(key)) {
+      throw new TestDbGuardError(`${label} contains unsupported or repeated connection options`);
+    }
+    seen.add(key);
+  }
+}
+
 /** True when both URLs point at the same database (host + port + name). */
 export function isSameDatabase(a: string, b: string): boolean {
   try {
     const pa = parsePostgresUrl(a, 'url');
     const pb = parsePostgresUrl(b, 'url');
     return (
-      pa.hostname === pb.hostname &&
+      pa.hostname.toLowerCase().replace(/\.$/, '') === pb.hostname.toLowerCase().replace(/\.$/, '') &&
       (pa.port || '5432') === (pb.port || '5432') &&
       pa.pathname.replace(/^\//, '') === pb.pathname.replace(/^\//, '')
     );
@@ -131,14 +147,31 @@ export function assertIsolatedTestDatabase(opts: {
   }
 
   const parsed = parsePostgresUrl(testUrl, 'TEST_DATABASE_URL');
+  assertPlainDatabaseTarget(parsed, 'TEST_DATABASE_URL', true);
   const dbName = parsed.pathname.replace(/^\//, '');
 
-  // Identity first: the working development database is the thing we must
-  // never touch, whatever it is called.
-  if (devUrl && isSameDatabase(testUrl, devUrl)) {
-    throw new TestDbGuardError(
-      'TEST_DATABASE_URL resolves to the working development database — the suite must use a separate database',
-    );
+  // This name is interpolated into quoted SQL identifiers and literals by setup.
+  // Refuse ambiguous or overlong names rather than relying on escaping/truncation.
+  if (!/^[A-Za-z0-9_-]{1,63}$/.test(dbName)) {
+    throw new TestDbGuardError('TEST_DATABASE_URL must use a safe database name (1–63 ASCII letters, digits, underscores or hyphens)');
+  }
+
+  // Require a different database name even across hosts/ports: DNS aliases,
+  // proxies and port forwarding can hide a shared PostgreSQL server.
+  if (devUrl) {
+    const dev = parsePostgresUrl(devUrl, 'DATABASE_URL');
+    assertPlainDatabaseTarget(dev, 'DATABASE_URL', false);
+    let devName: string;
+    try {
+      devName = decodeURIComponent(dev.pathname.replace(/^\//, ''));
+    } catch {
+      throw new TestDbGuardError('DATABASE_URL contains an invalid encoded database name');
+    }
+    if (devName === dbName) {
+      throw new TestDbGuardError(
+        'TEST_DATABASE_URL uses the name of the working development database — choose a distinct test database name',
+      );
+    }
   }
   if (!/test/i.test(dbName)) {
     throw new TestDbGuardError(
