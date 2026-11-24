@@ -3,7 +3,7 @@
  * claim transaction. Run only with the root guarded integration suite and a
  * disposable TEST_DATABASE_URL. Unit mocks cannot establish DB rollback.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { prisma } from '@faltu/db';
 import { claimOrderCreationIdempotency, createOrder as insertOrder, findOrderCreationIdempotency, reclaimStaleOrderCreationIdempotency, releaseOrderCreationIdempotency } from './repository.js';
@@ -20,6 +20,7 @@ async function fixture() {
   return {
     buyerId, storeId, productId,
     async cleanup() {
+      await prisma.stockOperation.deleteMany({ where: { storeId } });
       await prisma.orderCreationIdempotency.deleteMany({ where: { buyerId } });
       await prisma.orderEvent.deleteMany({ where: { order: { buyerId } } });
       await prisma.orderItem.deleteMany({ where: { order: { buyerId } } });
@@ -101,6 +102,52 @@ describe('direct order creation claim (guarded real PostgreSQL)', () => {
       expect(await prisma.order.count({ where: { buyerId: f.buyerId } })).toBe(0);
       const order = await insertOrder(input, priced, 1200, 0, { key, payloadHash, claimId: fresh.record.id });
       expect((await findOrderCreationIdempotency(f.buyerId, key))?.orderId).toBe(order.id);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it.each(['', ':promote', ':reserve'])('retains an interrupted claim with journal suffix %s even after takeover', async (suffix) => {
+    const f = await fixture();
+    const key = 'pg-create-stock-retain';
+    const payloadHash = 'a'.repeat(64);
+    const base = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: f.buyerId, key,
+    })).digest('hex');
+    try {
+      await claimOrderCreationIdempotency(f.buyerId, key, payloadHash);
+      await prisma.stockOperation.create({
+        data: {
+          operationKey: base + suffix,
+          storeId: f.storeId,
+          kind: suffix === ':promote' ? 'promote' : 'reserve',
+          requestHash: 'journal-evidence',
+          status: 'committed',
+          response: { ok: true },
+        },
+      });
+      await prisma.orderCreationIdempotency.update({
+        where: { buyerId_key: { buyerId: f.buyerId, key } },
+        data: { createdAt: new Date(Date.now() - 60_000) },
+      });
+      const generation = await reclaimStaleOrderCreationIdempotency(f.buyerId, key, 30_000, payloadHash);
+      expect(generation).toBeTruthy();
+      await releaseOrderCreationIdempotency(f.buyerId, key, generation!);
+      expect((await findOrderCreationIdempotency(f.buyerId, key))?.id).toBe(generation);
+      expect((await claimOrderCreationIdempotency(f.buyerId, key, 'different')).claimed).toBe(false);
+      expect(await prisma.stockOperation.count({ where: { operationKey: base + suffix } })).toBe(1);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it('releases a current claim when no stock journal exists', async () => {
+    const f = await fixture();
+    const key = 'pg-create-safe-release';
+    try {
+      const claim = await claimOrderCreationIdempotency(f.buyerId, key, 'payload');
+      await releaseOrderCreationIdempotency(f.buyerId, key, claim.record.id);
+      expect(await findOrderCreationIdempotency(f.buyerId, key)).toBeNull();
     } finally {
       await f.cleanup();
     }

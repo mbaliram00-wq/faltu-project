@@ -1946,8 +1946,25 @@ export async function releaseOrderCreationIdempotency(
   key: string,
   claimId: string,
 ): Promise<void> {
-  await prisma.orderCreationIdempotency.deleteMany({
-    where: { buyerId, key, id: claimId, orderId: null },
+  // A reclaimed owner may encounter an expired quote or pricing failure
+  // after the previous owner committed stock. Do not erase that intent.
+  // Acquire the same claim lock as reserveCheckoutLines before reading the
+  // journal, so release cannot race a new reservation on the current owner.
+  const baseKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({ buyerId, key })).digest('hex');
+  await prisma.$transaction(async (tx) => {
+    const where = { buyerId, key, id: claimId, orderId: null };
+    const owned = await tx.orderCreationIdempotency.updateMany({
+      where,
+      data: { updatedAt: new Date() },
+    });
+    if (owned.count !== 1) return;
+    const effect = await tx.stockOperation.findFirst({
+      where: { operationKey: { in: [baseKey, baseKey + ':promote', baseKey + ':reserve'] } },
+      select: { id: true },
+    });
+    // Even an invalid/incomplete journal is evidence requiring investigation.
+    if (effect) return;
+    await tx.orderCreationIdempotency.deleteMany({ where });
   });
 }
 
