@@ -254,14 +254,20 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           setCheckoutState({ phase: 'PAYMENT_PENDING', orderId, error: null });
         } else {
           pendingQuoteIdRef.current = null;
-          void AsyncStorage.multiRemove([pendingKey, pendingKey + ':quote']);
+          void AsyncStorage.multiRemove([pendingKey, pendingKey + ':quote']).catch(() => undefined);
         }
       }).catch(() => {
         if (live && buyerIdFromAccessToken(tokenRef.current) === buyerId) {
-          pendingQuoteIdRef.current = null;
-          void AsyncStorage.multiRemove([pendingKey, pendingKey + ':quote']);
+          // A failed status read cannot disprove a committed order. Keep the
+          // buyer-scoped order and quote for same-quote recovery; never erase
+          // durable identity merely because the network is unavailable.
+          setPendingOrderId(orderId);
+          setCheckoutState({ phase: 'UNKNOWN', orderId, error: 'Order status unavailable. Check Orders before retrying.' });
         }
       });
+    }).catch(() => {
+      // Unavailable local storage is not evidence that an order was unpaid.
+      // Do not launch a payment or invent a recovery identity.
     });
 
     return () => { live = false; };
