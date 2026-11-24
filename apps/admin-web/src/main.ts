@@ -1056,22 +1056,24 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
 
       <section class="card admin-data-card" id="panel-finance">
         <div class="admin-section-heading">
-          <div><h2 style="margin:0;font-size:1.05rem">Finance & reconciliation</h2><p class="muted">Payments and PSP report variances that need finance review</p></div>
+          <div><h2 style="margin:0;font-size:1.05rem">Finance & reconciliation</h2><p class="muted">Payment ledger snapshot and PSP report exceptions · not proof of bank settlement</p></div>
           <span class="admin-count-label">${payments.length} payments · ${financialMismatches.length} PSP exceptions</span>
         </div>
         ${financeQueueError ? `<div class="admin-load-error" role="alert"><strong>PSP mismatch queue unavailable.</strong> ${escapeHtml(financeQueueError)} <button type="button" class="ghost" id="retryFinanceQueue">Retry</button></div>` : ''}
+        <div class="admin-finance-contract-gap" role="note"><strong>YouPI: advisory only</strong><p class="muted">${payments.filter(p => p.provider === 'youpi' && p.status === 'PENDING').length} pending YouPI records in this snapshot. Independent bank evidence is required. Do not collect again, mark paid, or issue a refund from gateway notifications alone. This is not a complete bank reconciliation queue.</p></div>
         <h3 class="admin-subheading">Payments (${payments.length})</h3>
         <table>
-          <thead><tr><th>Payment</th><th>Order</th><th>Status</th><th>Amount</th><th></th></tr></thead>
+          <thead><tr><th>Payment</th><th>Order</th><th>Provider</th><th>Ledger status</th><th>Amount</th><th>Refund</th></tr></thead>
           <tbody>
             ${payments.length ? payments.map((p) => `
               <tr>
                 <td><code>${shortHtml(String(p.id))}</code></td>
                 <td><code>${shortHtml(String(p.orderId))}</code></td>
+                <td>${escapeHtml(typeof p.provider === 'string' ? p.provider : 'Unknown')}</td>
                 <td><span class="badge">${escapeHtml(String(p.status))}</span></td>
                 <td class="admin-money">${fmtMoney(p.amountPaisa)}</td>
-                <td>${p.status === 'CONFIRMED' ? `<button type="button" class="danger" data-refund="${escapeHtml(p.id)}">Refund</button>` : ''}</td>
-              </tr>`).join('') : '<tr><td colspan="5" class="muted">No payments returned for this snapshot.</td></tr>'}
+                <td>${p.status === 'CONFIRMED' ? (!import.meta.env.PROD && p.provider === 'mock' ? `<button type="button" class="danger" data-refund="${escapeHtml(p.id)}">Test refund</button>` : '<span class="muted">Manual reconciliation required</span>') : ''}</td>
+              </tr>`).join('') : '<tr><td colspan="6" class="muted">No payments returned for this snapshot.</td></tr>'}
           </tbody>
         </table>
 
@@ -1653,11 +1655,17 @@ bindEvent(document.querySelector('#lookupBtn'), 'click', () => {
     bindEvent(btn, 'click', () => {
       void (async () => {
         const id = (btn as HTMLElement).dataset['refund']!;
+        if (import.meta.env.PROD || !payments.some(p => p.id === id && p.provider === 'mock' && p.status === 'CONFIRMED')) {
+          setStatus('Refund executor unavailable. Finance reconciliation required.');
+          return;
+        }
         if (!(await confirmModal('REFUND_PAYMENT', id))) return;
         void client()
           .refundPayment(id)
-          .then(() => refresh())
-          .then(() => setStatus(`Refunded ${short(id)}`))
+          .then(async (result) => {
+            await refresh();
+            setStatus(`Test refund ledger: ${short(id)} · ${result.status}. No bank refund asserted.`);
+          })
           .catch((e) => setStatus(String(e)));
       })();
     });
