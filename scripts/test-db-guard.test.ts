@@ -45,6 +45,14 @@ describe('integration test database guard', () => {
     expect(() => assertIsolatedTestDatabase({ testUrl: scratch, devUrl: DEV_URL })).toThrow(
       /identifiable as a test database/,
     );
+    for (const name of ["test'fixture", 'test%61', `test${'x'.repeat(60)}`]) {
+      expect(() => assertIsolatedTestDatabase({
+        testUrl: `postgresql://faltu:secret@localhost:5434/${name}`, devUrl: DEV_URL,
+      })).toThrow(/safe database name/);
+    }
+    expect(assertIsolatedTestDatabase({
+      testUrl: 'postgresql://faltu:secret@localhost:5434/test-db', devUrl: DEV_URL,
+    }).dbName).toBe('test-db');
   });
 
   it('rejects the working development database', () => {
@@ -58,6 +66,11 @@ describe('integration test database guard', () => {
     expect(() => assertIsolatedTestDatabase({ testUrl: devNamed, devUrl: devNamed })).toThrow(
       /working development database/,
     );
+    for (const host of ['LOCALHOST', 'localhost.']) {
+      expect(() => assertIsolatedTestDatabase({
+        testUrl: `postgresql://faltu:secret@${host}:5434/devtest`, devUrl: devNamed,
+      })).toThrow(/working development database/);
+    }
   });
 
   it('rejects production', () => {
