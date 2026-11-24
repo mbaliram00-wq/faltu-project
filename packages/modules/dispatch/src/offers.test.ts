@@ -11,7 +11,8 @@ vi.mock('@faltu/db', () => {
     createManyAndReturn: vi.fn(),
     upsert: vi.fn(),
   };
-  return { prisma: { order, dispatchAssignment, dispatchOffer } };
+  const tx = { order, dispatchAssignment, dispatchOffer };
+  return { prisma: { ...tx, $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)) } };
 });
 
 import { prisma } from '@faltu/db';
@@ -380,6 +381,21 @@ describe('acceptOffer', () => {
         transitionOrder: vi.fn().mockResolvedValue({ id: ORDER_ID, status: 'ASSIGNED' }),
       }),
     ).rejects.toMatchObject({ details: { code: 'OFFER_TAKEN' } });
+  });
+
+  it('fences acceptance against expiry or a reissued offer inside the transaction', async () => {
+    vi.mocked(prisma.dispatchOffer.findUnique).mockResolvedValue(openOffer() as never);
+    const transitionOrder = vi.fn();
+    vi.mocked(prisma.dispatchOffer.updateMany).mockResolvedValue({ count: 0 } as never);
+    await expect(acceptOffer(ORDER_ID, RIDER_A, RIDER_A, { transitionOrder }))
+      .rejects.toMatchObject({ details: { code: 'OFFER_TAKEN' } });
+    expect(prisma.$transaction).toHaveBeenCalled();
+    expect(prisma.dispatchOffer.updateMany).toHaveBeenCalledWith({
+      where: { id: 'offer-1', status: 'OFFERED',
+        expiresAt: { equals: new Date(Date.now() + 10_000), gte: new Date() } },
+      data: { status: 'ACCEPTED' },
+    });
+    expect(transitionOrder).not.toHaveBeenCalled();
   });
 
   it('rejects an expired offer with OFFER_EXPIRED', async () => {
