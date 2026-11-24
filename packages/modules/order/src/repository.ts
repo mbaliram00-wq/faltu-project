@@ -1956,12 +1956,16 @@ export async function reclaimStaleOrderCreationIdempotency(
   key: string,
   olderThanMs: number,
   payloadHash: string,
-): Promise<boolean> {
+): Promise<string | null> {
   const cutoff = new Date(Date.now() - olderThanMs);
-  const res = await prisma.orderCreationIdempotency.deleteMany({
+  // Rotate ownership in place: the unique buyer/key and immutable intent
+  // remain present throughout takeover. No delete/create admission gap.
+  const generation = randomBytes(16).toString('hex');
+  const res = await prisma.orderCreationIdempotency.updateMany({
     where: { buyerId, key, payloadHash, orderId: null, createdAt: { lt: cutoff } },
+    data: { id: generation, createdAt: new Date() },
   });
-  return (res.count ?? 0) > 0;
+  return res.count === 1 ? generation : null;
 }
 
 

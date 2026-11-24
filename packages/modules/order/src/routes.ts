@@ -718,59 +718,61 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       claimedKey = key;
       payloadHash = canonicalOrderPayloadHash(input);
       // Reclaim a stale in-flight claim left by a crashed request.
-      await repo.reclaimStaleOrderCreationIdempotency(user.sub, key, 30_000, payloadHash);
-      const existing = await repo.findOrderCreationIdempotency(user.sub, key);
-      if (existing) {
-        if (existing.payloadHash !== payloadHash) {
-          throw conflict('Idempotency-Key reused with a different payload', {
-            code: 'IDEMPOTENCY_KEY_CONFLICT',
-            idempotencyKey: key,
-          });
-        }
-        if (existing.orderId) {
-          const order = await service.getOrder(existing.orderId);
-          if (order && order.buyerId === user.sub) {
-            res.status(200).json(order);
+      claimId = await repo.reclaimStaleOrderCreationIdempotency(user.sub, key, 30_000, payloadHash);
+      if (!claimId) {
+        const existing = await repo.findOrderCreationIdempotency(user.sub, key);
+        if (existing) {
+          if (existing.payloadHash !== payloadHash) {
+            throw conflict('Idempotency-Key reused with a different payload', {
+              code: 'IDEMPOTENCY_KEY_CONFLICT',
+              idempotencyKey: key,
+            });
+          }
+          if (existing.orderId) {
+            const order = await service.getOrder(existing.orderId);
+            if (order && order.buyerId === user.sub) {
+              res.status(200).json(order);
+              return;
+            }
+          }
+          // In flight (or just committed) — wait briefly for the winner.
+          const winner = await awaitDurableOrderWinner(user.sub, key, payloadHash);
+          if (winner) {
+            res.status(200).json(winner);
             return;
           }
-        }
-        // In flight (or just committed) — wait briefly for the winner.
-        const winner = await awaitDurableOrderWinner(user.sub, key, payloadHash);
-        if (winner) {
-          res.status(200).json(winner);
-          return;
-        }
-        throw conflict('Concurrent same-key create still in flight — retry', {
-          code: 'IDEMPOTENCY_IN_FLIGHT',
-        });
-      }
-      const claim = await repo.claimOrderCreationIdempotency(user.sub, key, payloadHash);
-      if (!claim.claimed) {
-        // Lost the race — treat the winner's row like an existing record.
-        const row = claim.record;
-        if (row.payloadHash !== payloadHash) {
-          throw conflict('Idempotency-Key reused with a different payload', {
-            code: 'IDEMPOTENCY_KEY_CONFLICT',
-            idempotencyKey: key,
+          throw conflict('Concurrent same-key create still in flight — retry', {
+            code: 'IDEMPOTENCY_IN_FLIGHT',
           });
         }
-        if (row.orderId) {
-          const order = await service.getOrder(row.orderId);
-          if (order && order.buyerId === user.sub) {
-            res.status(200).json(order);
+        const claim = await repo.claimOrderCreationIdempotency(user.sub, key, payloadHash);
+        if (!claim.claimed) {
+          // Lost the race — treat the winner's row like an existing record.
+          const row = claim.record;
+          if (row.payloadHash !== payloadHash) {
+            throw conflict('Idempotency-Key reused with a different payload', {
+              code: 'IDEMPOTENCY_KEY_CONFLICT',
+              idempotencyKey: key,
+            });
+          }
+          if (row.orderId) {
+            const order = await service.getOrder(row.orderId);
+            if (order && order.buyerId === user.sub) {
+              res.status(200).json(order);
+              return;
+            }
+          }
+          const winner = await awaitDurableOrderWinner(user.sub, key, payloadHash);
+          if (winner) {
+            res.status(200).json(winner);
             return;
           }
+          throw conflict('Concurrent same-key create still in flight — retry', {
+            code: 'IDEMPOTENCY_IN_FLIGHT',
+          });
         }
-        const winner = await awaitDurableOrderWinner(user.sub, key, payloadHash);
-        if (winner) {
-          res.status(200).json(winner);
-          return;
-        }
-        throw conflict('Concurrent same-key create still in flight — retry', {
-          code: 'IDEMPOTENCY_IN_FLIGHT',
-        });
+        claimId = claim.record.id;
       }
-      claimId = claim.record.id;
     }
 
     let order;

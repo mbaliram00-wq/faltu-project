@@ -45,13 +45,8 @@ export async function claimCheckoutOrder(
       code: 'CHECKOUT_QUOTE_USED',
     });
   }
-  if (await repo.reclaimStaleOrderCreationIdempotency(buyerId, key, 30_000, payloadHash)) {
-    const retry = await repo.claimOrderCreationIdempotency(buyerId, key, payloadHash);
-    if (retry.claimed) return { claimed: true, claimId: retry.record.id };
-    if (retry.record.orderId) {
-      return { claimed: false, orderId: retry.record.orderId, payloadHashMismatch: retry.record.payloadHash !== payloadHash };
-    }
-  }
+  const generation = await repo.reclaimStaleOrderCreationIdempotency(buyerId, key, 30_000, payloadHash);
+  if (generation) return { claimed: true, claimId: generation };
   throw conflict('Checkout already in progress', { code: 'CHECKOUT_IN_FLIGHT' });
 }
 

@@ -43,7 +43,7 @@ describe('direct order creation claim (guarded real PostgreSQL)', () => {
       expect(claim.claimed).toBe(true);
       const order = await insertOrder(input, priced, 1200, 0, { key, payloadHash, claimId: claim.record.id });
       expect((await findOrderCreationIdempotency(f.buyerId, key))?.orderId).toBe(order.id);
-      expect(await reclaimStaleOrderCreationIdempotency(f.buyerId, key, 0, payloadHash)).toBe(false);
+      expect(await reclaimStaleOrderCreationIdempotency(f.buyerId, key, 0, payloadHash)).toBeNull();
 
       await expect(insertOrder(input, priced, 1200, 0, { key, payloadHash, claimId: claim.record.id }))
         .rejects.toMatchObject({ details: { code: 'ORDER_CREATION_CLAIM_LOST' } });
@@ -63,9 +63,14 @@ describe('direct order creation claim (guarded real PostgreSQL)', () => {
         where: { buyerId_key: { buyerId: f.buyerId, key } },
         data: { createdAt: new Date(Date.now() - 60_000) },
       });
-      expect(await reclaimStaleOrderCreationIdempotency(f.buyerId, key, 30_000, 'e'.repeat(64))).toBe(false);
+      expect(await reclaimStaleOrderCreationIdempotency(f.buyerId, key, 30_000, 'e'.repeat(64))).toBeNull();
       expect((await findOrderCreationIdempotency(f.buyerId, key))?.payloadHash).toBe(original);
-      expect(await reclaimStaleOrderCreationIdempotency(f.buyerId, key, 30_000, original)).toBe(true);
+      const generation = await reclaimStaleOrderCreationIdempotency(f.buyerId, key, 30_000, original);
+      expect(generation).toBeTruthy();
+      const competing = await claimOrderCreationIdempotency(f.buyerId, key, 'e'.repeat(64));
+      expect(competing.claimed).toBe(false);
+      expect(competing.record.payloadHash).toBe(original);
+      expect(competing.record.id).toBe(generation);
     } finally {
       await f.cleanup();
     }
@@ -83,8 +88,11 @@ describe('direct order creation claim (guarded real PostgreSQL)', () => {
         where: { buyerId_key: { buyerId: f.buyerId, key } },
         data: { createdAt: new Date(Date.now() - 60_000) },
       });
-      expect(await reclaimStaleOrderCreationIdempotency(f.buyerId, key, 30_000, payloadHash)).toBe(true);
+      const generation = await reclaimStaleOrderCreationIdempotency(f.buyerId, key, 30_000, payloadHash);
+      expect(generation).toBeTruthy();
       const fresh = await claimOrderCreationIdempotency(f.buyerId, key, payloadHash);
+      expect(fresh.claimed).toBe(false);
+      expect(fresh.record.id).toBe(generation);
       expect(fresh.record.id).not.toBe(old.record.id);
       await releaseOrderCreationIdempotency(f.buyerId, key, old.record.id);
       expect((await findOrderCreationIdempotency(f.buyerId, key))?.id).toBe(fresh.record.id);
