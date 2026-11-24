@@ -28,7 +28,9 @@ describe('checkout quote recovery', () => {
     expect(source).toContain("const disabled = submitting || (m === 'UPI' && (!upiAvailable || upiChecking));");
     expect(source).toContain("if (method === 'UPI' && (!__DEV__ || !upiAvailable || upiChecking))");
     expect(source).toContain("await Linking.openURL(hostedCheckoutUrl)");
-    expect(source).toContain("Sandbox only.");
+    expect(source).toContain("t('checkout.payment.upiWarning')");
+    expect(source).toContain("t('checkout.payment.upiOpenFailed')");
+    expect(source).toContain("t('checkout.payment.upiPending')");
     expect(source).toContain("screen: 'orderTracking', params: { orderId: order.id }");
     expect(source).toContain('e instanceof PendingOnlinePaymentError');
     expect(source).not.toContain("toast('success', 'Payment confirmed')");
