@@ -125,9 +125,10 @@ function PaymentStep() {
   const { t: label } = useWebLocale();
   const method = useStore((s) => s.checkoutPaymentMethod ?? 'cod');
   const setMethod = useStore((s) => s.setCheckoutPaymentMethod);
+  const upiAvailable = useStore((s) => s.youpiUpiAvailable === true);
   const options = [
     { value: 'cod', label: label('checkout.cash') },
-    { value: 'prepaid', label: label('checkout.online') }
+    { value: 'prepaid', label: 'UPI via YouPI (sandbox)' }
     
   ];
   return (
@@ -136,12 +137,12 @@ function PaymentStep() {
       <div className="checkout-payment-options">
         {options.map((opt) => (
           <label key={opt.value} className={`checkout-payment-option ${method === opt.value ? 'checkout-payment-option--selected' : ''}`}>
-            <input type="radio" name="payment" value={opt.value} checked={method === opt.value} onChange={() => setMethod?.(opt.value)} />
+            <input type="radio" name="payment" value={opt.value} checked={method === opt.value} disabled={opt.value === 'prepaid' && !upiAvailable} onChange={() => setMethod?.(opt.value)} />
             <span className="checkout-payment-label">{opt.label}</span>
           </label>
         ))}
       </div>
-      {method === 'prepaid' && <p className="muted" role="note">{label('checkout.onlineAvailability')}</p>}
+      <p className="muted" role="status">{upiAvailable ? 'Sandbox only. Do not send real money; payment remains pending independent verification.' : 'UPI is currently unavailable. Cash on Delivery remains available.'}</p>
     </fieldset>
   );
 }

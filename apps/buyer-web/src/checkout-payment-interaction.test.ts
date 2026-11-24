@@ -28,6 +28,7 @@ function makeFetchStub(failQuote = false) {
     requests.push({ url, method, body: parsed });
 
     if (url.includes('/health')) return jsonResponse({ ok: true });
+    if (url.includes('/payments/methods')) return jsonResponse({ cod: true, upi: { available: true, provider: 'youpi', mode: 'sandbox' } });
     // A saved primary pin is required before checkout can quote; the app boot
     // loads it, so every flow test starts from the same valid-address state.
     const savedAddress = { id: 'addr-1', lat: 25.61, lng: 85.14, citySlug: 'patna', label: 'Home — Buddha Marg' };
@@ -164,5 +165,25 @@ describe('buyer-web checkout tender interaction', () => {
     await Promise.all([p1, p2]);
     const quotes = requests.filter((r) => r.url.includes('/cart/quote') && r.method === 'POST');
     expect(quotes.length).toBe(1);
+  });
+});
+
+
+describe('YouPI hosted checkout session binding', () => {
+  it('accepts only a correlated pending UPI session', async () => {
+    const { boundYoupiCheckoutUrl } = await import('./main');
+    const order = { id: 'o-1', totalPaisa: 1000 };
+    const payment = { id: 'p-1', orderId: 'o-1', amountPaisa: 1000, provider: 'youpi',
+      status: 'PENDING', youpiPaymentId: 'session-1',
+      youpi: { paymentId: 'session-1', checkoutUrl: 'https://checkout.invalid/session-1' } };
+    expect(boundYoupiCheckoutUrl(payment, order)).toBe(payment.youpi.checkoutUrl);
+    for (const bad of [
+      { ...payment, orderId: 'other' },
+      { ...payment, amountPaisa: 1001 },
+      { ...payment, status: 'CONFIRMED' },
+      { ...payment, provider: 'razorpay' },
+      { ...payment, youpiPaymentId: 'other' },
+      { ...payment, youpi: { ...payment.youpi, checkoutUrl: 'javascript:alert(1)' } },
+    ]) expect(() => boundYoupiCheckoutUrl(bad, order)).toThrow();
   });
 });
