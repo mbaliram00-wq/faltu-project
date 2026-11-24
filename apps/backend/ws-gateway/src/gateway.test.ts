@@ -33,8 +33,10 @@ async function startGateway(
 ): Promise<{
   gw: WsGateway;
   port: number;
+  publishRaw: (raw: string) => Promise<number>;
 }> {
   const bus = fakeRedisBus();
+  const publisher = bus.connect();
   const gw = createWsGateway({
     verifyToken,
     redis: bus.connect(),
@@ -49,7 +51,7 @@ async function startGateway(
   gateways.push(gw);
   await new Promise<void>((res) => gw.server.listen(0, res));
   const addr = gw.server.address() as { port: number };
-  return { gw, port: addr.port };
+  return { gw, port: addr.port, publishRaw: (raw) => publisher.publish('ws:broadcast', raw) };
 }
 
 /** Models ioredis: connections share a channel bus, but a connection in
@@ -304,6 +306,25 @@ describe('ws-gateway', () => {
     ws.send(JSON.stringify({ type: 'subscribe', channel: 'user:u1' }));
     expect(JSON.parse(await nextRaw())).toMatchObject({ type: 'subscribed', channel: 'user:u1' });
     ws.close();
+  });
+
+  it('ignores malformed Redis envelopes and still delivers a valid event', async () => {
+    const user = { ...valid, sessionId: 'session-redis', jti: 'family-redis' };
+    const { port, publishRaw } = await startGateway(async () => user);
+    const { ws, next, nextRaw } = await connect(port, '?token=good-token');
+    try {
+      await next();
+      ws.send(JSON.stringify({ type: 'subscribe', channel: 'user:u1' }));
+      expect(JSON.parse(await nextRaw())).toMatchObject({ type: 'subscribed' });
+      for (const raw of ['null', '[]', '42', '{"channel":"user:u1"}', '{"channel":"user:u1","event":42}']) {
+        await publishRaw(raw);
+      }
+      const payload = { channel: 'user:u1', event: 'order.status', data: { orderId: 'valid' } };
+      await publishRaw(JSON.stringify(payload));
+      expect(JSON.parse(await next())).toEqual(payload);
+    } finally {
+      ws.close();
+    }
   });
 
   it('rejects a malformed percent-encoded query token without an unhandled rejection', async () => {
@@ -669,6 +690,31 @@ describe('live authorization checks', () => {
     const reconnect = await connect(port, '?token=good-token');
     expect(await closeCode(reconnect.ws)).toBe(4001);
     void gw;
+  });
+
+  it('revalidates differing restricted claims separately within one session', async () => {
+    let changed = false;
+    const { port } = await startGateway(async (token) => ({
+      ...liveUser, restricted: token === 'restricted-token',
+    }), {
+      authorizeConnection: async (user) => !changed || user.restricted !== true,
+      authorizationCheckMs: 20,
+      authorizationTimeoutMs: 50,
+    });
+    const unrestricted = await connect(port, '?token=good-token');
+    const restricted = await connect(port, '?token=restricted-token');
+    try {
+      await Promise.all([unrestricted.next(), restricted.next()]);
+      const revoked = closeCode(restricted.ws);
+      changed = true;
+      expect(await revoked).toBe(4001);
+      expect(unrestricted.ws.readyState).toBe(WebSocket.OPEN);
+      const health = await fetch(`http://127.0.0.1:${port}/health`);
+      expect((await health.json() as { connections: number }).connections).toBe(1);
+    } finally {
+      unrestricted.ws.close();
+      restricted.ws.close();
+    }
   });
 
   it('fails closed when a live authorization check throws', async () => {
