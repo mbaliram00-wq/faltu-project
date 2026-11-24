@@ -21,7 +21,7 @@ export function parseLockfileImporters(source) {
   const importers = new Map();
   let inside = false;
   let importer = null;
-  let dependencySection = false;
+  let dependencySection = null;
   let dependency = null;
 
   for (const line of source.split(/\r?\n/)) {
@@ -32,11 +32,11 @@ export function parseLockfileImporters(source) {
     if (!inside) continue;
     if (/^\S/.test(line)) break; // packages:, snapshots:, or another root key
 
-    const top = line.match(/^  ([^\s:][^:]*):\s*$/);
+    const top = line.match(/^  ([^\s:][^:]*):\s*(?:\{\})?\s*$/);
     if (top) {
       importer = new Map();
       importers.set(unquote(top[1]), importer);
-      dependencySection = false;
+      dependencySection = null;
       dependency = null;
       continue;
     }
@@ -44,12 +44,12 @@ export function parseLockfileImporters(source) {
 
     const section = line.match(/^    (dependencies|devDependencies|optionalDependencies):\s*$/);
     if (section) {
-      dependencySection = true;
+      dependencySection = section[1];
       dependency = null;
       continue;
     }
     if (/^    \S/.test(line)) {
-      dependencySection = false;
+      dependencySection = null;
       dependency = null;
       continue;
     }
@@ -61,7 +61,7 @@ export function parseLockfileImporters(source) {
       continue;
     }
     const specifier = line.match(/^        specifier:\s*(.+?)\s*$/);
-    if (dependency && specifier) importer.set(dependency, unquote(specifier[1]));
+    if (dependency && specifier) importer.set(dependencySection + '/' + dependency, unquote(specifier[1]));
   }
   return importers;
 }
@@ -69,25 +69,35 @@ export function parseLockfileImporters(source) {
 export function findLockfileSpecifierMismatches(manifests, lockText) {
   const importers = parseLockfileImporters(lockText);
   const issues = [];
+  const sections = ['dependencies', 'devDependencies', 'optionalDependencies'];
   for (const { rel, pkg } of manifests) {
-    const declared = {
-      ...pkg.dependencies,
-      ...pkg.devDependencies,
-      ...pkg.optionalDependencies,
-    };
+    const declared = new Map();
+    for (const section of sections) {
+      for (const [dependency, requested] of Object.entries(pkg[section] ?? {})) {
+        declared.set(section + '/' + dependency, requested);
+      }
+    }
     const imported = importers.get(rel);
     if (!imported) {
       issues.push(rel + ': missing pnpm-lock.yaml importer');
       continue;
     }
-    for (const [dependency, requested] of Object.entries(declared)) {
+    for (const [key, requested] of declared) {
       if (typeof requested !== 'string') continue;
-      const locked = imported.get(dependency);
+      const locked = imported.get(key);
       if (locked !== requested) {
         issues.push(
-          rel + ': ' + dependency + ' manifest=' +
+          rel + ': ' + key.slice(key.indexOf('/') + 1) + ' manifest=' +
           JSON.stringify(requested) + ' lock=' + JSON.stringify(locked ?? null),
         );
+      }
+    }
+    for (const [key, locked] of imported) {
+      // pnpm can materialize declared peers in the dependency section.
+      const isAutoPeer = key.startsWith('dependencies/') &&
+        Object.hasOwn(pkg.peerDependencies ?? {}, key.slice('dependencies/'.length));
+      if (!declared.has(key) && !isAutoPeer) {
+        issues.push(rel + ': ' + key + ' manifest=null lock=' + JSON.stringify(locked));
       }
     }
   }
