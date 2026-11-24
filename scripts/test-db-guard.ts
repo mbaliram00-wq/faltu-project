@@ -100,7 +100,7 @@ export function isSameDatabase(a: string, b: string): boolean {
     const pa = parsePostgresUrl(a, 'url');
     const pb = parsePostgresUrl(b, 'url');
     return (
-      pa.hostname === pb.hostname &&
+      pa.hostname.toLowerCase().replace(/\.$/, '') === pb.hostname.toLowerCase().replace(/\.$/, '') &&
       (pa.port || '5432') === (pb.port || '5432') &&
       pa.pathname.replace(/^\//, '') === pb.pathname.replace(/^\//, '')
     );
@@ -132,6 +132,12 @@ export function assertIsolatedTestDatabase(opts: {
 
   const parsed = parsePostgresUrl(testUrl, 'TEST_DATABASE_URL');
   const dbName = parsed.pathname.replace(/^\//, '');
+
+  // This name is interpolated into quoted SQL identifiers and literals by setup.
+  // Refuse ambiguous or overlong names rather than relying on escaping/truncation.
+  if (!/^[A-Za-z0-9_-]{1,63}$/.test(dbName)) {
+    throw new TestDbGuardError('TEST_DATABASE_URL must use a safe database name (1–63 ASCII letters, digits, underscores or hyphens)');
+  }
 
   // Identity first: the working development database is the thing we must
   // never touch, whatever it is called.
