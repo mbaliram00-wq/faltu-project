@@ -139,12 +139,21 @@ export function assertIsolatedTestDatabase(opts: {
     throw new TestDbGuardError('TEST_DATABASE_URL must use a safe database name (1–63 ASCII letters, digits, underscores or hyphens)');
   }
 
-  // Identity first: the working development database is the thing we must
-  // never touch, whatever it is called.
-  if (devUrl && isSameDatabase(testUrl, devUrl)) {
-    throw new TestDbGuardError(
-      'TEST_DATABASE_URL resolves to the working development database — the suite must use a separate database',
-    );
+  // Require a different database name even across hosts/ports: DNS aliases,
+  // proxies and port forwarding can hide a shared PostgreSQL server.
+  if (devUrl) {
+    const dev = parsePostgresUrl(devUrl, 'DATABASE_URL');
+    let devName: string;
+    try {
+      devName = decodeURIComponent(dev.pathname.replace(/^\//, ''));
+    } catch {
+      throw new TestDbGuardError('DATABASE_URL contains an invalid encoded database name');
+    }
+    if (devName === dbName) {
+      throw new TestDbGuardError(
+        'TEST_DATABASE_URL uses the name of the working development database — choose a distinct test database name',
+      );
+    }
   }
   if (!/test/i.test(dbName)) {
     throw new TestDbGuardError(
