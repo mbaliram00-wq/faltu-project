@@ -44,6 +44,8 @@ export interface StoredCodAttempt {
   idempotencyKey: string;
   amountPaisa: number;
   method: 'CASH' | 'UPI';
+  /** Authenticated rider who recorded the receipt. Legacy ownerless attempts require ops recovery. */
+  actorId?: string;
   createdAt: number;
 }
 
@@ -277,6 +279,7 @@ export async function loadCodAttempts(): Promise<Record<string, StoredCodAttempt
       typeof v['idempotencyKey'] !== 'string' || !/^[A-Za-z0-9._:-]{8,128}$/.test(v['idempotencyKey']) ||
       typeof v['amountPaisa'] !== 'number' || !Number.isSafeInteger(v['amountPaisa']) || v['amountPaisa'] <= 0 ||
       (v['method'] !== 'CASH' && v['method'] !== 'UPI') ||
+      (v['actorId'] !== undefined && (typeof v['actorId'] !== 'string' || !v['actorId'].trim())) ||
       typeof v['createdAt'] !== 'number' || !Number.isFinite(v['createdAt'])
     ) {
       throw Object.assign(new Error('Saved COD recovery data is invalid.'), { code: 'COD_ATTEMPT_STORAGE_CORRUPT' });
@@ -285,6 +288,7 @@ export async function loadCodAttempts(): Promise<Record<string, StoredCodAttempt
       idempotencyKey: v['idempotencyKey'],
       amountPaisa: v['amountPaisa'],
       method: v['method'],
+      ...(typeof v['actorId'] === 'string' ? { actorId: v['actorId'] } : {}),
       createdAt: v['createdAt'],
     };
   }

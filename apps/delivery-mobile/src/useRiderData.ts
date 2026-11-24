@@ -892,18 +892,24 @@ export function useRiderData(): RiderData {
   const collectCod = useCallback(
     async (orderId: string, amountPaisa?: number, method?: 'CASH' | 'UPI'): Promise<boolean> => {
       const session = tokenRef.current;
-      if (!session || codActionLock.current) return false;
+      if (!session || !riderId || codActionLock.current) return false;
       codActionLock.current = true;
       setPendingAction('cod:collect');
       const sessionClient = createClient(() => session);
       try {
         const pending = (await loadCodAttempts())[orderId];
         if (tokenRef.current !== session) return false;
+        if (pending && pending.actorId !== riderId) {
+          throw Object.assign(new Error('Saved collection belongs to another or unknown rider. Contact operations.'), { code: 'COD_RECEIPT_MISMATCH' });
+        }
         if (pending && method) {
           throw Object.assign(new Error('Recover the previous collection before recording another.'), { code: 'COD_ATTEMPT_PENDING' });
         }
         if (!pending && !method) {
-          setCod(await sessionClient.getOrderCod(orderId));
+          const view = await sessionClient.getOrderCod(orderId);
+          if (tokenRef.current !== session) return false;
+          setCod(view);
+          setStatus({ copy: null });
           return true;
         }
         let attempt = pending;
@@ -913,7 +919,7 @@ export function useRiderData(): RiderData {
           try {
             const receipt = await sessionClient.getOrderCodCollectionAttempt(orderId, attempt.idempotencyKey);
             if (receipt.amountPaisa !== attempt.amountPaisa || receipt.method !== attempt.method) {
-              throw Object.assign(new Error('Saved collection does not match the ledger. Contact operations.'), { code: 'COD_ATTEMPT_MISMATCH' });
+              throw Object.assign(new Error('Saved collection does not match the ledger. Contact operations.'), { code: 'COD_RECEIPT_MISMATCH' });
             }
             const view = await sessionClient.getOrderCod(orderId);
             if (tokenRef.current !== session) return false;
@@ -934,7 +940,7 @@ export function useRiderData(): RiderData {
               (method !== 'CASH' && method !== 'UPI')) {
             throw Object.assign(new Error('Check the outstanding amount and collection method.'), { code: 'COD_COLLECTION_INVALID' });
           }
-          attempt = { idempotencyKey: newCodIdempotencyKey(), amountPaisa: amount, method, createdAt: Date.now() };
+          attempt = { idempotencyKey: newCodIdempotencyKey(), amountPaisa: amount, method, actorId: riderId, createdAt: Date.now() };
           // If durable local storage fails, no collection POST is sent.
           await saveCodAttempt(orderId, attempt);
         }
@@ -957,7 +963,7 @@ export function useRiderData(): RiderData {
         if (tokenRef.current === session) setPendingAction(null);
       }
     },
-    [fail],
+    [fail, riderId],
   );
 
   const failCod = useCallback(

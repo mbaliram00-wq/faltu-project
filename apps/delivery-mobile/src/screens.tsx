@@ -1238,7 +1238,7 @@ export function ActiveDeliveryScreen({
         </View>
       </Card>
 
-      {ENABLE_COD_PROOF && data.cod && data.cod.paymentMethod === 'COD' ? (
+      {ENABLE_COD_PROOF && data.cod && data.cod.orderId === String(order.id) && data.cod.paymentMethod === 'COD' ? (
         <Card tone={data.cod.status === 'PAID' ? 'success' : 'warning'}>
           <SectionTitle
             right={

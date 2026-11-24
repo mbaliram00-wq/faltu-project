@@ -72,7 +72,7 @@ describe('rider i18n', () => {
     expect(t('en', 'earnings.settled')).toBe('Settled');
     expect(t('hi', 'earnings.settled')).toBe('सेटल हो गया');
     expect(t('hi', 'earnings.lastSettled')).toContain('भुगतान');
-    expect(t('hi', 'cod.collectDueHint')).toContain('नकदी');
+    expect(t('hi', 'cod.collectDueHint')).toContain('भुगतान');
     expect(t('hi', 'verify.completeHint')).toContain('ग्राहक');
     expect(t('hi', 'home.locationHint')).toContain('अनुमति');
     expect(t('hi', 'profile.bhojpuriHint')).toContain('उपलब्ध नहीं');
