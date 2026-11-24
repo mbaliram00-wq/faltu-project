@@ -11,6 +11,8 @@
  * J9 — Support cancellation requires an exact refund case and records the ledger/audit note
  */
 import { describe, it, expect, beforeAll } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { assertIsolatedTestDatabase } from '../../../../scripts/test-db-guard.js';
 import { prisma } from '@faltu/db';
 import { assertSupportRefundCaseAllowed } from '@faltu/modules/payment';
 import { updateCase, withSupportRefundCaseAuthorization } from '@faltu/modules/support';
@@ -102,29 +104,45 @@ async function call(
   return { status: res.status, body };
 }
 
-/** Order → paid (webhook-confirmed). Returns the order body. */
-async function createPaidOrder(
+/** Historical payment fixture: no checkout endpoint, gateway, or bank I/O.
+ * The isolated development mock is used only to verify the existing refund
+ * and authorization machinery. It is not an enabled payment provider.
+ */
+async function createHistoricalPaidOrder(
   buyerToken: string,
   storeId: string,
   productId: string,
+  provider: 'mock' | 'razorpay' = 'mock',
 ): Promise<{ order: any; payment: any }> {
-  const created = await call('POST', '/orders', {
-    token: buyerToken,
-    body: { storeId, items: [{ productId, quantity: 1 }] },
+  assertIsolatedTestDatabase({
+    testUrl: process.env.TEST_DATABASE_URL,
+    devUrl: process.env.DEV_DATABASE_URL,
+    nodeEnv: process.env.NODE_ENV,
   });
-  expect(created.status).toBe(201);
-  const order = created.body;
-  const checkout = await call('POST', '/payments/checkout', {
-    token: buyerToken,
-    body: { orderId: order.id },
+  if (process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL ||
+      !process.env.API_URL || BASE !== process.env.API_URL) {
+    throw new Error('Historical fixture requires the isolated integration runtime');
+  }
+  const identity = await call('GET', '/me', { token: buyerToken });
+  expect(identity.status).toBe(200);
+  expect(identity.body.sub ?? identity.body.id).toBe(SEED.buyerId);
+  const product = await prisma.product.findFirstOrThrow({ where: { id: productId, storeId } });
+  const orderId = randomUUID();
+  // These cases only use menu stores, which have no retail-stock reservation.
+  expect(storeId).toBe(SEED.menuStoreId);
+  const { order, payment } = await prisma.$transaction(async (tx) => {
+    const order = await tx.order.create({ data: {
+      id: orderId, buyerId: SEED.buyerId, storeId,
+      status: 'PAYMENT_CONFIRMED', paymentMethod: 'PREPAID',
+      totalPaisa: product.pricePaisa,
+      items: { create: [{ productId, quantity: 1, unitPricePaisa: product.pricePaisa }] },
+    } });
+    const payment = await tx.payment.create({ data: {
+      orderId, userId: SEED.buyerId, provider, amountPaisa: order.totalPaisa,
+      status: 'CONFIRMED', gatewayTxId: 'historical-test-' + orderId,
+    } });
+    return { order, payment };
   });
-  expect(checkout.status).toBe(201);
-  const payment = checkout.body;
-  const wh = await call('POST', '/payments/webhook', {
-    headers: { 'x-webhook-secret': WEBHOOK_SECRET },
-    body: { paymentId: payment.id, gatewayTxId: `sim_int_${order.id.slice(0, 8)}` },
-  });
-  expect(wh.status).toBe(200);
   return { order, payment };
 }
 
@@ -469,7 +487,7 @@ describe('E2E journeys (optional, live server)', () => {
       ctx.skip();
       return;
     }
-    const { order, payment } = await createPaidOrder(buyer, SEED.menuStoreId, SEED.menuProductId);
+    const { order, payment } = await createHistoricalPaidOrder(buyer, SEED.menuStoreId, SEED.menuProductId);
     const cancel = await call('POST', `/orders/${order.id}/cancel`, {
       token: buyer,
       body: { reason: 'Changed my mind', code: 'OTHER' },
@@ -496,12 +514,12 @@ describe('E2E journeys (optional, live server)', () => {
       return;
     }
 
-    const { order: target, payment: targetPayment } = await createPaidOrder(
+    const { order: target, payment: targetPayment } = await createHistoricalPaidOrder(
       buyer,
       SEED.menuStoreId,
       SEED.menuProductId,
     );
-    const { order: other } = await createPaidOrder(
+    const { order: other } = await createHistoricalPaidOrder(
       buyer,
       SEED.menuStoreId,
       SEED.menuProductId,
@@ -646,17 +664,18 @@ describe('E2E journeys (optional, live server)', () => {
     // A PSP can report "pending" first and confirm the refund in a later
     // webhook. The durable claim must keep the case immutable until that
     // webhook records the audit marker and Support message.
-    const { order: webhookOrder, payment: webhookPayment } = await createPaidOrder(
+    const { order: webhookOrder, payment: webhookPayment } = await createHistoricalPaidOrder(
       buyer,
       SEED.menuStoreId,
       SEED.menuProductId,
+      'razorpay',
     );
     await prisma.order.update({
       where: { id: webhookOrder.id },
       data: { status: 'CANCELLED' },
     });
     const webhookCase = await createRefundCase(buyer, support, webhookOrder.id, { status: 'RESOLVED' });
-    const webhookPaymentGatewayId = `sim_int_${webhookOrder.id.slice(0, 8)}`;
+    const webhookPaymentGatewayId = webhookPayment.gatewayTxId;
     const webhookPspRefundId = `rfnd_support_${webhookOrder.id.replace(/-/g, '').slice(0, 16)}`;
     const webhookRefundKey = `refund_${webhookPayment.id}`;
     await prisma.refund.create({
@@ -694,30 +713,27 @@ describe('E2E journeys (optional, live server)', () => {
         },
       },
     });
-    expect(refundWebhook.status, JSON.stringify(refundWebhook.body)).toBe(200);
-    expect(refundWebhook.body).toMatchObject({
-      received: true,
-      applied: true,
-      refundStatus: 'PROCESSED',
-      paymentStatus: 'REFUNDED',
-    });
-
-    const webhookAudit = await call('GET', `/support/${webhookCase}`, { token: support });
-    expect(webhookAudit.status).toBe(200);
-    expect(webhookAudit.body.messages?.some((message: { authorRole: string; body: string }) =>
-      message.authorRole === 'support' && message.body.includes('Refund issued:'),
-    )).toBe(true);
-    const auditedWebhookRefund = await prisma.refund.findUnique({
+    // Production composition retires legacy callbacks, even authenticated
+    // ones. A pending historical refund must remain unresolved and keep its
+    // authorizing case locked until an approved reconciliation process acts.
+    expect(refundWebhook.status, JSON.stringify(refundWebhook.body)).toBe(404);
+    const unchangedRefund = await prisma.refund.findUniqueOrThrow({
       where: { idempotencyKey: webhookRefundKey },
     });
-    expect(auditedWebhookRefund?.supportCaseAuditRecordedAt).toBeInstanceOf(Date);
-    expect(auditedWebhookRefund?.pspRefundId).toBe(webhookPspRefundId);
-
-    const closeAuditedWebhookCase = await call('PATCH', `/support/${webhookCase}`, {
-      token: support,
-      body: { status: 'CLOSED' },
+    expect(unchangedRefund.status).toBe('PENDING');
+    expect(unchangedRefund.pspRefundId).toBeNull();
+    expect(unchangedRefund.supportCaseAuditRecordedAt).toBeNull();
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: webhookPayment.id } })).status).toBe('CONFIRMED');
+    const webhookAudit = await call('GET', `/support/${webhookCase}`, { token: support });
+    expect(webhookAudit.status).toBe(200);
+    expect(webhookAudit.body.messages?.some((message: { body: string }) =>
+      message.body.includes('Refund issued:'),
+    )).toBe(false);
+    const closePendingCase = await call('PATCH', `/support/${webhookCase}`, {
+      token: support, body: { status: 'CLOSED' },
     });
-    expect(closeAuditedWebhookCase.status, JSON.stringify(closeAuditedWebhookCase.body)).toBe(200);
+    expect(closePendingCase.status, JSON.stringify(closePendingCase.body)).toBe(409);
+    expect(closePendingCase.body.error?.details?.code).toBe('REFUND_RECONCILIATION_REQUIRED');
   });
 
   it('J4 — proof gates DELIVERED and a verified proof closes it once', async (ctx) => {

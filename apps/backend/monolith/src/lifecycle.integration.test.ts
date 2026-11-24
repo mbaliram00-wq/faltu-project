@@ -11,7 +11,6 @@ import { createCheckout, markRefunded, type PaymentServiceDeps } from '@faltu/mo
 import { assertIsolatedTestDatabase } from '../../../../scripts/test-db-guard.js';
 
 const BASE = process.env['API_URL'] ?? 'http://localhost:3000';
-const WEBHOOK_SECRET = process.env['PAYMENT_WEBHOOK_SECRET'] ?? 'dev-webhook-secret-change-me';
 
 const SEED = {
   buyerId: '11111111-1111-4111-8111-111111111111',
@@ -295,53 +294,46 @@ describe('lifecycle integration (optional)', () => {
       ctx.skip();
       return;
     }
-    const buyerHeaders = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
     const adminHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
-
-    // Seed a CONFIRMED payment in the internal ledger (4500 paisa).
-    const orderRes = await fetch(`${BASE}/orders`, {
-      method: 'POST',
-      headers: buyerHeaders,
-      body: JSON.stringify({
-        storeId: SEED.storeId,
-        items: [{ productId: SEED.productId, quantity: 1 }],
-      }),
+    assertIsolatedTestDatabase({
+      testUrl: process.env.TEST_DATABASE_URL,
+      devUrl: process.env.DEV_DATABASE_URL,
+      nodeEnv: process.env.NODE_ENV,
     });
-    expect(orderRes.status).toBe(201);
-    const order = (await orderRes.json()) as { id: string; totalPaisa: number };
-    const payRes = await fetch(`${BASE}/payments/checkout`, {
-      method: 'POST',
-      headers: buyerHeaders,
-      body: JSON.stringify({ orderId: order.id }),
-    });
-    expect(payRes.status).toBe(201);
-    const payment = (await payRes.json()) as { id: string };
-    const whRes = await fetch(`${BASE}/payments/webhook`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-webhook-secret': WEBHOOK_SECRET },
-      body: JSON.stringify({ paymentId: payment.id, gatewayTxId: `sim_c23_${order.id.slice(0, 8)}` }),
-    });
-    expect(whRes.status).toBe(200);
-
-    // PSP report omits ₹5 of the internal ₹45 → deliberate MISMATCH_UNDER.
+    if (process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL) {
+      throw new Error('Historical settlement fixture requires the guarded disposable database');
+    }
+    // Historical ledger fixture on a dedicated UTC day. No provider capture
+    // or webhook is called; 2500 paisa exceeds the 1000-paisa tolerance.
+    const reportDate = '2000-01-02';
+    const fixtureTime = new Date(reportDate + 'T12:00:00Z');
+    const order = await prisma.order.create({ data: {
+      buyerId: SEED.buyerId, storeId: SEED.storeId, status: 'PAYMENT_CONFIRMED',
+      totalPaisa: 4500, paymentMethod: 'PREPAID', createdAt: fixtureTime,
+    } });
+    await prisma.payment.create({ data: {
+      orderId: order.id, userId: SEED.buyerId, amountPaisa: 4500,
+      status: 'CONFIRMED', provider: 'razorpay', gatewayTxId: 'historical-settlement-' + order.id,
+      createdAt: fixtureTime,
+    } });
     const batchId = `sim_c23_${Date.now()}`;
     const ingestRes = await fetch(`${BASE}/payouts/financial-settlement`, {
       method: 'POST',
       headers: adminHeaders,
       body: JSON.stringify({
-        reportDate: new Date().toISOString().slice(0, 10),
+        reportDate,
         provider: 'razorpay',
         pspBatchId: batchId,
-        pspGrossPaisa: 4_000,
+        pspGrossPaisa: 2_000,
         pspFeesPaisa: 0,
-        pspNetPaisa: 4_000,
+        pspNetPaisa: 2_000,
         rawReport: { rows: 1 },
       }),
     });
     expect(ingestRes.status).toBe(201);
     const ingested = (await ingestRes.json()) as { status: string; variancePaisa: number };
     expect(ingested.status).toBe('MISMATCH_UNDER');
-    expect(ingested.variancePaisa).toBeLessThan(-1_000);
+    expect(ingested.variancePaisa).toBe(-2_500);
 
     const mismatches = (await fetch(`${BASE}/payouts/mismatches?limit=5`, {
       headers: adminHeaders,
