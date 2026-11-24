@@ -717,7 +717,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       claimedKey = key;
       payloadHash = canonicalOrderPayloadHash(input);
       // Reclaim a stale in-flight claim left by a crashed request.
-      await repo.reclaimStaleOrderCreationIdempotency(user.sub, key, 30_000);
+      await repo.reclaimStaleOrderCreationIdempotency(user.sub, key, 30_000, payloadHash);
       const existing = await repo.findOrderCreationIdempotency(user.sub, key);
       if (existing) {
         if (existing.payloadHash !== payloadHash) {
