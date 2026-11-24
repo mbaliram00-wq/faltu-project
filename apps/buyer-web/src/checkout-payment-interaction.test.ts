@@ -202,6 +202,14 @@ describe('payment tender UI safety', () => {
     const selection = paymentSource.slice(start, end);
     expect(selection).toContain('if (checkoutInFlight');
     expect(selection).toContain('!youpiUpiAvailable || paymentMethodsChecking');
+    expect(selection).toContain('import.meta.env.PROD');
+    const startCheckout = paymentSource.slice(
+      paymentSource.indexOf('startCheckout: () => {'),
+      paymentSource.indexOf('selectStore: async', paymentSource.indexOf('startCheckout: () => {')),
+    );
+    expect(startCheckout).toContain("checkoutPaymentMethod = 'cod'");
+    expect(startCheckout).toContain('activeCheckoutQuote = null');
+    expect(startCheckout).toContain('invalidateCartTotalsCache()');
     expect(selection).toContain('activeCheckoutQuote = null');
     expect(selection).toContain('invalidateCartTotalsCache()');
     expect(paymentCss).toContain('.checkout-payment-option input { display: block;');
