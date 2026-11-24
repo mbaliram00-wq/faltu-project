@@ -3776,6 +3776,13 @@ const ORDER_EVENTS_BUS_BATCH = 200;
 const ORDER_EVENTS_CURSOR_KEY = 'faltu:bus:order-events-cursor';
 const ORDER_EVENTS_LOCK_KEY = 'faltu:bus:order-events-lock';
 const ORDER_EVENTS_LOCK_TTL_SEC = 30;
+const ADVANCE_ORDER_EVENTS_CURSOR_SCRIPT = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  redis.call('SET', KEYS[2], ARGV[2])
+  return 1
+end
+return 0
+`;
 let orderEventsBusTimer: ReturnType<typeof setInterval> | null = null;
 
 async function publishOrderEventsToBus(): Promise<void> {
@@ -3789,12 +3796,9 @@ async function publishOrderEventsToBus(): Promise<void> {
   }
   if (acquired !== 'OK') return; // another replica is publishing
   try {
-    let raw: string | null = null;
-    try {
-      raw = await redis.get(ORDER_EVENTS_CURSOR_KEY);
-    } catch {
-      // fresh cursor
-    }
+    // A failed read is not an absent cursor. Retry on the next tick rather
+    // than replaying the entire history during a transient Redis failure.
+    const raw = await redis.get(ORDER_EVENTS_CURSOR_KEY);
     const cursor = parseOrderEventsCursor(raw);
     const rows = await prisma.orderEvent.findMany({
       where: orderEventsKeysetWhere(cursor),
@@ -3816,11 +3820,17 @@ async function publishOrderEventsToBus(): Promise<void> {
       });
     }
     const last = rows[rows.length - 1]!;
-    await redis.set(ORDER_EVENTS_CURSOR_KEY, serializeOrderEventsCursor(last.createdAt.getTime(), last.id));
+    // A slow publisher may have lost its lease. Do not overwrite the cursor
+    // advanced by a newer owner. The ownership check and write are atomic.
+    const advanced = await redis.eval(
+      ADVANCE_ORDER_EVENTS_CURSOR_SCRIPT, 2, ORDER_EVENTS_LOCK_KEY,
+      ORDER_EVENTS_CURSOR_KEY, token, serializeOrderEventsCursor(last.createdAt.getTime(), last.id),
+    );
+    if (Number(advanced) !== 1) logger.warn('Order-events publisher lost lease before cursor advance');
   } finally {
     // Release only our own lock; a failed release is covered by the TTL.
     try {
-      if ((await redis.get(ORDER_EVENTS_LOCK_KEY)) === token) await redis.del(ORDER_EVENTS_LOCK_KEY);
+      await redis.eval(RELEASE_JOB_LEASE_SCRIPT, 1, ORDER_EVENTS_LOCK_KEY, token);
     } catch {
       /* TTL will clear it */
     }
@@ -4019,6 +4029,8 @@ function shutdown(signal: string) {
   if (orderEventsBusTimer) clearInterval(orderEventsBusTimer);
   if (acceptSweepTimer) clearInterval(acceptSweepTimer);
   if (softHoldSweepTimer) clearInterval(softHoldSweepTimer);
+  if (dispatchWatchdogTimer) clearInterval(dispatchWatchdogTimer);
+  if (offlineRiderSweepTimer) clearInterval(offlineRiderSweepTimer);
   server.close(() => {
     void Promise.all([prisma.$disconnect(), redis.quit()]).finally(() => {
       logger.info('Connections closed');
