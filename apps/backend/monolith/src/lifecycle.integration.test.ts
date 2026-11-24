@@ -5,6 +5,10 @@
  * Run: make dev  (or pnpm eco dev) then pnpm test:integration
  */
 import { describe, it, expect, beforeAll } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { prisma } from '@faltu/db';
+import { createCheckout, markRefunded, type PaymentServiceDeps } from '@faltu/modules/payment';
+import { assertIsolatedTestDatabase } from '../../../../scripts/test-db-guard.js';
 
 const BASE = process.env['API_URL'] ?? 'http://localhost:3000';
 const WEBHOOK_SECRET = process.env['PAYMENT_WEBHOOK_SECRET'] ?? 'dev-webhook-secret-change-me';
@@ -128,67 +132,6 @@ describe('lifecycle integration (optional)', () => {
     expect(invEnd.reserved).toBe(invBefore.reserved);
   });
 
-  it('payments/checkout Idempotency-Key: replay returns same payment, different body → 409', async (ctx) => {
-    if (!live || !token) {
-      ctx.skip();
-      return;
-    }
-    const headers = {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    };
-
-    const orderRes = await fetch(`${BASE}/orders`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        storeId: SEED.storeId,
-        items: [{ productId: SEED.productId, quantity: 1 }],
-      }),
-    });
-    expect(orderRes.status).toBe(201);
-    const order = (await orderRes.json()) as { id: string };
-
-    const key = `checkout_${order.id}`;
-    const body = { orderId: order.id };
-
-    const firstRes = await fetch(`${BASE}/payments/checkout`, {
-      method: 'POST',
-      headers: { ...headers, 'Idempotency-Key': key },
-      body: JSON.stringify(body),
-    });
-    expect(firstRes.status).toBe(201);
-    const first = (await firstRes.json()) as { id: string; status: string };
-    expect(first.status).toBe('PENDING');
-
-    // Same key + same body → 200 with the SAME payment, no duplicate row.
-    const replayRes = await fetch(`${BASE}/payments/checkout`, {
-      method: 'POST',
-      headers: { ...headers, 'Idempotency-Key': key },
-      body: JSON.stringify(body),
-    });
-    expect(replayRes.status).toBe(200);
-    const replay = (await replayRes.json()) as { id: string };
-    expect(replay.id).toBe(first.id);
-
-    const byOrder = (await fetch(`${BASE}/payments/by-order/${order.id}`, {
-      headers,
-    }).then((r) => r.json())) as { id: string };
-    expect(byOrder.id).toBe(first.id);
-
-    // Same key + different body → 409 IDEMPOTENCY_KEY_CONFLICT.
-    const conflictRes = await fetch(`${BASE}/payments/checkout`, {
-      method: 'POST',
-      headers: { ...headers, 'Idempotency-Key': key },
-      body: JSON.stringify({ orderId: order.id, provider: 'stripe' }),
-    });
-    expect(conflictRes.status).toBe(409);
-    const conflict = (await conflictRes.json()) as {
-      error: { code: string; details?: { code?: string } };
-    };
-    expect(conflict.error.details?.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
-  });
-
   it('payments/checkout: invalid Idempotency-Key format → 400 BAD_REQUEST', async (ctx) => {
     if (!live || !token) {
       ctx.skip();
@@ -210,188 +153,6 @@ describe('lifecycle integration (optional)', () => {
       expect(body.error.code).toBe('BAD_REQUEST');
       expect(body.error.message).toContain('8–128');
     }
-  });
-
-  it('payments/checkout: replay same key after CONFIRMED → 200 with the existing row (replay precedes order-status gate)', async (ctx) => {
-    if (!live || !token) {
-      ctx.skip();
-      return;
-    }
-    const headers = {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    };
-
-    const order = (await fetch(`${BASE}/orders`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        storeId: SEED.storeId,
-        items: [{ productId: SEED.productId, quantity: 1 }],
-      }),
-    }).then((r) => r.json())) as { id: string };
-
-    const key = `checkout_confirm_${order.id}`;
-    const body = { orderId: order.id };
-
-    const created = await fetch(`${BASE}/payments/checkout`, {
-      method: 'POST',
-      headers: { ...headers, 'Idempotency-Key': key },
-      body: JSON.stringify(body),
-    });
-    expect(created.status).toBe(201);
-    const payment = (await created.json()) as { id: string };
-
-    const whRes = await fetch(`${BASE}/payments/webhook`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-webhook-secret': WEBHOOK_SECRET },
-      body: JSON.stringify({
-        paymentId: payment.id,
-        gatewayTxId: `sim_idem_conf_${order.id.slice(0, 8)}`,
-      }),
-    });
-    expect(whRes.status).toBe(200);
-
-    // Contract: replay lookup runs BEFORE the order-status gate, so a
-    // replayed checkout on a confirmed order returns the existing row (200),
-    // never a duplicate and never 409 — retry-safe after confirm.
-    const replay = await fetch(`${BASE}/payments/checkout`, {
-      method: 'POST',
-      headers: { ...headers, 'Idempotency-Key': key },
-      body: JSON.stringify(body),
-    });
-    expect(replay.status).toBe(200);
-    const replayed = (await replay.json()) as { id: string };
-    expect(replayed.id).toBe(payment.id);
-  });
-
-  it("payments/checkout: key reuse across users never returns the other user's payment", async (ctx) => {
-    if (!live || !token || !adminToken) {
-      ctx.skip();
-      return;
-    }
-    // User B = seeded admin (only one seeded buyer; service checks are
-    // role-agnostic — ownership is a userId comparison). Note: must be a sub
-    // that exists in User (Order FK) — the generic mintAdminToken uses a
-    // non-seeded sub (00000000-...) which fails the FK on order create.
-    const adminSub = '99999999-9999-4999-8999-999999999999';
-    const adminForOrders = await mintTokenFor(adminSub, 'admin');
-    if (!adminForOrders) {
-      ctx.skip();
-      return;
-    }
-    const buyerA = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-    const userB = { Authorization: `Bearer ${adminForOrders}`, 'Content-Type': 'application/json' };
-
-    // A: order + keyed checkout.
-    const orderA = (await fetch(`${BASE}/orders`, {
-      method: 'POST',
-      headers: buyerA,
-      body: JSON.stringify({
-        storeId: SEED.storeId,
-        items: [{ productId: SEED.productId, quantity: 1 }],
-      }),
-    }).then((r) => r.json())) as { id: string };
-    const key = `checkout_cross_${Date.now()}`;
-    const payRes = await fetch(`${BASE}/payments/checkout`, {
-      method: 'POST',
-      headers: { ...buyerA, 'Idempotency-Key': key },
-      body: JSON.stringify({ orderId: orderA.id }),
-    });
-    expect(payRes.status).toBe(201);
-    const payA = (await payRes.json()) as { id: string };
-
-    // B replays A's key with A's order → 403 (order-ownership check precedes the key lookup).
-    const bOnAOrder = await fetch(`${BASE}/payments/checkout`, {
-      method: 'POST',
-      headers: { ...userB, 'Idempotency-Key': key },
-      body: JSON.stringify({ orderId: orderA.id }),
-    });
-    expect(bOnAOrder.status).toBe(403);
-    const forbiddenBody = (await bOnAOrder.json()) as { error: { code: string } };
-    expect(forbiddenBody.error.code).toBe('FORBIDDEN');
-
-    // B replays A's key with B's own order → 409 IDEMPOTENCY_KEY_CONFLICT
-    // (userId mismatch), never A's payment as a 200.
-    const orderBRes = await fetch(`${BASE}/orders`, {
-      method: 'POST',
-      headers: userB,
-      body: JSON.stringify({
-        storeId: SEED.storeId,
-        items: [{ productId: SEED.productId, quantity: 1 }],
-      }),
-    });
-    expect(orderBRes.status).toBe(201);
-    const orderB = (await orderBRes.json()) as { id: string };
-    const bOnOwnOrder = await fetch(`${BASE}/payments/checkout`, {
-      method: 'POST',
-      headers: { ...userB, 'Idempotency-Key': key },
-      body: JSON.stringify({ orderId: orderB.id }),
-    });
-    expect(bOnOwnOrder.status).toBe(409);
-    const conflictBody = (await bOnOwnOrder.json()) as {
-      error: { code: string; details?: { code?: string; paymentId?: string } };
-    };
-    expect(conflictBody.error.code).toBe('CONFLICT');
-    expect(conflictBody.error.details?.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
-    expect(conflictBody.error.details?.paymentId).toBe(payA.id);
-  });
-
-  it('payments/checkout: concurrent same-key double-tap → one payment (201 + 409 PAYMENT_EXISTS, same row)', async (ctx) => {
-    if (!live || !token) {
-      ctx.skip();
-      return;
-    }
-    const headers = {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    };
-
-    const order = (await fetch(`${BASE}/orders`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        storeId: SEED.storeId,
-        items: [{ productId: SEED.productId, quantity: 1 }],
-      }),
-    }).then((r) => r.json())) as { id: string };
-
-    const key = `checkout_race_${Date.now()}`;
-    const body = { orderId: order.id };
-    const [a, b] = await Promise.all([
-      fetch(`${BASE}/payments/checkout`, {
-        method: 'POST',
-        headers: { ...headers, 'Idempotency-Key': key },
-        body: JSON.stringify(body),
-      }),
-      fetch(`${BASE}/payments/checkout`, {
-        method: 'POST',
-        headers: { ...headers, 'Idempotency-Key': key },
-        body: JSON.stringify(body),
-      }),
-    ]);
-    // Contract: exactly one payment row. The race loser re-fetches the winner
-    // and replays it as 200 (idempotencyKey-unique constraint catches the
-    // loser; the service resolves the race and returns the existing row).
-    expect([a.status, b.status].sort()).toEqual([200, 201]);
-    const winner = a.status === 201 ? (await a.json()) : (await b.json());
-    const loser = a.status === 201 ? b : a;
-    const loserBody = (await loser.json()) as { id: string };
-    expect(loserBody.id).toBe((winner as { id: string }).id);
-
-    // The one payment row is the winner's — replay now returns it as 200.
-    const byOrder = (await fetch(`${BASE}/payments/by-order/${order.id}`, {
-      headers,
-    }).then((r) => r.json())) as { id: string };
-    expect(byOrder.id).toBe((winner as { id: string }).id);
-    const replay = await fetch(`${BASE}/payments/checkout`, {
-      method: 'POST',
-      headers: { ...headers, 'Idempotency-Key': key },
-      body: JSON.stringify(body),
-    });
-    expect(replay.status).toBe(200);
-    const replayed = (await replay.json()) as { id: string };
-    expect(replayed.id).toBe((winner as { id: string }).id);
   });
 
   it('orders Idempotency-Key: replay same key → same COD order; different body rejected (409)', async (ctx) => {
@@ -586,5 +347,137 @@ describe('lifecycle integration (optional)', () => {
       headers: adminHeaders,
     }).then((r) => r.json())) as { pspBatchId: string; status: string }[];
     expect(mismatches.some((m) => m.pspBatchId === batchId && m.status === 'MISMATCH_UNDER')).toBe(true);
+  });
+});
+
+/**
+ * Exercise YouPI's persistence boundary using the real disposable database
+ * and deterministic injected adapter. No PSP network calls, bank settlement,
+ * stock mutation, or legacy confirmation endpoint is involved.
+ */
+describe('isolated YouPI checkout persistence', () => {
+  async function fixture() {
+    assertIsolatedTestDatabase({
+      testUrl: process.env.TEST_DATABASE_URL,
+      devUrl: process.env.DEV_DATABASE_URL,
+      nodeEnv: process.env.NODE_ENV,
+    });
+    if (process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL) {
+      throw new Error('Payment fixture requires the guarded disposable database');
+    }
+    const buyerId = randomUUID();
+    const storeId = randomUUID();
+    const orderId = randomUUID();
+    const key = 'isolated-youpi-' + randomUUID();
+    await prisma.user.create({ data: { id: buyerId, role: 'buyer' } });
+    await prisma.store.create({ data: { id: storeId, name: 'isolated-youpi-' + storeId } });
+    await prisma.order.create({ data: { id: orderId, buyerId, storeId, status: 'CREATED',
+      paymentMethod: 'PREPAID', totalPaisa: 4500 } });
+    let providerCalls = 0;
+    const deps: PaymentServiceDeps = {
+      getOrder: async (id) => prisma.order.findUnique({
+        where: { id }, select: { id: true, buyerId: true, totalPaisa: true, status: true },
+      }),
+      youpi: {
+        async createPayment({ paymentId }) {
+          providerCalls++;
+          // This is an inert fixture URL, never opened or fetched.
+          const session = 'test-' + paymentId;
+          return { paymentId: session, checkoutUrl: 'https://checkout.invalid/' + session };
+        },
+        verifyWebhook() { throw new Error('No callbacks accepted by checkout fixture'); },
+      },
+      onConfirmed: async () => { throw new Error('A hosted session cannot confirm payment'); },
+    };
+    const input = { orderId, userId: buyerId, idempotencyKey: key };
+    return {
+      buyerId, orderId, storeId, input, deps,
+      providerCalls: () => providerCalls,
+      async cleanup() {
+        await prisma.payment.deleteMany({ where: { orderId } });
+        await prisma.order.deleteMany({ where: { id: orderId } });
+        await prisma.store.deleteMany({ where: { id: storeId } });
+        await prisma.user.deleteMany({ where: { id: buyerId } });
+      },
+    };
+  }
+
+  it('replays the same key and rejects a different order for the same key', async () => {
+    const f = await fixture();
+    const other = await fixture();
+    try {
+      const first = await createCheckout(f.input, f.deps);
+      const replay = await createCheckout(f.input, f.deps);
+      expect(first.replayed).toBe(false);
+      expect(replay.replayed).toBe(true);
+      expect(replay.payment.id).toBe(first.payment.id);
+      expect(replay.payment.youpiPaymentId).toBe(first.payment.youpiPaymentId);
+      expect(replay.payment.amountPaisa).toBe(4500);
+      expect(replay.payment.status).toBe('PENDING');
+      await expect(createCheckout({ ...other.input, idempotencyKey: f.input.idempotencyKey }, other.deps))
+        .rejects.toMatchObject({ details: { code: 'IDEMPOTENCY_KEY_CONFLICT' } });
+      expect(await prisma.payment.count({ where: { orderId: other.orderId } })).toBe(0);
+    } finally { await other.cleanup(); await f.cleanup(); }
+  });
+
+  it('rejects another buyer before provider I/O and never creates their payment', async () => {
+    const f = await fixture();
+    const other = await fixture();
+    try {
+      await createCheckout(f.input, f.deps);
+      const calls = f.providerCalls();
+      await expect(createCheckout({ ...f.input, userId: other.buyerId }, f.deps))
+        .rejects.toMatchObject({ statusCode: 403 });
+      expect(f.providerCalls()).toBe(calls);
+      expect(await prisma.payment.count({ where: { orderId: f.orderId } })).toBe(1);
+    } finally { await other.cleanup(); await f.cleanup(); }
+  });
+
+  it('concurrent same-key requests converge on one durable pending session', async () => {
+    const f = await fixture();
+    try {
+      const [a, b] = await Promise.all([createCheckout(f.input, f.deps), createCheckout(f.input, f.deps)]);
+      expect([a.replayed, b.replayed].sort()).toEqual([false, true]);
+      expect(a.payment.id).toBe(b.payment.id);
+      expect(a.payment.youpiPaymentId).toBe(b.payment.youpiPaymentId);
+      expect(await prisma.payment.count({ where: { orderId: f.orderId } })).toBe(1);
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: f.orderId } })).status).toBe('CREATED');
+    } finally { await f.cleanup(); }
+  });
+
+  it('does not expose a pending hosted URL after cancellation', async () => {
+    const f = await fixture();
+    try {
+      const first = await createCheckout(f.input, f.deps);
+      // Deliberate fixture state change, not an application transition.
+      await prisma.order.update({ where: { id: f.orderId }, data: { status: 'CANCELLED' } });
+      const calls = f.providerCalls();
+      await expect(createCheckout(f.input, f.deps))
+        .rejects.toMatchObject({ details: { code: 'ORDER_NOT_PAYABLE' } });
+      expect(f.providerCalls()).toBe(calls);
+      expect((await prisma.payment.findUniqueOrThrow({ where: { id: first.payment.id } })).status).toBe('PENDING');
+    } finally { await f.cleanup(); }
+  });
+
+  it('retains historical confirmed payment replay without initiating another session or refund', async () => {
+    const f = await fixture();
+    try {
+      // A synthetic historical row in a disposable DB is fixture evidence,
+      // not evidence of a bank capture or an authorized production transition.
+      const row = await prisma.payment.create({ data: {
+        orderId: f.orderId, userId: f.buyerId, provider: 'youpi',
+        amountPaisa: 4500, status: 'CONFIRMED', idempotencyKey: f.input.idempotencyKey,
+      } });
+      await prisma.order.update({ where: { id: f.orderId }, data: { status: 'PAYMENT_CONFIRMED' } });
+      const replay = await createCheckout(f.input, f.deps);
+      expect(replay.replayed).toBe(true);
+      expect(replay.payment.id).toBe(row.id);
+      expect(replay.youpi).toBeUndefined();
+      expect(f.providerCalls()).toBe(0);
+      await expect(markRefunded(row.id, f.buyerId, f.deps))
+        .rejects.toMatchObject({ details: { code: 'YOUPI_REFUND_UNAVAILABLE' } });
+      expect(await prisma.refund.count({ where: { paymentId: row.id } })).toBe(0);
+      expect((await prisma.payment.findUniqueOrThrow({ where: { id: row.id } })).status).toBe('CONFIRMED');
+    } finally { await f.cleanup(); }
   });
 });
