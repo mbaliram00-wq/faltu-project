@@ -104,3 +104,17 @@ describe('YouPI hosted URL trust boundary', () => {
     expect(() => validateYoupiCheckoutUrl(url, true)).toThrow();
   });
 });
+
+
+describe('payment selection source safeguards', () => {
+  it('requires an explicit UPI choice and invalidates the quote when tender changes', async () => {
+    const { readFileSync } = await import('node:fs');
+    const screen = readFileSync(new URL('../screens/CheckoutScreen.tsx', import.meta.url), 'utf8');
+    expect(screen).toContain("useState<(typeof METHODS)[number]>('COD')");
+    expect(screen).toContain('quotedTender.current !== method');
+    expect(screen).toContain('quoteRequestId.current += 1;');
+    expect(screen).toContain("method === 'UPI' && !upiAvailable");
+    expect(screen).toContain('if (inFlight.current || disabled || selected) return;');
+    expect(screen).not.toContain('PAY_METHOD_KEY');
+  });
+});

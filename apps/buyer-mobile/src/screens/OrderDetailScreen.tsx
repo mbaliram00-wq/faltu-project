@@ -73,17 +73,21 @@ export function OrderDetailScreen() {
 
   const load = useCallback(async () => {
     if (!orderId) return;
+    setPayment(null);
     try {
       const o = await api.getOrderById(orderId);
       setOrder(o);
       setError('');
+      if (o.paymentMethod !== 'COD') {
+        try {
+          const p = await api.getPaymentByOrder(orderId);
+          if (p.orderId === o.id) setPayment(p);
+        } catch { /* Unknown payment state is not proof of payment. */ }
+      }
     } catch (e) {
+      setOrder(null);
       setError(errorMessage(e));
     }
-    try {
-      const p = await api.getPaymentByOrder(orderId);
-      setPayment(p);
-    } catch { /* payment is optional detail */ }
     try {
       const tl = await api.track(orderId);
       const currentStatus = tl.events?.[tl.events.length - 1]?.toStatus ?? 'CREATED';
@@ -239,7 +243,19 @@ export function OrderDetailScreen() {
           subtotalPaisa={(order.items ?? []).reduce((s: number, it: any) => s + (it.unitPricePaisa ?? 0) * (it.quantity ?? 0), 0)}
           deliveryPaisa={typeof order.deliveryFeePaisa === 'number' ? order.deliveryFeePaisa : null}
         />
-        {payment ? <Text style={styles.muted}>{t('orderDetail.paymentStatus').replace('{status}', localizedStatusLabel(String(payment.status), t))}</Text> : null}
+        <Text style={[type.bodyStrong, { color: colors.text }]}>{order.paymentMethod === 'COD' ? 'Cash on Delivery' : payment?.provider === 'youpi' ? 'UPI via YouPI' : 'Online payment'}</Text>
+        {order.paymentMethod === 'COD' ? (
+          <>
+            <Text style={styles.muted}>Collection status: {order.codStatus ?? 'Unknown'}</Text>
+            {typeof order.codDuePaisa === 'number' && typeof order.codCollectedPaisa === 'number' &&
+              Number.isSafeInteger(order.codDuePaisa) && Number.isSafeInteger(order.codCollectedPaisa) &&
+              order.codDuePaisa >= 0 && order.codCollectedPaisa >= 0 && order.codCollectedPaisa <= order.codDuePaisa ? (
+                <Text style={styles.muted}>Collected {formatPaisa(order.codCollectedPaisa)} · Outstanding {formatPaisa(order.codDuePaisa - order.codCollectedPaisa)}</Text>
+              ) : <Text style={styles.muted}>Collection amount unavailable. Refresh to check.</Text>}
+          </>
+        ) : payment?.orderId === order.id ? (
+          <Text style={styles.muted}>{payment.status === 'PENDING' ? 'Payment pending verification. Do not pay again until you check this order.' : t('orderDetail.paymentStatus').replace('{status}', localizedStatusLabel(String(payment.status), t))}</Text>
+        ) : <Text style={styles.muted}>Payment status unavailable. Refresh to check before paying again.</Text>}
       </View>
 
       {/* Address */}
