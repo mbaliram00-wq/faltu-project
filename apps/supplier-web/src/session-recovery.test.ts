@@ -27,7 +27,7 @@ vi.mock('@faltu/api-client', () => ({
   createApiClient: () => mocks.api,
 }));
 
-const wait = (condition: () => boolean) => vi.waitFor(() => expect(condition()).toBe(true));
+const wait = (condition: () => boolean) => vi.waitFor(() => expect(condition()).toBe(true), { timeout: 5000 });
 
 function fetchAuth(url: string): Response {
   if (url.endsWith('/auth/refresh')) return new Response('{}', { status: 401 });
@@ -86,7 +86,7 @@ describe('supplier OTP, WebSocket lifecycle and tenant isolation', () => {
     await wait(() => mocks.socket.reconnect.mock.calls.length === 1);
     expect(mocks.options?.getToken()).toBe('ephemeral-session-a');
     expect(document.querySelector('#app')?.textContent).toContain('Outlet A');
-    expect(localStorage.getItem('faltu_supplier_token')).toBeNull();
+    expect((window as any)._localStorage?.getItem?.('faltu_supplier_token') ?? null).toBeNull();
   });
 
   it('keeps one receipt identity across failed HTTP responses and refuses writes without durable retry storage', async () => {

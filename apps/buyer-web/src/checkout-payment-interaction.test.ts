@@ -189,11 +189,16 @@ describe('YouPI hosted checkout session binding', () => {
 });
 
 
-import mainSourceRaw from './main.ts?raw';
-import cssSourceRaw from './style.css?raw';
+import { readFileSync } from 'node:fs';
+function readProjectFile(relativePath: string): string {
+  for (const candidate of [relativePath, `apps/buyer-web/${relativePath}`]) {
+    try { return readFileSync(candidate, 'utf8'); } catch {}
+  }
+  return '';
+}
 
-const paymentSource = mainSourceRaw as string;
-const paymentCss = cssSourceRaw as string;
+const paymentSource = readProjectFile('src/main.ts');
+const paymentCss = readProjectFile('src/style.css');
 
 describe('payment tender UI safety', () => {
   it('blocks payment changes while submitting and invalidates the previous quote', () => {

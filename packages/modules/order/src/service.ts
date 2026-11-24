@@ -500,7 +500,9 @@ export async function quoteOrderPricing(input: CreateOrderInput): Promise<OrderP
       const price = await repo.lookupProductPrice(item.productId, input.storeId);
       if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
       // Client add-on prices are never trusted. Resolve active add-ons from DB.
-      const addonPrices = await repo.lookupAddonPrices(input.storeId, item.productId);
+      const addonPrices = item.customizations?.length
+        ? await repo.lookupAddonPrices(input.storeId, item.productId)
+        : new Map<string, number>();
       const customizations = (item.customizations ?? []).map((c) => {
         const pricePaisa = addonPrices.get(c.name);
         // Unknown/inactive add-ons are not free kitchen requests. Use the

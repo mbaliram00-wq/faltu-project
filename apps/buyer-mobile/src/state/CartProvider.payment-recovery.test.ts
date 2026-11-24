@@ -11,7 +11,7 @@ const handoff = start >= 0 && end > start ? source.slice(start, end) : '';
 
 describe('buyer-mobile YouPI checkout handoff', () => {
   it('persists buyer-scoped order and its quote before returning a hosted URL', () => {
-    expect(handoff).toContain('await AsyncStorage.multiSet([[pendingKey, order.id], [pendingKey + \':quote\', opts.quoteId]])');
+    expect(handoff).toContain('await AsyncStorage.setMany({ [pendingKey]: order.id, [pendingKey + \':quote\']: opts.quoteId })');
     expect(handoff).toContain('if (hostedCheckoutUrl) throw new PendingOnlinePaymentError(order.id, error)');
     expect(handoff).toContain("setCheckoutState({ phase: hostedCheckoutUrl ? 'PAYMENT_PENDING' : 'SUCCESS'");
   });

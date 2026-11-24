@@ -254,7 +254,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           setCheckoutState({ phase: 'PAYMENT_PENDING', orderId, error: null });
         } else {
           pendingQuoteIdRef.current = null;
-          void AsyncStorage.multiRemove([pendingKey, pendingKey + ':quote']).catch(() => undefined);
+          pendingQuoteIdRef.current = null;
+          void AsyncStorage.removeMany([pendingKey, pendingKey + ':quote']);
         }
       }).catch(() => {
         if (live && buyerIdFromAccessToken(tokenRef.current) === buyerId) {
@@ -639,7 +640,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       pendingQuoteIdRef.current = opts.quoteId;
       const pendingKey = pendingOrderKeyForBuyer(buyerId);
       try {
-        await AsyncStorage.multiSet([[pendingKey, order.id], [pendingKey + ':quote', opts.quoteId]]);
+        await AsyncStorage.setMany({ [pendingKey]: order.id, [pendingKey + ':quote']: opts.quoteId });
       } catch (error) {
         if (hostedCheckoutUrl) throw new PendingOnlinePaymentError(order.id, error);
         // A confirmed COD order is already durable server-side. Storage failure
@@ -670,7 +671,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         setPendingOrderId(existingOrderId);
         pendingQuoteIdRef.current = opts.quoteId;
         const pendingKey = pendingOrderKeyForBuyer(buyerId);
-        await AsyncStorage.multiSet([[pendingKey, existingOrderId], [pendingKey + ':quote', opts.quoteId]])
+        await AsyncStorage.setMany({ [pendingKey]: existingOrderId, [pendingKey + ':quote']: opts.quoteId })
           .catch(() => undefined);
         if (!isCurrentBuyer(buyerId)) throw new Error('Account changed while recovering checkout.', { cause: e });
         void api.getCart().then((fresh) => {
@@ -686,7 +687,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         setPendingOrderId(e.orderId);
         pendingQuoteIdRef.current = opts.quoteId;
         const pendingKey = pendingOrderKeyForBuyer(buyerId);
-        void AsyncStorage.multiSet([[pendingKey, e.orderId], [pendingKey + ':quote', opts.quoteId]])
+        void AsyncStorage.setMany({ [pendingKey]: e.orderId, [pendingKey + ':quote']: opts.quoteId })
           .catch(() => undefined); // storage may already be unavailable; route to Orders
         throw e;
       }
