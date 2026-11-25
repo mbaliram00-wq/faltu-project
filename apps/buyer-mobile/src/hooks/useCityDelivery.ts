@@ -57,8 +57,11 @@ export function useCityDelivery(): CityDelivery {
     getApiClient()
       .getCity(slug)
       .then((city) => {
+        // An abandoned request must not overwrite the cache used by a newer
+        // address verification or a later mount, even if its city is the same.
+        if (!live) return;
         cache.set(slug, city);
-        if (live) setSnapshot({ slug, city, loading: false });
+        setSnapshot({ slug, city, loading: false });
       })
       .catch(() => {
         // Failed lookup is unknown, not a zero-fee result and not the prior city.
