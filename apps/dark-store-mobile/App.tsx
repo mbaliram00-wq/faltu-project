@@ -290,6 +290,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setToken('');
     setTokenDraft('');
     setMe(null);
+    setLoading(false);
+    setStoreId('');
     loadRequestId.current += 1;
     scanRequestId.current += 1;
     stockMutationAttempts.clear();
@@ -674,7 +676,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setStatementsAvailable(null);
       setSelected(null);
       setTimeline(null);
+      setTimelineLoading(false);
       setPicklist(null);
+      setPicklistLoading(false);
+      setPicklistError('');
+      setLastSyncAt(null);
       setPickupHandoverCodes({});
       setCountDraft({});
       setCountMode(false);

@@ -34,7 +34,7 @@ describe('new delivery address pin integrity', () => {
     expect(add).toContain('draftPin.lng');
     expect(add).toContain('const activated = await api.useDeliveryPin(saved.id);');
     expect(add).toContain('await setLocation(activated.pin.lat, activated.pin.lng');
-    expect(add).toContain("toast('error', `Address saved, but selection failed:");
+    expect(add).toContain("toast('error', t('addr.selectionFailed').replace('{error}', errorMessage(e)))");
     expect(add).not.toContain('lat != null && lng != null');
     expect(source).toContain('const fix = await requestLocation({ apply: false, allowLastKnown: false });');
   });

@@ -102,7 +102,9 @@ describe('supplier OTP, WebSocket lifecycle and tenant isolation', () => {
     });
     mocks.api.receiveReplenishment.mockClear();
 
-    const storageFailure = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    // The jsdom setup replaces localStorage with a plain-object shim, so spy on
+    // the instance rather than Storage.prototype (which the shim does not use).
+    const storageFailure = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new Error('storage disabled');
     });
     document.querySelector<HTMLButtonElement>('[data-receive="request-1"]')?.click();

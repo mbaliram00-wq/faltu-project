@@ -28,7 +28,7 @@ describe('buyer-web cart stock checkout action', () => {
     expect(handler).toContain('await trimStockFn();');
     expect(handler).toContain('catch {');
     expect(handler).toContain('return false;');
-    expect(handler).toContain("toast(\"Couldn't update item availability.");
+    expect(handler).toContain("toast(t('cart.stockUpdateError'), 'error');");
   });
 
   it('locks quantity, remove, clear and trim/checkout controls during the update', () => {
@@ -38,6 +38,6 @@ describe('buyer-web cart stock checkout action', () => {
     expect(cart).toContain('disabled={stockTrimBusy} onClick={() => void handleProceedToCheckout()}');
     expect(stepper).toContain('disabled?: boolean;');
     expect(stepper).toContain('disabled={disabled || value <= min}');
-    expect(stepper).toContain('disabled={disabled || value >= max}');
+    expect(stepper).toContain('disabled={disabled || !canInc || value >= max}');
   });
 });

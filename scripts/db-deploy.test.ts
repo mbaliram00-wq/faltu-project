@@ -46,6 +46,10 @@ const P0_SQL = readFileSync(
   join(ARCHIVE_DIR, '20261025130000_p0_status_and_money_checks', 'migration.sql'),
   'utf8',
 );
+const BASELINE_SQL = readFileSync(
+  join(ACTIVE_DIR, '20261025150000_baseline_schema', 'migration.sql'),
+  'utf8',
+);
 const JOURNAL_SQL = readFileSync(
   join(ACTIVE_DIR, '20261026120000_stock_operation_journal', 'migration.sql'),
   'utf8',
@@ -393,6 +397,11 @@ describe('parsePrismaSchema + parseMigrationObjects + attributeMigrationObjects 
   it('active directory takes precedence: baseline owns the P0 CHECKs (fresh-init DBs require them)', () => {
     expect(ownerOf(owned.checks, 'payment_status_check')).toBe('20261025150000_baseline_schema');
     expect(ownerOf(owned.checks, 'order_status_check')).toBe('20261021120000_stock_slot_holder_and_status_enums');
+  });
+
+  it('baseline keeps every archived P0 CHECK constraint (tail-drift guard)', () => {
+    const baseline = parseMigrationObjects(BASELINE_SQL);
+    for (const name of p0.checks) expect(baseline.checks).toContain(name);
   });
 
   it('attributes baseline-owned indexes/columns and pending journal tables', () => {

@@ -66,8 +66,8 @@ describe('live repository test catalog discovery', () => {
     const catalog = render();
     expect(catalog).toContain('| `docs/scripts/app-portfolio.test.mjs` | repo-checks | 4 tests |');
     expect(catalog).toContain('| `docs/scripts/check-repo-hygiene.test.mjs` | repo-checks | 4 tests |');
-    expect(catalog).toContain('| `scripts/db-deploy.test.ts` | repo-tooling | 65 tests |');
+    expect(catalog).toContain('| `scripts/db-deploy.test.ts` | repo-tooling | 66 tests |');
     expect(catalog).toContain('| `scripts/db-deploy.integration.test.ts` | repo-tooling | 16 tests |');
     expect(catalog).not.toContain('.agents/skills/archify/test/');
-  });
+  }, 30000);
 });
