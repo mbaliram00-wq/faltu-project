@@ -908,3 +908,10 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Fix:** regenerate `docs/TEST_CATALOG.md`; make the inventory transaction mock return the callback result and assert the new `released` count in the concurrent-drain case. After the fixes the PR had zero failures not present on base.
 - **Prevention rule:** before attributing a red gate to a PR, run the same command at the merge-base and diff the failing test titles. Treat a zero-step Actions job as blocked billing/infrastructure, never as a code verdict. Any change to a function's return contract must update its transaction mocks and every assertion that encoded the old aggregate count.
 - **Verification:** exact head `60f3fb05`; local PostgreSQL 17/Redis 7; guarded disposable `faltudb_test`. Device/browser UAT and multi-process runtime fencing were not run.
+
+## 2026-11-25 — PR #350 TSX gate and reconciliation evidence
+
+- **Symptom:** `NetworkBanner.test.tsx` was excluded from the TSX gate after a reported React Native Flow parsing failure. The report treated reduced-suite results as remediation and claimed unrelated PRs were superseded.
+- **Source correction:** port #347's host-mocked React rendering tests, restore the full TSX include pattern, and retain the dedicated Redis test URL identity check. See the corrected PR #337–#350 remediation report for exact corrective source commits.
+- **Prevention rule:** fix incompatible test harness boundaries without excluding tests; preserve retry, negative-state and accessibility assertions. Prove actual PR patch equivalence before closing any standalone PR. A report of historical passes is not a current-head release gate.
+- **Verification:** GitHub blob readback only; focused TSX, full verification, integration and independent QA remain unexecuted in this session. No production change or merge.
