@@ -1,7 +1,7 @@
 # REA: Swiggy Location Service → Faltu Adaptation
 
-**Research date:** 2026-11-12  
-**Scope:** Buyer address selection, saved locations, pre-order serviceability, partner/store coverage ownership, rider GPS and order tracking.  
+**Research date:** 2026-11-12
+**Scope:** Buyer address selection, saved locations, pre-order serviceability, partner/store coverage ownership, rider GPS and order tracking.
 **Status:** Evidence-based public research plus Faltu source mapping. No Swiggy private source code, credentials or internal APIs were accessed.
 
 ## 1. Evidence labels

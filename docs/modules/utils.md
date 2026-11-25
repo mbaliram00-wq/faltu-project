@@ -1,8 +1,8 @@
 # Utils Package
 
-**Last reviewed:** 2026-11-17  
-**Status:** Implemented  
-**Package:** `@faltu/utils` · **Path:** `packages/utils`  
+**Last reviewed:** 2026-11-17
+**Status:** Implemented
+**Package:** `@faltu/utils` · **Path:** `packages/utils`
 **Mount:** none (library; used by monolith, modules and ws-gateway)
 
 ---

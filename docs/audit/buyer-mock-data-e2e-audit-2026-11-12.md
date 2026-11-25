@@ -1,6 +1,6 @@
 # Buyer mock-data and E2E audit — 2026-11-12
 
-**Status: Audit findings recorded; no buyer application behavior changed in this pass.**  
+**Status: Audit findings recorded; no buyer application behavior changed in this pass.**
 **Scope:** buyer-mobile mock/data boundaries, buyer-app domain shell, buyer-web mock/fallback surfaces, Maestro buyer E2E fixtures and orchestration.
 
 ## Findings

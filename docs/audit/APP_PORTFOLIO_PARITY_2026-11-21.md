@@ -1,6 +1,6 @@
 # Application portfolio reduction — role-parity and release audit
 
-**Last Updated:** 2026-11-21  
+**Last Updated:** 2026-11-21
 **Status:** Partial — GitHub source-only review; no local checkout, clean install, tests, CI command, database, Android build or device UAT executed.
 
 ## Scope and evidence

@@ -1,8 +1,8 @@
 # Engineering Next Priorities — execution audit (2026-11-13)
 
-**Status:** Partial — source-backed triage and one test-contract correction prepared; executable CI, PostgreSQL/Redis and device verification remain blocked.  
-**Repository:** `mbaliram00-wq/faltu-project`  
-**Base inspected:** `master` at `861535b4c54b4dfb031b0ce2dca1c9e5475f7291`  
+**Status:** Partial — source-backed triage and one test-contract correction prepared; executable CI, PostgreSQL/Redis and device verification remain blocked.
+**Repository:** `mbaliram00-wq/faltu-project`
+**Base inspected:** `master` at `861535b4c54b4dfb031b0ce2dca1c9e5475f7291`
 **Execution branch:** `fix/payout-ratecard-journey-contract-20261113`
 
 ## 1. Decision

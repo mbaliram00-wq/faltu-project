@@ -1,6 +1,6 @@
 # Faltu versus Swiggy — delivery ecosystem workflow review
 
-**Last Updated:** 2026-11-21  
+**Last Updated:** 2026-11-21
 **Status:** Partial — public-source benchmark and GitHub source inspection only; no private Swiggy inspection, REA run, local build or device execution.
 
 ## Decision

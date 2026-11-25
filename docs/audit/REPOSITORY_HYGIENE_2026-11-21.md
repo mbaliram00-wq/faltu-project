@@ -1,6 +1,6 @@
 # Repository hygiene cleanup — 2026-11-21
 
-**Last Updated:** 2026-11-21  
+**Last Updated:** 2026-11-21
 **Status:** Partial — GitHub-source changes applied on the draft portfolio consolidation branch; local/CI test execution and Docker build verification remain blocked.
 
 ## Scope and baseline

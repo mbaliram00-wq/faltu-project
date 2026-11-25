@@ -1,7 +1,7 @@
 # Restaurant Partner UX — REA and implementation update
 
-**Date:** 18 November 2026  
-**Status:** Draft implementation; verification incomplete  
+**Date:** 18 November 2026
+**Status:** Draft implementation; verification incomplete
 **Scope:** Restaurant delivery partner web and mobile only
 
 ## Objective

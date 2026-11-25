@@ -1,9 +1,9 @@
 # Faltu architecture review — 2026-11-15 (third pass)
 
-**Reviewed ref:** `master`  
-**Reviewed SHA:** `610de030ec5953be2be98c8b2e88349c4bb0f944`  
-**Repository visibility:** private  
-**Review type:** GitHub source/tree, workflow/job metadata, branch metadata, merged PR state and open-issue inventory.  
+**Reviewed ref:** `master`
+**Reviewed SHA:** `610de030ec5953be2be98c8b2e88349c4bb0f944`
+**Repository visibility:** private
+**Review type:** GitHub source/tree, workflow/job metadata, branch metadata, merged PR state and open-issue inventory.
 **Execution limitation:** GitHub-only review. No local checkout, package installation, test/build, migration, staging/production request or device test was run.
 
 ## Executive assessment

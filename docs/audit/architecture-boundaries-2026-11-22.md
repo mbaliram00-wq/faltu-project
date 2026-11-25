@@ -2,8 +2,8 @@
 
 **Status:** Partial — source guard and fixture tests authored; current-branch full workspace check not executed.
 
-**Repository:** `mbaliram00-wq/faltu-project`  
-**Base:** `master` at `daa5b9ac271e6fdf654f9df985ea00a987c93db2`  
+**Repository:** `mbaliram00-wq/faltu-project`
+**Base:** `master` at `daa5b9ac271e6fdf654f9df985ea00a987c93db2`
 **Change scope:** Architecture quality gate, documentation and regression fixtures only. No order, payment, stock, city, PSP, database schema, migration or runtime route behavior changed.
 
 ## Observed from current source

@@ -2,7 +2,7 @@
 
 **Status:** Partial — draft storage and admin HTTP routes authored; no database migration, tests, staging, production or mobile verification executed.
 
-**Base:** `master` at `daa5b9ac271e6fdf654f9df985ea00a987c93db2`.  
+**Base:** `master` at `daa5b9ac271e6fdf654f9df985ea00a987c93db2`.
 **Scope:** only grocery/quick-commerce and restaurant delivery.
 
 ## New, deliberately inactive capability

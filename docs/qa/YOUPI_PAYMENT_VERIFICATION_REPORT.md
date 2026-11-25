@@ -1,12 +1,12 @@
 # YouPI Payment Verification Report
 
-**Date:** 2026-11-23  
-**Repository:** `mbaliram00-wq/faltu-project`  
-**Target:** PR #307 — `feature/youpi-sandbox-gateway-20261122`  
-**Title:** `WIP: YouPI-only sandbox checkout + durable advisory inbox; COD-only production`  
-**PR head SHA:** `c13418431bad6add25813f2107656b540f08b3c9`  
-**Base:** `master` @ `196661a3d361af8202dbc3f424e7d0b3ba93ff65`  
-**Verification worktree:** `/home/bali/bali/faltu-project/.worktrees/pr307` (isolated; no production money, no live PSP calls)  
+**Date:** 2026-11-23
+**Repository:** `mbaliram00-wq/faltu-project`
+**Target:** PR #307 — `feature/youpi-sandbox-gateway-20261122`
+**Title:** `WIP: YouPI-only sandbox checkout + durable advisory inbox; COD-only production`
+**PR head SHA:** `c13418431bad6add25813f2107656b540f08b3c9`
+**Base:** `master` @ `196661a3d361af8202dbc3f424e7d0b3ba93ff65`
+**Verification worktree:** `/home/bali/bali/faltu-project/.worktrees/pr307` (isolated; no production money, no live PSP calls)
 **Verifier role:** Payments Engineer / Security Auditor / Backend Architect / QA Lead
 
 ## 1. Scope and method
@@ -128,68 +128,68 @@ None identified in the payment core. No path allows client-side settlement, forg
 
 ### P1
 
-1. **PR #307 conflicts with open PR #304.**  
-   Files: `apps/backend/monolith/src/server.ts`, `apps/buyer-mobile/src/domain/checkout.ts`, `apps/buyer-mobile/src/screens/CheckoutScreen.tsx`, `apps/buyer-web/src/main.ts`, `docs/API.md`, `docs/API_CONTRACT_MATRIX.md`, `packages/modules/order/src/routes.ts`.  
-   Impact: cannot merge both without manual reconciliation; risk of losing tender-validation, pricing, or checkout changes.  
-   Fix: rebase #307 on #304 (or merge #304 first), resolve conflicts, rerun full verify.  
+1. **PR #307 conflicts with open PR #304.**
+   Files: `apps/backend/monolith/src/server.ts`, `apps/buyer-mobile/src/domain/checkout.ts`, `apps/buyer-mobile/src/screens/CheckoutScreen.tsx`, `apps/buyer-web/src/main.ts`, `docs/API.md`, `docs/API_CONTRACT_MATRIX.md`, `packages/modules/order/src/routes.ts`.
+   Impact: cannot merge both without manual reconciliation; risk of losing tender-validation, pricing, or checkout changes.
+   Fix: rebase #307 on #304 (or merge #304 first), resolve conflicts, rerun full verify.
    Test: full integration suite after merge.
 
-2. **Historical Razorpay callbacks are disabled while pending refunds may still need reconciliation.**  
-   File: `apps/backend/monolith/src/server.ts:1734` sets `disableLegacyWebhook: true`; `packages/modules/payment/src/routes.ts:135` returns `Legacy PSP webhook not found`.  
-   Impact: `/payments/webhook` returns 404; any in-flight historical Razorpay refund callback cannot reconcile automatically.  
-   Fix: either keep legacy webhook enabled in a read-only reconciliation mode, or document/run a manual reconciliation job before disabling.  
+2. **Historical Razorpay callbacks are disabled while pending refunds may still need reconciliation.**
+   File: `apps/backend/monolith/src/server.ts:1734` sets `disableLegacyWebhook: true`; `packages/modules/payment/src/routes.ts:135` returns `Legacy PSP webhook not found`.
+   Impact: `/payments/webhook` returns 404; any in-flight historical Razorpay refund callback cannot reconcile automatically.
+   Fix: either keep legacy webhook enabled in a read-only reconciliation mode, or document/run a manual reconciliation job before disabling.
    Test: integration test for historical refund callback after disable flag.
 
-3. **Exact PR does not build packages.**  
-   File: `packages/modules/cart/src/routes.ts:493` (`body` possibly `undefined`).  
-   Impact: `pnpm build:packages` and `pnpm build` fail.  
-   Fix: use `body?.paymentMethod` (or equivalent null-safe access).  
+3. **Exact PR does not build packages.**
+   File: `packages/modules/cart/src/routes.ts:493` (`body` possibly `undefined`).
+   Impact: `pnpm build:packages` and `pnpm build` fail.
+   Fix: use `body?.paymentMethod` (or equivalent null-safe access).
    Test: `pnpm build:packages`.
 
-4. **Exact PR fails TypeScript typecheck.**  
-   File: `packages/modules/payment/src/youpi-checkout.test.ts:205-206` (`buyerId` and `status` specified more than once).  
-   Impact: `pnpm typecheck` fails.  
-   Fix: remove duplicate object-literal keys.  
+4. **Exact PR fails TypeScript typecheck.**
+   File: `packages/modules/payment/src/youpi-checkout.test.ts:205-206` (`buyerId` and `status` specified more than once).
+   Impact: `pnpm typecheck` fails.
+   Fix: remove duplicate object-literal keys.
    Test: `pnpm typecheck`.
 
-5. **Dark-store mobile has a leftover merge artifact and broken build.**  
-   File: `apps/dark-store-mobile/App.tsx` (stray `>>>>>>> theirs` at line 765; duplicate `switchToStore` at lines 448 and 678).  
-   Impact: full `pnpm build` fails.  
-   Fix: remove merge marker and duplicate function.  
+5. **Dark-store mobile has a leftover merge artifact and broken build.**
+   File: `apps/dark-store-mobile/App.tsx` (stray `>>>>>>> theirs` at line 765; duplicate `switchToStore` at lines 448 and 678).
+   Impact: full `pnpm build` fails.
+   Fix: remove merge marker and duplicate function.
    Test: `pnpm --filter @faltu/dark-store-mobile build` or full `pnpm build`.
 
-6. **Buyer-mobile does not compile.**  
-   Files: `apps/buyer-mobile/src/components/NetworkBanner.test.tsx:30,40`; `src/screens/NotificationsScreen.tsx:83,84`; `src/state/HomeContext.test.tsx:211,275`; `src/state/SearchContext.test.tsx:75,107,136`; `src/utils/searchOutletAvailability.test.ts:11`.  
-   Impact: `pnpm --filter @faltu/buyer-mobile build` and `pnpm verify` fail.  
-   Fix: update mocks/types to current `SearchContextValue` and notification helper signatures.  
+6. **Buyer-mobile does not compile.**
+   Files: `apps/buyer-mobile/src/components/NetworkBanner.test.tsx:30,40`; `src/screens/NotificationsScreen.tsx:83,84`; `src/state/HomeContext.test.tsx:211,275`; `src/state/SearchContext.test.tsx:75,107,136`; `src/utils/searchOutletAvailability.test.ts:11`.
+   Impact: `pnpm --filter @faltu/buyer-mobile build` and `pnpm verify` fail.
+   Fix: update mocks/types to current `SearchContextValue` and notification helper signatures.
    Test: `pnpm --filter @faltu/buyer-mobile build`.
 
 ### P2
 
-7. **Payment unit tests fail against exact PR (9 failures across 3 files).**  
-   Files: `packages/modules/payment/src/checkout.test.ts` (6 failures), `service.support-refund.test.ts` (1 failure at line 313), `youpi-checkout.test.ts` (2 failures).  
-   Impact: `pnpm vitest run packages/modules/payment` exits 1.  
-   Fix: align tests to new policy (provider availability before support-gate checks; mock provider only in non-production; YouPI late-cancel/reprice session correlation behavior).  
+7. **Payment unit tests fail against exact PR (9 failures across 3 files).**
+   Files: `packages/modules/payment/src/checkout.test.ts` (6 failures), `service.support-refund.test.ts` (1 failure at line 313), `youpi-checkout.test.ts` (2 failures).
+   Impact: `pnpm vitest run packages/modules/payment` exits 1.
+   Fix: align tests to new policy (provider availability before support-gate checks; mock provider only in non-production; YouPI late-cancel/reprice session correlation behavior).
    Test: `pnpm vitest run packages/modules/payment`.
 
-8. **Buyer-mobile retains unnecessary Razorpay dependency and checkout seam.**  
-   Files: `apps/buyer-mobile/src/state/CartProvider.tsx:10-11,592-600`; `apps/buyer-mobile/src/domain/checkout.ts:56-68`; `apps/buyer-mobile/package.json`; `apps/buyer-mobile/shims.d.ts`.  
-   Impact: dead native dependency and unused `openRazorpay` seam remain in the client.  
-   Fix: remove import, seam, dependency, and shim.  
+8. **Buyer-mobile retains unnecessary Razorpay dependency and checkout seam.**
+   Files: `apps/buyer-mobile/src/state/CartProvider.tsx:10-11,592-600`; `apps/buyer-mobile/src/domain/checkout.ts:56-68`; `apps/buyer-mobile/package.json`; `apps/buyer-mobile/shims.d.ts`.
+   Impact: dead native dependency and unused `openRazorpay` seam remain in the client.
+   Fix: remove import, seam, dependency, and shim.
    Test: buyer-mobile typecheck/build.
 
-9. **Generated docs artifacts are stale.**  
-   Files: `docs/openapi.json` (was missing `/payments/youpi/webhook`); `docs/TEST_CATALOG.md` (stale, blocks `check:monorepo`).  
-   Impact: `pnpm check:monorepo` fails after otherwise successful checks.  
-   Fix: run `pnpm openapi:json` and `node scripts/sync-test-catalog.mjs` in the PR.  
+9. **Generated docs artifacts are stale.**
+   Files: `docs/openapi.json` (was missing `/payments/youpi/webhook`); `docs/TEST_CATALOG.md` (stale, blocks `check:monorepo`).
+   Impact: `pnpm check:monorepo` fails after otherwise successful checks.
+   Fix: run `pnpm openapi:json` and `node scripts/sync-test-catalog.mjs` in the PR.
    Test: `pnpm check:monorepo`.
 
 ### P3
 
-10. **Historical Razorpay adapter remains exported.**  
-    Files: `packages/modules/payment/src/razorpay.ts`, `packages/modules/payment/src/index.ts`.  
-    Impact: adapter is available as a general provider even though `razorpayProvider = undefined` in `server.ts`.  
-    Fix: keep for historical reconciliation only, or remove from public module exports.  
+10. **Historical Razorpay adapter remains exported.**
+    Files: `packages/modules/payment/src/razorpay.ts`, `packages/modules/payment/src/index.ts`.
+    Impact: adapter is available as a general provider even though `razorpayProvider = undefined` in `server.ts`.
+    Fix: keep for historical reconciliation only, or remove from public module exports.
     Test: module boundary/typecheck and refund tests.
 
 ## 8. PASS / FAIL / BLOCKED / NOT TESTED

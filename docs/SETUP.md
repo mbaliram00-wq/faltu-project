@@ -1,6 +1,6 @@
 # Local development setup
 
-**Last Updated:** 2026-11-21  
+**Last Updated:** 2026-11-21
 **Status: Implemented** — describes the current monorepo setup flow; optional integrations and production deployment are outside this guide.
 
 > Short path: [ONBOARDING.md](./ONBOARDING.md) · Environment reference: [ENV.md](./ENV.md) · Troubleshooting: [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) · Current implementation: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).

@@ -1,8 +1,8 @@
 # Application portfolio cleanup — independent audit
 
-**Audit date:** 2026-11-22  
-**Status:** Partial — source and GitHub Actions metadata audited; exact-head runner-backed acceptance still blocked  
-**Target:** [draft PR #295](https://github.com/mbaliram00-wq/faltu-project/pull/295), branch `cleanup/app-portfolio-consolidation`  
+**Audit date:** 2026-11-22
+**Status:** Partial — source and GitHub Actions metadata audited; exact-head runner-backed acceptance still blocked
+**Target:** [draft PR #295](https://github.com/mbaliram00-wq/faltu-project/pull/295), branch `cleanup/app-portfolio-consolidation`
 **Source revision reviewed:** `581bb237036be7b982804fb62f70835fda789b11` against `master` `daa5b9ac271e6fdf654f9df985ea00a987c93db2`
 
 ## Executive finding: do not merge

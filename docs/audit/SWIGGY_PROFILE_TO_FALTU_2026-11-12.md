@@ -2,7 +2,7 @@
 
 **Status: Implemented** — targeted source-backed Profile refinements landed on `fix/profile-data-trust`; CI and physical-device verification remain pending.
 
-**Date:** 2026-11-12  
+**Date:** 2026-11-12
 **Scope:** buyer-mobile Profile / You tab, account settings, orders, saved delivery addresses, help and profile automation. Faltu remains limited to grocery / quick commerce and restaurant delivery.
 
 ## 1. Evidence boundary

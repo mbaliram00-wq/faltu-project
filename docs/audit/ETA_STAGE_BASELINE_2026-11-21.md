@@ -1,7 +1,7 @@
 # ETA stage baseline query
 
-**Date:** 2026-11-21  
-**Status:** Read-only query authored; not executed against staging or production.  
+**Date:** 2026-11-21
+**Status:** Read-only query authored; not executed against staging or production.
 **Related:** [Measurement plan](./serviceability-eta-measurement-plan-2026-11-09.md) · [Issue #173](https://github.com/mbaliram00-wq/faltu-project/issues/173)
 
 ## Purpose

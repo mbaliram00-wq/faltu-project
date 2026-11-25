@@ -1,7 +1,7 @@
 # Swiggy architecture patterns adapted for Faltu — 2026-11-22
 
-**Status:** Partial — current-source review and a focused consumer hardening patch; runtime, CI, deployment and Android acceptance not executed.  
-**Reviewed base:** `master` at `daa5b9ac271e6fdf654f9df985ea00a987c93db2` (2026-11-21T08:29:06Z).  
+**Status:** Partial — current-source review and a focused consumer hardening patch; runtime, CI, deployment and Android acceptance not executed.
+**Reviewed base:** `master` at `daa5b9ac271e6fdf654f9df985ea00a987c93db2` (2026-11-21T08:29:06Z).
 **Product boundary:** Grocery / quick commerce and restaurant delivery ONLY; no dine-in, booking, travel, events or third-party task marketplace.
 
 ## 1. Evidence discipline

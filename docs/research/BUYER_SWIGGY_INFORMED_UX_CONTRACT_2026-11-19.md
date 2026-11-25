@@ -1,8 +1,8 @@
 # Faltu Buyer Experience — Swiggy-Informed Screen Contract
 
-**Date:** 19 November 2026  
-**Implementation branch:** `feat/buyer-swiggy-informed-ux-20261119`  
-**Product scope:** Food delivery and Grocery / Quick Commerce only  
+**Date:** 19 November 2026
+**Implementation branch:** `feat/buyer-swiggy-informed-ux-20261119`
+**Product scope:** Food delivery and Grocery / Quick Commerce only
 **Status:** Research and implementation contract; visual/device verification pending.
 
 ## Purpose

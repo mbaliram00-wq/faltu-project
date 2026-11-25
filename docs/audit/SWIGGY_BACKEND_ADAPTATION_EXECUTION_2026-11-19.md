@@ -2,9 +2,9 @@
 
 # Backend reliability execution plan — Swiggy pattern adaptation
 
-**Date:** 2026-11-19  
-**Repository:** `mbaliram00-wq/faltu-project`  
-**Branch:** `feat/backend-reliability-hardening-20261119`  
+**Date:** 2026-11-19
+**Repository:** `mbaliram00-wq/faltu-project`
+**Branch:** `feat/backend-reliability-hardening-20261119`
 **Scope:** Bihar-first grocery / quick commerce and restaurant delivery only.
 
 ## Executive decision

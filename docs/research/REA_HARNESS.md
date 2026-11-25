@@ -1,7 +1,7 @@
 # REA harness — Faltu agent integration
 
-**Status:** Partial  
-**Updated:** 2026-11-21  
+**Status:** Partial
+**Updated:** 2026-11-21
 **Source:** [morluto/rea](https://github.com/morluto/rea), MIT license; npm package `rea-agents@6.10.1`.
 
 ## What is configured

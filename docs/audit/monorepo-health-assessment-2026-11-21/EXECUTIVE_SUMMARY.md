@@ -1,8 +1,8 @@
 # Executive Summary
 
-**Audit date:** 2026-11-21  
-**Repository:** `/home/bali/bali/faltu-project` (branch `tmp/275`, commit `176a4eb9`)  
-**Scope:** Evidence-based health assessment only. No source code, dependencies, or documentation were modified.  
+**Audit date:** 2026-11-21
+**Repository:** `/home/bali/bali/faltu-project` (branch `tmp/275`, commit `176a4eb9`)
+**Scope:** Evidence-based health assessment only. No source code, dependencies, or documentation were modified.
 **Report directory:** `docs/audit/monorepo-health-assessment-2026-11-21/`
 
 ## Bottom line

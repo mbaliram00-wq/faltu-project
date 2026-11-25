@@ -1,6 +1,6 @@
 # Faltu application portfolio
 
-**Last Updated:** 2026-11-21  
+**Last Updated:** 2026-11-21
 **Status:** Partial — consolidation is proposed in a draft PR; builds, tests and device acceptance remain pending.
 
 ## Product boundary

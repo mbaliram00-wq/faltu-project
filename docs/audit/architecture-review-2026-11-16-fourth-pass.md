@@ -1,9 +1,9 @@
 # Faltu architecture review — 2026-11-16 (fourth pass)
 
-**Reviewed ref:** `master`  
-**Reviewed SHA:** `821450aee4172e3632481516a6185d3270388ef6`  
-**Repository visibility:** private  
-**Review type:** current GitHub source, workflow/job metadata, merged PRs, issues and selected tests  
+**Reviewed ref:** `master`
+**Reviewed SHA:** `821450aee4172e3632481516a6185d3270388ef6`
+**Repository visibility:** private
+**Review type:** current GitHub source, workflow/job metadata, merged PRs, issues and selected tests
 **Execution limitation:** no local checkout, package installation, test/build, migration, staging/production request or physical-device test was run.
 
 ## Executive assessment

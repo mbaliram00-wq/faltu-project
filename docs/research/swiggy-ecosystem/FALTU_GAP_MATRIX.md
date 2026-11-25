@@ -1,7 +1,7 @@
 # Faltu Gap Matrix — Swiggy patterns vs Faltu evidence
 
-**Status:** Partial  
-**Last reviewed:** 2026-11-13  
+**Status:** Partial
+**Last reviewed:** 2026-11-13
 **Scope:** Restaurant food delivery and grocery / quick commerce only.
 
 > Detailed repository inventory and documentation reconciliation: [ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md](../../audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md).

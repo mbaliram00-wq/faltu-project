@@ -1,8 +1,8 @@
 # Faltu Dark Store — Swiggy-informed UX blueprint
 
-**Date:** 2026-11-18  
-**Status:** Implementation blueprint; not a claim that every surface below is shipped  
-**Applies to:** `apps/dark-store-web`, `apps/dark-store-mobile`, and the separately owned `apps/picker-mobile`  
+**Date:** 2026-11-18
+**Status:** Implementation blueprint; not a claim that every surface below is shipped
+**Applies to:** `apps/dark-store-web`, `apps/dark-store-mobile`, and the separately owned `apps/picker-mobile`
 **Authority:** `SPEC.md` is the product contract. This document translates observable public Instamart evidence into Faltu-specific design. It does not override live API contracts, role guards, or server truth.
 
 ## 1. Executive direction

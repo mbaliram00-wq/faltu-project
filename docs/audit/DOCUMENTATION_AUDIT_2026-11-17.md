@@ -1,9 +1,9 @@
 # Documentation audit and remediation — 2026-11-17
 
-**Status:** Partial — targeted source-backed corrections committed on a remediation branch; full corpus validation and runtime checks remain outstanding.  
-**Repository:** `mbaliram00-wq/faltu-project`  
-**Base:** `master` at `f1e0875650980f721d628203e33da94ed6774894`  
-**Branch:** `docs/audit-remediation-2026-11-17`  
+**Status:** Partial — targeted source-backed corrections committed on a remediation branch; full corpus validation and runtime checks remain outstanding.
+**Repository:** `mbaliram00-wq/faltu-project`
+**Base:** `master` at `f1e0875650980f721d628203e33da94ed6774894`
+**Branch:** `docs/audit-remediation-2026-11-17`
 **Scope:** Product requirements, documentation entry points, documentation hygiene gate and governance.
 
 ## 1. Executive result

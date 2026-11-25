@@ -1,9 +1,9 @@
 # Faltu Monorepo Health Report
 
-**Date:** 2026-11-21  
-**Branch:** `tmp/275`  
-**Commit:** `176a4eb9`  
-**Report directory:** `docs/audit/monorepo-health-assessment-2026-11-21/`  
+**Date:** 2026-11-21
+**Branch:** `tmp/275`
+**Commit:** `176a4eb9`
+**Report directory:** `docs/audit/monorepo-health-assessment-2026-11-21/`
 **Audit mode:** Assessment and reporting only; no fixes were implemented.
 
 ## Supporting reports

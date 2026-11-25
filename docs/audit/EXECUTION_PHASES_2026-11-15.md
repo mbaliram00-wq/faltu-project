@@ -2,10 +2,10 @@
 
 **Status: Partial** — scoped Admin Web source changes are in draft PR #234. Runtime CI, OpenCode permission probes, cross-application E2E and device acceptance remain unverified or blocked.
 
-**Repository:** `mbaliram00-wq/faltu-project` (private)  
-**Base:** `master` at `ae5095742ae463eafc6415324387e48f7c082286`  
-**Work branch:** `fix/admin-web-focus-safe-render-20261115`  
-**CI-evaluated code head:** `5a0f8f4795f167c5ea3c05e6c74a994cea296d7e`  
+**Repository:** `mbaliram00-wq/faltu-project` (private)
+**Base:** `master` at `ae5095742ae463eafc6415324387e48f7c082286`
+**Work branch:** `fix/admin-web-focus-safe-render-20261115`
+**CI-evaluated code head:** `5a0f8f4795f167c5ea3c05e6c74a994cea296d7e`
 **Review PR:** [#234 — Admin Web focus and stale-response hardening](https://github.com/mbaliram00-wq/faltu-project/pull/234) (draft, not merged)
 
 ---

@@ -80,6 +80,9 @@ const NON_CONTRACT_PREFIXES = [
   '/metrics',
   '/scim',
   '/cart/reorder-ai',
+  // Store-scoped support cases are auth-gated partner/support-console routes,
+  // not Stage 1 public buyer contract.
+  '/stores/:storeId/support-cases',
 ];
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'options', 'head'];

@@ -1,6 +1,6 @@
 # Faltu domain module inventory
 
-**Status:** Partial — inventory index, not a runtime certification.  
+**Status:** Partial — inventory index, not a runtime certification.
 **Verified against:** `master` tree snapshot inspected at the start of the 2026-11-13 reconciliation (`cdf177b71ad67bb1a882a4e762629ff332b31f16`); composition source blob `864af207c4ed2c44b6a60cfed5eadfc8bab8f7b3`.
 **Authority:** source imports and composition in `apps/backend/monolith/src/server.ts`; package manifests under `packages/modules/*`.
 **Product scope:** restaurant delivery and grocery / quick commerce only.

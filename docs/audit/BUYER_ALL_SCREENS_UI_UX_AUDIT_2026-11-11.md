@@ -1,9 +1,9 @@
 # Buyer App — Full-Screen UI/UX Audit
 
-**Status:** Partial — current native and web buyer routes have been inventoried and source-reviewed. Fresh visual, browser, accessibility and device verification remain outstanding.  
-**Audit date:** 2026-11-11  
-**Reviewed revision:** `master` at `1c9a7e9674437972ef51d6897194b16196038b3f`  
-**Surface scope:** `apps/buyer-mobile` (24 registered screens) and `apps/buyer-web` (9 route screens plus shared chrome).  
+**Status:** Partial — current native and web buyer routes have been inventoried and source-reviewed. Fresh visual, browser, accessibility and device verification remain outstanding.
+**Audit date:** 2026-11-11
+**Reviewed revision:** `master` at `1c9a7e9674437972ef51d6897194b16196038b3f`
+**Surface scope:** `apps/buyer-mobile` (24 registered screens) and `apps/buyer-web` (9 route screens plus shared chrome).
 **Product boundary:** Food delivery and Grocery / Quick Commerce only.
 
 > This is a source-led audit, not a claim that every screen passed visual QA. Source-backed findings are labelled as such; older device captures are historical evidence only. No current browser/device run or test command was executed for this audit.

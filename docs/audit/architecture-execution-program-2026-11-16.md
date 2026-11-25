@@ -1,9 +1,9 @@
 # Architecture execution programme — 2026-11-16
 
-**Repository:** `mbaliram00-wq/faltu-project`  
-**Baseline:** `master` at `ec5c9353dea4c11d916aa6ed7da28edbd0766dd7`  
-**Execution branch:** `exec/architecture-phases-2026-11-16`  
-**Scope:** Food delivery and grocery / quick commerce only.  
+**Repository:** `mbaliram00-wq/faltu-project`
+**Baseline:** `master` at `ec5c9353dea4c11d916aa6ed7da28edbd0766dd7`
+**Execution branch:** `exec/architecture-phases-2026-11-16`
+**Scope:** Food delivery and grocery / quick commerce only.
 **Status:** Partial execution; release remains blocked.
 
 This document records work performed, source-level findings, verification state and work that must remain gated. It is not a production-readiness certification.
@@ -95,9 +95,9 @@ Once GitHub runners are healthy, execute these checks on the PR's exact head SHA
 
 This section supersedes the earlier CI run IDs and records the latest execution attempt. The preceding sections are retained as the historical first execution pass.
 
-**Current baseline:** `master` at `821450aee4172e3632481516a6185d3270388ef6`  
-**Follow-up branch:** `fix/moderation-worker-admission-2026-11-16`  
-**Follow-up PR:** [#254 — separate regex capacity from policy blocks](https://github.com/mbaliram00-wq/faltu-project/pull/254)  
+**Current baseline:** `master` at `821450aee4172e3632481516a6185d3270388ef6`
+**Follow-up branch:** `fix/moderation-worker-admission-2026-11-16`
+**Follow-up PR:** [#254 — separate regex capacity from policy blocks](https://github.com/mbaliram00-wq/faltu-project/pull/254)
 **PR state:** Draft; not merged.
 
 ### Work executed in this follow-up

@@ -1,6 +1,6 @@
 # API Versioning & Deprecation Policy
 
-**Last Updated:** 2026-11-14  
+**Last Updated:** 2026-11-14
 **Status: Partial** — header negotiation is live in the monolith; the only explicit response-shape fork currently implemented is `GET /orders`.
 
 > **Contract authority:** `apps/backend/monolith/src/versioning.ts` and `versioned-handlers.ts`. This document explains the current implementation and the change policy around it. It does not describe a separate API gateway or per-microservice version registry.

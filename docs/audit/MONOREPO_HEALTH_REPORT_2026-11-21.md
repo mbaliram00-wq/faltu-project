@@ -1,9 +1,9 @@
 # Faltu Monorepo Health Report — 2026-11-21
 
-**Date:** 2026-11-21  
-**Status: Partial — source-backed GitHub review; local commands, runner-backed CI, staging and device validation are not certified.**  
-**Repository:** `mbaliram00-wq/faltu-project`  
-**Reviewed default-branch HEAD:** `176a4eb9ed4a7ae9dc2c6829425e8d4dfe89b2c7`  
+**Date:** 2026-11-21
+**Status: Partial — source-backed GitHub review; local commands, runner-backed CI, staging and device validation are not certified.**
+**Repository:** `mbaliram00-wq/faltu-project`
+**Reviewed default-branch HEAD:** `176a4eb9ed4a7ae9dc2c6829425e8d4dfe89b2c7`
 **Integration candidate:** PR [#289](https://github.com/mbaliram00-wq/faltu-project/pull/289), branch `integration/local-candidate-20261120`, HEAD `22f285f99b9e1477d028a3061bdd5ca57b294282`.
 
 > This is a dated evidence snapshot, not a live dashboard or numeric health score. Current source and exact-head executed checks outrank older audit recommendations.
@@ -64,7 +64,7 @@ Do not implement the old report's JWT, Prisma, Redis, Pino, Express 5, OpenAPI o
 
 **Required action:** Restore runner allocation or diagnose GitHub Actions eligibility at repository/account level; run CI, integration, Docker, Security and affected mobile jobs on the exact final head; enable an enforceable branch/ruleset policy with independent review. Do not weaken checks or treat zero-step failures as passes.
 
-**Owner:** Repository owner / GitHub administrator.  
+**Owner:** Repository owner / GitHub administrator.
 **Acceptance:** Successful exact-head runs with non-empty executed step records, security artifacts, required checks enabled, independent approval.
 
 ### P1 — Bihar serviceability and launch operations
@@ -73,7 +73,7 @@ Do not implement the old report's JWT, Prisma, Redis, Pino, Express 5, OpenAPI o
 
 **Required action:** Product/Operations must approve a real launch area and inputs. Then implement/publish only those verified values through the existing city/serviceability configuration and lifecycle. Do not invent coordinates, fees, operating hours, service radius or a universal 10-minute promise.
 
-**Owner:** Product + Bihar Operations, with Serviceability Engineering.  
+**Owner:** Product + Bihar Operations, with Serviceability Engineering.
 **Acceptance:** Approved service area and participating outlets; real address-to-store eligibility tests; quote/checkout consistency; operational capacity and SLA observation.
 
 ### P1 — Production deployment and payment controls
@@ -82,7 +82,7 @@ Do not implement the old report's JWT, Prisma, Redis, Pino, Express 5, OpenAPI o
 
 **Required action:** Select hosting; configure managed PostgreSQL/Redis, edge TLS, secret management and deployment identities; deploy to staging; test migrations, authenticated order/checkout, webhook/refund reconciliation and rollback. Keep real PSP payout execution disabled until beneficiary destination mapping is verified and server-enforced.
 
-**Owner:** Repository owner / DevOps + Finance + Security.  
+**Owner:** Repository owner / DevOps + Finance + Security.
 **Acceptance:** Staging deployment record, live secrets only in a secret manager, TLS checks, tested rollback and approved finance controls.
 
 ### P1 — Backup/recovery operations
@@ -91,7 +91,7 @@ Do not implement the old report's JWT, Prisma, Redis, Pino, Express 5, OpenAPI o
 
 **Required action:** Provision an authorized encrypted storage destination, schedule backups, name an owner, set retention/access, include uploaded business evidence, and perform a production-like restore drill.
 
-**Owner:** Owner / Operations.  
+**Owner:** Owner / Operations.
 **Acceptance:** Successful scheduled backup, verified artifact, documented retention and measured restore record.
 
 ### P1 — App and device acceptance
@@ -100,7 +100,7 @@ Do not implement the old report's JWT, Prisma, Redis, Pino, Express 5, OpenAPI o
 
 **Required action:** Run buyer, partner/kitchen, dark-store/picker, rider, support and admin critical journeys on their actual web/mobile surfaces. Include low-end Android, network loss/retry, denied permissions, stale sessions, accessibility and payment/refund failure cases.
 
-**Owner:** App owners + QA / Test Automation.  
+**Owner:** App owners + QA / Test Automation.
 **Acceptance:** Per-role test evidence, browser screenshots where applicable, Maestro/device run records, no unresolved P0/P1 journey defects.
 
 ### P2 — Lint warning debt
@@ -109,7 +109,7 @@ Do not implement the old report's JWT, Prisma, Redis, Pino, Express 5, OpenAPI o
 
 **Required action:** Capture a current warning baseline on a runnable exact head, classify warnings, block new warnings and reduce existing warnings without disabling rules.
 
-**Owner:** Engineering.  
+**Owner:** Engineering.
 **Acceptance:** Warning budget enforced; baseline count reduced over time; no new suppressions without justification.
 
 ## 5. Code correction executed in this remediation

@@ -2,9 +2,9 @@
 
 # Agent Inventory and Ownership Remediation — 2026-11-14
 
-**Repository:** `mbaliram00-wq/faltu-project`  
-**Audited source baseline:** `master` at `861535b4c54b4dfb031b0ce2dca1c9e5475f7291`  
-**Remediation branch:** `chore/agent-instructions-audit-20261114`  
+**Repository:** `mbaliram00-wq/faltu-project`
+**Audited source baseline:** `master` at `861535b4c54b4dfb031b0ce2dca1c9e5475f7291`
+**Remediation branch:** `chore/agent-instructions-audit-20261114`
 **Related pull request:** [#226](https://github.com/mbaliram00-wq/faltu-project/pull/226)
 
 ## Objective and inventory

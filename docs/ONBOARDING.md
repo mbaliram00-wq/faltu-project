@@ -1,10 +1,10 @@
 # Engineer onboarding
 
-**Last Updated:** 2026-11-14  
+**Last Updated:** 2026-11-14
 **Status: Partial** — covers the current local backend path; mobile, app-role and production acceptance remain separate workflows.
 
-> **Audience:** backend and full-stack engineers.  
-> **Reading path:** [STAGE1_READING_LIST.md](./STAGE1_READING_LIST.md) → this guide → [API.md](./API.md) → [CONTRIBUTING.md](./CONTRIBUTING.md).  
+> **Audience:** backend and full-stack engineers.
+> **Reading path:** [STAGE1_READING_LIST.md](./STAGE1_READING_LIST.md) → this guide → [API.md](./API.md) → [CONTRIBUTING.md](./CONTRIBUTING.md).
 > **Truth hierarchy:** current code → [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) → [API.md](./API.md) / [openapi.yml](./openapi.yml).
 
 ## 1. Understand the product and runtime

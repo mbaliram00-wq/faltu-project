@@ -1,8 +1,8 @@
 # Agent Instructions Audit — 2026-11-14
 
-**Status:** Partial  
-**Repository:** `mbaliram00-wq/faltu-project`  
-**Audited baseline:** `master` at `861535b4c54b4dfb031b0ce2dca1c9e5475f7291`  
+**Status:** Partial
+**Repository:** `mbaliram00-wq/faltu-project`
+**Audited baseline:** `master` at `861535b4c54b4dfb031b0ce2dca1c9e5475f7291`
 **Remediation branch:** `chore/agent-instructions-audit-20261114`
 
 ## Scope

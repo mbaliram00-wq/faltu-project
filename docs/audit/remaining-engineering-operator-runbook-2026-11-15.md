@@ -1,7 +1,7 @@
 # Faltu remaining engineering operator runbook — 2026-11-15
 
-**Scope:** unresolved GitHub Actions allocation, add-items kill switch, inventory reconciliation, Bihar city onboarding and ETA measurement.  
-**Repository:** private `mbaliram00-wq/faltu-project`  
+**Scope:** unresolved GitHub Actions allocation, add-items kill switch, inventory reconciliation, Bihar city onboarding and ETA measurement.
+**Repository:** private `mbaliram00-wq/faltu-project`
 **Rule:** this is an operator procedure and implementation sequence, not evidence that any production environment has been changed or verified.
 
 ## 1. Current release blocker — GitHub Actions runner allocation

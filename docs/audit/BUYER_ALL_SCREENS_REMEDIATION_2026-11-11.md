@@ -1,8 +1,8 @@
 # Buyer app UI audit — remediation execution
 
-**Date:** 11 November 2026  
-**Implementation branch:** `fix/buyer-audit-remediation-20261111`  
-**Audit baseline:** `master` at `1c9a7e9674437972ef51d6897194b16196038b3f`  
+**Date:** 11 November 2026
+**Implementation branch:** `fix/buyer-audit-remediation-20261111`
+**Audit baseline:** `master` at `1c9a7e9674437972ef51d6897194b16196038b3f`
 **Scope:** Faltu buyer mobile and buyer web, food delivery and grocery/quick commerce only.
 
 This record tracks implementation against `BUYER_ALL_SCREENS_UI_UX_AUDIT_2026-11-11.md`. It does not replace runtime verification.

@@ -1,6 +1,6 @@
 # Faltu Location Service — Buyer Address & Fulfilment Context
 
-**Last updated:** 2026-11-12  
+**Last updated:** 2026-11-12
 **Status:** Architecture and current implementation guide. This document records shipped contracts separately from proposed improvements.
 
 ## Product boundary
