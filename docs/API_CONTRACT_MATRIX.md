@@ -1,6 +1,6 @@
 # API Contract Matrix — Faltu Monolith
 
-**Last Updated:** 2026-11-23
+**Last Updated:** 2026-11-25
 **Status: Partial** — evolving route inventory; verify against mounted handlers and OpenAPI.
 **Human reference:** [API.md](./API.md)
 **Machine contract:** [openapi.yml](./openapi.yml)
@@ -83,7 +83,7 @@ Mount prefix: `/orders`
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` | JWT; `buyerId` = `sub` | `createOrder` | Price + HARD reserve; create `CREATED`. Rejects PREPAID and missing tender when no YouPI sandbox is active; COD allowed (`ONLINE_PAYMENT_UNAVAILABLE`). Optional `Idempotency-Key` header (8–128 chars; legacy alias `X-Idempotency-Key` accepted) → same key + same buyer returns existing order (200); Redis `faltu:idem:orders:*` 24h. Zomato parity: body may carry `cookingInstructions` (≤500) + `noCutlery`, persisted on the order. Optional `deliveryLat`/`deliveryLng` (both or neither, range-checked) persist the drop-off pin for travel-time scoring + live ETA |
+| `order-create` | POST | `/orders` | `packages/modules/order/src/routes.ts` + `apps/backend/monolith/src/direct-order-pricing.ts` | buyer/admin; `buyerId` = authenticated `sub` | `createOrder` | Production: complete delivery pin and `Idempotency-Key` required (400 `PIN_REQUIRED` / `IDEMPOTENCY_KEY_REQUIRED`); missing injected city/serviceability/pricing dependency fails closed (`DIRECT_ORDER_PRICING_UNAVAILABLE`). Server resolves store-city, fee, free-delivery threshold and surge before any HARD reservation. Direct route hands the claimed key and payload hash into the atomic PostgreSQL Order INSERT + `OrderCreationIdempotency` link; a lost response can replay the existing buyer order. Stock still reserves in a separate transaction and needs operation-key recovery and orphan-hold reconciliation. PREPAID is forbidden in production while YouPI is sandbox only; COD remains available. Food add-ons are re-priced against active server menu entries; client price fields are ignored. |
 | `order-list` | GET | `/orders` | `packages/modules/order/src/routes.ts` | JWT; role-scoped; `?status=` / Stage 52 `?limit=` | `listOrders` | Newest-first; cap 200. Partner: all owned outlets ("All Outlets"), narrowed by `?storeIds=` |
 | `order-get` | GET | `/orders/:id` | `packages/modules/order/src/routes.ts` | JWT; owner or admin | `getOrder` | Full order + items; `404` if missing/unauthorized |
 | `order-substitute` | POST | `/orders/:id/substitute` | `packages/modules/order/src/routes.ts` | picker | `substituteOrderItem` | PICKING only; same category, ≤1.3× price; total unchanged |
@@ -176,7 +176,7 @@ Mount prefix: `/inventory`
 | `inventory-promote` | POST | `/inventory/:storeId/promote` | `packages/modules/inventory/src/routes.ts` | JWT | `promoteStock` | SOFT→HARD; fresh AVAILABLE fallback. Optional `Idempotency-Key` (same replay semantics) |
 | `inventory-soft-reserve` | POST | `/inventory/:storeId/soft-reserve` | `packages/modules/inventory/src/routes.ts` | JWT | `softReserveStock` | TTL-bound AVAILABLE→SOFT hold. Optional `Idempotency-Key` (same replay semantics) |
 | `inventory-release-soft` | POST | `/inventory/:storeId/release-soft` | `packages/modules/inventory/src/routes.ts` | JWT | `releaseSoftStock` | Best-effort SOFT→AVAILABLE. Optional `Idempotency-Key` (same replay semantics) |
-| `inventory-reconcile` | GET | `/inventory/:storeId/reconcile` | `packages/modules/inventory/src/routes.ts` | JWT | `reconcileStoreInventory` | Read-only check (negative balances, missing terminal hooks, terminal journal kind/status/hash/effect quantity mismatches); never mutates stock |
+| `inventory-reconcile` | GET | `/inventory/:storeId/reconcile` | `packages/modules/inventory/src/routes.ts` | JWT | `reconcileStoreInventory` | Read-only check (negative balances, terminal hook/journal mismatches, and mature unlinked order-create reservation journal evidence); store-first and pending-claim correlation scans capped at 500 each; no stock/claim mutation |
 
 ### Inventory idempotency
 
@@ -216,8 +216,8 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `cart-set-qty-bulk` | PATCH | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantities` | Stage 50 bulk qty |
 | `cart-set-qty` | PATCH | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantity` | Stage 22/41 qty + stock cap |
 | `cart-remove` | DELETE | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `removeCartItem` | Drop line |
-| `cart-checkout-quote` | POST | `/cart/quote` | `packages/modules/cart/src/routes.ts` | JWT | `quoteCheckout` | Read-only server price/fee/promo quote; PREPAID and omitted tender refused when sandbox PSP disabled; 120s expiry; no order/HARD stock reservation; no-store |
-| `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | Requires valid buyer/cart/options-bound quoteId; rejects unavailable PREPAID (including omitted tender) before order/stock changes; COD remains usable; revalidates stock/prices |
+| `cart-checkout-quote` | POST | `/cart/quote` | `packages/modules/cart/src/routes.ts` | JWT | `quoteCheckout` | Read-only server price/fee/promo quote; production derives absent city from persisted cart store through injected `resolveStoreCity` (never default Gurgaon); client/saved city validated by `assertStoreCityMatches`; missing mapping fails closed before fees/HARD stock; PREPAID and omitted tender refused when sandbox PSP disabled; 120s expiry; no-store |
+| `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | Requires valid buyer/cart/options-bound quoteId; rejects unavailable PREPAID (including omitted tender) before order/stock changes; COD remains usable; revalidates stock/prices, production pin, store-derived city when omitted, explicit city/store match and city fee before HARD inventory mutation; monolith injects both `resolveStoreCity` and `assertStoreCityMatches` via `checkout-store-city` |
 | `cart-apply-promo` | POST | `/cart/apply-promo` | `packages/modules/cart/src/routes.ts` | JWT | `applyPromo` | Stage 15 preview promo discount |
 | `config-promos` | GET | `/config/promos` | `packages/modules/config/src/routes.ts` | JWT | `listPromos` | Stage 15–16 promo list |
 | `config-promo` | GET | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | JWT | `getPromo` | One promo |
@@ -232,7 +232,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
 | `config-city-draft-create` | POST | `/config/city-launch-drafts` | `packages/modules/config/src/routes.ts` | admin | `createCityLaunchDraft` | Strict draft-only PostgreSQL record; never serviceable, no inferred city defaults |
-| `config-city-draft-get` | GET | `/config/city-launch-drafts/:slug` | `packages/modules/config/src/routes.ts` | admin | `getCityLaunchDraft` | Read-only admin view of DRAFT proposal |
+| `config-city-draft-get` | GET | `/config/city-launch-drafts/:slug` | `packages/modules/config/src/routes.ts` | admin | `getCityLaunchDraft` | Read-only admin DRAFT proposal + assessed required configuration, invalid fields and unresolved approvals; `publishAllowed:false`, no activation |
 | `config-cities` | GET | `/config/cities` | `packages/modules/config/src/routes.ts` | JWT | `listCities` | Built-in + Redis overlay |
 | `config-city` | GET | `/config/cities/:slug` | `packages/modules/config/src/routes.ts` | JWT | `getCity` | One city |
 | `config-serviceability` | GET | `/config/serviceability` | `packages/modules/config/src/routes.ts` | JWT | `checkServiceability` | GeoHash candidate pre-filter + exact outlet distance/intake/city-hours; explicit `scope=store|city` |
@@ -303,9 +303,9 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `dispatch-loc-get` | GET | `/dispatch/location/:riderId` | `packages/modules/dispatch/src/routes.ts` | rider/ops/buyer (assigned) | `getDispatchLocation` | One location |
 | `dispatch-locs` | GET | `/dispatch/locations` | `packages/modules/dispatch/src/routes.ts` | ops/rider | `listDispatchLocations` | Pool locations |
 | `dispatch-get` | GET | `/dispatch/assignments/:orderId` | `packages/modules/dispatch/src/routes.ts` | JWT | `getDispatchAssignment` | Assignment row |
-| `dispatch-assign` | POST | `/dispatch/assign` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `assignDispatch` | Upsert + PACKED→ASSIGNED |
-| `dispatch-auto` | POST | `/dispatch/auto-assign` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `autoAssignDispatch` | load + haversine when GPS known |
-| `dispatch-offers` | POST | `/dispatch/offers` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `createDispatchOffers` | top-N offers on PACKED; 30s expiry |
+| `dispatch-assign` | POST | `/dispatch/assign` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `assignDispatch` | Upsert + PACKED→ASSIGNED. Production explicitly requires riderId, database rider role, online TTL heartbeat and real pickup/drop-off points. Refuses unapproved/offline/missing-coordinate assignment before upsert. No demo default. |
+| `dispatch-auto` | POST | `/dispatch/auto-assign` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `autoAssignDispatch` | Production fail-closed `FEATURE_DISABLED` until approved store-scoped rider membership/capacity is verified; demo-only greedy assignment remains available in development. |
+| `dispatch-offers` | POST | `/dispatch/offers` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `createDispatchOffers` | top-N on PACKED; production filters all rider candidates by current online heartbeat and persisted rider-role identity; missing store/customer pin escalates without offers; zero configured pool returns no offers. Forced riders do not bypass live checks. |
 | `dispatch-my-offers` | GET | `/dispatch/my-offers` | `packages/modules/dispatch/src/routes.ts` | rider | `listMyDispatchOffers` | open offers; lazy expiry sweep |
 | `dispatch-availability-get` | GET | `/dispatch/availability` | `packages/modules/dispatch/src/routes.ts` | rider | `getRiderAvailability` | online/offline gate; heartbeat TTL |
 | `dispatch-availability-set` | POST | `/dispatch/availability` | `packages/modules/dispatch/src/routes.ts` | rider | `setRiderAvailability` | `{ online }`; offline excluded from offers |
@@ -314,7 +314,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `dispatch-batch-status` | GET | `/dispatch/batch/status` | `packages/modules/dispatch/src/routes.ts` | admin | `batchCollectorStatus` | peak window collector state |
 | `dispatch-batch-flush` | POST | `/dispatch/batch/flush` | `packages/modules/dispatch/src/routes.ts` | admin | `flushBatchAssignments` | force-flush queued jobs via Hungarian |
 | `dispatch-batch-peak` | PATCH | `/dispatch/batch/peak` | `packages/modules/dispatch/src/routes.ts` | admin | `setBatchPeakOverride` | ops peak-mode override |
-| `dispatch-offer-accept` | POST | `/dispatch/offers/:orderId/accept` | `packages/modules/dispatch/src/routes.ts` | rider | `acceptDispatchOffer` | first-wins; rivals withdrawn; PACKED→ASSIGNED |
+| `dispatch-offer-accept` | POST | `/dispatch/offers/:orderId/accept` | `packages/modules/dispatch/src/routes.ts` | rider | `acceptDispatchOffer` | first-wins; rivals withdrawn; PACKED→ASSIGNED. Production rechecks current online heartbeat, persisted rider identity and real coordinates before claim CAS; stale/offline offer cannot become an assignment. |
 | `dispatch-offer-decline` | POST | `/dispatch/offers/:orderId/decline` | `packages/modules/dispatch/src/routes.ts` | rider | `declineDispatchOffer` | own offer closes; rivals stay open; PACKED |
 | `dispatch-surge` | GET | `/dispatch/surge` | `packages/modules/dispatch/src/routes.ts` | ops JWT | `getSurgeStatus` | rule-based multiplier ≤ 3.0; demand/supply breakdown |
 | `dispatch-surge-zones` | GET | `/dispatch/surge/zones` | `packages/modules/dispatch/src/routes.ts` | any JWT | `listSurgeZones` | H3 res-7 zones; 5-min precompute cache |
