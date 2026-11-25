@@ -30,6 +30,7 @@ export default defineConfig({
     name: 'integration',
     include: ['apps/**/*.integration.test.ts', 'packages/**/*.integration.test.ts', 'scripts/**/*.integration.test.ts'],
     exclude: ['**/node_modules/**', '**/dist/**'],
+    fileParallelism: false,
     testTimeout: 30_000,
     hookTimeout: 120_000,
     globalSetup: ['./scripts/setup-integration.ts'],

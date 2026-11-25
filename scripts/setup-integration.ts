@@ -341,6 +341,7 @@ export async function setup(): Promise<void> {
   // The test database is empty (or ours): pushing the schema cannot lose
   // data, so no destructive flag and no agent-detection evasion.
   prisma('db push', testDb.url);
+  process.env['ALLOW_DEMO_SEED'] = 'yes';
   prisma('db seed', testDb.url);
 
   // The suite's API base URL — exported for the test workers.
