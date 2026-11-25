@@ -40,11 +40,12 @@ export function useCityDelivery(): CityDelivery {
     getApiClient()
       .getCity(slug)
       .then((c) => {
+        // An abandoned request must not overwrite the cache used by a newer
+        // address verification or a later mount, even if its city is the same.
+        if (!live) return;
         cache.set(slug, c);
-        if (live) {
-          setCity(c);
-          setLoading(false);
-        }
+        setCity(c);
+        setLoading(false);
       })
       .catch(() => {
         // city config unavailable → fee stays unknown, never "free"
