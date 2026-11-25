@@ -48,3 +48,14 @@ skills-lock.json
 /*.jpeg
 /*.webp
 /*.gif
+.worktrees/
+e2e-artifacts/
+qa/
+
+# Monolith/ws-gateway images only need backend + buyer-app workspace package.
+apps/*
+!apps/backend/
+!apps/buyer-app/
+
+.venv/
+.code-review-graph/
