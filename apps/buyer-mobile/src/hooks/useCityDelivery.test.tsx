@@ -105,6 +105,37 @@ describe('useCityDelivery — verified location only', () => {
     expect(result.current.city?.deliveryFeePaisa).toBe(1900);
   });
 
+  it('does not cache an abandoned city response after a newer request resolves', async () => {
+    const abandoned = deferred<ReturnType<typeof feeCity>>();
+    const current = deferred<ReturnType<typeof feeCity>>();
+    const slug = 'patna-fee-hook-cache-race';
+    mocks.getCity
+      .mockImplementationOnce(() => abandoned.promise)
+      .mockImplementationOnce(() => current.promise);
+    mocks.citySlug = slug;
+    mocks.serviceable = true;
+    const { result, rerender, unmount } = renderHook(() => useCityDelivery());
+    await waitFor(() => expect(mocks.getCity).toHaveBeenCalledTimes(1));
+
+    mocks.serviceable = false;
+    rerender();
+    expect(result.current.city).toBeNull();
+    mocks.serviceable = true;
+    rerender();
+    await waitFor(() => expect(mocks.getCity).toHaveBeenCalledTimes(2));
+
+    await act(async () => current.resolve(feeCity(slug, 1900)));
+    await waitFor(() => expect(result.current.city?.deliveryFeePaisa).toBe(1900));
+    await act(async () => abandoned.resolve(feeCity(slug, 2900)));
+    expect(result.current.city?.deliveryFeePaisa).toBe(1900);
+
+    unmount();
+    const fresh = renderHook(() => useCityDelivery());
+    expect(fresh.result.current.city?.deliveryFeePaisa).toBe(1900);
+    expect(mocks.getCity).toHaveBeenCalledTimes(2);
+    fresh.unmount();
+  });
+
   it('hides a stale city fee when location serviceability becomes unknown or unavailable', async () => {
     mocks.citySlug = 'patna-fee-hook-e';
     mocks.serviceable = true;
