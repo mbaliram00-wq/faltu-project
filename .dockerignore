@@ -1,4 +1,8 @@
 node_modules
+**/node_modules
+dist
+**/dist
+**/*.tsbuildinfo
 .git
 .gitignore
 dist
@@ -37,6 +41,13 @@ docs/research/
 .github/
 .mcp.json
 skills-lock.json
+
+# Local worktrees, test artifacts and caches must never enter image contexts.
+.worktrees/
+e2e-artifacts/
+qa/
+.venv/
+.code-review-graph/
 
 # Untracked local root screenshots should also stay outside Docker contexts.
 /*.png

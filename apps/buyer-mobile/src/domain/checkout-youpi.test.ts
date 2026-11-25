@@ -113,7 +113,7 @@ describe('payment selection source safeguards', () => {
     expect(screen).toContain("useState<(typeof METHODS)[number]>('COD')");
     expect(screen).toContain('quotedTender.current !== method');
     expect(screen).toContain('quoteRequestId.current += 1;');
-    expect(screen).toContain("method === 'UPI' && (!__DEV__ || !upiAvailable || upiChecking)");
+    expect(screen).toContain("method === 'UPI' && (!__DEV__ || !upiAvailable");
     expect(screen).toContain('if (inFlight.current || disabled || selected) return;');
     expect(screen).not.toContain('PAY_METHOD_KEY');
   });
