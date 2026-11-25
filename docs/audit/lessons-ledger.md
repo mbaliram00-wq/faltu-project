@@ -924,3 +924,10 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Source correction:** port #347's host-mocked React rendering tests, restore the full TSX include pattern, and retain the dedicated Redis test URL identity check. See the corrected PR #337–#350 remediation report for exact corrective source commits.
 - **Prevention rule:** fix incompatible test harness boundaries without excluding tests; preserve retry, negative-state and accessibility assertions. Prove actual PR patch equivalence before closing any standalone PR. A report of historical passes is not a current-head release gate.
 - **Verification:** GitHub blob readback only; focused TSX, full verification, integration and independent QA remain unexecuted in this session. No production change or merge.
+
+## 2026-11-25 — Missing Actions metadata is not negative evidence
+
+- **Symptom:** CI diagnostic classified failures with omitted runner or step fields as pre-runner failures.
+- **Fix:** require an explicitly empty steps array, runner ID zero/null, and runner name empty/null before assigning that classification. Incomplete metadata retains the unknown-runner classification.
+- **Prevention rule:** distinguish omitted evidence from explicit negative observations; preserve uncertainty in diagnostic tools.
+- **Verification:** parent integration head `1bdcf750954ac0fbac2a1e10658850b9187aa960`; original blobs verified by git hash-object. Isolated Node 22.16.0 test run: red 2 failed/1 passed (exit 1); green existing plus new regression suite 11 passed/0 failed (exit 0, 109.786637 ms). Final source and test blobs match remote readback. Full pnpm verify, supported Node, CI, database and device gates not run. No production behavior or settings changed.
