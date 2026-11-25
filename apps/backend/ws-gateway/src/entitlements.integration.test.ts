@@ -15,8 +15,8 @@ beforeAll(() => {
   if (!testDatabaseUrl || !/test/.test(new URL(testDatabaseUrl).pathname)) {
     throw new Error('ws entitlements integration requires an isolated TEST_DATABASE_URL');
   }
-  if (!redisUrl || !/\/1(?:\?|$)/.test(new URL(redisUrl).pathname + new URL(redisUrl).search)) {
-    throw new Error('ws entitlements integration requires the isolated Redis logical DB /1');
+  if (!redisUrl || !/\/0(?:\?|$)/.test(new URL(redisUrl).pathname + new URL(redisUrl).search)) {
+    throw new Error('ws entitlements integration requires the isolated dedicated Redis DB /0');
   }
   process.env['DATABASE_URL'] = testDatabaseUrl;
 });

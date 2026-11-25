@@ -950,7 +950,7 @@ describe('E2E journeys (optional, live server)', () => {
       body: { type: 'PHOTO', photoId: '00000000-0000-4000-8000-000000000000' },
     });
     expect(photoSubmit.status, JSON.stringify(photoSubmit.body)).toBe(409);
-    expect(photoSubmit.body.error?.details?.code).toBe('PROOF_TYPE_DISABLED');
+    expect(photoSubmit.body.error?.details?.code).toBe('OTP_REQUIRED_FOR_ORDER');
 
     const still = await call('GET', `/orders/${order.id}`, { token: buyer });
     expect(still.body.status).toBe('IN_TRANSIT');
