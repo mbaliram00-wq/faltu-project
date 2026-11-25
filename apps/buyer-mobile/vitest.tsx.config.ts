@@ -12,7 +12,7 @@ export default defineConfig({
     },
     maxWorkers: 1,
     forks: {
-      execArgv: ['--max-old-space-size=4096'],
+      execArgv: ['--max-old-space-size=8192'],
     },
   },
 });
