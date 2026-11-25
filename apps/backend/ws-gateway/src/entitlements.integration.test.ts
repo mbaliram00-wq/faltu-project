@@ -15,8 +15,10 @@ beforeAll(() => {
   if (!testDatabaseUrl || !/test/.test(new URL(testDatabaseUrl).pathname)) {
     throw new Error('ws entitlements integration requires an isolated TEST_DATABASE_URL');
   }
-  if (!redisUrl || !/\/0(?:\?|$)/.test(new URL(redisUrl).pathname + new URL(redisUrl).search)) {
-    throw new Error('ws entitlements integration requires the isolated dedicated Redis DB /0');
+  // The shared integration runner validates TEST_REDIS_URL and sets both URLs
+  // to the same dedicated, loopback Redis instance on DB 0.
+  if (!redisUrl || redisUrl !== process.env['TEST_REDIS_URL'] || !redisUrl.endsWith('/0')) {
+    throw new Error('ws entitlements integration requires the isolated dedicated TEST_REDIS_URL on DB /0');
   }
   process.env['DATABASE_URL'] = testDatabaseUrl;
 });
