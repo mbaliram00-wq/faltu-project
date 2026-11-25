@@ -11,7 +11,7 @@
     "web": "expo start --web",
     "build": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:tsx": "vitest run --config vitest.tsx.config.ts"
+    "test:tsx": "NODE_OPTIONS=--max-old-space-size=4096 vitest run --config vitest.tsx.config.ts"
   },
   "dependencies": {
     "@babel/runtime": "^8.1.2",
