@@ -2,7 +2,7 @@ import { execSync, spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { connect } from 'node:net';
 import { resolve } from 'node:path';
-import Redis from 'ioredis';
+import { Redis } from 'ioredis';
 import type { ChildProcess } from 'node:child_process';
 
 import { assertIsolatedTestDatabase, readRootEnv, resolveOtpHmacSecret, type IsolatedTestDb } from './test-db-guard.js';

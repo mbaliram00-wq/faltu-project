@@ -1,6 +1,6 @@
 # Lessons Ledger
 
-**Last Updated:** 2026-11-24
+**Last Updated:** 2026-11-25
 **Status: Implemented** — failure-response ledger for the implementation loop.
 
 > The self-improving half of the loop. Every fix that taught the codebase something
@@ -35,6 +35,15 @@
 ---
 
 ## Entries
+
+### 2026-11-25 — integration import and checkout guard assertion drift
+
+- **Symptom:** Local OpenCode report for the integration candidate identified TS2351 in the integration setup Redis import and a stale checkout source assertion after the UPI guard was strengthened.
+- **Root cause:** The setup used a default ioredis import rather than the named Redis import used by both backend entry points; the source assertion still expected the older availability-only expression.
+- **Fix:** Align the test setup import with the existing backend convention and assert the full sandbox, availability and checking guard. Keep all database and Redis isolation logic unchanged.
+- **Prevention rule:** When tightening a production safeguard, preserve its stronger conditions in source-contract assertions. Match the existing dependency import convention in test infrastructure and verify on the supported runtime.
+- **Verification:** Exact-head GitHub source comparison reproduced one failed assertion among six; after replacement all six string assertions matched. Native Vitest, TypeScript, disposable integration and full verification were not executed in this session. Local report is prior-revision evidence only.
+- **Promoted:** Not yet.
 
 ### 2026-11-24 — HTTP request logs included raw URLs and unbounded trace headers
 
