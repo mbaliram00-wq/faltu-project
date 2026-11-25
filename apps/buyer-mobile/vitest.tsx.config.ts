@@ -7,6 +7,9 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['src/**/*.test.tsx'],
+    // react-native Flow-typed index.js is unparseable by Vite 8 rolldown;
+    // this test is isolated and run separately with a Babel transform.
+    exclude: ['src/components/NetworkBanner.test.tsx'],
     setupFiles: ['../../vitest.setup.ts'],
     environment: 'happy-dom',
     // AsyncStorage 3.1.1 exposes extensionless ESM imports that native Node
