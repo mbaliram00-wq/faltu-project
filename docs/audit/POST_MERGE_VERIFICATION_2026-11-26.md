@@ -153,3 +153,16 @@ These are source-level dispositions, not new runtime certification. No PR merged
 3. #338: reproduce missing/stale city slug and address-switch behavior; verify Cart/Home/Restaurant, checkout quote authority and physical Android, then full verify.
 4. #339: regenerate test catalog, run checker fixture tests, agent/instruction/docs/contract and full verify; independently review current payment and policy documents; only then close #337/#340 as superseded.
 5. #354: run docs and monorepo gates on the new head, retain historical evidence, reconcile with actual current state. Follow release process §14; keep drafts until verified and owner-approved. No production activation or live money testing authorized.
+
+## Current-head reconciliation — 2026-11-26
+
+Pinned master `91915c24b612a931f9127d9c24deb5f77dcaf201`. The six open draft PRs at inspection are #337, #339, #340, #354, #357 and #358. #352, #355 and #356 are merged; #351 and #338 are closed without a direct merge. Their earlier acceptance instructions above are historical, not an instruction to merge closed PRs. The current source and exact-head test evidence remain authoritative.
+
+- #357 `a5615620d8259ba24997047ed170ad1462a45f71`: buyer session isolation; exact-head CI, Mobile CI and Security failed.
+- #358 `affe80d8bf42d5db33c48e5f328705e2802786bc`: operational mobile lifecycle fixes; eight paths across rider, restaurant, dark-store and picker; no shared changed path with #357; exact-head CI, Mobile CI and Security failed.
+- #339 `2a164b4c1c6926f200ba92a9fef7a49a586201ed`: combined agent/docs candidate; keep #337 and #340 open pending full content reconciliation and exact-head gates. Do not regress newer master API/payment contracts or test catalog.
+- #354: preserve the historical report and merge both ledger append sets, retaining the master CI-metadata lesson. No code/config changes are intended.
+
+Acceptance order: restore supported Node/pnpm and CI (#54); verify #357 and #358 separately with their app-aware tests, complete aggregate and disposable database gates, and physical Android session-switch/offline/background UAT; reconcile #339 against current master and verify documentation/agent gates before superseding #337/#340. #154 remains an owner governance gate. No live payment activation, direct master modification or unverified merge.
+
+Evidence boundary: GitHub source and metadata checks only for this reconciliation. No new full build, documentation gate, CI pass, database test, Android test or independent reviewer claimed. Null/missing job metadata is not proof of pre-runner failure.

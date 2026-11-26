@@ -925,6 +925,14 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Prevention rule:** fix incompatible test harness boundaries without excluding tests; preserve retry, negative-state and accessibility assertions. Prove actual PR patch equivalence before closing any standalone PR. A report of historical passes is not a current-head release gate.
 - **Verification:** GitHub blob readback only; focused TSX, full verification, integration and independent QA remain unexecuted in this session. No production change or merge.
 
+## 2026-11-25 — Missing Actions metadata is not negative evidence
+
+- **Symptom:** CI diagnostic classified failures with omitted runner or step fields as pre-runner failures.
+- **Fix:** require an explicitly empty steps array, runner ID zero/null, and runner name empty/null before assigning that classification. Incomplete metadata retains the unknown-runner classification.
+- **Prevention rule:** distinguish omitted evidence from explicit negative observations; preserve uncertainty in diagnostic tools.
+- **Verification:** parent integration head `1bdcf750954ac0fbac2a1e10658850b9187aa960`; original blobs verified by git hash-object. Isolated Node 22.16.0 test run: red 2 failed/1 passed (exit 1); green existing plus new regression suite 11 passed/0 failed (exit 0, 109.786637 ms). Final source and test blobs match remote readback. Full pnpm verify, supported Node, CI, database and device gates not run. No production behavior or settings changed.
+- **Merged:** re-applied onto master `04e45264e` and verified at the merge head with `node --test scripts/diagnose-actions-run.test.mjs` (11 passed) and `pnpm verify`.
+
 ## 2026-11-26 — TSX gate OOM came from an unstable test mock, not the provider
 
 - **Symptom:** `pnpm --filter @faltu/buyer-mobile test:tsx` died with `JavaScript heap out of memory` at 2–3 GB. Only `src/state/SearchContext.test.tsx` reproduced it in isolation; the other 16 TSX files passed individually.

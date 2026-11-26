@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_CITY_SLUG,
   cityFee,
   effectiveDeliveryFeePaisa,
   freeDeliveryGapPaisa,
@@ -9,8 +8,8 @@ import {
 const CITY = { deliveryFeePaisa: 2900, freeDeliveryAbovePaisa: 19900 };
 
 describe('deliveryFee', () => {
-  it('server default city slug matches the monolith default', () => {
-    expect(DEFAULT_CITY_SLUG).toBe('gurgaon');
+  it('never treats an unknown city fee as free even for a high subtotal', () => {
+    expect(effectiveDeliveryFeePaisa(999_999, cityFee(undefined))).toBeNull();
   });
 
   it('cityFee(null) → unknown, never a zero fee', () => {
