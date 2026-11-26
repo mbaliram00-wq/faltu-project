@@ -209,7 +209,6 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   );
 
   const inFlight = useRef(false);
-  const wsDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshRequestId = useRef(0);
   const sessionGeneration = useRef(0);
   const picklistReadIds = useRef(new Map<string, number>());
@@ -544,39 +543,60 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     void refresh({ silent: true });
   }, [token, refresh]);
 
-  // Realtime: refresh on gateway events, debounced. State is keyed by entity id,
-  // so the diff lands in the affected row and the list does not flash.
+  // Keep the 500ms socket debounce and 20s reconciliation poll, but share
+  // a background read slot. A burst during a read queues one follow-up.
   useEffect(() => {
     if (!token) {
       setSocketOpen(false);
       return;
     }
+    const generation = sessionGeneration.current;
+    let stopped = false;
+    let inFlight = false;
+    let queued = false;
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const isCurrent = () => !stopped && generation === sessionGeneration.current;
+    const refreshLive = async () => {
+      if (!isCurrent()) return;
+      if (inFlight) { queued = true; return; }
+      inFlight = true;
+      try {
+        await refresh({ silent: true });
+      } finally {
+        inFlight = false;
+        if (queued && isCurrent()) {
+          queued = false;
+          void refreshLive();
+        }
+      }
+    };
     let socket: OpsSocket | null = null;
     try {
       socket = connectOpsSocket({
         url: WS_URL,
-        getToken: () => token || null,
-        onStatus: (s) => setSocketOpen(s === 'open'),
+        getToken: () => isCurrent() ? token : null,
+        onStatus: (s) => { if (isCurrent()) setSocketOpen(s === 'open'); },
         onEvent: () => {
-          if (wsDebounce.current) clearTimeout(wsDebounce.current);
-          wsDebounce.current = setTimeout(() => void refresh({ silent: true }), WS_DEBOUNCE_MS);
+          if (!isCurrent()) return;
+          if (debounce) clearTimeout(debounce);
+          debounce = setTimeout(() => {
+            debounce = null;
+            void refreshLive();
+          }, WS_DEBOUNCE_MS);
         },
       });
     } catch {
       setSocketOpen(false);
     }
+    const poll = setInterval(() => void refreshLive(), POLL_MS);
     return () => {
-      if (wsDebounce.current) clearTimeout(wsDebounce.current);
+      stopped = true;
+      queued = false;
+      if (debounce) clearTimeout(debounce);
+      clearInterval(poll);
       socket?.close();
       setSocketOpen(false);
     };
-  }, [token, refresh]);
-
-  // Reconciliation poll.
-  useEffect(() => {
-    if (!token) return;
-    const id = setInterval(() => void refresh({ silent: true }), POLL_MS);
-    return () => clearInterval(id);
   }, [token, refresh]);
 
   const markTouched = useCallback((_orderId: string) => {
