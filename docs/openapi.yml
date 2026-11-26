@@ -3727,6 +3727,38 @@ paths:
                 $ref: '#/components/schemas/ErrorBody'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /payments/methods:
+    get:
+      tags:
+      - Payments
+      summary: Discover available payment methods
+      description: Public, non-cacheable capability discovery; COD is always offered, YouPI UPI is sandbox-only and requires explicit server configuration. Does not confirm payments.
+      operationId: getPaymentMethods
+      security: []
+      responses:
+        '200':
+          description: Current tender capabilities
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cod, upi]
+                properties:
+                  cod:
+                    type: boolean
+                    enum: [true]
+                  upi:
+                    type: object
+                    required: [available, provider, mode]
+                    properties:
+                      available:
+                        type: boolean
+                      provider:
+                        type: string
+                        enum: [youpi]
+                      mode:
+                        type: string
+                        enum: [sandbox]
   /payments/checkout:
     post:
       tags:
@@ -3738,7 +3770,7 @@ paths:
 
         An authoritative order lookup is required (503 ORDER_LOOKUP_UNAVAILABLE
         if not injected). Order must be CREATED or PENDING_PAYMENT and owned by
-        caller; the total must match and fit positive integer Int32 paisa.
+        caller; COD is rejected (409 DELIVERY_TENDER_NOT_PREPAID). The total must match and fit positive integer Int32 paisa.
         Following remote YouPI I/O, checkout revalidates order owner/status/total
         before returning a hosted link. Cancelled or repriced orders get 409
         even when the provider session correlation was stored.
@@ -7773,7 +7805,7 @@ paths:
         rider tip and final payable amount. Quote is bound to the cart and checkout
         options, expires after 120 seconds, and creates neither an order nor a HARD
         inventory reservation. In production, an omitted city is resolved from
-        the cart store's durable city association, never the Gurgaon demo default;
+        the cart store''s durable city association, never the Gurgaon demo default;
         an unknown association returns 409 STORE_CITY_NOT_CONFIGURED.
         A selected or saved city that does not own the cart store returns
         409 STORE_CITY_MISMATCH; missing enabled fee config returns
@@ -7819,7 +7851,7 @@ paths:
         when no approved online provider is active. COD checkout is permitted.
 
         Optional `citySlug` is a client hint that must match the durable cart store.
-        In production, an omitted city is resolved from that store's persisted
+        In production, an omitted city is resolved from that store''s persisted
         association, not from a Gurgaon demo default. An unconfigured store fails
         closed with STORE_CITY_NOT_CONFIGURED before fees or stock reservation.
 

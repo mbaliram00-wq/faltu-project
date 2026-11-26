@@ -12,6 +12,7 @@ import type { Order } from './types.js';
 
 export interface CheckoutClaimResult {
   claimed: true;
+  claimId: string;
 }
 
 export interface CheckoutReplayResult {
@@ -34,17 +35,18 @@ export async function claimCheckoutOrder(
   payloadHash: string,
 ): Promise<CheckoutClaimResult | CheckoutReplayResult> {
   const first = await repo.claimOrderCreationIdempotency(buyerId, key, payloadHash);
-  if (first.claimed) return { claimed: true };
+  if (first.claimed) return { claimed: true, claimId: first.record.id };
   if (first.record.orderId) {
     return { claimed: false, orderId: first.record.orderId, payloadHashMismatch: first.record.payloadHash !== payloadHash };
   }
-  if (await repo.reclaimStaleOrderCreationIdempotency(buyerId, key, 30_000)) {
-    const retry = await repo.claimOrderCreationIdempotency(buyerId, key, payloadHash);
-    if (retry.claimed) return { claimed: true };
-    if (retry.record.orderId) {
-      return { claimed: false, orderId: retry.record.orderId, payloadHashMismatch: retry.record.payloadHash !== payloadHash };
-    }
+  // Never erase an interrupted intent to make a different payload eligible.
+  if (first.record.payloadHash !== payloadHash) {
+    throw conflict('Checkout quote was already used with different checkout details', {
+      code: 'CHECKOUT_QUOTE_USED',
+    });
   }
+  const generation = await repo.reclaimStaleOrderCreationIdempotency(buyerId, key, 30_000, payloadHash);
+  if (generation) return { claimed: true, claimId: generation };
   throw conflict('Checkout already in progress', { code: 'CHECKOUT_IN_FLIGHT' });
 }
 
@@ -71,8 +73,8 @@ export async function commitCheckoutOrder(buyerId: string, key: string, orderId:
 }
 
 /** Release a claimed-but-never-started claim (order creation failed). */
-export async function releaseCheckoutOrder(buyerId: string, key: string): Promise<void> {
-  await repo.releaseOrderCreationIdempotency(buyerId, key);
+export async function releaseCheckoutOrder(buyerId: string, key: string, claimId: string): Promise<void> {
+  await repo.releaseOrderCreationIdempotency(buyerId, key, claimId);
 }
 
 /**
@@ -85,9 +87,10 @@ export async function recoverCheckoutOrder(
   key: string,
   payloadHash: string,
 ): Promise<Order | null> {
-  const claim = await claimCheckoutOrder(buyerId, key, payloadHash);
-  if (claim.claimed || !claim.orderId) return null;
-  if (claim.payloadHashMismatch) {
+  // Recovery is a read-only probe, not an opportunity to acquire or reclaim.
+  const claim = await repo.findOrderCreationIdempotency(buyerId, key);
+  if (!claim?.orderId) return null;
+  if (claim.payloadHash !== payloadHash) {
     throw conflict('Checkout quote was already used with different checkout details', {
       code: 'CHECKOUT_QUOTE_USED',
     });

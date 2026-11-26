@@ -11,6 +11,8 @@
  * J9 — Support cancellation requires an exact refund case and records the ledger/audit note
  */
 import { describe, it, expect, beforeAll } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { assertIsolatedTestDatabase } from '../../../../scripts/test-db-guard.js';
 import { prisma } from '@faltu/db';
 import { assertSupportRefundCaseAllowed } from '@faltu/modules/payment';
 import { updateCase, withSupportRefundCaseAuthorization } from '@faltu/modules/support';
@@ -102,29 +104,45 @@ async function call(
   return { status: res.status, body };
 }
 
-/** Order → paid (webhook-confirmed). Returns the order body. */
-async function createPaidOrder(
+/** Historical payment fixture: no checkout endpoint, gateway, or bank I/O.
+ * The isolated development mock is used only to verify the existing refund
+ * and authorization machinery. It is not an enabled payment provider.
+ */
+async function createHistoricalPaidOrder(
   buyerToken: string,
   storeId: string,
   productId: string,
+  provider: 'mock' | 'razorpay' = 'mock',
 ): Promise<{ order: any; payment: any }> {
-  const created = await call('POST', '/orders', {
-    token: buyerToken,
-    body: { storeId, items: [{ productId, quantity: 1 }] },
+  assertIsolatedTestDatabase({
+    testUrl: process.env.TEST_DATABASE_URL,
+    devUrl: process.env.DEV_DATABASE_URL,
+    nodeEnv: process.env.NODE_ENV,
   });
-  expect(created.status).toBe(201);
-  const order = created.body;
-  const checkout = await call('POST', '/payments/checkout', {
-    token: buyerToken,
-    body: { orderId: order.id },
+  if (process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL ||
+      !process.env.API_URL || BASE !== process.env.API_URL) {
+    throw new Error('Historical fixture requires the isolated integration runtime');
+  }
+  const identity = await call('GET', '/me', { token: buyerToken });
+  expect(identity.status).toBe(200);
+  expect(identity.body.sub ?? identity.body.id).toBe(SEED.buyerId);
+  const product = await prisma.product.findFirstOrThrow({ where: { id: productId, storeId } });
+  const orderId = randomUUID();
+  // These cases only use menu stores, which have no retail-stock reservation.
+  expect(storeId).toBe(SEED.menuStoreId);
+  const { order, payment } = await prisma.$transaction(async (tx) => {
+    const order = await tx.order.create({ data: {
+      id: orderId, buyerId: SEED.buyerId, storeId,
+      status: 'PAYMENT_CONFIRMED', paymentMethod: 'PREPAID',
+      totalPaisa: product.pricePaisa,
+      items: { create: [{ productId, quantity: 1, unitPricePaisa: product.pricePaisa }] },
+    } });
+    const payment = await tx.payment.create({ data: {
+      orderId, userId: SEED.buyerId, provider, amountPaisa: order.totalPaisa,
+      status: 'CONFIRMED', gatewayTxId: 'historical-test-' + orderId,
+    } });
+    return { order, payment };
   });
-  expect(checkout.status).toBe(201);
-  const payment = checkout.body;
-  const wh = await call('POST', '/payments/webhook', {
-    headers: { 'x-webhook-secret': WEBHOOK_SECRET },
-    body: { paymentId: payment.id, gatewayTxId: `sim_int_${order.id.slice(0, 8)}` },
-  });
-  expect(wh.status).toBe(200);
   return { order, payment };
 }
 
@@ -370,16 +388,16 @@ describe('E2E journeys (optional, live server)', () => {
     rider = await mint(SEED.riderId, 'rider');
   });
 
-  it('J1 — food journey: pay → accept → prep → pack → assign → deliver; rider payout stays blocked without an approved rate card', async (ctx) => {
+  it('J1 — food journey: COD → accept → prep → pack → assign → deliver; rider payout stays blocked without an approved rate card', async (ctx) => {
     if (!live || !buyer || !admin || !partner || !rider) {
       ctx.skip();
       return;
     }
-    const { order, payment } = await createPaidOrder(buyer, SEED.menuStoreId, SEED.menuProductId);
+    const { order } = await createCodOrder(buyer, SEED.menuStoreId, SEED.menuProductId);
 
     // Menu store does NOT auto-accept: it waits for the kitchen.
-    const afterPay = await call('GET', `/orders/${order.id}`, { token: buyer });
-    expect(afterPay.body.status).toBe('PAYMENT_CONFIRMED');
+    const afterPlacement = await call('GET', `/orders/${order.id}`, { token: buyer });
+    expect(afterPlacement.body.status).toBe('PAYMENT_CONFIRMED');
 
     // Partner accepts + preps + packs (menu store verbs).
     for (const status of ['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED']) {
@@ -409,13 +427,14 @@ describe('E2E journeys (optional, live server)', () => {
     // Delivery closes only after verified proof of delivery (server-enforced).
     await proveDelivery(order.id, deliveryToken!, buyer);
 
-    // The payment remains CONFIRMED after normal delivery. Rider weekly
-    // settlement is deliberately fail-closed until Finance/Operations approve
-    // a versioned rate card; never manufacture earnings from a placeholder.
-    const pay = await call('GET', `/payments/${payment.id}`, { token: buyer });
-    expect(pay.body.status).toBe('CONFIRMED');
-    expect(pay.body.amountPaisa).toBe(order.totalPaisa);
+    // COD delivery is not proof of cash collection. Verify the outstanding
+    // amount through the authorized collection view, not a synthetic PSP.
+    const cod = await call('GET', `/orders/${order.id}/cod`, { token: deliveryToken! });
+    expect(cod.status, JSON.stringify(cod.body)).toBe(200);
+    expect(cod.body.duePaisa).toBe(order.totalPaisa);
+    expect(cod.body.collectedPaisa).toBe(0);
 
+    // Rider settlement remains fail-closed until Finance/Operations approve a rate card.
     const week = isoWeek(new Date());
     const weekly = await call('POST', '/payouts/weekly', { token: admin, body: { week } });
     expect(weekly.status, JSON.stringify(weekly.body)).toBe(409);
@@ -438,14 +457,14 @@ describe('E2E journeys (optional, live server)', () => {
     }
   });
 
-  it('J2 — grocery journey: pay → auto-accept → pick (short-pick) → pack → assign → deliver', async (ctx) => {
+  it('J2 — grocery journey: COD → auto-accept → pick (short-pick) → pack → assign → deliver', async (ctx) => {
     if (!live || !buyer || !admin || !picker || !rider) {
       ctx.skip();
       return;
     }
-    const { order } = await createPaidOrder(buyer, SEED.storeId, SEED.groceryProductId);
+    const { order } = await createCodOrder(buyer, SEED.storeId, SEED.groceryProductId);
 
-    // Dark store auto-accepts a paid order (no human accept step).
+    // Dark store auto-accepts a COD order (no human accept step).
     const accepted = await call('GET', `/orders/${order.id}`, { token: buyer });
     expect(accepted.body.status).toBe('STORE_ACCEPTED');
 
@@ -468,7 +487,7 @@ describe('E2E journeys (optional, live server)', () => {
       ctx.skip();
       return;
     }
-    const { order, payment } = await createPaidOrder(buyer, SEED.menuStoreId, SEED.menuProductId);
+    const { order, payment } = await createHistoricalPaidOrder(buyer, SEED.menuStoreId, SEED.menuProductId);
     const cancel = await call('POST', `/orders/${order.id}/cancel`, {
       token: buyer,
       body: { reason: 'Changed my mind', code: 'OTHER' },
@@ -495,12 +514,12 @@ describe('E2E journeys (optional, live server)', () => {
       return;
     }
 
-    const { order: target, payment: targetPayment } = await createPaidOrder(
+    const { order: target, payment: targetPayment } = await createHistoricalPaidOrder(
       buyer,
       SEED.menuStoreId,
       SEED.menuProductId,
     );
-    const { order: other } = await createPaidOrder(
+    const { order: other } = await createHistoricalPaidOrder(
       buyer,
       SEED.menuStoreId,
       SEED.menuProductId,
@@ -645,17 +664,18 @@ describe('E2E journeys (optional, live server)', () => {
     // A PSP can report "pending" first and confirm the refund in a later
     // webhook. The durable claim must keep the case immutable until that
     // webhook records the audit marker and Support message.
-    const { order: webhookOrder, payment: webhookPayment } = await createPaidOrder(
+    const { order: webhookOrder, payment: webhookPayment } = await createHistoricalPaidOrder(
       buyer,
       SEED.menuStoreId,
       SEED.menuProductId,
+      'razorpay',
     );
     await prisma.order.update({
       where: { id: webhookOrder.id },
       data: { status: 'CANCELLED' },
     });
     const webhookCase = await createRefundCase(buyer, support, webhookOrder.id, { status: 'RESOLVED' });
-    const webhookPaymentGatewayId = `sim_int_${webhookOrder.id.slice(0, 8)}`;
+    const webhookPaymentGatewayId = webhookPayment.gatewayTxId;
     const webhookPspRefundId = `rfnd_support_${webhookOrder.id.replace(/-/g, '').slice(0, 16)}`;
     const webhookRefundKey = `refund_${webhookPayment.id}`;
     await prisma.refund.create({
@@ -693,30 +713,27 @@ describe('E2E journeys (optional, live server)', () => {
         },
       },
     });
-    expect(refundWebhook.status, JSON.stringify(refundWebhook.body)).toBe(200);
-    expect(refundWebhook.body).toMatchObject({
-      received: true,
-      applied: true,
-      refundStatus: 'PROCESSED',
-      paymentStatus: 'REFUNDED',
-    });
-
-    const webhookAudit = await call('GET', `/support/${webhookCase}`, { token: support });
-    expect(webhookAudit.status).toBe(200);
-    expect(webhookAudit.body.messages?.some((message: { authorRole: string; body: string }) =>
-      message.authorRole === 'support' && message.body.includes('Refund issued:'),
-    )).toBe(true);
-    const auditedWebhookRefund = await prisma.refund.findUnique({
+    // Production composition retires legacy callbacks, even authenticated
+    // ones. A pending historical refund must remain unresolved and keep its
+    // authorizing case locked until an approved reconciliation process acts.
+    expect(refundWebhook.status, JSON.stringify(refundWebhook.body)).toBe(404);
+    const unchangedRefund = await prisma.refund.findUniqueOrThrow({
       where: { idempotencyKey: webhookRefundKey },
     });
-    expect(auditedWebhookRefund?.supportCaseAuditRecordedAt).toBeInstanceOf(Date);
-    expect(auditedWebhookRefund?.pspRefundId).toBe(webhookPspRefundId);
-
-    const closeAuditedWebhookCase = await call('PATCH', `/support/${webhookCase}`, {
-      token: support,
-      body: { status: 'CLOSED' },
+    expect(unchangedRefund.status).toBe('PENDING');
+    expect(unchangedRefund.pspRefundId).toBeNull();
+    expect(unchangedRefund.supportCaseAuditRecordedAt).toBeNull();
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: webhookPayment.id } })).status).toBe('CONFIRMED');
+    const webhookAudit = await call('GET', `/support/${webhookCase}`, { token: support });
+    expect(webhookAudit.status).toBe(200);
+    expect(webhookAudit.body.messages?.some((message: { body: string }) =>
+      message.body.includes('Refund issued:'),
+    )).toBe(false);
+    const closePendingCase = await call('PATCH', `/support/${webhookCase}`, {
+      token: support, body: { status: 'CLOSED' },
     });
-    expect(closeAuditedWebhookCase.status, JSON.stringify(closeAuditedWebhookCase.body)).toBe(200);
+    expect(closePendingCase.status, JSON.stringify(closePendingCase.body)).toBe(409);
+    expect(closePendingCase.body.error?.details?.code).toBe('REFUND_RECONCILIATION_REQUIRED');
   });
 
   it('J4 — proof gates DELIVERED and a verified proof closes it once', async (ctx) => {
@@ -787,13 +804,19 @@ describe('E2E journeys (optional, live server)', () => {
     const unkeyed = await collect(first);
     expect(unkeyed.status).toBe(400);
 
-    const partial = await collect(first, key, 'UPI');
+    const unapprovedUpi = await collect(first, key + '.upi', 'UPI');
+    expect(unapprovedUpi.status).toBe(409);
+    expect(unapprovedUpi.body.error?.details?.code).toBe('DELIVERY_UPI_UNAVAILABLE');
+    const unchanged = await call('GET', `/orders/${order.id}/cod`, { token: deliveryToken });
+    expect(unchanged.body.collectedPaisa).toBe(0);
+
+    const partial = await collect(first, key, 'CASH');
     expect(partial.status, JSON.stringify(partial.body)).toBe(200);
     expect(partial.body.collectedPaisa).toBe(first);
     expect(partial.body.status).toBe('PARTIAL');
 
     // Same key + same amount = the committed collection, not a second one.
-    const replay = await collect(first, key, 'UPI');
+    const replay = await collect(first, key, 'CASH');
     expect(replay.status).toBe(200);
     expect(replay.body.collectedPaisa).toBe(first);
 
@@ -801,9 +824,9 @@ describe('E2E journeys (optional, live server)', () => {
       token: deliveryToken,
     });
     expect(receipt.status).toBe(200);
-    expect(receipt.body).toMatchObject({ amountPaisa: first, method: 'UPI' });
+    expect(receipt.body).toMatchObject({ amountPaisa: first, method: 'CASH' });
 
-    const tenderConflict = await collect(first, key, 'CASH');
+    const tenderConflict = await collect(first, key, 'UPI');
     expect(tenderConflict.status).toBe(409);
     expect(tenderConflict.body.error?.details?.code).toBe('IDEMPOTENCY_CONFLICT');
 
@@ -898,8 +921,8 @@ describe('E2E journeys (optional, live server)', () => {
       return;
     }
 
-    const { order } = await createPaidOrder(buyer, SEED.storeId, SEED.groceryProductId);
-    expect(order.totalPaisa).toBeLessThan(50_000); // prepaid, below the OTP-only high-value threshold
+    const { order } = await createCodOrder(buyer, SEED.storeId, SEED.groceryProductId);
+    // COD requires OTP; photo evidence must remain unavailable when the flag is off.
     const deliveryToken = await pickPackAndAssign(order.id, picker, rider);
 
     for (const status of ['PICKED_UP', 'IN_TRANSIT']) {
@@ -927,7 +950,7 @@ describe('E2E journeys (optional, live server)', () => {
       body: { type: 'PHOTO', photoId: '00000000-0000-4000-8000-000000000000' },
     });
     expect(photoSubmit.status, JSON.stringify(photoSubmit.body)).toBe(409);
-    expect(photoSubmit.body.error?.details?.code).toBe('PROOF_TYPE_DISABLED');
+    expect(photoSubmit.body.error?.details?.code).toBe('OTP_REQUIRED_FOR_ORDER');
 
     const still = await call('GET', `/orders/${order.id}`, { token: buyer });
     expect(still.body.status).toBe('IN_TRANSIT');
@@ -945,7 +968,7 @@ describe('E2E journeys (optional, live server)', () => {
       ctx.skip();
       return;
     }
-    const { order } = await createPaidOrder(buyer, SEED.menuStoreId, SEED.menuProductId);
+    const { order } = await createCodOrder(buyer, SEED.menuStoreId, SEED.menuProductId);
 
     for (const status of ['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED']) {
       const prepared = await call('PATCH', `/orders/${order.id}/status`, {
@@ -970,7 +993,7 @@ describe('E2E journeys (optional, live server)', () => {
       ctx.skip();
       return;
     }
-    const { order } = await createPaidOrder(buyer, SEED.storeId, SEED.groceryProductId);
+    const { order } = await createCodOrder(buyer, SEED.storeId, SEED.groceryProductId);
     const deliveryToken = await pickPackAndAssign(order.id, picker, rider);
     await failRetryAndReturn(order.id, deliveryToken, buyer);
   });

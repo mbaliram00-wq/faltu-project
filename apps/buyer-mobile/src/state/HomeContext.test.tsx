@@ -46,7 +46,6 @@ const mocks = vi.hoisted(() => {
     mode: 'grocery' as 'grocery' | 'food',
     // LocationContext drives the address → city reload (D3).
     citySlug: null as string | null,
-    placedOrder: { id: 'order-new', status: 'PAYMENT_CONFIRMED', totalPaisa: 1000 } as any,
   };
 });
 
@@ -61,9 +60,6 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 vi.mock('react-native', () => ({ Alert: { alert: vi.fn() } }));
 vi.mock('../theme/ThemeProvider', () => ({
   useTheme: () => ({ colors: {}, isDark: false }),
-}));
-vi.mock('../domain/checkout', () => ({
-  runBuy: vi.fn(async () => mocks.placedOrder),
 }));
 vi.mock('../hooks/useBuyerApi', () => ({
   useBuyerApi: () => mocks.api,
@@ -109,7 +105,6 @@ beforeEach(() => {
   mocks.authLoading = false;
   mocks.mode = 'grocery';
   mocks.citySlug = null;
-  mocks.placedOrder = { id: 'order-new', status: 'PAYMENT_CONFIRMED', totalPaisa: 1000 };
   mocks.storage.clear();
   mocks.api.addOrderItems.mockReset();
   mocks.api.addOrderItems.mockResolvedValue({
@@ -157,14 +152,14 @@ describe('home feed auth gate', () => {
 describe('recent order recovery', () => {
   it('clears buyer A history and pending orders before buyer B history is shown', async () => {
     mocks.token = BUYER_A_TOKEN;
-    mocks.api.loadOrders.mockResolvedValue([]);
+    const buyerAOrder = { id: 'order-1', status: 'PAYMENT_CONFIRMED', totalPaisa: 6000 };
+    mocks.api.loadOrders.mockResolvedValueOnce([buyerAOrder]);
     const view = render(tree());
-    await waitFor(() => expect(ctx.loading).toBe(false));
-    act(() => ctx.setStoreId('store-1'));
-    await waitFor(() => expect(ctx.storeId).toBe('store-1'));
-
-    await act(async () => { await ctx.buy('product-1'); });
-    expect(ctx.recentOrders[0].id).toBe('order-new');
+    await waitFor(() => expect(ctx.recentOrders).toEqual([buyerAOrder]));
+    // Supported order mutation, not a mocked direct prepaid purchase.
+    await act(async () => { await ctx.addOrderItems('product-1'); });
+    expect(ctx.recentOrders[0].id).toBe('order-1');
+    expect(ctx.recentOrders[0].totalPaisa).toBe(12000);
 
     const buyerBOrders = [{ id: 'buyer-b-order', status: 'DELIVERED' }] as any;
     mocks.api.loadOrders.mockResolvedValueOnce(buyerBOrders);
@@ -179,7 +174,7 @@ describe('recent order recovery', () => {
 
     await waitFor(() => expect(ctx.recentOrders).toEqual(buyerBOrders));
     expect(ctx.lastOrder).toEqual(buyerBOrders[0]);
-    expect(ctx.recentOrders.some((order: any) => order.id === 'order-new')).toBe(false);
+    expect(ctx.recentOrders.some((order: any) => order.id === 'order-1')).toBe(false);
   });
 
   it('does not retain buyer A history when buyer B history read fails', async () => {
@@ -252,27 +247,39 @@ describe('recent order recovery', () => {
   });
 });
 
-describe('order placement and eventually consistent history', () => {
-  it('keeps a newly placed order visible until the history endpoint includes it', async () => {
-    mocks.token = 'tok';
-    mocks.api.loadOrders.mockResolvedValue([]);
+describe('direct checkout safety and eventually consistent history', () => {
+  it('refuses the retired direct purchase without recording an order or retry key', async () => {
+    mocks.token = BUYER_A_TOKEN;
     render(tree());
     await waitFor(() => expect(ctx.loading).toBe(false));
     act(() => ctx.setStoreId('store-1'));
-    await waitFor(() => expect(ctx.storeId).toBe('store-1'));
-
     await act(async () => { await ctx.buy('product-1'); });
-    expect(ctx.lastOrder.id).toBe('order-new');
-    expect(ctx.recentOrders[0].id).toBe('order-new');
+    expect(ctx.status).toContain('Direct prepaid purchase is unavailable');
+    expect(ctx.recentOrders).toEqual([]);
+    expect(ctx.lastOrder).toBeNull();
+    expect(mocks.api.addOrderItems).not.toHaveBeenCalled();
+    expect(mocks.storage.size).toBe(0);
+  });
 
-    // A successful but not-yet-indexed [] response must not erase the order.
-    await act(async () => { await ctx.load(); });
-    expect(ctx.lastOrder.id).toBe('order-new');
-    expect(ctx.recentOrders[0].id).toBe('order-new');
-
-    // Once history includes it, the server snapshot becomes authoritative.
+  it('keeps a confirmed add-items response visible until history includes it', async () => {
+    mocks.token = BUYER_A_TOKEN;
     mocks.api.loadOrders.mockResolvedValueOnce([
-      { id: 'order-new', status: 'STORE_ACCEPTED', totalPaisa: 1000 },
+      { id: 'order-1', status: 'PAYMENT_CONFIRMED', totalPaisa: 6000 },
+    ]);
+    render(tree());
+    await waitFor(() => expect(ctx.recentOrders).toHaveLength(1));
+
+    await act(async () => { await ctx.addOrderItems('product-1'); });
+    expect(ctx.lastOrder.id).toBe('order-1');
+    expect(ctx.recentOrders[0].totalPaisa).toBe(12000);
+
+    // An empty read must not erase the confirmed mutation.
+    await act(async () => { await ctx.load(); });
+    expect(ctx.lastOrder.id).toBe('order-1');
+    expect(ctx.recentOrders[0].totalPaisa).toBe(12000);
+
+    mocks.api.loadOrders.mockResolvedValueOnce([
+      { id: 'order-1', status: 'STORE_ACCEPTED', totalPaisa: 12000 },
     ]);
     await act(async () => { await ctx.load(); });
     expect(ctx.recentOrders[0].status).toBe('STORE_ACCEPTED');

@@ -88,6 +88,13 @@ afterEach(async () => {
   });
 });
 
+it('advertises configured sandbox UPI without exposing credentials', async () => {
+  const response = await fetch(baseUrl + '/payments/methods');
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(await response.json()).toEqual({ cod: true, upi: { available: true, provider: 'youpi', mode: 'sandbox' } });
+});
+
 async function sendYoupi(
   payload: Record<string, unknown>,
   tamper?: { signature?: string },
