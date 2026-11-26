@@ -76,6 +76,12 @@ export function NotificationSettingsScreen() {
   const [quietOpen, setQuietOpen] = useState(false);
   const [busyChannel, setBusyChannel] = useState<Channel | null>(null);
   const [savingQuiet, setSavingQuiet] = useState(false);
+  const [permissionFailed, setPermissionFailed] = useState(false);
+  const recheckPermission = useCallback(async () => {
+    setPermissionFailed(false);
+    try { setDeviceStatus(await readDevicePermissionStatus()); }
+    catch { setPermissionFailed(true); setDeviceStatus(null); }
+  }, []);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -85,8 +91,8 @@ export function NotificationSettingsScreen() {
       .then(setPrefs)
       .catch((e) => setError(errorMessage(e)))
       .finally(() => setLoading(false));
-    void readDevicePermissionStatus().then(setDeviceStatus);
-  }, []);
+    void recheckPermission();
+  }, [recheckPermission]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -133,8 +139,8 @@ export function NotificationSettingsScreen() {
     [prefs, t],
   );
 
-  const deviceGranted = (deviceStatus ?? permissionStatus) === Notifications.PermissionStatus.GRANTED;
-  const quietLabel = prefs?.quietStart && prefs?.quietEnd ? `${prefs.quietStart} – ${prefs.quietEnd}` : t('notificationSettings.quietOff');
+  const deviceGranted = !permissionFailed && (deviceStatus ?? permissionStatus) === Notifications.PermissionStatus.GRANTED;
+  const quietLabel = loading ? t('profile.loading') : !prefs ? t('profile.unavailable') : prefs.quietStart && prefs.quietEnd ? `${prefs.quietStart} – ${prefs.quietEnd}` : t('notificationSettings.quietOff');
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const bottomPad = useBottomChrome(false);
 
@@ -155,22 +161,22 @@ export function NotificationSettingsScreen() {
           icon="bell"
           title={t('notificationSettings.allow')}
           description={
-            deviceGranted
+            permissionFailed ? t('notificationSettings.permissionUnknown') : deviceGranted
               ? t('notificationSettings.deviceGranted')
               : deviceStatus === Notifications.PermissionStatus.DENIED
                 ? t('notificationSettings.deviceBlocked')
                 : t('notificationSettings.deviceUndecided')
           }
-          value={deviceGranted ? t('notificationSettings.allowed') : deviceStatus === Notifications.PermissionStatus.DENIED ? t('notificationSettings.blocked') : t('notificationSettings.ask')}
+          value={permissionFailed ? t('profile.unavailable') : deviceGranted ? t('notificationSettings.allowed') : deviceStatus === Notifications.PermissionStatus.DENIED ? t('notificationSettings.blocked') : t('notificationSettings.ask')}
           interaction="action"
           testID="notif-device-permission"
           onPress={() => {
             if (deviceGranted || deviceStatus === Notifications.PermissionStatus.DENIED) {
               // Blocked/undetermined-but-denied states can only change in system settings.
-              void Linking.openSettings();
+              void Linking.openSettings().catch(() => toast('error', t('notificationSettings.permissionFailed')));
               return;
             }
-            void requestPermission().then((status) => setDeviceStatus(status));
+            void requestPermission().then((status) => { setDeviceStatus(status); setPermissionFailed(false); }).catch(() => { setPermissionFailed(true); toast('error', t('notificationSettings.permissionFailed')); });
           }}
           hint={t('notificationSettings.permissionHint')}
         />
@@ -180,7 +186,7 @@ export function NotificationSettingsScreen() {
       {loading ? (
         <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.6, heightPx: 16 }, { kind: 'text', widthRatio: 0.6, heightPx: 16 }]} />
       ) : error && !prefs ? (
-        <EmptyStateView kind="offline" onCTA={load} />
+        <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={load} />
       ) : prefs ? (
         <SettingsGroup>
           {CHANNELS.map((c) => (
@@ -192,7 +198,7 @@ export function NotificationSettingsScreen() {
               value={prefs[c.key] ? t('notificationSettings.on') : t('notificationSettings.off')}
               interaction="switch"
               checked={prefs[c.key]}
-              disabled={busyChannel === c.key}
+              disabled={Boolean(busyChannel) || savingQuiet}
               onPress={() => void toggle(c.key)}
               hint={t('notificationSettings.channelHint').replace('{channel}', t(`notificationSettings.${c.key}`)).replace('{state}', t(prefs[c.key] ? 'notificationSettings.off' : 'notificationSettings.on'))}
               testID={`notif-${c.key}`}
@@ -203,7 +209,8 @@ export function NotificationSettingsScreen() {
         <Text style={styles.hint}>{t('notificationSettings.signIn')}</Text>
       )}
 
-      {error && prefs ? <Text style={[type.caption, { color: colors.statusError }]}>{error}</Text> : null}
+      {busyChannel || savingQuiet ? <Text style={styles.hint} accessibilityLiveRegion="polite">{t('notificationSettings.saving')}</Text> : null}
+      {error && prefs ? <Text style={[type.caption, { color: colors.statusError }]} accessibilityRole="alert">{error}</Text> : null}
 
       <Text style={styles.section} accessibilityRole="header">{t('notificationSettings.quietHours')}</Text>
       <Text style={styles.hint}>{t('notificationSettings.quietDescription')}</Text>
@@ -213,32 +220,31 @@ export function NotificationSettingsScreen() {
           title={t('notificationSettings.quietTitle')}
           value={quietLabel}
           interaction="selection"
-          disabled={!prefs || savingQuiet}
+          disabled={!prefs || loading || savingQuiet || Boolean(busyChannel)}
           onPress={() => setQuietOpen(true)}
           hint={t('notificationSettings.quietDescription')}
           testID="notif-quiet-hours"
         />
       </SettingsGroup>
 
-      {prefs ? (
-        <View style={styles.actions}>
+      <View style={styles.actions}>
           <AppButton
             title={t('notificationSettings.recheck')}
             variant="ghost"
-            onPress={() => void readDevicePermissionStatus().then(setDeviceStatus)}
+            onPress={() => void recheckPermission()}
           />
         </View>
-      ) : null}
 
       <DialogModal
         visible={quietOpen}
+        loading={savingQuiet}
         title={t('notificationSettings.quietTitle')}
         body={t('notificationSettings.quietBody')}
         onClose={() => setQuietOpen(false)}
         actions={QUIET_PRESETS.map((p) => ({
           label: t(`notificationSettings.${p.key}`),
-          kind: (prefs?.quietStart === p.start ? 'primary' : 'secondary') as 'primary' | 'secondary',
-          onPress: () => void applyQuiet(p.start, p.end),
+          kind: (prefs?.quietStart === p.start && prefs?.quietEnd === p.end ? 'primary' : 'secondary') as 'primary' | 'secondary',
+          onPress: () => applyQuiet(p.start, p.end),
         }))}
       />
     </ScrollView>
