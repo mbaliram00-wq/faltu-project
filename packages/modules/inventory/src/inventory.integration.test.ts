@@ -78,6 +78,45 @@ async function seedStoreProduct(): Promise<{ storeId: string; productId: string 
 }
 
 describe('StockOperation journal (real PG)', () => {
+
+  it('preserves the original expiry when releasing part of a buyer hold', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const holderKey = randomUUID();
+    const where = { storeId_productId_status_holderKey: { storeId, productId, status: 'SOFT' as const, holderKey } };
+    expect(await svc.restock(productId, storeId, 3)).toBe(true);
+    expect(await svc.softReserveLines(storeId, [{ productId, quantity: 3 }], 60_000, holderKey)).toBe(true);
+    const before = await prisma.stockSlot.findUniqueOrThrow({ where });
+    expect(before.reservedUntil).toBeInstanceOf(Date);
+    expect(await svc.releaseSoftLines(storeId, [{ productId, quantity: 1 }], holderKey)).toBe(true);
+    expect(await prisma.stockSlot.findUniqueOrThrow({ where })).toMatchObject({
+      quantity: 2, reservedUntil: before.reservedUntil,
+    });
+    expect(await svc.getLevel(storeId, productId)).toMatchObject({ available: 1, reserved: 2, consumed: 0 });
+  });
+
+  it('preserves the remaining expiry after partial promotion and rejects a missing-expiry hold', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const holderKey = randomUUID();
+    const where = { storeId_productId_status_holderKey: { storeId, productId, status: 'SOFT' as const, holderKey } };
+    expect(await svc.restock(productId, storeId, 3)).toBe(true);
+    expect(await svc.softReserveLines(storeId, [{ productId, quantity: 3 }], 60_000, holderKey)).toBe(true);
+    const before = await prisma.stockSlot.findUniqueOrThrow({ where });
+    expect(before.reservedUntil).toBeInstanceOf(Date);
+    expect(await svc.promoteLines(storeId, [{ productId, quantity: 1 }], holderKey)).toBe(true);
+    expect(await prisma.stockSlot.findUniqueOrThrow({ where })).toMatchObject({
+      quantity: 2, reservedUntil: before.reservedUntil,
+    });
+    // Model a pre-existing malformed hold on this synthetic fixture only.
+    await prisma.stockSlot.update({ where, data: { reservedUntil: null } });
+    expect(await svc.promoteLines(storeId, [{ productId, quantity: 1 }], holderKey)).toBe(false);
+    expect(await prisma.stockSlot.findUniqueOrThrow({ where })).toMatchObject({ quantity: 2 });
+    expect(await prisma.stockSlot.findUniqueOrThrow({
+      where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: '' } },
+    })).toMatchObject({ quantity: 1 });
+  });
+
   it('two concurrent reserve transactions compete for the final available unit — exactly one wins', async () => {
     const { prisma } = await load();
     const { svc } = await load();
