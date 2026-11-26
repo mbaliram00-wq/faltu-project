@@ -725,6 +725,8 @@ export function CheckoutScreen() {
           subtotalPaisa={checkoutQuote?.pricing.subtotalPaisa ?? 0}
           savingsPaisa={0}
           deliveryPaisa={checkoutQuote ? checkoutQuote.pricing.appliedDeliveryFeePaisa : null}
+          quotedTotalPaisa={checkoutQuote?.pricing.totalPaisa ?? null}
+          unknownTotalLabel={t('checkout.waitingTotal')}
           discountPaisa={checkoutQuote?.pricing.discountPaisa ?? 0}
           tipPaisa={checkoutQuote?.pricing.tipPaisa ?? 0}
           discountLabel={promoCode.trim() ? `Promo (${promoCode.trim()})` : undefined}
