@@ -215,6 +215,8 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     setCategoryState('');
     setStatus('');
     setLoading(false);
+    setRefreshing(false);
+    setLoadingMore(false);
     resetPagination();
   }, [resetPagination]);
 
@@ -273,7 +275,8 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         else offsetRef.current = received;
         // `total` is exact after filters; mocks/legacy fallback = page heuristic.
         const total = typeof result.total === 'number' ? result.total : null;
-        setHasMore(total != null ? offsetRef.current < total : received === PAGE_SIZE);
+        // An empty page cannot advance the offset, even if the total is stale.
+        setHasMore(received > 0 && (total != null ? offsetRef.current < total : received === PAGE_SIZE));
         if (!append) {
           logEvent('search.query', {
             q: text.trim() || null,
@@ -297,7 +300,10 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
       } finally {
         // runSearch supersedes any in-flight search (it bumps reqId), so it
         // must also release the loading flag the superseded one was holding.
-        if (reqId === reqIdRef.current) setLoading(false);
+        if (reqId === reqIdRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [api, mode],
@@ -346,7 +352,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     setDeliveryRetry((current) => current + 1);
     resetPagination();
     if (query.trim()) {
-      void runSearch(query, category, filters, false).finally(() => setRefreshing(false));
+      void runSearch(query, category, filters, false);
     } else {
       setRefreshing(false);
     }
@@ -431,6 +437,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
       debounceRef.current = null;
+      reqIdRef.current += 1;
     };
   }, []);
 
