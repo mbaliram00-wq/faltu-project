@@ -483,3 +483,65 @@ describe('SearchContext filter replacement', () => {
     await waitFor(() => expect(ctx.products.map((p) => p.id)).toEqual(['milk-in-stock']));
   });
 });
+
+describe('SearchContext request completion regressions', () => {
+  const page = (ids: string[], total: number) => ({
+    products: ids.map((id) => ({ id, name: id })),
+    categories: [], stores: [], total,
+  });
+
+  it('stops requesting pages when an empty page cannot advance the offset', async () => {
+    mocks.searchGlobal.mockReset()
+      .mockResolvedValueOnce(page(['milk'], 3))
+      .mockResolvedValueOnce(page([], 3));
+    render(<SearchProvider><Probe /></SearchProvider>);
+    act(() => ctx.setQuery('milk'));
+    await waitFor(() => expect(ctx.products).toHaveLength(1));
+    expect(ctx.hasMore).toBe(true);
+    act(() => ctx.loadMore());
+    await waitFor(() => expect(ctx.hasMore).toBe(false));
+    await waitFor(() => expect(ctx.loadingMore).toBe(false));
+    act(() => ctx.loadMore());
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(2);
+    expect(mocks.searchGlobal).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 1 }));
+    expect(ctx.products).toHaveLength(1);
+  });
+
+  it('keeps refreshing until the latest refresh resolves', async () => {
+    type Page = ReturnType<typeof page>;
+    let older!: (value: Page) => void;
+    let newer!: (value: Page) => void;
+    mocks.searchGlobal.mockReset()
+      .mockResolvedValueOnce(page(['milk'], 1))
+      .mockImplementationOnce(() => new Promise<Page>((resolve) => { older = resolve; }))
+      .mockImplementationOnce(() => new Promise<Page>((resolve) => { newer = resolve; }));
+    render(<SearchProvider><Probe /></SearchProvider>);
+    act(() => ctx.setQuery('milk'));
+    await waitFor(() => expect(ctx.products).toHaveLength(1));
+    act(() => ctx.refresh());
+    act(() => ctx.refresh());
+    await act(async () => { older(page(['old'], 1)); });
+    expect(ctx.refreshing).toBe(true);
+    await act(async () => { newer(page(['new'], 1)); });
+    expect(ctx.refreshing).toBe(false);
+    expect(ctx.products.map((p) => p.id)).toEqual(['new']);
+  });
+
+  it('clears pending refresh feedback immediately when the query is cleared', async () => {
+    type Page = ReturnType<typeof page>;
+    let finish!: (value: Page) => void;
+    mocks.searchGlobal.mockReset()
+      .mockResolvedValueOnce(page(['milk'], 1))
+      .mockImplementationOnce(() => new Promise<Page>((resolve) => { finish = resolve; }));
+    render(<SearchProvider><Probe /></SearchProvider>);
+    act(() => ctx.setQuery('milk'));
+    await waitFor(() => expect(ctx.products).toHaveLength(1));
+    act(() => ctx.refresh());
+    expect(ctx.refreshing).toBe(true);
+    act(() => ctx.clearQuery());
+    expect(ctx.refreshing).toBe(false);
+    expect(ctx.loading).toBe(false);
+    await act(async () => { finish(page(['late'], 1)); });
+    expect(ctx.products).toEqual([]);
+  });
+});
