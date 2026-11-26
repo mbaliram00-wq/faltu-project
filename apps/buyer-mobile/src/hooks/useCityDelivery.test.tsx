@@ -11,10 +11,18 @@ const mocks = vi.hoisted(() => ({
   serviceable: null as boolean | null,
   token: 'buyer-token',
   getCity: vi.fn(),
+  appState: { currentState: 'active' as string },
+  onAppStateChange: null as ((state: string) => void) | null,
 }));
 
 vi.mock('react-native', () => ({
-  AppState: { currentState: 'active', addEventListener: () => ({ remove: () => undefined }) },
+  AppState: {
+    get currentState() { return mocks.appState.currentState; },
+    addEventListener: (_event: string, listener: (state: string) => void) => {
+      mocks.onAppStateChange = listener;
+      return { remove: () => { if (mocks.onAppStateChange === listener) mocks.onAppStateChange = null; } };
+    },
+  },
 }));
 
 vi.mock('../state/LocationContext', () => ({
@@ -46,6 +54,8 @@ beforeEach(() => {
   mocks.serviceable = null;
   mocks.token = 'buyer-token';
   mocks.getCity.mockReset();
+  mocks.appState.currentState = 'active';
+  mocks.onAppStateChange = null;
 });
 
 afterEach(() => { vi.useRealTimers(); });
@@ -174,6 +184,26 @@ describe('useCityDelivery — verified location only', () => {
     expect(result.current.city).toBeNull();
     expect(mocks.getCity).toHaveBeenCalledTimes(2);
     await act(async () => pending.resolve(feeCity(slug, 3500)));
+    expect(result.current.city?.deliveryFeePaisa).toBe(3500);
+    unmount();
+  });
+
+  it('does not fetch an expired preview in the background and refreshes on foreground', async () => {
+    vi.useFakeTimers();
+    const slug = 'patna-fee-hook-background';
+    mocks.citySlug = slug;
+    mocks.serviceable = true;
+    mocks.getCity.mockResolvedValueOnce(feeCity(slug, 2900)).mockResolvedValueOnce(feeCity(slug, 3500));
+    const { result, unmount } = renderHook(() => useCityDelivery());
+    await act(async () => {});
+    expect(result.current.city?.deliveryFeePaisa).toBe(2900);
+    mocks.appState.currentState = 'background';
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
+    expect(result.current.city).toBeNull();
+    expect(mocks.getCity).toHaveBeenCalledTimes(1);
+    mocks.appState.currentState = 'active';
+    await act(async () => { mocks.onAppStateChange?.('active'); });
+    expect(mocks.getCity).toHaveBeenCalledTimes(2);
     expect(result.current.city?.deliveryFeePaisa).toBe(3500);
     unmount();
   });
