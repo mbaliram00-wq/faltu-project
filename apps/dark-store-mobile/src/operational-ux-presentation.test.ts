@@ -37,4 +37,17 @@ describe('dark-store recovery presentation', () => {
     expect(source).toContain("t(locale, 'timelineEmpty')");
     expect(source).toContain('onPress={() => void openTimeline(o)}');
   });
+  it('scopes replacement reads and submissions to the current order detail and candidate request', () => {
+    const body = source.slice(source.indexOf('const loadSubs ='), source.indexOf('const autoAssign ='));
+    expect(body).toContain('request === candidateRequestId.current');
+    expect(body).toContain('owner.request !== request');
+    expect(body).toContain('!owner.ids.has(substituteProductId)');
+    expect(body).toContain('substitutionPendingRef.current = flight');
+    expect(body).toContain('if (currentDetail()) {');
+    expect(body).toContain('if (!currentScope()) return;');
+    expect(body).toContain('substitutionPendingRef.current === flight');
+    expect(source).toContain('detailOrderRef.current = String(o.id);');
+    expect(source).toContain('c.productId, candidateVersion)');
+    expect(source).toContain("t(locale, 'subCandidatesFailed')");
+  });
 });
