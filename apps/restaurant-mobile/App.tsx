@@ -425,6 +425,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [hubTab, setHubTab] = useState<HubTab>('overview');
   const [timeline, setTimeline] = useState<{ id: string; toStatus: string; createdAt: string }[]>([]);
   const [timelineFor, setTimelineFor] = useState('');
+  const [timelineLoadState, setTimelineLoadState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const timelineRequestId = useRef(0);
+  const clearTimeline = useCallback(() => {
+    timelineRequestId.current += 1;
+    setTimelineFor('');
+    setTimeline([]);
+    setTimelineLoadState('idle');
+  }, []);
   const [tab, setTab] = useState<Tab>('home');
   const [busy, setBusy] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -523,8 +531,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setReport(null);
     setBusiness(null);
     setMetrics(null);
-    setTimeline([]);
-    setTimelineFor('');
+    clearTimeline();
     setRealCounts(null);
     setSparkAnswer('');
     setNotifications([]);
@@ -584,7 +591,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setLoading(false);
     setRefreshing(false);
     setLive(false);
-  }, []);
+  }, [clearTimeline]);
 
   const api = useMemo(
     () =>
@@ -1789,20 +1796,25 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const loadTimeline = useCallback(
     async (orderId: string) => {
-      if (timelineFor === orderId) {
-        setTimelineFor('');
-        setTimeline([]);
-        return;
-      }
+      const generation = loadGeneration;
+      if (generation !== authGenerationRef.current) return;
+      const request = ++timelineRequestId.current;
+      const current = () => generation === authGenerationRef.current && request === timelineRequestId.current;
       setTimelineFor(orderId);
+      setTimeline([]);
+      setTimelineLoadState('loading');
       try {
         const tl = await api.getOrderTimeline(orderId, { eventsLimit: 20 });
+        if (!current()) return;
         setTimeline(tl.events ?? []);
+        setTimelineLoadState('ready');
       } catch {
+        if (!current()) return;
         setTimeline([]);
+        setTimelineLoadState('error');
       }
     },
-    [api, timelineFor],
+    [api, loadGeneration],
   );
 
   const liveOrders = useMemo(() => orders.filter((o) => LIVE_BUCKETS.includes(bucketOf(o.status))), [orders]);
@@ -2165,6 +2177,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               onPress={() => {
                 setExpanded(isExpanded ? null : id);
                 if (isExpanded) {
+                  clearTimeline();
                   setHandoverCode({});
                 } else {
                   void loadTimeline(id);
@@ -2569,7 +2582,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             ) : null}
             <SectionTitle>{t(lang, 'card.timeline')}</SectionTitle>
             {timelineFor === id ? (
-              timeline.length === 0 ? (
+              timelineLoadState === 'loading' ? (
+                <Text accessibilityLiveRegion="polite" style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'common.loading')}</Text>
+              ) : timelineLoadState === 'error' ? (
+                <View accessibilityRole="alert" style={{ gap: space.xs }}>
+                  <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'card.timelineFailed')}</Text>
+                  <Btn title={t(lang, 'common.retry')} compact variant="soft" onPress={() => void loadTimeline(id)} />
+                </View>
+              ) : timelineLoadState === 'ready' && timeline.length === 0 ? (
                 <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'card.noEvents')}</Text>
               ) : (
                 timeline.map((ev) => (
@@ -5094,6 +5114,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                       const all = next.length === myStores.length;
                       setOutletSelection(all ? [] : next);
                       outletSelectionRef.current = all ? [] : next;
+                      setExpanded(null);
+                      clearTimeline();
+                      setHandoverCode({});
                       void load();
                     }}
                     accessibilityRole="button"
