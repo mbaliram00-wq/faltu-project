@@ -380,7 +380,12 @@ export function useRiderData(): RiderData {
     setStatus({ copy: errorCopy(code, undefined, failLocaleRef.current), code });
   }, []);
 
+  const reloadRequestId = useRef(0);
   const reload = useCallback(async () => {
+    const session = tokenRef.current;
+    if (!session) return;
+    const requestId = ++reloadRequestId.current;
+    const isCurrent = () => tokenRef.current === session && requestId === reloadRequestId.current;
     const [me, list, mine, offs, notifs] = await Promise.all([
       client.me(),
       client.listOrders(),
@@ -388,6 +393,7 @@ export function useRiderData(): RiderData {
       client.listMyDispatchOffers().catch(() => [] as DispatchOffer[]),
       client.listNotifications({ limit: 30 }).catch(() => [] as Notification[]),
     ]);
+    if (!isCurrent()) return;
     setRiderId(me.sub);
     setProfileName(me.name ?? null);
     setProfilePhone(me.phone ?? null);
@@ -396,23 +402,31 @@ export function useRiderData(): RiderData {
     setMyJobs(mine);
     setOffers(offs);
     setNotifications(notifs);
+    if (!isCurrent()) return;
     try {
-      setPayout(await client.getMyEarnings());
+      const result = await client.getMyEarnings();
+      if (isCurrent()) setPayout(result);
     } catch {
-      setPayout(null);
+      if (isCurrent()) setPayout(null);
     }
+    if (!isCurrent()) return;
     try {
-      setHistory(await client.listMyDispatchHistory({ limit: 20 }));
+      const result = await client.listMyDispatchHistory({ limit: 20 });
+      if (isCurrent()) setHistory(result);
     } catch {
-      setHistory([]);
+      if (isCurrent()) setHistory([]);
     }
+    if (!isCurrent()) return;
     try {
-      setNotificationPrefs(await client.getNotificationPreferences());
+      const result = await client.getNotificationPreferences();
+      if (isCurrent()) setNotificationPrefs(result);
     } catch {
-      setNotificationPrefs(null);
+      if (isCurrent()) setNotificationPrefs(null);
     }
+    if (!isCurrent()) return;
     try {
       const a = await client.getRiderAvailability();
+      if (!isCurrent()) return;
       confirmedOnlineRef.current = a.online;
       intentRef.current = a.online ? intentRef.current ?? true : false;
       setAvailabilityState(confirmAvailability(a.online));
@@ -421,11 +435,12 @@ export function useRiderData(): RiderData {
       // Availability store may be unwired in some environments — leave idle.
     }
     // Server-side unread count is authoritative (list is capped at 30).
+    if (!isCurrent()) return;
     try {
       const { unread } = await client.getNotificationUnreadCount();
-      setUnreadFromServer(unread);
+      if (isCurrent()) setUnreadFromServer(unread);
     } catch {
-      setUnreadFromServer(null);
+      if (isCurrent()) setUnreadFromServer(null);
     }
   }, [client, dispatchOperational]);
 
@@ -534,6 +549,7 @@ export function useRiderData(): RiderData {
     // device action — a failed network call must not trap the rider in-app.
     void serverLogout(tokenRef.current);
     tokenRef.current = '';
+    reloadRequestId.current += 1;
     vehicleRef.current = undefined;
     setVehicleState(undefined);
     setToken('');
@@ -1207,18 +1223,32 @@ export function useRiderData(): RiderData {
     };
   }, [activeOrder?.id, client]);
 
-  // ponytail: 15s offers poll while online. Swap for the rider WS channel when
-  // mobile gets a socket client — polling only runs for an available rider.
+  // Reconciliation poll alongside the realtime channel. Do not overlap
+  // requests or publish a response from an old account or stopped poll.
   useEffect(() => {
-    if (!authed || !availability.online) return;
-    const timer = setInterval(() => {
-      void client
-        .listMyDispatchOffers()
-        .then((next) => setOffers((prev) => mergeOffers(prev, next)))
-        .catch(() => undefined);
-    }, 15_000);
-    return () => clearInterval(timer);
-  }, [authed, availability.online, client]);
+    if (!authed || !availability.online || !token) return;
+    let stopped = false;
+    let pending = false;
+    const tick = async () => {
+      if (stopped || pending || tokenRef.current !== token) return;
+      pending = true;
+      try {
+        const next = await client.listMyDispatchOffers();
+        if (!stopped && tokenRef.current === token) {
+          setOffers((prev) => mergeOffers(prev, next));
+        }
+      } catch {
+        // Keep last confirmed offers on transport failure.
+      } finally {
+        pending = false;
+      }
+    };
+    const timer = setInterval(() => void tick(), 15_000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [authed, availability.online, client, token]);
 
   // Availability heartbeat: the server KV expires after 300s, so a silent
   // client goes offline without knowing. Re-assert well inside that window.
