@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => {
   const listFavorites = vi.fn();
   const loadInbox = vi.fn();
   const toggleFavorite = vi.fn();
-  return { listFavorites, loadInbox, toggleFavorite, api: { listFavorites, loadInbox } };
+  return { listFavorites, loadInbox, toggleFavorite, auth: { token: 'tok-1' }, api: { listFavorites, loadInbox } };
 });
 
 vi.mock('react-native', async () => {
@@ -47,6 +47,7 @@ vi.mock('../theme/ThemeProvider', () => ({
 vi.mock('../theme/adaptive', () => ({
   maxContentWidth: () => 480, productGridColumns: () => 2, productTileWidth: () => 200,
 }));
+vi.mock('../hooks/useAuth', () => ({ useAuth: () => mocks.auth }));
 vi.mock('../hooks/useBuyerApi', () => ({
   useBuyerApi: () => mocks.api, errorMessage: (e: unknown) => String(e),
 }));
@@ -62,7 +63,7 @@ vi.mock('../components/ToastContainer', () => ({ toast: vi.fn() }));
 vi.mock('../state/CatalogContext', () => ({ useCatalog: () => ({ products: [] }) }));
 vi.mock('../state/CartProvider', () => ({ useCart: () => ({ cart: null }) }));
 vi.mock('../state/FavoritesContext', () => ({
-  useFavorites: () => ({ toggleFavorite: mocks.toggleFavorite }),
+  useFavorites: () => ({ removeFavorite: mocks.toggleFavorite }),
 }));
 vi.mock('../utils/statusLabel', () => ({ localizedStatusLabel: (s: string) => s }));
 vi.mock('../i18n/LocaleProvider', () => ({
@@ -84,6 +85,7 @@ const notice = (title: string) => ({
 });
 
 beforeEach(() => {
+  mocks.auth.token = 'tok-1';
   mocks.listFavorites.mockReset();
   mocks.loadInbox.mockReset();
   mocks.toggleFavorite.mockReset();
@@ -91,6 +93,26 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('FavoritesScreen', () => {
+  it('drops old private rows and ignores late responses on account switch', async () => {
+    const old = deferred<{ items: ReturnType<typeof favorite>[] }>();
+    mocks.listFavorites.mockResolvedValueOnce({ items: [favorite('Private A')] })
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce({ items: [favorite('Private B')] });
+    const ui = render(<FavoritesScreen />);
+    await ui.findByText('Private A');
+    fireEvent.click(ui.getByRole('button', { name: 'refresh' }));
+    mocks.auth.token = 'tok-2';
+    ui.rerender(<FavoritesScreen />);
+    expect(ui.queryByText('Private A')).toBeNull();
+    await ui.findByText('Private B');
+    await act(async () => { old.resolve({ items: [favorite('Late A')] }); });
+    expect(ui.queryByText('Late A')).toBeNull();
+    mocks.auth.token = '';
+    ui.rerender(<FavoritesScreen />);
+    expect(ui.queryByText('Private B')).toBeNull();
+    expect(mocks.listFavorites).toHaveBeenCalledTimes(3);
+  });
+
   it('ignores a stale result after refresh', async () => {
     const a = deferred<{ items: ReturnType<typeof favorite>[] }>();
     const b = deferred<{ items: ReturnType<typeof favorite>[] }>();
