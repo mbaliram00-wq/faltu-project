@@ -123,3 +123,33 @@ Pinned master `9f8be765c08ef9e860189560902a1f6e431c3e21`; PR #348 head `3a0ec5fd
 - #352 is retargeted to master, remains draft and GitHub reports it is not mergeable. Its old head was 15 commits behind master. A passing assertion with the stable API mock is insufficient to exercise the unstable-reference loop; add a bounded regression.
 - #351 is also 15 commits behind master, with three changed paths including the shared lessons ledger. Do not replace the newer ledger.
 - The connector exposes commit messages and file patches but not tree/parent metadata; the historical tree equality is reported evidence, not independently reconfirmed by this audit. CI and runtime gates were not executed here. No merge or closure.
+
+
+
+## Engineering execution follow-up — 2026-11-26
+
+Master pinned at `9f8be765c08ef9e860189560902a1f6e431c3e21`. The preceding disposition and first follow-up are historical; the status below supersedes their pending recommendations.
+
+| PR | Disposition | Evidence |
+| --- | --- | --- |
+| #352 | Reconciled, draft | `335950bdf35bc8a13de9a59016d58e489b0c2791`, 0 behind, two files; provider guard and bounded API-identity regression preserve stable mock |
+| #351 | Reconciled, draft | `233a8c36587f749463a15d5e6b9ef2909f71fff5`, 0 behind, three files; exact source/test blob hashes matched, Node 22.16.0 focused test 11 passed, 0 failed, exit 0; unsupported Node version for repository-wide acceptance |
+| #338 | Reconciled, draft | `30c1f2033bd15a1d61da1b2b39a58ea81ad3cc16`, 0 behind, five files; unknown fee remains unknown at high subtotal; residual city-slug fallback risk requires device and integration review |
+| #337 / #339 / #340 | Combined candidate, draft | #339 `2a164b4c1c6926f200ba92a9fef7a49a586201ed`, 0 behind, 38 intended files; all 348 API matrix table rows preserved, all five skill routing IDs retained, duplicate event-bus line removed. #337/#340 remain open until combined candidate accepted |
+| #342 | Closed, superseded | Exact observability implementation/test blobs; all server hunks and original ledger entry retained |
+| #343 | Closed, superseded | Exact Redis lease source; added renewal test and scheduler/drain integration on master |
+| #344 | Closed, superseded | All eight postimages present; full file review shows newer shutdown and closed-socket safeguards |
+| #345 | Closed, superseded | Transactional assignment retained; stronger createdAt/expiresAt CAS and decline race coverage |
+| #346 | Closed, superseded | Hash mismatch and recovery retained; in-place generation ownership fence and journal-aware release supersede older delete/reclaim |
+| #348 | Closed, superseded | All eight files reviewed; exact DB guard/test/setup-test blobs, all original DB safeguards plus separate Redis instance and safer setup/teardown |
+| #349 | Closed, superseded | All three changed files byte-identical by blob SHA, all five hunks match |
+
+These are source-level dispositions, not new runtime certification. No PR merged into master. GitHub-only operations plus an isolated Node test run were possible; direct Git checkout failed DNS (exit 128), supported Node >=24.3, pnpm, Docker, ADB and independent specialist execution unavailable. No full Vitest/TSX, PostgreSQL/Redis, documentation, build, Android or CI gate executed on the reconciled heads. The new #339 five-test checker row is missing from the generated test catalog; regenerate using `node scripts/sync-test-catalog.mjs` on a full checkout rather than hand-editing.
+
+### Remaining acceptance order
+
+1. #352: supported frozen install, buyer-mobile TSX and build, exact-head full verify.
+2. #351: rerun focused Node tests on supported Node and full verify.
+3. #338: reproduce missing/stale city slug and address-switch behavior; verify Cart/Home/Restaurant, checkout quote authority and physical Android, then full verify.
+4. #339: regenerate test catalog, run checker fixture tests, agent/instruction/docs/contract and full verify; independently review current payment and policy documents; only then close #337/#340 as superseded.
+5. #354: run docs and monorepo gates on the new head, retain historical evidence, reconcile with actual current state. Follow release process §14; keep drafts until verified and owner-approved. No production activation or live money testing authorized.
