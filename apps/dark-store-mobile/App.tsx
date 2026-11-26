@@ -268,15 +268,32 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [timelineError, setTimelineError] = useState('');
   const timelineRequestId = useRef(0);
   const detailScopeRef = useRef(0);
+  const detailOrderRef = useRef('');
+  const candidateRequestId = useRef(0);
+  const [candidateVersion, setCandidateVersion] = useState(0);
+  const [candidateLoading, setCandidateLoading] = useState(false);
+  const [candidateError, setCandidateError] = useState(false);
+  const candidateOwnerRef = useRef<{ request: number; detail: number; orderId: string; productId: string; ids: Set<string> } | null>(null);
+  const substitutionPendingRef = useRef<object | null>(null);
+  const [substitutionBusy, setSubstitutionBusy] = useState('');
+  const clearCandidates = useCallback(() => {
+    candidateRequestId.current += 1;
+    candidateOwnerRef.current = null;
+    setCandidateVersion(0);
+    setCandidateLoading(false);
+    setCandidateError(false);
+    setReplacingId('');
+    setCandidates([]);
+  }, []);
   const closeOrderDetail = useCallback(() => {
     timelineRequestId.current += 1;
+    detailOrderRef.current = '';
     setSelected(null);
     setTimeline(null);
     setTimelineLoading(false);
     setTimelineError('');
-    setReplacingId('');
-    setCandidates([]);
-  }, []);
+    clearCandidates();
+  }, [clearCandidates]);
   const [picklist, setPicklist] = useState<any>(null);
   const [picklistLoading, setPicklistLoading] = useState(false);
   const [picklistError, setPicklistError] = useState('');
@@ -331,6 +348,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setSupplyOrders([]);
     setStatements([]);
     detailScopeRef.current += 1;
+    substitutionPendingRef.current = null;
+    setSubstitutionBusy('');
     closeOrderDetail();
     setPickupHandoverCodes({});
     setPickupHandoverEnabled(false);
@@ -438,6 +457,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       liveScope.current += 1;
       loadRequestId.current += 1;
       detailScopeRef.current += 1;
+      substitutionPendingRef.current = null;
+      setSubstitutionBusy('');
       closeOrderDetail();
     }
     setToken(t);
@@ -696,6 +717,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setSupplyAvailable(null);
       setStatementsAvailable(null);
       detailScopeRef.current += 1;
+      substitutionPendingRef.current = null;
+      setSubstitutionBusy('');
       closeOrderDetail();
       setPicklist(null);
       setPicklistLoading(false);
@@ -986,12 +1009,12 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     }
     const request = ++timelineRequestId.current;
     const current = () => detailGeneration === detailScopeRef.current && request === timelineRequestId.current;
+    detailOrderRef.current = String(o.id);
     setSelected(o);
     setTimeline(null);
     setTimelineError('');
     setTimelineLoading(true);
-    setReplacingId('');
-    setCandidates([]);
+    clearCandidates();
     try {
       const result = await api.getOrderTimeline(String(o.id));
       if (current()) setTimeline(result);
@@ -1049,24 +1072,69 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       return `Pickup code issued for ${short(id)} — show it only to the assigned rider`;
     });
 
-  const loadSubs = (orderId: string, productId: string) =>
-    run(`subs:${productId}`, async () => {
+  const loadSubs = async (orderId: string, productId: string) => {
+    if (detailGeneration !== detailScopeRef.current || detailOrderRef.current !== orderId ||
+        substitutionPendingRef.current) return;
+    if (degraded || ordersReadAvailability !== 'available') {
+      say('Orders are not confirmed — refresh before continuing', 'warning');
+      return;
+    }
+    const detail = timelineRequestId.current;
+    clearCandidates();
+    const request = ++candidateRequestId.current;
+    const current = () => detailGeneration === detailScopeRef.current &&
+      detail === timelineRequestId.current && detailOrderRef.current === orderId &&
+      request === candidateRequestId.current;
+    setReplacingId(productId);
+    setCandidateLoading(true);
+    try {
       const list = await api.suggestSubstituteCandidates(orderId, productId);
-      setReplacingId(productId);
+      if (!current()) return;
+      candidateOwnerRef.current = { request, detail, orderId, productId, ids: new Set(list.map((row) => String(row.productId))) };
       setCandidates(list);
-      return list.length ? `${list.length} replacements` : 'No replacement in stock';
-    });
+      setCandidateVersion(request);
+    } catch {
+      if (current()) setCandidateError(true);
+    } finally {
+      if (current()) setCandidateLoading(false);
+    }
+  };
 
-  const applySub = (orderId: string, productId: string, substituteProductId: string) =>
-    run(`sub:${productId}:${substituteProductId}`, async () => {
+  const applySub = async (orderId: string, productId: string, substituteProductId: string, request: number) => {
+    const owner = candidateOwnerRef.current;
+    if (detailGeneration !== detailScopeRef.current || detailOrderRef.current !== orderId ||
+        substitutionPendingRef.current || !owner || owner.request !== request ||
+        owner.detail !== timelineRequestId.current || owner.orderId !== orderId ||
+        owner.productId !== productId || !owner.ids.has(substituteProductId)) return;
+    if (degraded || ordersReadAvailability !== 'available') {
+      say('Orders are not confirmed — refresh before continuing', 'warning');
+      return;
+    }
+    const flight = {};
+    substitutionPendingRef.current = flight;
+    setSubstitutionBusy(`sub:${productId}:${substituteProductId}`);
+    const currentScope = () => detailGeneration === detailScopeRef.current;
+    const currentDetail = () => currentScope() && detailOrderRef.current === orderId &&
+      timelineRequestId.current === owner.detail && candidateOwnerRef.current === owner;
+    try {
       const updated = await api.substituteOrderItem(orderId, { productId, substituteProductId });
-      setSelected(updated);
-      setReplacingId('');
-      setCandidates([]);
+      if (!currentScope()) return;
+      if (currentDetail()) {
+        setSelected(updated);
+        clearCandidates();
+        const delta = updated.substitutionDeltaPaisa;
+        say(`Replaced · ${delta > 0 ? '+' : ''}${paisa(delta)}`, 'success');
+      }
       await load({ quiet: true });
-      const delta = updated.substitutionDeltaPaisa;
-      return `Replaced · ${delta > 0 ? '+' : ''}${paisa(delta)}`;
-    });
+    } catch (e) {
+      if (currentDetail()) say(friendlyError(e), 'error');
+    } finally {
+      if (substitutionPendingRef.current === flight) {
+        substitutionPendingRef.current = null;
+        setSubstitutionBusy('');
+      }
+    }
+  };
 
   const autoAssign = () =>
     run('auto-assign', async () => {
@@ -2065,7 +2133,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     title={t(locale, 'replace')}
                     variant="ghost"
                     compact
-                    loading={busy === `subs:${it.productId}`}
+                    loading={replacingId === String(it.productId) && candidateLoading}
+                    disabled={Boolean(substitutionBusy)}
                     onPress={() => void loadSubs(String(o.id), String(it.productId))}
                   />
                 ) : null}
@@ -2092,8 +2161,15 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               ) : null}
               {replacingId === String(it.productId) ? (
                 <View style={{ marginTop: space.xs, gap: 6 }}>
-                  {candidates.length === 0 ? (
-                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>No replacement in stock</Text>
+                  {candidateLoading ? (
+                    <Text accessibilityLiveRegion="polite" style={{ color: colors.textMuted, fontSize: 12 }}>{t(locale, 'wait')}</Text>
+                  ) : candidateError ? (
+                    <>
+                      <Text accessibilityLiveRegion="polite" style={{ color: colors.statusError, fontSize: 12 }}>{t(locale, 'subCandidatesFailed')}</Text>
+                      <Btn title={t(locale, 'retry')} compact variant="soft" onPress={() => void loadSubs(String(o.id), String(it.productId))} />
+                    </>
+                  ) : candidates.length === 0 ? (
+                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(locale, 'subCandidatesEmpty')}</Text>
                   ) : (
                     candidates.slice(0, 5).map((c) => (
                       <Btn
@@ -2101,13 +2177,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                         title={`${c.name ?? short(c.productId)} · ${paisa(c.pricePaisa)}`}
                         variant="soft"
                         compact
-                        loading={busy === `sub:${it.productId}:${c.productId}`}
+                        loading={substitutionBusy === `sub:${it.productId}:${c.productId}`}
+                        disabled={Boolean(substitutionBusy)}
                         onPress={() =>
                           Alert.alert(t(locale, 'replaceTitle'), `${c.name ?? short(c.productId)} · ${paisa(c.pricePaisa)}`, [
                             { text: 'Cancel', style: 'cancel' },
                             {
                               text: t(locale, 'replace'),
-                              onPress: () => void applySub(String(o.id), String(it.productId), c.productId),
+                              onPress: () => void applySub(String(o.id), String(it.productId), c.productId, candidateVersion),
                             },
                           ])
                         }
