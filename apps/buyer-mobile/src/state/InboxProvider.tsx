@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
-import { getApiClient } from '../infrastructure/apiClient';
+import React, { createContext, useContext, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { useBuyerApi } from '../hooks/useBuyerApi';
 import { useAuth } from '../hooks/useAuth';
+import { createInboxSession } from './inboxSession';
 
 export interface InboxNotification {
   id: string;
@@ -21,31 +22,24 @@ const InboxCtx = createContext<InboxContextValue | null>(null);
 
 export function InboxProvider({ children }: { children: React.ReactNode }) {
   const { token } = useAuth();
-  const [notifications, setNotifications] = useState<InboxNotification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const { loadInbox } = useBuyerApi();
+  // A new token selects an empty snapshot before any effect can publish rows.
+  const session = useMemo(() => createInboxSession(loadInbox, Boolean(token)), [loadInbox, token]);
+  const notifications = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
 
-  const refresh = useCallback(async () => {
-    if (!token) return;
-    const api = getApiClient();
-    try {
-      const inbox = await api.listNotifications({ limit: 20 });
-      setNotifications(inbox as InboxNotification[]);
-      setUnreadCount(inbox.filter((n: any) => !n.read).length);
-    } catch {
-      setNotifications([]);
-      setUnreadCount(0);
-    }
-  }, [token]);
+  useLayoutEffect(() => {
+    session.activate();
+    void session.refresh();
+    return session.deactivate;
+  }, [session]);
 
-  useEffect(() => {
-    if (token) void refresh();
-  }, [token, refresh]);
+  const value = useMemo(() => ({
+    notifications,
+    unreadCount: notifications.filter((item) => !item.read).length,
+    refresh: session.refresh,
+  }), [notifications, session]);
 
-  return (
-    <InboxCtx.Provider value={{ unreadCount, notifications, refresh }}>
-      {children}
-    </InboxCtx.Provider>
-  );
+  return <InboxCtx.Provider value={value}>{children}</InboxCtx.Provider>;
 }
 
 export function useInbox(): InboxContextValue {
