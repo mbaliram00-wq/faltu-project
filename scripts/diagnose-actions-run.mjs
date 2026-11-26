@@ -6,11 +6,16 @@
  */
 import { pathToFileURL } from 'node:url';
 
+function hasRecordedSteps(job) {
+  return Array.isArray(job.steps) && job.steps.length > 0;
+}
+
 export function classifyJobs(jobs) {
   if (!Array.isArray(jobs)) throw new TypeError('jobs must be an array');
   const failures = jobs.filter((job) => job.conclusion === 'failure');
-  const executedFailures = failures.filter((job) => Array.isArray(job.steps) && job.steps.length > 0);
-  const noStepFailures = failures.filter((job) => !Array.isArray(job.steps) || job.steps.length === 0);
+  const executedFailures = failures.filter(hasRecordedSteps);
+  const noStepFailures = failures.filter((job) => !hasRecordedSteps(job));
+  const jobsWithSteps = jobs.filter(hasRecordedSteps).length;
   const unallocatedFailures = noStepFailures.filter((job) =>
     (job.runner_id === 0 || job.runner_id === null || job.runner_id === undefined) &&
     !job.runner_name,
@@ -23,7 +28,7 @@ export function classifyJobs(jobs) {
   else if (noStepFailures.length > 0) classification = 'FAILED_BEFORE_STEPS_UNKNOWN_RUNNER';
   // A successful run containing only skipped or step-less jobs is not
   // evidence that a lint, typecheck, test or scan assertion ran.
-  else if (!jobs.some((job) => Array.isArray(job.steps) && job.steps.length > 0)) {
+  else if (jobsWithSteps === 0) {
     classification = 'NO_EXECUTED_STEPS';
   }
 
@@ -33,7 +38,7 @@ export function classifyJobs(jobs) {
     failedJobs: failures.length,
     unallocatedFailedJobs: unallocatedFailures.length,
     failedJobsWithSteps: executedFailures.length,
-    jobsWithSteps: jobs.filter((job) => Array.isArray(job.steps) && job.steps.length > 0).length,
+    jobsWithSteps,
     skippedJobs: jobs.filter((job) => job.conclusion === 'skipped').length,
     jobs: jobs.map((job) => ({
       name: job.name,

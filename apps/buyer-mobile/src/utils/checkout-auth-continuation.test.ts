@@ -32,7 +32,14 @@ describe('checkout payment-entry resilience', () => {
     const checkout = read('../screens/CheckoutScreen.tsx');
     expect(checkout).toContain("replace('auth', { returnTo: 'checkout', promoCode: promoCode.trim() })");
     expect(checkout).toContain('if (authLoading || token || lines.length === 0) return;');
-    expect(checkout).not.toContain("navigate('orders')");
+    // Successful or pending hosted-payment flows legitimately navigate to Orders.
+    // Scope this assertion to the unauthenticated entry effect instead.
+    const authStart = checkout.indexOf('if (authLoading || token || lines.length === 0) return;');
+    const authEnd = checkout.indexOf('}, [authLoading, token, lines.length, navigation, promoCode]);', authStart);
+    expect(authEnd).toBeGreaterThan(authStart);
+    const authEntry = checkout.slice(authStart, authEnd);
+    expect(authEntry).toContain("replace('auth', { returnTo: 'checkout', promoCode: promoCode.trim() })");
+    expect(authEntry).not.toContain("navigate('orders')");
   });
 
   it('locks checkout before biometric authentication and exposes the busy state', () => {

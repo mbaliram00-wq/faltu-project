@@ -163,7 +163,9 @@ Expo/Metro chooses or reports its development-server port. Do not hard-code an o
 | Documentation | `pnpm check:docs` | Links, labels, fences and synchronized contract checks |
 | WebSocket smoke | `pnpm ws:smoke` | Requires running backend and Redis |
 
-**Integration database isolation:** Set `TEST_DATABASE_URL` to a disposable PostgreSQL database whose name contains `test` and differs from `DATABASE_URL`. The integration suite is designed to create and remove its test schema/database state. Never point it at production or shared data.
+**Integration database isolation:** Set `TEST_DATABASE_URL` to a fresh disposable PostgreSQL database name containing `test`, distinct from `DATABASE_URL` even across hosts. Follow the URL and identifier restrictions in [ENV.md](./ENV.md). The suite refuses to replace an existing database and drops only one it successfully created. If a prior interrupted run left a database behind, choose a new disposable name or have its owner verify and clean up the old database separately. Never point it at production or shared data.
+
+**Integration Redis isolation:** Before each run, provision a fresh exclusive Redis instance (for example a separate disposable Redis container exposing only loopback port 6380) and set `TEST_REDIS_URL=redis://127.0.0.1:6380/0`. PostgreSQL must already be running. The harness never starts or stops shared Compose services or flushes Redis. Dispose of the exclusive instance after the run; never reuse a shared, tunneled or nonempty endpoint. CI provides a separate service. See [ENV.md](./ENV.md).
 
 > **Demo smoke warning:** On the current `master` snapshot, `pnpm demo:e2e` includes payout-ledger cleanup and direct test-fixture mutations. Run it only against a disposable local database. Do not use it against shared development, staging or production. Remove this warning only after the demo safety correction is merged and verified on an executable CI run.
 

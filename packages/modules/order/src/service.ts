@@ -137,6 +137,8 @@ export type ReserveLines = StockLines;
 
 export interface OrderServiceDeps {
   reserveLines?: StockLines;
+  /** Keyed checkout reservation: ownership and both stock paths share a transaction. */
+  reserveCheckoutLines?: (storeId: string, lines: { productId: string; quantity: number }[], claim: { buyerId: string; key: string; payloadHash: string; claimId: string }) => Promise<boolean>;
   releaseLines?: StockLines;
   consumeLines?: StockLines;
   /**
@@ -498,7 +500,9 @@ export async function quoteOrderPricing(input: CreateOrderInput): Promise<OrderP
       const price = await repo.lookupProductPrice(item.productId, input.storeId);
       if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
       // Client add-on prices are never trusted. Resolve active add-ons from DB.
-      const addonPrices = await repo.lookupAddonPrices(input.storeId, item.productId);
+      const addonPrices = item.customizations?.length
+        ? await repo.lookupAddonPrices(input.storeId, item.productId)
+        : new Map<string, number>();
       const customizations = (item.customizations ?? []).map((c) => {
         const pricePaisa = addonPrices.get(c.name);
         // Unknown/inactive add-ons are not free kitchen requests. Use the
@@ -602,7 +606,7 @@ export async function createOrder(
   input: CreateOrderInput,
   deps: CreateOrderDeps = {},
   expectedPricingFingerprint?: string,
-  creationIdempotency?: { key: string; payloadHash: string },
+  creationIdempotency?: { key: string; payloadHash: string; claimId: string },
 ): Promise<CreatedOrder> {
   const pricing = await quoteOrderPricing(input);
   if (expectedPricingFingerprint && pricing.pricingFingerprint !== expectedPricingFingerprint) {
@@ -646,7 +650,11 @@ export async function createOrder(
         key: creationIdempotency.key,
       })).digest('hex')}`
     : undefined;
-  if (deps.reserveLines) {
+  if (creationIdempotency && deps.reserveCheckoutLines) {
+    const ok = await deps.reserveCheckoutLines(input.storeId, lines, { buyerId: input.buyerId, ...creationIdempotency });
+    if (!ok) throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK', storeId: input.storeId });
+    reserved = true;
+  } else if (deps.reserveLines) {
     const ok = reservationOperationKey
       ? await deps.reserveLines(input.storeId, lines, input.buyerId, reservationOperationKey)
       : await deps.reserveLines(input.storeId, lines, input.buyerId);

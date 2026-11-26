@@ -184,6 +184,20 @@ export interface CreateOrderInput {
   deliveryLng?: number;
 }
 
+export interface PaymentMethods {
+  cod: true;
+  upi: { available: boolean; provider: 'youpi'; mode: 'sandbox' };
+}
+
+/** Unknown or malformed responses must not enable online tender. */
+export function isYoupiSandboxAvailable(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const methods = value as { cod?: unknown; upi?: unknown };
+  if (methods.cod !== true || !methods.upi || typeof methods.upi !== 'object') return false;
+  const upi = methods.upi as { available?: unknown; provider?: unknown; mode?: unknown };
+  return upi.available === true && upi.provider === 'youpi' && upi.mode === 'sandbox';
+}
+
 export interface Payment {
   id: string;
   orderId: string;
@@ -825,6 +839,7 @@ export interface FaltuApiClient {
   >;
   /** Stage 11 lite: ops settle RETURNED/REFUNDED → SETTLED. */
   settleOrder: (orderId: string) => Promise<Order>;
+  getPaymentMethods: () => Promise<PaymentMethods>;
   createPaymentCheckout: (
     orderId: string,
     opts?: { amountPaisa?: number; provider?: string; idempotencyKey?: string },
@@ -3119,6 +3134,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       );
     },
     settleOrder: (orderId) => request<Order>('POST', `/orders/${orderId}/settle`),
+    getPaymentMethods: () => request<PaymentMethods>('GET', '/payments/methods'),
     createPaymentCheckout: (orderId, opts) =>
       request<Payment>(
         'POST',

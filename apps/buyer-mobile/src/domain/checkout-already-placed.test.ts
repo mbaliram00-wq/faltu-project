@@ -1,16 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { ApiError, getAlreadyPlacedCheckoutOrderId } from '@faltu/api-client';
 import { runCheckoutCart } from './checkout';
 
 const committedId = '7e2da941-9563-4e18-a312-d8f9cf07a19f';
 
 describe('already-placed quoted checkout', () => {
-  it('preserves server recovery identity and never opens a new payment', async () => {
+  it.each(['COD', 'PREPAID'] as const)('preserves server recovery identity for %s and never opens a new payment', async (paymentMethod) => {
     const recoveryError = new ApiError(409, 'CONFLICT', 'Checkout was already placed', {
       code: 'CHECKOUT_ALREADY_PLACED',
       orderId: committedId,
     });
     const api = {
+      // Explicitly enable the isolated sandbox seam only for the prepaid case.
+      onlineSandboxEnabled: paymentMethod === 'PREPAID',
       checkoutCart: vi.fn().mockRejectedValue(recoveryError),
       createPaymentCheckout: vi.fn(),
       confirmPayment: vi.fn(),
@@ -20,7 +23,7 @@ describe('already-placed quoted checkout', () => {
     try {
       await runCheckoutCart(api as never, {
         quoteId: 'replayed-quote',
-        paymentMethod: 'PREPAID',
+        paymentMethod,
       });
     } catch (error) {
       caught = error;
@@ -31,5 +34,35 @@ describe('already-placed quoted checkout', () => {
     expect(api.createPaymentCheckout).not.toHaveBeenCalled();
     expect(api.confirmPayment).not.toHaveBeenCalled();
     expect(api.openRazorpay).not.toHaveBeenCalled();
+  });
+});
+
+describe('mobile committed-order recovery wiring', () => {
+  it('keeps the buyer-scoped order and quote pointer before routing to tracking', () => {
+    const provider = readFileSync(new URL('../state/CartProvider.tsx', import.meta.url), 'utf8');
+    const start = provider.indexOf('const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);');
+    const end = provider.indexOf('if (e instanceof PendingOnlinePaymentError)', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const recovery = provider.slice(start, end);
+    expect(recovery).toContain('setPendingOrderId(existingOrderId)');
+    expect(recovery).toContain('pendingQuoteIdRef.current = opts.quoteId');
+    expect(recovery).toContain('pendingOrderKeyForBuyer(buyerId)');
+    expect(recovery).toContain('await AsyncStorage.setMany');
+    expect(recovery).toContain('if (!isCurrentBuyer(buyerId))');
+    expect(recovery).not.toContain('runCheckoutCart(');
+    expect(provider).toContain('const existing = await api.getOrder(pendingOrderId);');
+  });
+
+  it('routes a validated existing order to tracking without initiating payment', () => {
+    const screen = readFileSync(new URL('../screens/CheckoutScreen.tsx', import.meta.url), 'utf8');
+    const start = screen.indexOf('const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);');
+    const end = screen.indexOf('if (e instanceof PendingOnlinePaymentError)', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const recovery = screen.slice(start, end);
+    expect(recovery).toContain("screen: 'orderTracking', params: { orderId: existingOrderId }");
+    expect(recovery).not.toContain('doCheckout(');
+    expect(recovery).not.toContain('Linking.openURL(');
   });
 });

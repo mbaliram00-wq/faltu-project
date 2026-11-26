@@ -68,6 +68,18 @@ function deferred<T>() {
 describe('supplier OTP, WebSocket lifecycle and tenant isolation', () => {
   beforeAll(async () => {
     document.body.innerHTML = '<div id="app"></div>';
+    const storageBacking = new Map<string, string>();
+    const localStorageShim = {
+      getItem: (key: string) => storageBacking.get(key) ?? null,
+      setItem: (key: string, value: string) => { storageBacking.set(key, String(value)); },
+      removeItem: (key: string) => { storageBacking.delete(key); },
+      key: (index: number) => Array.from(storageBacking.keys())[index] ?? null,
+      get length() { return storageBacking.size; },
+      clear: () => { storageBacking.clear(); },
+    };
+    vi.stubGlobal('localStorage', localStorageShim);
+    localStorage.setItem('faltu_supplier_token', 'legacy-test-token');
+    expect(localStorage.getItem('faltu_supplier_token')).toBe('legacy-test-token');
     globalThis.fetch = vi.fn(async (url: string) => fetchAuth(String(url))) as never;
     await import('./main');
     await wait(() => !!document.querySelector('#auth-phone'));
@@ -102,7 +114,9 @@ describe('supplier OTP, WebSocket lifecycle and tenant isolation', () => {
     });
     mocks.api.receiveReplenishment.mockClear();
 
-    const storageFailure = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    // The jsdom setup replaces localStorage with a plain-object shim, so spy on
+    // the instance rather than Storage.prototype (which the shim does not use).
+    const storageFailure = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new Error('storage disabled');
     });
     document.querySelector<HTMLButtonElement>('[data-receive="request-1"]')?.click();

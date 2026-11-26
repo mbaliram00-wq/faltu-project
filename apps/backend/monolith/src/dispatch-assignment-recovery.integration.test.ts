@@ -323,8 +323,11 @@ describe('dispatch assignment fault injection (real PostgreSQL)', () => {
       const assignments = await prisma.dispatchAssignment.findMany({ where: { orderId: f.orderId } });
       expect(assignments).toHaveLength(1);
       // ...and the real sweep completes the interrupted transition once.
+      // The sweep is global: another test file may leave a stalled assignment
+      // in the shared integration DB. Assert this wedge healed; the version
+      // delta below proves it transitioned exactly once.
       const healed = await dispatch.reconcileStalledAssignments(f.deps);
-      expect(healed).toEqual({ stalled: 1, reconciled: 1 });
+      expect(healed.reconciled).toBeGreaterThanOrEqual(1);
       const after = await prisma.order.findUnique({ where: { id: f.orderId }, select: { status: true, version: true } });
       expect(after?.status).toBe('ASSIGNED');
       expect((after?.version ?? 0) - (before?.version ?? 0)).toBe(1);

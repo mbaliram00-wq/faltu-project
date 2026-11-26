@@ -125,10 +125,13 @@ function PaymentStep() {
   const { t: label } = useWebLocale();
   const method = useStore((s) => s.checkoutPaymentMethod ?? 'cod');
   const setMethod = useStore((s) => s.setCheckoutPaymentMethod);
+  const upiAvailable = useStore((s) => s.youpiUpiAvailable === true);
+  const checking = useStore((s) => s.paymentMethodsChecking === true);
+  const busy = useStore((s) => s.checkoutBusy === true);
+  const retry = useStore((s) => s.refreshPaymentMethods);
   const options = [
-    { value: 'cod', label: label('checkout.cash') },
-    { value: 'prepaid', label: label('checkout.online') }
-    
+    { value: 'cod', label: label('checkout.payment.cash'), detail: label('checkout.payment.cashDetail') },
+    ...(!import.meta.env.PROD ? [{ value: 'prepaid', label: label('checkout.payment.upiTest'), detail: checking ? label('checkout.payment.upiChecking') : upiAvailable ? label('checkout.payment.upiHosted') : label('checkout.payment.upiUnavailable') }] : []),
   ];
   return (
     <fieldset className="checkout-section">
@@ -136,12 +139,13 @@ function PaymentStep() {
       <div className="checkout-payment-options">
         {options.map((opt) => (
           <label key={opt.value} className={`checkout-payment-option ${method === opt.value ? 'checkout-payment-option--selected' : ''}`}>
-            <input type="radio" name="payment" value={opt.value} checked={method === opt.value} onChange={() => setMethod?.(opt.value)} />
-            <span className="checkout-payment-label">{opt.label}</span>
+            <input type="radio" name="payment" value={opt.value} checked={method === opt.value} disabled={busy || (opt.value === 'prepaid' && (!upiAvailable || checking))} onChange={() => setMethod?.(opt.value)} />
+            <span className="checkout-payment-label"><strong>{opt.label}</strong><small>{opt.detail}</small></span>
           </label>
         ))}
       </div>
-      {method === 'prepaid' && <p className="muted" role="note">{label('checkout.onlineAvailability')}</p>}
+      <p className="muted" role="status">{method === 'cod' ? label('checkout.payment.cashNote') : upiAvailable ? label('checkout.payment.upiWarning') : label('checkout.payment.upiRetryNote')}</p>
+      {!import.meta.env.PROD && !upiAvailable && !checking && <Button variant="primary" disabled={busy} onClick={() => void retry?.()}>{label('checkout.payment.upiRetry')}</Button>}
     </fieldset>
   );
 }
@@ -210,6 +214,11 @@ export function CheckoutPage() {
   const start = useStore((s) => s.startCheckout);
   const placeOrder = useStore((s) => s.placeOrder);
   const paymentStatus = useStore((s) => s.paymentStatus ?? 'idle');
+  const method = useStore((s) => s.checkoutPaymentMethod);
+  const upiAvailable = useStore((s) => s.youpiUpiAvailable === true);
+  const checking = useStore((s) => s.paymentMethodsChecking === true);
+  const checkoutBusy = useStore((s) => s.checkoutBusy === true);
+  const unavailableTender = method === 'prepaid' && (!upiAvailable || checking);
   const addressBook = useStore((s) => s.addressBook ?? []);
   const selectedAddressId = useStore((s) => s.selectedCheckoutAddressId ?? '');
   const addressBookError = useStore((s) => s.addressBookError ?? null);
@@ -273,10 +282,10 @@ export function CheckoutPage() {
               <span className="checkout-total-amount">{t ? fmtPaisa(t.totalPaisa) : '—'}</span>
             </div>
             {isConfirm
-              ? <Button variant="primary" disabled={paymentStatus === 'processing'} onClick={() => void placeOrder?.()}>
-                  {paymentStatus === 'processing' ? label('checkout.processing') : label('checkout.placeOrder')}
+              ? <Button variant="primary" disabled={checkoutBusy || unavailableTender || paymentStatus === 'processing'} onClick={() => void placeOrder?.()}>
+                  {checkoutBusy || paymentStatus === 'processing' ? label('checkout.processing') : method === 'prepaid' ? label('checkout.payment.continueUpi') : label('checkout.payment.placeCash')}
                 </Button>
-              : <Button variant="primary" disabled={current === 'address' && !canContinueFromAddress} onClick={() => goNext?.()}>{label('checkout.continue')}</Button>}
+              : <Button variant="primary" disabled={checkoutBusy || (current === 'address' && !canContinueFromAddress) || (current === 'payment' && unavailableTender)} onClick={() => goNext?.()}>{label('checkout.continue')}</Button>}
           </div>
         </div>
         <SummaryRail />

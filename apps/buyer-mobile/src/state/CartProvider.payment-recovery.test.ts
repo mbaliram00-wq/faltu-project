@@ -11,7 +11,7 @@ const handoff = start >= 0 && end > start ? source.slice(start, end) : '';
 
 describe('buyer-mobile YouPI checkout handoff', () => {
   it('persists buyer-scoped order and its quote before returning a hosted URL', () => {
-    expect(handoff).toContain('await AsyncStorage.multiSet([[pendingKey, order.id], [pendingKey + \':quote\', opts.quoteId]])');
+    expect(handoff).toContain('await AsyncStorage.setMany({ [pendingKey]: order.id, [pendingKey + \':quote\']: opts.quoteId })');
     expect(handoff).toContain('if (hostedCheckoutUrl) throw new PendingOnlinePaymentError(order.id, error)');
     expect(handoff).toContain("setCheckoutState({ phase: hostedCheckoutUrl ? 'PAYMENT_PENDING' : 'SUCCESS'");
   });
@@ -20,6 +20,20 @@ describe('buyer-mobile YouPI checkout handoff', () => {
     expect(handoff).toContain('void api.getCart().then(');
     expect(handoff).not.toContain('await api.getCart()');
     expect(handoff).toContain('isCurrentBuyer(buyerId)');
+  });
+
+  it('preserves the durable checkout pointer when startup order recovery fails', () => {
+    const start = source.indexOf('// A failed status read cannot disprove a committed order.');
+    const end = source.indexOf('}).catch(() => {', start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const recovery = source.slice(start, end);
+    expect(recovery).toContain('setPendingOrderId(orderId)');
+    expect(recovery).toContain("phase: 'UNKNOWN'");
+    expect(recovery).not.toContain('multiRemove');
+    expect(recovery).not.toContain('removeMany');
+    expect(source).toContain("void AsyncStorage.removeMany([pendingKey, pendingKey + ':quote']).catch(() => undefined)");
+    expect(recovery).not.toContain('pendingQuoteIdRef.current = null');
   });
 
   it('never revives another buyer or an unrelated old quote', () => {

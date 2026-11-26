@@ -49,6 +49,12 @@ export function createPaymentRoutes(deps: PaymentRouteDeps = {}): ReturnType<typ
     take: z.coerce.number().int().min(1).max(500).optional(),
   });
 
+  // Capability discovery is read-only and conveys no financial authority.
+  paymentRoutes.get('/methods', (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ cod: true, upi: { available: !!deps.youpi, provider: 'youpi', mode: 'sandbox' } });
+  });
+
   paymentRoutes.post('/checkout', requireAuth, validate(checkoutSchema), asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as { sub: string } | undefined;
     const input = { ...req.body, userId: user?.sub ?? 'anon' };

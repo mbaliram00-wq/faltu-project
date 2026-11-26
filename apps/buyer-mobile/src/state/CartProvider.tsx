@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
-import type { Cart, Order } from '@faltu/api-client';
+import { getAlreadyPlacedCheckoutOrderId, isYoupiSandboxAvailable, type Cart, type Order } from '@faltu/api-client';
 import { buyerIdFromAccessToken, cartCacheKeyForBuyer, pendingOrderKeyForBuyer } from '../utils/buyerIdentity';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -254,14 +254,20 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           setCheckoutState({ phase: 'PAYMENT_PENDING', orderId, error: null });
         } else {
           pendingQuoteIdRef.current = null;
-          void AsyncStorage.multiRemove([pendingKey, pendingKey + ':quote']);
+          void AsyncStorage.removeMany([pendingKey, pendingKey + ':quote']).catch(() => undefined);
         }
       }).catch(() => {
         if (live && buyerIdFromAccessToken(tokenRef.current) === buyerId) {
-          pendingQuoteIdRef.current = null;
-          void AsyncStorage.multiRemove([pendingKey, pendingKey + ':quote']);
+          // A failed status read cannot disprove a committed order. Keep the
+          // buyer-scoped order and quote for same-quote recovery; never erase
+          // durable identity merely because the network is unavailable.
+          setPendingOrderId(orderId);
+          setCheckoutState({ phase: 'UNKNOWN', orderId, error: 'Order status unavailable. Check Orders before retrying.' });
         }
       });
+    }).catch(() => {
+      // Unavailable local storage is not evidence that an order was unpaid.
+      // Do not launch a payment or invent a recovery identity.
     });
 
     return () => { live = false; };
@@ -574,6 +580,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
     try {
       await replayQueue();
+      if (!isCurrentBuyer(buyerId)) throw new Error('Account changed while checkout was in progress.');
       if (await cartQueueLength(queueScope) > 0) {
         throw new Error('Your cart still has offline changes syncing. Reconnect and retry checkout.');
       }
@@ -581,17 +588,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       // A legacy/missing quote association is NOT evidence that a different
       // checkout request created this order. Require an exact quote match.
       if (pendingOrderId && matchesPendingCheckoutQuote(pendingQuoteIdRef.current, opts.quoteId)) {
-        const existing = await api.getOrder(pendingOrderId).catch(() => null);
+        // A failed lookup is not proof that the committed order disappeared.
+        // Keep the recovery pointer and never start another order for this quote.
+        const existing = await api.getOrder(pendingOrderId);
+        if (!isCurrentBuyer(buyerId)) throw new Error('Account changed while recovering checkout.');
         if (existing) {
           const paymentPending = existing.status === 'PENDING_PAYMENT' ||
             (existing.paymentMethod === 'PREPAID' && existing.status === 'CREATED');
           setCheckoutState({ phase: paymentPending ? 'PAYMENT_PENDING' : 'SUCCESS', orderId: pendingOrderId, error: null });
           return { order: existing, paymentPending };
         }
-        // G2: stale pending order — clear it
-        pendingQuoteIdRef.current = null;
-        const key = pendingOrderKeyForBuyer(buyerId);
-        void AsyncStorage.multiRemove([key, key + ':quote']);
+        throw new Error('Existing order status is unavailable. Open Orders before retrying.');
       }
 
       abort = new AbortController();
@@ -602,6 +609,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       setCheckoutState({ phase: 'CHECKING_OUT', orderId: null, error: null });
       logEvent('cart.checkout_start', { tipPaisa: opts.tipPaisa, promoCode: opts.promoCode ?? null });
 
+      // Recheck actual provider capability before prepaid order creation.
+      // COD needs no capability request.
+      const onlineSandboxEnabled = opts.paymentMethod === 'PREPAID' && __DEV__ &&
+        isYoupiSandboxAvailable(await api.getPaymentMethods().catch(() => null));
+      if (!isCurrentBuyer(buyerId)) throw new Error('Account changed while checkout was in progress.');
       const { order, hostedCheckoutUrl } = await runCheckoutCart(
         {
           checkoutCart: async (o) => {
@@ -610,7 +622,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           },
           createPaymentCheckout: api.createPaymentCheckout.bind(api),
           confirmPayment: api.confirmPayment.bind(api),
-          onlineSandboxEnabled: __DEV__,
+          onlineSandboxEnabled,
         },
         opts,
         abort.signal,
@@ -627,7 +639,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       pendingQuoteIdRef.current = opts.quoteId;
       const pendingKey = pendingOrderKeyForBuyer(buyerId);
       try {
-        await AsyncStorage.multiSet([[pendingKey, order.id], [pendingKey + ':quote', opts.quoteId]]);
+        await AsyncStorage.setMany({ [pendingKey]: order.id, [pendingKey + ':quote']: opts.quoteId });
       } catch (error) {
         if (hostedCheckoutUrl) throw new PendingOnlinePaymentError(order.id, error);
         // A confirmed COD order is already durable server-side. Storage failure
@@ -648,13 +660,33 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
       return { order, ...(hostedCheckoutUrl ? { hostedCheckoutUrl } : {}) };
     } catch (e) {
-      if (e instanceof PendingOnlinePaymentError && isCurrentBuyer(buyerId)) {
+      if (!isCurrentBuyer(buyerId)) {
+        // Do not propagate an old buyer's order identity into a new session.
+        throw new Error('Account changed while checkout was in progress. Check Orders in the original account.', { cause: e });
+      }
+      const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);
+      if (existingOrderId) {
+        setCheckoutState({ phase: 'UNKNOWN', orderId: existingOrderId, error: null });
+        setPendingOrderId(existingOrderId);
+        pendingQuoteIdRef.current = opts.quoteId;
+        const pendingKey = pendingOrderKeyForBuyer(buyerId);
+        await AsyncStorage.setMany({ [pendingKey]: existingOrderId, [pendingKey + ':quote']: opts.quoteId })
+          .catch(() => undefined);
+        if (!isCurrentBuyer(buyerId)) throw new Error('Account changed while recovering checkout.', { cause: e });
+        void api.getCart().then((fresh) => {
+          if (isCurrentBuyer(buyerId)) setCart(fresh);
+        }).catch(() => {
+          if (isCurrentBuyer(buyerId)) setCart(null);
+        });
+        throw e;
+      }
+      if (e instanceof PendingOnlinePaymentError) {
         setCheckoutState({ phase: 'UNKNOWN', orderId: e.orderId, error: e.message });
         // The order exists; do not manufacture a second order after a PSP error.
         setPendingOrderId(e.orderId);
         pendingQuoteIdRef.current = opts.quoteId;
         const pendingKey = pendingOrderKeyForBuyer(buyerId);
-        void AsyncStorage.multiSet([[pendingKey, e.orderId], [pendingKey + ':quote', opts.quoteId]])
+        void AsyncStorage.setMany({ [pendingKey]: e.orderId, [pendingKey + ':quote']: opts.quoteId })
           .catch(() => undefined); // storage may already be unavailable; route to Orders
         throw e;
       }
