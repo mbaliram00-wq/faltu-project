@@ -357,6 +357,7 @@ export function HomeScreen({
     gpsEnabled: data.location.gpsEnabled,
   });
   const online = data.availability.online;
+  const availabilityUpdating = data.pendingAction === 'availability';
   const active = data.activeOrder;
   const action = active ? nextAction(data.position) : null;
   const ops: OperationalState = data.operational.state;
@@ -373,7 +374,7 @@ export function HomeScreen({
       header={
         <ScreenHeader
           title={i18n('auth.title')}
-          subtitle={online ? i18n('home.waiting') : i18n('home.offlineTitle')}
+          subtitle={availabilityUpdating ? i18n('home.availabilityUpdating') : online ? i18n('home.waiting') : i18n('home.offlineTitle')}
           right={
             <IconButton
               icon="bell"
@@ -392,9 +393,9 @@ export function HomeScreen({
             <Body muted>{i18n('home.availability')}</Body>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
               <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: online ? t.colors.statusSuccess : t.colors.textMuted }} />
-              <Big size="title" tone={online ? 'accent' : 'text'}>{online ? i18n('common.online') : i18n('common.offline')}</Big>
+              <Big size="title" tone={availabilityUpdating ? 'text' : online ? 'accent' : 'text'}>{availabilityUpdating ? i18n('home.availabilityUpdating') : online ? i18n('common.online') : i18n('common.offline')}</Big>
             </View>
-            <Body muted>{online ? i18n('home.waiting') : i18n('home.offlineTitle')}</Body>
+            <Body muted>{availabilityUpdating ? i18n('sync.syncing') : online ? i18n('home.waiting') : i18n('home.offlineTitle')}</Body>
           </View>
           <View style={{ alignItems: 'flex-end', gap: 5 }}>
             <StatusChip
@@ -471,8 +472,8 @@ export function HomeScreen({
           </>
         ) : (
           <>
-            <Big size="hero">{online ? i18n('home.waiting') : i18n('home.offlineTitle')}</Big>
-            <Body muted>{online ? i18n('home.waitingHint') : i18n('home.offlineHint')}</Body>
+            <Big size="hero">{availabilityUpdating ? i18n('home.availabilityUpdating') : online ? i18n('home.waiting') : i18n('home.offlineTitle')}</Big>
+            <Body muted>{availabilityUpdating ? i18n('sync.syncing') : online ? i18n('home.waitingHint') : i18n('home.offlineHint')}</Body>
             <ActionButton
               label={online ? i18n('home.goOffline') : i18n('home.goOnline')}
               icon="power"
@@ -594,8 +595,12 @@ export function HomeScreen({
 /* ── Offers ───────────────────────────────────────────────────────────── */
 
 export function OffersScreen({ data }: { data: RiderData }) {
+  const t = useAppTheme();
   const now = useTicker(data.offers.length > 0);
   const i18n = data.t;
+  const availabilityUpdating = data.pendingAction === 'availability';
+  const refreshFailed = Boolean(data.status.copy) && isRetryable(data.status.code);
+  const loadingOffers = data.refreshing || availabilityUpdating;
   return (
     <Screen
       refreshing={data.refreshing}
@@ -603,11 +608,18 @@ export function OffersScreen({ data }: { data: RiderData }) {
       header={
         <ScreenHeader
           title={i18n('offers.heading')}
-          subtitle={data.offers.length > 0 ? `${data.offers.length}` : i18n('offers.empty')}
+          subtitle={loadingOffers ? i18n('offers.refreshing') : refreshFailed ? i18n('offers.unconfirmed') : data.offers.length > 0 ? `${data.offers.length}` : i18n('offers.empty')}
         />
       }
     >
-      {data.offers.length === 0 ? (
+      {data.status.copy ? (
+        <ErrorBanner title={data.status.copy.title} safe={data.status.copy.safe} next={data.status.copy.next} retryLabel={i18n('common.retry')} retryAccessibilityHint={i18n('common.retryHint')} onRetry={refreshFailed ? () => void data.refresh() : undefined} />
+      ) : null}
+      {data.offers.length === 0 && loadingOffers ? (
+        <Card><Text accessibilityLiveRegion="polite" style={{ color: t.colors.text }}>{i18n('offers.refreshing')}</Text></Card>
+      ) : data.offers.length === 0 && refreshFailed ? (
+        <Card tone="warning"><Body>{i18n('offers.unconfirmed')}</Body></Card>
+      ) : data.offers.length === 0 ? (
         <>
           {/* An offline rider will never receive an offer, so the empty state
               has to say that rather than letting them wait for nothing. */}
@@ -643,7 +655,7 @@ export function OffersScreen({ data }: { data: RiderData }) {
           const created = Date.parse(String(o.createdAt ?? ''));
           const expires = Date.parse(String(o.expiresAt ?? ''));
           const ttlMs = Number.isFinite(created) && Number.isFinite(expires) ? expires - created : 0;
-          const ratio = ttlMs > 0 ? Math.max(0, seconds * 1000) / ttlMs : 0;
+          const ratio = ttlMs > 0 ? Math.min(1, Math.max(0, seconds * 1000) / ttlMs) : 0;
           const hasMetrics = f.etaStore !== undefined || f.etaBuyer !== undefined || (f.surge ?? 0) > 1;
           return (
             <Card key={o.id} tone={urgent === 'red' ? 'error' : urgent === 'amber' ? 'warning' : 'default'} glass>
@@ -673,7 +685,7 @@ export function OffersScreen({ data }: { data: RiderData }) {
                   <Big size="hero">{formatPaisa(o.order.totalPaisa)}</Big>
                   <Body muted>{i18n('offers.pay')}</Body>
                 </View>
-              ) : null}
+              ) : <Body muted>{i18n('offers.orderValueUnknown')}</Body>}
               <View style={{ gap: 2 }}>
                 {o.order?.storeName ? <Body strong>{o.order.storeName}</Body> : null}
                 <Body muted>
@@ -906,6 +918,7 @@ export function ActiveDeliveryScreen({
   const [showReasons, setShowReasons] = useState(false);
   const [proofOpen, setProofOpen] = useState(false);
   const [handoverCode, setHandoverCode] = useState('');
+  const [mapsFailed, setMapsFailed] = useState(false);
   const [codAmount, setCodAmount] = useState('');
   const [collectionMethod, setCollectionMethod] = useState<'CASH' | 'UPI'>('CASH');
   const [collectionConfirm, setCollectionConfirm] = useState<{ orderId: string; amount: number; method: 'CASH' | 'UPI' } | null>(null);
@@ -979,6 +992,13 @@ export function ActiveDeliveryScreen({
    * Generic status updates are blocked server-side.
    */
   const proofDue = ENABLE_COD_PROOF && phase === 'AT_DELIVERY';
+
+  const openMaps = async () => {
+    if (!navUrl) return;
+    setMapsFailed(false);
+    try { await Linking.openURL(navUrl); }
+    catch { setMapsFailed(true); }
+  };
 
   const run = (a: PrimaryAction) => {
     if (a.to === 'PICKED_UP') {
@@ -1113,13 +1133,14 @@ export function ActiveDeliveryScreen({
         {typeof note === 'string' && note ? <Body muted>{i18n('deliver.note', { note })}</Body> : null}
         {navUrl ? (
           <ActionButton
-            label={i18n('deliver.openMaps')}
+            label={i18n(mapsFailed ? 'deliver.mapsRetry' : 'deliver.openMaps')}
             icon="navigation"
             tone="neutral"
-            onPress={() => void Linking.openURL(navUrl)}
+            onPress={() => void openMaps()}
             accessibilityHint={i18n('deliver.openMapsHint')}
           />
-        ) : null}
+        ) : toStore ? <Body muted>{i18n('deliver.noPickupLocation')}</Body> : null}
+        {mapsFailed ? <Text accessibilityRole="alert" style={{ color: t.colors.statusError }}>{i18n('deliver.mapsFailed')}</Text> : null}
       </Card>
 
       {/* Safety toolkit: one tap to the emergency helpline, one to share the
