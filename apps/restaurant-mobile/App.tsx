@@ -1353,12 +1353,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   };
 
   const notificationReadId = useRef(0);
-  const openNotifications = useCallback(async () => {
+  const notificationCountId = useRef(0);
+  const notificationWrite = useRef<{ generation: number } | null>(null);
+
+  const openNotifications = useCallback(async (show = true) => {
     const generation = loadGeneration;
     if (generation !== authGenerationRef.current) return;
+    if (show) setNotifOpen(true);
+    if (notificationWrite.current?.generation === generation) return;
     const requestId = ++notificationReadId.current;
+    const countId = ++notificationCountId.current;
     const isCurrentSession = () => generation === authGenerationRef.current && requestId === notificationReadId.current;
-    setNotifOpen(true);
     setNotifBusy(true);
     setNotifError('');
     try {
@@ -1366,7 +1371,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       if (!isCurrentSession()) return;
       setNotifications(rows);
       const unread = await api.getNotificationUnreadCount().catch(() => null);
-      if (isCurrentSession() && unread) setUnreadCount(unread.unread);
+      if (isCurrentSession() && countId === notificationCountId.current && unread) setUnreadCount(unread.unread);
     } catch (e) {
       if (!isCurrentSession()) return;
       setNotifError(friendlyError(e));
@@ -1375,34 +1380,44 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     }
   }, [api, loadGeneration]);
 
-  const markAllNotificationsRead = useCallback(async () => {
+  // Read mutations are serialized per UI session. An older read or badge
+  // response cannot overwrite a confirmed mutation. Reconcile from the server
+  // instead of decrementing a capped-list count or assuming all unread are gone.
+  const mutateNotificationRead = useCallback(async (id?: string) => {
     const generation = loadGeneration;
-    if (generation !== authGenerationRef.current) return;
+    if (generation !== authGenerationRef.current || notificationWrite.current?.generation === generation) return;
+    const owner = { generation };
+    notificationWrite.current = owner;
+    notificationReadId.current += 1;
+    notificationCountId.current += 1;
+    setNotifBusy(true);
+    setNotifError('');
+    const isCurrent = () => generation === authGenerationRef.current && notificationWrite.current === owner;
     try {
-      await api.markAllNotificationsRead();
-      if (generation !== authGenerationRef.current) return;
-      setNotifications((rows) => rows.map((n) => ({ ...n, read: true })));
-      setUnreadCount(0);
-      say('Notifications marked read');
-    } catch (e) {
-      if (generation === authGenerationRef.current) say(friendlyError(e), 'error');
-    }
-  }, [api, say, loadGeneration]);
-
-  const readNotification = useCallback(
-    async (n: Notification) => {
-      const generation = loadGeneration;
-      if (generation !== authGenerationRef.current || n.read) return;
-      try {
-        await api.markNotificationRead(n.id);
-        if (generation !== authGenerationRef.current) return;
-        setNotifications((rows) => rows.map((row) => (row.id === n.id ? { ...row, read: true } : row)));
-        setUnreadCount((c) => Math.max(0, c - 1));
-      } catch {
-        // Keep the row unread; the next open retries.
+      if (id === undefined) {
+        await api.markAllNotificationsRead();
+        if (!isCurrent()) return;
+        setNotifications((rows) => rows.map((n) => ({ ...n, read: true })));
+        say('Notifications marked read');
+      } else {
+        const updated = await api.markNotificationRead(id);
+        if (!isCurrent()) return;
+        setNotifications((rows) => rows.map((row) => row.id === id ? updated : row));
       }
-    },
-    [api, loadGeneration],
+    } catch (e) {
+      if (isCurrent()) say(friendlyError(e), 'error');
+    } finally {
+      if (notificationWrite.current === owner) {
+        notificationWrite.current = null;
+        if (generation === authGenerationRef.current) await openNotifications(false);
+      }
+    }
+  }, [api, say, loadGeneration, openNotifications]);
+
+  const markAllNotificationsRead = useCallback(() => mutateNotificationRead(), [mutateNotificationRead]);
+  const readNotification = useCallback(
+    (n: Notification) => n.read ? Promise.resolve() : mutateNotificationRead(n.id),
+    [mutateNotificationRead],
   );
 
   useEffect(() => {
@@ -1410,17 +1425,20 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       setUnreadCount(0);
       return;
     }
+    const generation = loadGeneration;
+    if (notificationWrite.current?.generation === generation) return;
+    const countId = ++notificationCountId.current;
     let stale = false;
     void api
       .getNotificationUnreadCount()
       .then((r) => {
-        if (!stale) setUnreadCount(r.unread);
+        if (!stale && generation === authGenerationRef.current && countId === notificationCountId.current) setUnreadCount(r.unread);
       })
       .catch(() => {});
     return () => {
       stale = true;
     };
-  }, [token, api]);
+  }, [token, api, loadGeneration]);
 
   /** Issue a pickup handover code (explicit user action only). */
   const issueHandover = useCallback(
