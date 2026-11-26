@@ -50,4 +50,19 @@ describe('dark-store recovery presentation', () => {
     expect(source).toContain('c.productId, candidateVersion)');
     expect(source).toContain("t(locale, 'subCandidatesFailed')");
   });
+  it('uses shared stock read ownership and separates store scope from refresh generation', () => {
+    const load = source.slice(source.indexOf('const load = useCallback('), source.indexOf('const loadMoreOrders ='));
+    const restock = source.slice(source.indexOf('const restock ='), source.indexOf('const markRead ='));
+    expect(load).toContain('const inventoryRequest = ++inventoryReadId.current;');
+    expect(load).toContain('requestId === loadRequestId.current && inventoryRequest === inventoryReadId.current');
+    expect(load).toContain('if (currentInventory()) {');
+    expect(restock).toContain('const currentScope = () => scopeGeneration === detailScopeRef.current;');
+    expect(restock).toContain('const inventoryRequest = ++inventoryReadId.current;');
+    expect(restock).toContain('const currentRead = () => currentScope() && inventoryRequest === inventoryReadId.current;');
+    expect(restock).not.toContain('requestGeneration !== loadRequestId.current');
+    expect(inventory).toContain('stockScopeGeneration !== detailScopeRef.current || requestGeneration !== loadRequestId.current');
+    expect(inventory).toContain('if (stockScopeGeneration !== detailScopeRef.current)');
+    expect(restock).toContain('api.restockInventory(sid, productId, qty, { idempotencyKey })');
+    expect(inventory).toContain('api.postInventoryCount(sid, lines, { idempotencyKey })');
+  });
 });
