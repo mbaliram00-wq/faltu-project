@@ -406,6 +406,23 @@ export function useRiderData(): RiderData {
     setStatus({ copy: errorCopy(code, undefined, failLocaleRef.current), code });
   }, []);
 
+  const availabilityEpoch = useRef(0);
+  const availabilityVersion = useRef(0);
+  const availabilityTogglePending = useRef(false);
+  const availabilityHeartbeatPending = useRef(false);
+  const resetAvailabilityScope = useCallback(() => {
+    availabilityEpoch.current += 1;
+    availabilityVersion.current += 1;
+    availabilityTogglePending.current = false;
+    availabilityHeartbeatPending.current = false;
+    confirmedOnlineRef.current = null;
+    intentRef.current = null;
+    setAvailabilityState({ online: false, status: IDLE_SYNC });
+    setOperational(OPERATIONAL_INITIAL);
+    operationalRef.current = OPERATIONAL_INITIAL;
+    setPendingAction((cur) => cur === 'availability' ? null : cur);
+  }, []);
+
   const reloadRequestId = useRef(0);
   const reload = useCallback(async () => {
     const session = tokenRef.current;
@@ -458,15 +475,20 @@ export function useRiderData(): RiderData {
       }
     }
     if (!isCurrent()) return;
-    try {
-      const a = await client.getRiderAvailability();
-      if (!isCurrent()) return;
-      confirmedOnlineRef.current = a.online;
-      intentRef.current = a.online ? intentRef.current ?? true : false;
-      setAvailabilityState(confirmAvailability(a.online));
-      dispatchOperational({ type: 'SERVER_OK', online: a.online });
-    } catch {
-      // Availability store may be unwired in some environments — leave idle.
+    if (!availabilityTogglePending.current && !availabilityHeartbeatPending.current) {
+      const availabilityRequest = availabilityVersion.current;
+      try {
+        const a = await client.getRiderAvailability();
+        if (!isCurrent()) return;
+        if (availabilityVersion.current === availabilityRequest) {
+          confirmedOnlineRef.current = a.online;
+          intentRef.current = a.online ? intentRef.current ?? true : false;
+          setAvailabilityState(confirmAvailability(a.online));
+          dispatchOperational({ type: 'SERVER_OK', online: a.online });
+        }
+      } catch {
+        // Availability store may be unwired in some environments — leave idle.
+      }
     }
     // Server-side unread count is authoritative (list is capped at 30).
     if (!isCurrent()) return;
@@ -552,6 +574,7 @@ export function useRiderData(): RiderData {
         setVehicleState(storedVehicle);
         if (tokenRef.current !== next) resetSupportScope();
         if (tokenRef.current !== next) resetSettingsScope();
+        if (tokenRef.current !== next) resetAvailabilityScope();
         tokenRef.current = next;
         setToken(next);
         void saveToken(next, me.sub);
@@ -564,7 +587,7 @@ export function useRiderData(): RiderData {
         setBooting(false);
       }
     },
-    [reload, resetSupportScope, resetSettingsScope],
+    [reload, resetSupportScope, resetSettingsScope, resetAvailabilityScope],
   );
 
   /** Local dev shortcut: mint a seed-rider JWT, then reuse the normal sign-in. */
@@ -588,14 +611,11 @@ export function useRiderData(): RiderData {
     reloadRequestId.current += 1;
     resetSupportScope();
     resetSettingsScope();
+    resetAvailabilityScope();
     vehicleRef.current = undefined;
     setVehicleState(undefined);
     setToken('');
     void clearToken();
-    confirmedOnlineRef.current = null;
-    intentRef.current = null;
-    setOperational(OPERATIONAL_INITIAL);
-    operationalRef.current = OPERATIONAL_INITIAL;
     setUnreadFromServer(null);
     setGpsEnabled(true);
     setPinging(false);
@@ -618,7 +638,7 @@ export function useRiderData(): RiderData {
     setHistory([]);
     chooseOrder(null);
     setStatus({ copy: null });
-  }, [queue, chooseOrder, resetSupportScope, resetSettingsScope]);
+  }, [queue, chooseOrder, resetSupportScope, resetSettingsScope, resetAvailabilityScope]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -634,7 +654,18 @@ export function useRiderData(): RiderData {
   const toggleAvailability = useCallback(
     async (online: boolean) => {
       const session = tokenRef.current;
-      if (!session) return;
+      if (!session || availabilityTogglePending.current) return;
+      const epoch = availabilityEpoch.current;
+      const current = () => tokenRef.current === session && availabilityEpoch.current === epoch;
+      availabilityTogglePending.current = true;
+      availabilityVersion.current += 1;
+      const sessionClient = createClient(() => session);
+      const finish = () => {
+        if (!current()) return;
+        availabilityTogglePending.current = false;
+        availabilityVersion.current += 1;
+        setPendingAction((cur) => cur === 'availability' ? null : cur);
+      };
       intentRef.current = online;
       if (online) {
         // Readiness gate: online is a contract — permission + GPS + a fresh
@@ -643,6 +674,7 @@ export function useRiderData(): RiderData {
         setPendingAction('availability');
         try {
           const ready = await checkLocationReadiness();
+          if (!current()) return;
           setGpsEnabled(ready.gpsEnabled);
           if (ready.permission === 'granted') setCanAskAgain(null);
           else setCanAskAgain(ready.canAskAgain);
@@ -659,14 +691,14 @@ export function useRiderData(): RiderData {
           setPinging(true);
           try {
             const pos = await getDevicePosition();
+            if (!current()) return;
             const fixAgeMs = Date.now() - Date.parse(pos.capturedAt);
             // Server acceptance is the point at which the fix becomes live.
-            if (tokenRef.current !== session) return;
-            await createClient(() => session).updateDispatchLocation(pos.lat, pos.lng, vehicleRef.current, {
+            await sessionClient.updateDispatchLocation(pos.lat, pos.lng, vehicleRef.current, {
               at: pos.capturedAt,
               accuracy: pos.accuracyM ?? undefined,
             });
-            if (tokenRef.current !== session) return;
+            if (!current()) return;
             const at = Date.now();
             pingRef.current = { pinging: false, lastPingAt: at, permission: 'granted' };
             setLastPingAt(at);
@@ -675,6 +707,7 @@ export function useRiderData(): RiderData {
             setLastFix(pos);
             dispatchOperational({ type: 'FIX', ok: true, ageMs: fixAgeMs });
           } catch (e) {
+            if (!current()) return;
             dispatchOperational({ type: 'FIX', ok: false });
             const msg = errorMessage(e);
             if (/denied|permission/i.test(msg)) {
@@ -686,24 +719,27 @@ export function useRiderData(): RiderData {
             setStatus({ code, copy: errorCopy(code, undefined, failLocaleRef.current) });
             return;
           } finally {
-            setPinging(false);
+            if (current()) setPinging(false);
           }
 
           // READY → server call; SERVER_OK confirms online.
+          if (!current()) return;
           setAvailabilityState((cur) => setAvailability(cur, true));
-          const rec = await client.setRiderAvailability(true);
+          const rec = await sessionClient.setRiderAvailability(true);
+          if (!current()) return;
           confirmedOnlineRef.current = rec.online;
           dispatchOperational({ type: 'SERVER_OK', online: rec.online });
           setAvailabilityState(confirmAvailability(rec.online));
           setStatus({ copy: null });
         } catch (e) {
+          if (!current()) return;
           const copy = errorCopy(errorCode(e), undefined, failLocaleRef.current);
           const last = confirmedOnlineRef.current ?? false;
           dispatchOperational({ type: 'SERVER_FAIL', online: true, message: copy.title });
           setAvailabilityState(rejectAvailability({ online: last, status: IDLE_SYNC }, copy.title));
           setStatus({ copy });
         } finally {
-          setPendingAction(null);
+          finish();
         }
         return;
       }
@@ -713,22 +749,24 @@ export function useRiderData(): RiderData {
       setPendingAction('availability');
       setAvailabilityState((cur) => setAvailability(cur, false));
       try {
-        const rec = await client.setRiderAvailability(false);
+        const rec = await sessionClient.setRiderAvailability(false);
+        if (!current()) return;
         confirmedOnlineRef.current = rec.online;
         dispatchOperational({ type: 'SERVER_OK', online: rec.online });
         setAvailabilityState(confirmAvailability(rec.online));
         setStatus({ copy: null });
       } catch (e) {
+        if (!current()) return;
         const copy = errorCopy(errorCode(e), undefined, failLocaleRef.current);
         const last = confirmedOnlineRef.current ?? true;
         dispatchOperational({ type: 'SERVER_FAIL', online: false, message: copy.title });
         setAvailabilityState(rejectAvailability({ online: last, status: IDLE_SYNC }, copy.title));
         setStatus({ copy });
       } finally {
-        setPendingAction(null);
+        finish();
       }
     },
-    [client, dispatchOperational],
+    [dispatchOperational, gpsEnabled],
   );
 
   const acceptOffer = useCallback(
@@ -1312,21 +1350,37 @@ export function useRiderData(): RiderData {
   // Availability heartbeat: the server KV expires after 300s, so a silent
   // client goes offline without knowing. Re-assert well inside that window.
   useEffect(() => {
-    if (!authed || !availability.online) return;
+    if (!authed || !availability.online || !token) return;
+    let stopped = false;
+    const epoch = availabilityEpoch.current;
     const beat = () => {
-      void client
+      if (stopped || tokenRef.current !== token || availabilityEpoch.current !== epoch ||
+          availabilityTogglePending.current || availabilityHeartbeatPending.current ||
+          confirmedOnlineRef.current !== true) return;
+      availabilityHeartbeatPending.current = true;
+      const version = ++availabilityVersion.current;
+      const current = () => !stopped && tokenRef.current === token &&
+        availabilityEpoch.current === epoch && availabilityVersion.current === version;
+      void createClient(() => token)
         .setRiderAvailability(true)
         .then((rec) => {
+          if (!current()) return;
           confirmedOnlineRef.current = rec.online;
           dispatchOperational({ type: 'REASSERT_OK' });
         })
         .catch((e) => {
-          dispatchOperational({ type: 'REASSERT_FAIL', message: errorMessage(e) });
+          if (current()) dispatchOperational({ type: 'REASSERT_FAIL', message: errorMessage(e) });
+        })
+        .finally(() => {
+          if (availabilityEpoch.current === epoch) availabilityHeartbeatPending.current = false;
         });
     };
     const timer = setInterval(beat, AVAILABILITY_REASSERT_MS);
-    return () => clearInterval(timer);
-  }, [authed, availability.online, client, dispatchOperational]);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [authed, availability.online, token, dispatchOperational]);
 
   // Dispatch can only see a rider who reports in: ping while online — active
   // delivery at 15s, idle at 60s — and stop the moment availability ends.
