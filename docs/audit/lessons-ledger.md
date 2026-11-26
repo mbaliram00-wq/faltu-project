@@ -1,6 +1,6 @@
 # Lessons Ledger
 
-**Last Updated:** 2026-11-25
+**Last Updated:** 2026-11-26
 **Status: Implemented** — failure-response ledger for the implementation loop.
 
 > The self-improving half of the loop. Every fix that taught the codebase something
@@ -924,3 +924,27 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Source correction:** port #347's host-mocked React rendering tests, restore the full TSX include pattern, and retain the dedicated Redis test URL identity check. See the corrected PR #337–#350 remediation report for exact corrective source commits.
 - **Prevention rule:** fix incompatible test harness boundaries without excluding tests; preserve retry, negative-state and accessibility assertions. Prove actual PR patch equivalence before closing any standalone PR. A report of historical passes is not a current-head release gate.
 - **Verification:** GitHub blob readback only; focused TSX, full verification, integration and independent QA remain unexecuted in this session. No production change or merge.
+
+## 2026-11-26 — TSX gate OOM came from an unstable test mock, not the provider
+
+- **Symptom:** `pnpm --filter @faltu/buyer-mobile test:tsx` died with `JavaScript heap out of memory` at 2–3 GB. Only `src/state/SearchContext.test.tsx` reproduced it in isolation; the other 16 TSX files passed individually.
+- **Root cause:** the `useBuyerApi` mock returned a fresh API object on every render. `SearchProvider`'s delivery effect lists `api` in its dependency array, so every state update produced a new `api` identity and re-ran the effect — an unbounded render/effect loop. Production `useBuyerApi` is `useMemo`-stable, so the defect was test-only.
+- **Fix:** hoist the mock API object into `vi.hoisted` so it is referentially stable. No assertion changed.
+- **Prevention rule:** a hook/context mock that returns an object must be referentially stable when the code under test uses it as an effect dependency; otherwise the test measures a render loop, not the behavior. When a suite OOMs, bisect to a single file before raising the heap limit.
+- **Verification:** exact head `e04d476fb`; full TSX gate 17 files / 145 tests passed; merged into `7139d687a`.
+
+## 2026-11-26 — global recovery sweep asserted as an exact global count
+
+- **Symptom:** `dispatch-assignment-recovery.integration.test.ts` expected `{ stalled: 1, reconciled: 1 }` in the full suite but received `{ stalled: 2, reconciled: 2 }`; the same file passed alone.
+- **Root cause:** `reconcileStalledAssignments` scans the whole database, and integration files share one database. A neighboring file left a stalled assignment behind, so the global count depended on test order.
+- **Fix:** assert `reconciled >= 1` and keep the fixture's exact order-version delta, which proves this wedge transitioned exactly once.
+- **Prevention rule:** assert a global sweep/worker with fixture-scoped evidence (IDs, version deltas), never an exact global count, in a shared integration database. Prefer a scoped query when the API allows it.
+- **Verification:** full `pnpm test:integration` 26 files / 201 tests passed on a fresh disposable database and Redis at `7139d687a`.
+
+## 2026-11-26 — stale remote-tracking ref misreported as a history rewrite
+
+- **Symptom:** after the merge API returned success, local `origin/master` still pointed at `047ffb02a`, and the locally fetched `9f8be765c` object had one parent and author `local-merge <merge@local>`. This was briefly reported as possible master corruption.
+- **Root cause:** the shallow fetch had not updated the remote-tracking ref, and the local shallow object for that SHA was not the server's commit object. The GitHub API showed the real commit: parents `047ffb02a` + `7139d687a`, tree `1b58afafb`, identical to the verified head tree.
+- **Fix:** `git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master`; re-checked tree SHAs through the API.
+- **Prevention rule:** establish remote truth with `git ls-remote` and the hosting API before declaring a history rewrite, and compare **tree** SHAs — not local object metadata — to prove a merged commit matches the verified revision. Never treat a shallow local object as evidence of authorship or parentage.
+- **Verification:** master `9f8be765c` tree `1b58afafb` equals verified head `7139d687a` tree `1b58afafb` (GitHub API).
