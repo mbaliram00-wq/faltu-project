@@ -11,14 +11,23 @@ const privacy = read('./PrivacyScreen.tsx');
 describe('buyer profile and settings presentation', () => {
   it('prevents editing or saving before a successful profile read and exposes retry', () => {
     expect(edit).toContain('editable={loaded && !loading && !saving}');
-    expect(edit).toContain('if (saving || loading || !loaded) return;');
+    expect(edit).toContain('if (!signedIn || !scope.active || scope.pending || saving || loading || !loaded) return;');
     expect(edit).toContain('testID="edit-load-retry"');
     expect(edit).toContain("t('edit.loadFailed')");
   });
 
   it('includes the current email in the save callback and shows saving feedback', () => {
-    expect(edit).toContain('[api, name, email, navigation, saving, loading, loaded, t]');
+    expect(edit).toContain('[api, name, email, navigation, saving, loading, loaded, signedIn, t]');
     expect(edit).toContain("saving ? t('edit.saving')");
+    expect(edit).toContain('scope.pending = true;');
+    expect(edit).toContain('scope.pending = false;');
+    expect(edit).toContain('scope.active && scope.generation === owner');
+    expect(edit).toContain('scope.generation += 1;');
+    expect(edit).toContain('if (!current()) return;');
+    expect(edit).toContain('if (current()) setStatus(errorMessage(e));');
+    expect(edit).toContain('key={scope.revision} signedIn={Boolean(token)}');
+    expect(edit).toContain('if (!signedIn) {');
+    expect(edit).toContain('{signedIn && !loading && !loaded ? (');
   });
 
   it('does not interpret a failed address read as an empty address book', () => {
