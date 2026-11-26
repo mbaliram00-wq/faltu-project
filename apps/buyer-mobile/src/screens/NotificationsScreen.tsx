@@ -1,8 +1,8 @@
 /**
  * NotificationsScreen — chronological list of push/SMS/email notifications.
- * Scoped to buyer via JWT. Non-paginated (API returns full list).
+ * Scoped to buyer via JWT. Uses the bounded inbox request (20 notifications).
  */
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -36,26 +36,35 @@ export function NotificationsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const seen = React.useRef(false);
-
-  useFocusEffect(
-    useCallback(() => {
-      if (!seen.current) setLoading(true);
-      setError('');
-      loadInbox()
-        .then((res) => { seen.current = true; setItems(Array.isArray(res) ? res : []); })
-        .catch((e) => setError(errorMessage(e)))
-        .finally(() => setLoading(false));
-    }, [loadInbox]),
-  );
-
-  const onRefresh = useCallback(() => {
-    setRefreshing(true);
-    loadInbox()
-      .then((res) => { setItems(Array.isArray(res) ? res : []); setError(''); })
-      .catch((e) => setError(errorMessage(e)))
-      .finally(() => setRefreshing(false));
+  const requestId = useRef(0);
+  const load = useCallback(async (refresh = false) => {
+    const id = ++requestId.current;
+    setError('');
+    setLoading(!refresh);
+    setRefreshing(refresh);
+    try {
+      const res = await loadInbox();
+      if (id !== requestId.current) return;
+      setItems(Array.isArray(res) ? res : []);
+    } catch (e) {
+      if (id !== requestId.current) return;
+      setError(errorMessage(e));
+      setItems([]);
+    } finally {
+      if (id === requestId.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
   }, [loadInbox]);
+
+  useFocusEffect(useCallback(() => {
+    void load();
+    return () => { requestId.current += 1; };
+  }, [load]));
+
+  const onRefresh = useCallback(() => { void load(true); }, [load]);
+  const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const renderItem = useCallback(({ item }: { item: Notification }) => {
     const kind = (item.data as Record<string, unknown>)?.kind as string | undefined;
@@ -89,29 +98,9 @@ export function NotificationsScreen() {
         {unread ? <View style={[styles.unreadDot, { backgroundColor: colors.accent }]} /> : null}
       </TouchableOpacity>
     );
-  }, [colors, radius, space, navigation, locale, t]);
-
-  const styles = useMemo(() => makeStyles(colors), [colors]);
+  }, [colors, radius, space, navigation, locale, t, styles]);
 
   const header = <ScreenHeader title={t('notifications.title')} onBack={() => navigation.goBack()} />;
-
-  if (loading) {
-    return (
-      <View style={styles.root}>
-        {header}
-        <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.5, heightPx: 20 }, { kind: 'image', widthRatio: 1, heightPx: 80 }, { kind: 'image', widthRatio: 1, heightPx: 80 }]} />
-      </View>
-    );
-  }
-
-  if (error) {
-    return (
-      <View style={styles.root}>
-        {header}
-        <EmptyStateView kind="offline" onCTA={() => void onRefresh()} />
-      </View>
-    );
-  }
 
   return (
     <View style={styles.root}>
@@ -125,7 +114,11 @@ export function NotificationsScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         accessibilityRole="list"
         ListEmptyComponent={
-          <EmptyStateView kind="notifications" title={t('notifications.emptyTitle')} body={t('notifications.emptyBody')} ctaLabel={t('notifications.browse')} onCTA={() => (navigation as any).navigate('home')} />
+          error ? <EmptyStateView kind="offline" onCTA={onRefresh} /> : loading || refreshing ? (
+            <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.5, heightPx: 20 }, { kind: 'image', widthRatio: 1, heightPx: 80 }, { kind: 'image', widthRatio: 1, heightPx: 80 }]} />
+          ) : (
+            <EmptyStateView kind="notifications" title={t('notifications.emptyTitle')} body={t('notifications.emptyBody')} ctaLabel={t('notifications.browse')} onCTA={() => (navigation as any).navigate('home')} />
+          )
         }
       />
     </View>
