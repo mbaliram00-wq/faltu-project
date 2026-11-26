@@ -13,10 +13,14 @@ describe('rider read lifecycle wiring', () => {
     expect(body).toContain('if (!session) return;');
     expect(body).toContain('tokenRef.current === session && requestId === reloadRequestId.current');
     expect(body).toContain('if (!isCurrent()) return;\n    setRiderId');
-    for (const setter of ['setPayout', 'setHistory', 'setNotificationPrefs', 'setUnreadFromServer']) {
+    for (const setter of ['setPayout', 'setHistory', 'setUnreadFromServer']) {
       expect(body).toContain('if (isCurrent()) ' + setter);
     }
     expect(body).toContain('const a = await client.getRiderAvailability();\n      if (!isCurrent()) return;');
+    expect(body).toContain('profileRequest !== null && profileReadId.current === profileRequest');
+    expect(body).toContain('isCurrent() && preferenceReadId.current === preferenceRequest');
+    expect(body).toContain('if (preferenceCurrent()) setNotificationPrefs(result);');
+    expect(body).toContain("settingsWritePending.current !== 'notifications'");
   });
 
   it('invalidates the reload on sign-out and suppresses stale or overlapping poll results', () => {
@@ -45,5 +49,17 @@ describe('rider read lifecycle wiring', () => {
     expect(body.match(/if \(!session \|\| supportWritePending\.current\) return false;/g)).toHaveLength(2);
     expect(body.match(/if \(!current\(\)\) return false;/g)).toHaveLength(2);
     expect(body.match(/if \(current\(\)\) \{\s*supportWritePending\.current = false;/g)).toHaveLength(2);
+  });
+  it('isolates settings callbacks and invalidates competing reads on writes', () => {
+    expect(source).toContain('settingsEpoch.current += 1;');
+    expect(source).toContain('if (tokenRef.current !== next) resetSettingsScope();');
+    expect(source).toContain('resetSupportScope();\n    resetSettingsScope();');
+    const body = source.slice(source.indexOf('const updateNotificationPrefs ='), source.indexOf('const myOrderIds ='));
+    expect(body.match(/if \(!session \|\| settingsWritePending\.current\) return false;/g)).toHaveLength(2);
+    expect(body).toContain('preferenceReadId.current += 1;');
+    expect(body).toContain('profileReadId.current += 1;');
+    expect(body).toContain('profileReadId.current === request');
+    expect(body.match(/if \(!current\(\)\) return false;/g)).toHaveLength(2);
+    expect(body.match(/if \(current\(\)\) \{\s*settingsWritePending\.current = null;/g)).toHaveLength(2);
   });
 });
