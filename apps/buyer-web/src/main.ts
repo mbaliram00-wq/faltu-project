@@ -4,6 +4,9 @@
  */
 import {
   createApiClient,
+  getAlreadyPlacedCheckoutOrderId,
+  isYoupiSandboxAvailable,
+  type Payment,
   type Store,
   type StoreProduct,
   type Order,
@@ -301,6 +304,35 @@ let addressSelectionRequestId = 0;
 let addressSelectionBusy = false;
 let checkoutPromo: any = null;
 let checkoutPaymentMethod: string = 'cod';
+let youpiUpiAvailable = false;
+let paymentMethodsChecking = false;
+let paymentMethodsRequest: Promise<boolean> | null = null;
+
+function refreshPaymentMethods(): Promise<boolean> {
+  if (paymentMethodsRequest) return paymentMethodsRequest;
+  if (import.meta.env.PROD) return Promise.resolve(false);
+  paymentMethodsChecking = true;
+  paymentMethodsRequest = client().getPaymentMethods()
+    .then(isYoupiSandboxAvailable, () => false)
+    .then(available => {
+      youpiUpiAvailable = available;
+      return available;
+    })
+    .finally(() => {
+      paymentMethodsChecking = false;
+      paymentMethodsRequest = null;
+    });
+  return paymentMethodsRequest;
+}
+
+function selectCheckoutPaymentMethod(method: string): void {
+  if (checkoutInFlight || method === checkoutPaymentMethod) return;
+  if (method !== 'cod' && (method !== 'prepaid' || import.meta.env.PROD || !youpiUpiAvailable || paymentMethodsChecking)) return;
+  checkoutPaymentMethod = method;
+  activeCheckoutQuote = null;
+  invalidateCartTotalsCache();
+  render();
+}
 
 function isValidSavedDeliveryPin(address: any): boolean {
   if (!address || typeof address.id !== 'string' || !address.id.trim()) return false;
@@ -362,6 +394,19 @@ export function safeYoupiCheckoutUrl(value: unknown): string {
     throw new Error('Untrusted YouPI hosted checkout URL');
   }
   return url.toString();
+}
+
+/** Never hand off a hosted session for a different order or amount. */
+export function boundYoupiCheckoutUrl(payment: Payment, order: { id: string; totalPaisa: number }): string {
+  const session = payment.youpi as { paymentId?: unknown; checkoutUrl?: unknown } | undefined;
+  if (payment.provider !== 'youpi' || payment.status !== 'PENDING' ||
+      payment.orderId !== order.id || payment.amountPaisa !== order.totalPaisa ||
+      !Number.isSafeInteger(payment.amountPaisa) || payment.amountPaisa <= 0 ||
+      typeof session?.paymentId !== 'string' || !session.paymentId ||
+      payment.youpiPaymentId !== session.paymentId) {
+    throw new Error('YouPI checkout session does not match the pending order.');
+  }
+  return safeYoupiCheckoutUrl(session.checkoutUrl);
 }
 
 export function resolveCheckoutTender(selected: string): 'PREPAID' | 'COD' {
@@ -1295,55 +1340,9 @@ async function loadMoreSearchProducts(): Promise<void> {
   }
 }
 
-async function placeAndPay(productId: string) {
-  // Direct buy-now creates an order before payment authorization. Never allow
-  // that path to reserve stock while production prepaid is unavailable.
-  if (import.meta.env.PROD) {
-    setStatus('Online checkout is unavailable. Add this item to your cart and choose Cash on Delivery.', 'error');
-    return;
-  }
-  if (!selectedStoreId) return;
-  if (addressBookError || addressBookLoading) {
-    setStatus('Could not verify saved delivery locations. Retry loading your addresses before placing this order.', 'error');
-    return;
-  }
-  setStatus('Creating order…');
-  try {
-    const api = client();
-    // Buy-now must use a verified saved delivery address, never a city/demo anchor.
-    if (!pinLoaded && !selectedDeliveryAddress()) await loadDeliveryPin();
-    const deliveryAddress = selectedDeliveryAddress();
-    if (!deliveryAddress) {
-      toastWithAction(
-        'Select a saved delivery address before placing this order.',
-        'Manage addresses',
-        () => navigate('/addresses'),
-        'info',
-      );
-      return;
-    }
-    const lat = Number(deliveryAddress.lat);
-    const lng = Number(deliveryAddress.lng);
-    const order = await api.createOrder(
-      {
-        storeId: selectedStoreId,
-        items: [{ productId, quantity: 1 }],
-        ...(Number.isFinite(lat) && Number.isFinite(lng) ? { deliveryLat: lat, deliveryLng: lng } : {}),
-      },
-      { idempotencyKey: `order_${selectedStoreId}_${productId}:1` },
-    );
-    const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: `checkout_${order.id}` });
-    const youpi = (payment as { youpi?: { paymentId: string; checkoutUrl: string } }).youpi;
-    if (payment.provider !== 'youpi') {
-      throw new Error('Unsupported online payment provider. Choose Cash on Delivery.');
-    }
-    const url = safeYoupiCheckoutUrl(youpi?.checkoutUrl);
-    setStatus('YouPI test checkout opened. Order stays pending until independent bank verification.');
-    window.location.assign(url);
-    return;
-  } catch (e) {
-    setStatus(friendlyError(e));
-  }
+// Legacy buy-now callers must use the cart and its server-bound quote.
+async function placeAndPay(_productId: string) {
+  setStatus('Add the item to your cart and review the total before choosing a payment method.', 'info');
 }
 
 /** Available add-ons per dish, cached per product id ([] = none / no access). */
@@ -1573,11 +1572,13 @@ function currentCheckoutQuote(): CheckoutQuote | null {
 async function checkoutCartAndPay() {
   if (checkoutInFlight) return;
   checkoutInFlight = true;
+  setSharedState({ checkoutBusy: true });
   const startButton = document.getElementById('checkoutCart') as HTMLButtonElement | null;
   if (startButton) { startButton.disabled = true; startButton.textContent = 'Verifying total…'; }
   setSharedState({ paymentStatus: 'idle' });
   let overlay: HTMLElement | null = null;
   let checkoutSubmitted = false;
+  let createdOrderId: string | null = null;
   let checkoutOptions: ReturnType<typeof checkoutQuoteOptions>;
   try {
     const api = client();
@@ -1594,6 +1595,11 @@ async function checkoutCartAndPay() {
     }
     applySelectedDeliveryAddress(deliveryAddress);
     checkoutOptions = checkoutQuoteOptions();
+    if (checkoutOptions.paymentMethod === 'PREPAID' && !(await refreshPaymentMethods())) {
+      activeCheckoutQuote = null;
+      setStatus('UPI via YouPI is unavailable. Choose Cash on Delivery or retry when connected.', 'error');
+      return;
+    }
 
     // Never auto-reduce an order and send it to payment without a review.
     // Stage 26 runs first; the revised basket needs its own quote and buyer tap.
@@ -1644,31 +1650,46 @@ async function checkoutCartAndPay() {
       ...checkoutOptions,
       quoteId: quote.quoteId,
     });
+    createdOrderId = order.id;
     activeCheckoutQuote = null;
     if (checkoutOptions.paymentMethod === 'COD') {
       lastOrder = await api.getOrder(order.id);
-      await Promise.all([loadNotifications(), loadCart(), loadOrders()]);
+      await Promise.allSettled([loadNotifications(), loadCart(), loadOrders()]);
       // Order placement succeeded; no online money was collected.
       setSharedState({ paymentStatus: 'idle' });
-      setStatus('Order placed · pay Cash on Delivery', 'success');
+      setStatus('Order placed · pay on delivery', 'success');
       checkoutStep = null;
       if (reactShell) navigate('/orders/' + order.id);
       return;
     }
-    const payment = await api.createPaymentCheckout(order.id, { idempotencyKey: 'checkout_' + order.id });
-    const youpi = (payment as { youpi?: { paymentId: string; checkoutUrl: string } }).youpi;
-    if (payment.provider !== 'youpi') {
-      throw new Error('Unsupported online payment provider. Choose Cash on Delivery.');
-    }
-    const url = safeYoupiCheckoutUrl(youpi?.checkoutUrl);
+    const payment = await api.createPaymentCheckout(order.id, { provider: 'youpi', idempotencyKey: 'checkout_' + order.id });
+    const url = boundYoupiCheckoutUrl(payment, order);
     setStatus('YouPI test checkout opened. Payment remains pending until independently reconciled.', 'info');
-    setSharedState({ paymentStatus: 'processing' });
+    // The order is already committed. Never leave a new checkout spinner
+    // or interpret a browser return as payment success.
+    checkoutStep = null;
+    setSharedState({ paymentStatus: 'idle' });
     window.location.assign(url);
     return;
   } catch (e) {
-    const error = e as { code?: string; details?: { code?: string }; message?: string };
-    const code = error.code ?? error.details?.code ?? '';
-    if (checkoutSubmitted && (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED')) {
+    const error = (e ?? {}) as { code?: string; details?: { code?: string }; message?: string };
+    const existingOrderId = createdOrderId ?? (checkoutSubmitted ? getAlreadyPlacedCheckoutOrderId(e) : null);
+    const code = error.details?.code ?? error.code ?? '';
+    if (existingOrderId) {
+      // The authoritative buyer-scoped recovery response means an order
+      // already exists. Never start a second checkout or a payment here.
+      activeCheckoutQuote = null;
+      checkoutStep = null;
+      setSharedState({ paymentStatus: 'idle' });
+      try {
+        lastOrder = await client().getOrder(existingOrderId);
+        await Promise.allSettled([loadCart(), loadOrders(), loadNotifications()]);
+        setStatus('Order already placed. Check its current order and payment status.', 'info');
+      } catch {
+        setStatus('Your order already exists. Open Orders to check its status before retrying.', 'error');
+      }
+      if (reactShell) navigate('/orders/' + encodeURIComponent(existingOrderId));
+    } else if (checkoutSubmitted && (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED')) {
       setSharedState({ paymentStatus: 'idle' });
       activeCheckoutQuote = null;
       await loadCart();
@@ -1689,6 +1710,7 @@ async function checkoutCartAndPay() {
     }
   } finally {
     checkoutInFlight = false;
+    setSharedState({ checkoutBusy: false });
     overlay?.remove();
     render();
   }
@@ -3115,7 +3137,7 @@ function render() {
               ${serviceMode === 'grocery' && cartStock && !cartStock.ok
                 ? 'Update stock & review total'
                 : currentCheckoutQuote()
-                  ? 'Pay ' + fmtPaisa(currentCheckoutQuote()!.pricing.totalPaisa) + ' →'
+                  ? (checkoutPaymentMethod === 'cod' ? 'Place COD order · ' : 'Continue to YouPI · ') + fmtPaisa(currentCheckoutQuote()!.pricing.totalPaisa)
                   : 'Review total ' + fmtPaisa(cartTotals().totalPaisa) + ' →'}
             </button>
           </div>
@@ -5584,8 +5606,13 @@ bindEvent(document.querySelector('#clearAllNotifs'), 'click', async () => {
   // ---- Multi-step checkout flow events ----
   // Start checkout from cart sheet — navigate to React checkout route
   bindEvent(document.getElementById('checkoutCartSheet'), 'click', () => {
+    if (checkoutInFlight) return;
     document.getElementById('cartSheet')?.classList.remove('cart-sheet--open');
+    checkoutPaymentMethod = 'cod';
+    activeCheckoutQuote = null;
+    invalidateCartTotalsCache();
     navigate('/checkout');
+    void refreshPaymentMethods().then(() => render());
   });
 
   // Back button
@@ -5661,8 +5688,7 @@ bindEvent(document.querySelector('#clearAllNotifs'), 'click', async () => {
   // Payment method selection
   document.querySelectorAll('input[name="payment"]').forEach(radio => {
     bindEvent(radio, 'change', () => {
-      checkoutPaymentMethod = (radio as HTMLInputElement).value;
-      render();
+      selectCheckoutPaymentMethod((radio as HTMLInputElement).value);
     });
   });
 
@@ -5813,6 +5839,9 @@ function syncReactState(): void {
     selectedCheckoutAddressId,
     addressSelectionBusy,
     checkoutPaymentMethod,
+    youpiUpiAvailable,
+    paymentMethodsChecking,
+    checkoutBusy: checkoutInFlight,
     productQuery,
     productCategory,
     productSort,
@@ -5832,10 +5861,15 @@ function getReactHandlers(): Partial<AppState> {
     addToCart: (productId: string, storeId?: string) => addToCart(productId, storeId),
     startCheckout: () => {
       if (!cart?.items?.length) return;
+      if (checkoutInFlight) return;
+      checkoutPaymentMethod = 'cod';
+      activeCheckoutQuote = null;
+      invalidateCartTotalsCache();
       checkoutStep = 'address';
       selectedCheckoutAddressId = checkoutAddress?.id ?? '';
       navigate('/checkout');
       syncReactState();
+      void refreshPaymentMethods().then(() => render());
     },
     selectStore: async (id: string) => {
       selectedStoreId = id;
@@ -6037,8 +6071,12 @@ function getReactHandlers(): Partial<AppState> {
       else if (checkoutStep === 'confirm') checkoutStep = 'payment';
       render();
     },
-    setCheckoutPaymentMethod: (method: string) => {
-      checkoutPaymentMethod = method;
+    setCheckoutPaymentMethod: selectCheckoutPaymentMethod,
+    refreshPaymentMethods: async () => {
+      if (checkoutInFlight) return;
+      const pending = refreshPaymentMethods();
+      render();
+      await pending;
       render();
     },
     placeOrder: async () => {
@@ -6112,7 +6150,6 @@ function showItemDetail(productId: string) {
         ${serviceMode === 'grocery' && product.available != null ? `<div style="margin-bottom:0.75rem;font-size:0.8125rem;color:${product.available > 0 ? 'var(--color-status-success)' : 'var(--color-danger)'}">${product.available > 0 ? `${product.available} in stock` : 'Out of stock'}</div>` : ''}
       <div style="display:flex;gap:0.5rem;margin-top:1rem">
         ${cartControl(product)}
-        <button type="button" data-buy="${product.id}" ${product.available === 0 ? 'disabled' : ''} title="Pay now for this item">⚡ Buy now</button>
       </div>
       ${(() => {
         const candidates = products
@@ -6412,15 +6449,13 @@ function checkoutPaymentStep(): string {
         <legend class="checkout-section-title">Payment Method</legend>
         <div class="checkout-payment-options">
           <label class="checkout-payment-option ${checkoutPaymentMethod === 'cod' ? 'checkout-payment-option--selected' : ''}">
-            <input type="radio" name="payment" value="cod" ${checkoutPaymentMethod === 'cod' ? 'checked' : ''} />
-            <span class="checkout-payment-icon">${icon('creditCard')}</span>
-            <span class="checkout-payment-label">Cash on Delivery</span>
+            <input type="radio" name="payment" value="cod" ${checkoutPaymentMethod === 'cod' ? 'checked' : ''} ${checkoutInFlight ? 'disabled' : ''} />
+            <span class="checkout-payment-label"><strong>Pay on delivery</strong><small>Cash at handover</small></span>
           </label>
-          <label class="checkout-payment-option ${checkoutPaymentMethod === 'prepaid' ? 'checkout-payment-option--selected' : ''}">
-            <input type="radio" name="payment" value="prepaid" ${import.meta.env.PROD ? 'disabled aria-disabled="true"' : ''} ${checkoutPaymentMethod === 'prepaid' && !import.meta.env.PROD ? 'checked' : ''} />
-            <span class="checkout-payment-icon">${icon('phone')}</span>
-            <span class="checkout-payment-label">${import.meta.env.PROD ? 'Online payment temporarily unavailable — choose COD' : 'Pay Online (YouPI test only)'}</span>
-          </label>
+          ${import.meta.env.PROD ? '' : `<label class="checkout-payment-option ${checkoutPaymentMethod === 'prepaid' ? 'checkout-payment-option--selected' : ''}">
+            <input type="radio" name="payment" value="prepaid" ${(!youpiUpiAvailable || paymentMethodsChecking || checkoutInFlight) ? 'disabled' : ''} ${checkoutPaymentMethod === 'prepaid' ? 'checked' : ''} />
+            <span class="checkout-payment-label"><strong>UPI via YouPI</strong><small>${paymentMethodsChecking ? 'Checking availability…' : youpiUpiAvailable ? 'Hosted checkout · Sandbox only' : 'Currently unavailable'}</small></span>
+          </label>`}
         </div>
       </fieldset>
     </div>`;
@@ -6515,7 +6550,7 @@ export async function init(): Promise<void> {
     if (!root) throw new Error('#app missing');
   }
 
-  await refreshHealth();
+  await Promise.all([refreshHealth(), refreshPaymentMethods()]);
   hydrateCart();
   token = (await restoreBrowserSession(API_BASE)) ?? '';
   render();

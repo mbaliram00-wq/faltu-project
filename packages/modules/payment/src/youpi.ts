@@ -137,19 +137,21 @@ export function createYoupiProvider(config: YoupiConfig) {
         throw new Error('YouPI checkout failed with HTTP ' + response.status);
       }
       const body: unknown = await readBoundedCheckoutJson(response);
-      if (!body || typeof body !== 'object') throw new Error('Invalid YouPI checkout response');
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Invalid YouPI checkout response');
       const data = body as Record<string, unknown>;
       if (
-        typeof data['paymentId'] !== 'string' || !data['paymentId'] ||
+        typeof data['paymentId'] !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(data['paymentId']) ||
         data['orderId'] !== input.paymentId ||
         // YouPI's published REST guide returns "amount", while its OpenAPI
         // also documents "amountPaise". Require at least one and validate both
         // if present; do not coerce floats or round any payment amount.
         (data['amountPaise'] === undefined && data['amount'] === undefined) ||
-        (data['amountPaise'] !== undefined && String(data['amountPaise']) !== String(input.amountPaisa)) ||
+        (data['amountPaise'] !== undefined && data['amountPaise'] !== String(input.amountPaisa) &&
+          data['amountPaise'] !== input.amountPaisa) ||
         (data['amount'] !== undefined && data['amount'] !== amount) ||
         data['currency'] !== undefined && data['currency'] !== 'INR' ||
-        (data['status'] !== undefined && !['INITIATED', 'ACTIVE', 'QUEUED', 'PROCESSING'].includes(String(data['status']))) ||
+        (data['status'] !== undefined && (typeof data['status'] !== 'string' ||
+          !['INITIATED', 'ACTIVE', 'QUEUED', 'PROCESSING'].includes(data['status']))) ||
         typeof data['checkoutUrl'] !== 'string'
       ) {
         throw new Error('YouPI checkout response does not match Faltu payment');
@@ -226,8 +228,16 @@ export function createYoupiProvider(config: YoupiConfig) {
         throw new Error('Invalid YouPI webhook event fields');
       }
       if (event['timestamp'] !== undefined) {
-        const timestamp = Number(event['timestamp']);
-        if (!Number.isSafeInteger(timestamp) || Math.abs(Date.now() - timestamp) > 2 * 60 * 60 * 1000) {
+        const signedTimestamp = event['timestamp'];
+        // Accept only canonical millisecond integers (numeric or decimal text).
+        // Arrays and other coercible JSON values are not signed timestamp scalars.
+        if (!((typeof signedTimestamp === 'number' && Number.isSafeInteger(signedTimestamp) &&
+          /^\d{13}$/.test(String(signedTimestamp))) ||
+          (typeof signedTimestamp === 'string' && /^\d{13}$/.test(signedTimestamp)))) {
+          throw new Error('Invalid YouPI webhook timestamp');
+        }
+        const timestamp = Number(signedTimestamp);
+        if (Math.abs(Date.now() - timestamp) > 2 * 60 * 60 * 1000) {
           throw new Error('Expired YouPI webhook timestamp');
         }
       }

@@ -25,6 +25,61 @@ export interface CityLaunchDraftDb {
   };
 }
 
+export interface CityLaunchReadiness {
+  /** Configuration completeness is not permission to serve traffic. */
+  configComplete: boolean;
+  missingFields: string[];
+  validationIssues: string[];
+  /** Publication is deliberately unavailable until approval/state transitions exist. */
+  publishAllowed: false;
+  blockers: string[];
+}
+
+/**
+ * Deterministic read-only triage of an operator proposal. This does not
+ * approve or activate a city: the existing CityLaunchDraft table is DRAFT-only
+ * and operating capacity / legal approval have no authoritative records yet.
+ */
+export function assessCityLaunchReadiness(draft: CityLaunchDraftRow): CityLaunchReadiness {
+  const requiredFields = [
+    'timezone', 'lat', 'lng', 'radiusKm', 'deliveryFeePaisa',
+    'freeDeliveryAbovePaisa', 'slaMinutes', 'openLocal', 'closeLocal',
+  ];
+  const config = draft.proposedConfig;
+  const safeConfig: Record<string, unknown> = config && typeof config === 'object' && !Array.isArray(config)
+    ? config
+    : {};
+  const missingFields = requiredFields.filter((field) =>
+    !Object.prototype.hasOwnProperty.call(safeConfig, field) ||
+    safeConfig[field] === null || safeConfig[field] === undefined,
+  );
+  const validationIssues: string[] = [];
+  try {
+    // Recheck durable JSON: a historical or out-of-band write can bypass the
+    // request parser. Never turn malformed stored values into default fees.
+    parseCityLaunchDraft({ ...safeConfig, slug: draft.slug, name: draft.name });
+  } catch {
+    validationIssues.push('PROPOSED_CITY_CONFIG_INVALID');
+  }
+  if (draft.state !== 'DRAFT') {
+    validationIssues.push('UNEXPECTED_CITY_DRAFT_STATE');
+  }
+  const configComplete = missingFields.length === 0 && validationIssues.length === 0;
+  return {
+    configComplete,
+    missingFields,
+    validationIssues,
+    publishAllowed: false,
+    blockers: [
+      ...(!configComplete ? ['CITY_CONFIG_INCOMPLETE_OR_INVALID'] : []),
+      'OPERATIONS_OUTLET_AND_RIDER_CAPACITY_NOT_VERIFIED',
+      'LEGAL_AND_FINANCE_APPROVAL_NOT_RECORDED',
+      'CITY_PUBLICATION_WORKFLOW_NOT_IMPLEMENTED',
+    ],
+  };
+}
+
+
 const allowed = new Set([
   'slug', 'name', 'timezone', 'lat', 'lng', 'radiusKm',
   'deliveryFeePaisa', 'freeDeliveryAbovePaisa', 'slaMinutes',

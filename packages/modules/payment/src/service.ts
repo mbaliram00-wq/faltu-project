@@ -14,6 +14,8 @@ export interface OrderCheckoutView {
   buyerId: string;
   totalPaisa: number;
   status: string;
+  /** Authoritative tender; required for YouPI checkout, optional for legacy refund-only lookups. */
+  paymentMethod?: string;
 }
 
 /**
@@ -58,6 +60,13 @@ export interface PaymentServiceDeps {
 }
 
 const CHECKOUT_STATUSES = new Set(['CREATED', 'PENDING_PAYMENT']);
+
+/** Only an explicitly prepaid order can acquire a sandbox hosted payment obligation. */
+function assertPrepaidTender(order: OrderCheckoutView): void {
+  if (order.paymentMethod !== 'PREPAID') {
+    throw conflict('Only explicitly prepaid orders can start YouPI checkout', { code: 'DELIVERY_TENDER_NOT_PREPAID' });
+  }
+}
 
 /**
  * Order states that can still receive a payment (E2E_TEST_PLAN F3). A payment
@@ -149,6 +158,7 @@ async function assertPendingYoupiCheckoutPayable(
   const order = await getOrder(payment.orderId);
   if (!order || order.id !== payment.orderId) throw notFound('Order');
   if (order.buyerId !== payment.userId) throw forbidden('Not order owner');
+  assertPrepaidTender(order);
   if (!CHECKOUT_STATUSES.has(order.status)) {
     throw conflict('Order is no longer payable for a YouPI checkout session', {
       code: 'ORDER_NOT_PAYABLE',
@@ -216,6 +226,7 @@ export async function createCheckout(
     const order = await deps.getOrder(input.orderId);
     if (!order || order.id !== input.orderId) throw notFound('Order');
     if (order.buyerId !== input.userId) throw forbidden('Not order owner');
+    assertPrepaidTender(order);
     if (amountPaisa === undefined) {
       amountPaisa = order.totalPaisa;
     } else if (order.totalPaisa !== amountPaisa) {
@@ -278,6 +289,7 @@ export async function createCheckout(
   const currentOrder = await deps.getOrder(input.orderId);
   if (!currentOrder || currentOrder.id !== input.orderId) throw notFound('Order');
   if (currentOrder.buyerId !== input.userId) throw forbidden('Not order owner');
+  assertPrepaidTender(currentOrder);
   if (currentOrder.totalPaisa !== amountPaisa) {
     throw conflict('Order total changed before payment creation', {
       code: 'PAYMENT_AMOUNT_MISMATCH',

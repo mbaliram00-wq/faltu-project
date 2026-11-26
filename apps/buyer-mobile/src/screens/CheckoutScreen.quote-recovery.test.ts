@@ -24,9 +24,13 @@ describe('checkout quote recovery', () => {
   });
 
   it('offers UPI only as a development YouPI test with a visible pending state', () => {
-    expect(source).toContain("disabled={m === 'CARD' || (m === 'UPI' && !__DEV__)}");
+    expect(source).toContain("METHODS.filter((m) => __DEV__ || m === 'COD')");
+    expect(source).toContain("const disabled = submitting || (m === 'UPI' && (!upiAvailable || upiChecking));");
+    expect(source).toContain("if (method === 'UPI' && (!__DEV__ || !upiAvailable || upiChecking))");
     expect(source).toContain("await Linking.openURL(hostedCheckoutUrl)");
-    expect(source).toContain("YouPI UPI is a sandbox test only.");
+    expect(source).toContain("t('checkout.payment.upiWarning')");
+    expect(source).toContain("t('checkout.payment.upiOpenFailed')");
+    expect(source).toContain("t('checkout.payment.upiPending')");
     expect(source).toContain("screen: 'orderTracking', params: { orderId: order.id }");
     expect(source).toContain('e instanceof PendingOnlinePaymentError');
     expect(source).not.toContain("toast('success', 'Payment confirmed')");

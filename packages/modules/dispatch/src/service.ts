@@ -37,7 +37,7 @@ import {
 import { computeSurgeMultiplier, type PeakBand } from './surge.js';
 import type { WeatherProvider, WeatherReading } from './weather.js';
 import type { TtlStringKv } from '@faltu/utils/kv';
-import { filterAvailableRiders, type AvailabilityKv } from './availability.js';
+import { filterAvailableRiders, isRiderAvailable, type AvailabilityKv } from './availability.js';
 
 /** Plain string-KV for 5-min zone surge cache (Redis in monolith). */
 export type SurgeCacheKv = TtlStringKv;
@@ -130,6 +130,10 @@ export interface DispatchServiceDeps {
   transitionOrder?: TransitionOrder;
   /** Default rider when body omits riderId and pool is empty (demo seed). */
   defaultRiderId?: string;
+  /** When true, no synthetic rider, offline rider, or unknown identity may be assigned. */
+  requireLiveRiderSignals?: boolean;
+  /** Persisted rider-role identity check injected by the composition root. */
+  isPersistedRiderIdentity?: (riderId: string) => Promise<boolean>;
   /**
    * Rider pool for least-load auto-assign when riderId is omitted.
    * Stage 2 lite — balances active jobs (+ distance when locations known).
@@ -725,6 +729,34 @@ export async function listMyAssignments(
   }));
 }
 
+/** Validate immediately before BOTH manual assignment and offer acceptance.
+ * An offer may become stale while the rider loses presence or permissions.
+ * No write to DispatchAssignment/DispatchOffer is allowed before this check.
+ */
+async function assertLiveAssignmentCandidate(
+  riderId: string,
+  order: { storeId: string; deliveryLat: number | null; deliveryLng: number | null },
+  deps: DispatchServiceDeps,
+): Promise<void> {
+  if (!deps.requireLiveRiderSignals) return;
+  if (!deps.isPersistedRiderIdentity || !(await deps.isPersistedRiderIdentity(riderId))) {
+    throw conflict('Rider identity is not authorized for dispatch', { code: 'RIDER_NOT_ELIGIBLE' });
+  }
+  if (!deps.availabilityKv || !(await isRiderAvailable(deps.availabilityKv, riderId))) {
+    throw conflict('Rider has no current online heartbeat', { code: 'RIDER_NOT_AVAILABLE' });
+  }
+  const storePoint = deps.getStoreLocation ? await deps.getStoreLocation(order.storeId) : null;
+  if (
+    !storePoint || !Number.isFinite(storePoint.lat) || !Number.isFinite(storePoint.lng) ||
+    order.deliveryLat == null || order.deliveryLng == null ||
+    !Number.isFinite(order.deliveryLat) || !Number.isFinite(order.deliveryLng)
+  ) {
+    throw conflict('Store and delivery coordinates are required for live assignment', {
+      code: 'DELIVERY_COORDINATES_MISSING',
+    });
+  }
+}
+
 /**
  * Upsert DispatchAssignment and transition order to ASSIGNED when still PACKED.
  * Stage 1: no batching / scoring — partner picks rider (or seed default).
@@ -747,8 +779,13 @@ export async function assignOrder(
     });
   }
 
-  const resolvedRider = riderId ?? deps.defaultRiderId ?? FALLBACK_RIDER;
+  // Demo identity is only acceptable in a local fixture. A live assignment
+  // needs an explicit, persisted rider-role user who is actively online.
+  const resolvedRider = deps.requireLiveRiderSignals
+    ? riderId
+    : (riderId ?? deps.defaultRiderId ?? FALLBACK_RIDER);
   if (!resolvedRider) throw badRequest('riderId required');
+  await assertLiveAssignmentCandidate(resolvedRider, order, deps);
 
   const row = await prisma.dispatchAssignment.upsert({
     where: { orderId },
@@ -828,6 +865,7 @@ async function storeCellOf(
 function resolvePool(deps: DispatchServiceDeps, forcedRiderId?: string): string[] {
   if (forcedRiderId) return [forcedRiderId];
   if (deps.riderPool && deps.riderPool.length > 0) return [...deps.riderPool];
+  if (deps.requireLiveRiderSignals) return [];
   if (deps.defaultRiderId) return [deps.defaultRiderId];
   return [FALLBACK_RIDER];
 }
@@ -842,8 +880,10 @@ async function resolveAvailablePool(
   pool: string[],
   deps: DispatchServiceDeps,
 ): Promise<string[]> {
-  if (!deps.availabilityKv || pool.length === 0) return pool;
+  if (pool.length === 0) return [];
+  if (!deps.availabilityKv) return deps.requireLiveRiderSignals ? [] : pool;
   const { available, recorded } = await filterAvailableRiders(deps.availabilityKv, pool);
+  if (deps.requireLiveRiderSignals) return available;
   if (recorded === 0) return pool;
   return available;
 }
@@ -1587,8 +1627,19 @@ export async function createOffers(
   forcedRiderId?: string,
 ): Promise<DispatchOffer[]> {
   const hintedPool = _poolHint && _poolHint.length > 0 ? _poolHint : resolvePool(deps, forcedRiderId);
-  // Ops forcing a rider bypasses availability; auto offers respect it.
-  const pool = forcedRiderId ? hintedPool : await resolveAvailablePool(hintedPool, deps);
+  // Local/demo ops can force a rider, but live traffic requires a current
+  // presence heartbeat and a persisted rider-role identity for every offer.
+  const availablePool = forcedRiderId && !deps.requireLiveRiderSignals
+    ? hintedPool
+    : await resolveAvailablePool(hintedPool, deps);
+  const pool = deps.requireLiveRiderSignals
+    ? deps.isPersistedRiderIdentity
+      ? (await Promise.all(availablePool.map(async (id) => ({
+          id,
+          approved: await deps.isPersistedRiderIdentity!(id),
+        })))).filter((row) => row.approved).map((row) => row.id)
+      : []
+    : availablePool;
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     select: {
@@ -1654,6 +1705,13 @@ export async function createOffers(
     order.deliveryLat != null && order.deliveryLng != null
       ? { lat: order.deliveryLat, lng: order.deliveryLng }
       : null;
+  if (deps.requireLiveRiderSignals && (!storePoint || !dropoff)) {
+    if (deps.escalateToOps) {
+      await recordEscalation(deps, { orderId, reason: 'DELIVERY_COORDINATES_MISSING', bestScore: 0 });
+      await deps.escalateToOps(orderId, 'DELIVERY_COORDINATES_MISSING', 0);
+    }
+    return [];
+  }
   let ranked = rankCandidates(
     await gatherFactorInputs(pool, order.storeId, anchor, deps, radiusKm, storePoint, dropoff),
     { surgeFactor, fleetUtilization, hour, timeoutPenalties },
@@ -1737,41 +1795,54 @@ export async function acceptOffer(
     throw conflict('Offer not found or not open', { code: 'OFFER_NOT_OPEN' });
   }
   if (offer.expiresAt < new Date()) {
-    await prisma.dispatchOffer.update({
-      where: { id: offer.id },
+    await prisma.dispatchOffer.updateMany({
+      where: { id: offer.id, status: 'OFFERED', createdAt: offer.createdAt, expiresAt: offer.expiresAt },
       data: { status: 'EXPIRED' },
     });
     throw conflict('Offer expired', { code: 'OFFER_EXPIRED' });
   }
-  // Claim own offer with a status CAS so a duplicate tap cannot double-accept.
-  const claim = await prisma.dispatchOffer.updateMany({
-    where: { id: offer.id, status: 'OFFERED' },
-    data: { status: 'ACCEPTED' },
-  });
-  if (claim.count === 0) {
-    throw conflict('Offer already taken', { code: 'OFFER_TAKEN' });
+  if (deps.requireLiveRiderSignals) {
+    if (!offer.order) {
+      throw conflict('Offer has no persisted order to verify', { code: 'DELIVERY_COORDINATES_MISSING' });
+    }
+    // Check presence/identity again at accept time, BEFORE claiming the offer.
+    await assertLiveAssignmentCandidate(riderId, offer.order, deps);
   }
-  // First acceptance wins via the unique `DispatchAssignment.orderId`. `create`
-  // (not upsert) is what makes the loser fail instead of overwriting the winner.
+  // Acquire the unique assignment slot first, then claim the offer in the
+  // same transaction. Competing riders serialize on the assignment key rather
+  // than each locking their own offer before attempting to withdraw rivals.
   try {
-    await prisma.dispatchAssignment.create({
-      data: { orderId, riderId, status: 'ASSIGNED' },
+    await prisma.$transaction(async (tx) => {
+      await tx.dispatchAssignment.create({
+        data: { orderId, riderId, status: 'ASSIGNED' },
+      });
+      const claim = await tx.dispatchOffer.updateMany({
+        where: {
+          id: offer.id, status: 'OFFERED', createdAt: offer.createdAt,
+          expiresAt: { equals: offer.expiresAt, gte: new Date() },
+        },
+        data: { status: 'ACCEPTED' },
+      });
+      if (claim.count !== 1) {
+        throw conflict('Offer already taken', { code: 'OFFER_TAKEN' });
+      }
+      await tx.dispatchOffer.updateMany({
+        where: { orderId, status: 'OFFERED', riderId: { not: riderId } },
+        data: { status: 'WITHDRAWN' },
+      });
     });
   } catch (e) {
-    // Another rider already holds this order — revert our claim, leave rivals.
-    await prisma.dispatchOffer.updateMany({
-      where: { id: offer.id, status: 'ACCEPTED' },
-      data: { status: 'WITHDRAWN' },
-    });
     if ((e as { code?: string }).code === 'P2002') {
+      // Preserve losing-offer semantics, but never overwrite an accepted or
+      // freshly reissued offer after an uncertain transaction outcome.
+      await prisma.dispatchOffer.updateMany({
+        where: { id: offer.id, status: 'OFFERED', createdAt: offer.createdAt, expiresAt: offer.expiresAt },
+        data: { status: 'WITHDRAWN' },
+      });
       throw conflict('Offer already taken by another rider', { code: 'OFFER_TAKEN' });
     }
     throw e;
   }
-  await prisma.dispatchOffer.updateMany({
-    where: { orderId, status: 'OFFERED', riderId: { not: riderId } },
-    data: { status: 'WITHDRAWN' },
-  });
   // Record acceptance for surge acceptance rate (rolling window of last 20 offers).
   if (deps.surgeAcceptanceKv) {
     const key = `surge:acceptance:${riderId}`;
@@ -1983,16 +2054,18 @@ export async function declineOffer(
     throw conflict('Offer not found or not open', { code: 'OFFER_NOT_OPEN' });
   }
   if (offer.expiresAt < new Date()) {
-    await prisma.dispatchOffer.update({
-      where: { id: offer.id },
+    await prisma.dispatchOffer.updateMany({
+      where: { id: offer.id, status: 'OFFERED', createdAt: offer.createdAt, expiresAt: offer.expiresAt },
       data: { status: 'EXPIRED' },
     });
     throw conflict('Offer expired', { code: 'OFFER_EXPIRED' });
   }
-  await prisma.dispatchOffer.update({
-    where: { id: offer.id },
+  const declined = await prisma.dispatchOffer.updateMany({
+    where: { id: offer.id, status: 'OFFERED', createdAt: offer.createdAt,
+      expiresAt: { equals: offer.expiresAt, gte: new Date() } },
     data: { status: 'DECLINED' },
   });
+  if (declined.count !== 1) throw conflict('Offer no longer open', { code: 'OFFER_NOT_OPEN' });
   // Record decline for surge acceptance rate (rolling window of last 20 offers).
   if (deps.surgeAcceptanceKv) {
     const key = `surge:acceptance:${riderId}`;

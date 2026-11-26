@@ -972,4 +972,334 @@ describe('StockOperation journal (real PG)', () => {
     expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(before);
   });
 
+  it('detects a mature keyed reserve with no committed order and never releases HARD stock', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'created-order-lost-after-stock-' + randomUUID();
+    const operationKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    const claimCreatedAt = new Date(Date.now() - 25 * 60_000);
+    await prisma.orderCreationIdempotency.create({
+      data: { buyerId: buyer.id, key, payloadHash: 'reservation-payload', createdAt: claimCreatedAt },
+    });
+    await svc.restock(productId, storeId, 3);
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 2 }], buyer.id, operationKey)).toBe(true);
+    // Both durable records must be mature: an old claim with a new stock
+    // effect is an active retry, not a safe orphan classification.
+    await prisma.stockOperation.update({
+      where: { operationKey },
+      data: { createdAt: new Date(Date.now() - 20 * 60_000) },
+    });
+    const before = await svc.getLevel(storeId, productId);
+
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.stuckOperations).toEqual([
+      expect.objectContaining({
+        operationKey,
+        kind: 'potential_unlinked_create_reservation',
+        createdAt: claimCreatedAt.toISOString(),
+      }),
+    ]);
+    expect(report.discrepancies).toEqual([
+      expect.objectContaining({
+        kind: 'potential_unlinked_create_reservation',
+        detail: expect.stringContaining(operationKey),
+      }),
+    ]);
+    expect(await svc.getLevel(storeId, productId)).toEqual(before);
+    expect(await prisma.orderCreationIdempotency.findUnique({
+      where: { buyerId_key: { buyerId: buyer.id, key } },
+    })).toMatchObject({ orderId: null });
+  });
+
+  it('serializes keyed checkout reservations and rejects an invalidated owner', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'fenced-reserve-' + randomUUID();
+    const payloadHash = 'fenced-payload';
+    const row = await prisma.orderCreationIdempotency.create({
+      data: { buyerId: buyer.id, key, payloadHash },
+    });
+    const claim = { buyerId: buyer.id, key, payloadHash, claimId: row.id };
+    const base = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    const lines = [{ productId, quantity: 1 }];
+    await svc.restock(productId, storeId, 4);
+    expect(await Promise.all([
+      svc.reserveCheckoutLines(storeId, lines, claim),
+      svc.reserveCheckoutLines(storeId, lines, claim),
+    ])).toEqual([true, true]);
+    expect(await svc.getLevel(storeId, productId)).toMatchObject({ available: 3, reserved: 1 });
+    // A new SOFT hold must not cause a retry to switch reservation paths.
+    expect(await svc.softReserveLines(storeId, lines, 60_000, buyer.id)).toBe(true);
+    expect(await svc.reserveCheckoutLines(storeId, lines, claim)).toBe(true);
+    expect(await prisma.stockOperation.count({ where: { operationKey: { startsWith: base } } })).toBe(1);
+    const replacementId = randomUUID();
+    await prisma.orderCreationIdempotency.update({ where: { id: row.id }, data: { id: replacementId } });
+    const before = await svc.getLevel(storeId, productId);
+    await expect(svc.reserveCheckoutLines(storeId, lines, claim))
+      .rejects.toMatchObject({ details: { code: 'ORDER_CREATION_CLAIM_LOST' } });
+    expect(await svc.reserveCheckoutLines(storeId, lines, { ...claim, claimId: replacementId })).toBe(true);
+    expect(await svc.getLevel(storeId, productId)).toEqual(before);
+  });
+
+  it('correlates production promote and reserve journal keys without mutating stock', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'production-create-' + randomUUID();
+    const base = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    const old = new Date(Date.now() - 25 * 60_000);
+    await prisma.orderCreationIdempotency.create({
+      data: { buyerId: buyer.id, key, payloadHash: 'production-payload', createdAt: old },
+    });
+    await svc.restock(productId, storeId, 4);
+    const lines = [{ productId, quantity: 1 }];
+    // Seed the historical promotion effect and its exact persisted hash.
+    // Reserve a unit first so the journal corresponds to real HARD stock.
+    expect(await svc.reserveLines(storeId, lines, buyer.id, base + ':promote')).toBe(true);
+    await prisma.stockOperation.update({
+      where: { operationKey: base + ':promote' },
+      data: {
+        kind: 'promote',
+        requestHash: createHash('sha256').update(JSON.stringify({
+          storeId, lines: [[productId, 1]], holderKey: buyer.id,
+        })).digest('hex'),
+        createdAt: old,
+      },
+    });
+    expect(await svc.reserveLines(storeId, lines, buyer.id, base + ':reserve')).toBe(true);
+    await prisma.stockOperation.update({
+      where: { operationKey: base + ':reserve' },
+      data: { createdAt: old },
+    });
+    const before = await svc.getLevel(storeId, productId);
+    const report = await svc.reconcileStore(storeId);
+    expect(report.stuckOperations.map((row) => row.operationKey)).toEqual(
+      expect.arrayContaining([base + ':promote', base + ':reserve']),
+    );
+    expect(report.discrepancies).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'multiple_unlinked_create_reservation_effects' }),
+    ]));
+    expect(await svc.getLevel(storeId, productId)).toEqual(before);
+    expect(await prisma.orderCreationIdempotency.findUnique({
+      where: { buyerId_key: { buyerId: buyer.id, key } },
+    })).toMatchObject({ orderId: null });
+  });
+
+  it('does not classify a recent in-flight claim as an orphan reservation', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'recent-create-' + randomUUID();
+    const operationKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    await prisma.orderCreationIdempotency.create({
+      data: { buyerId: buyer.id, key, payloadHash: 'recent-payload' },
+    });
+    await svc.restock(productId, storeId, 1);
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 1 }], buyer.id, operationKey)).toBe(true);
+
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies.filter((row) => row.kind.includes('unlinked_create'))).toEqual([]);
+    expect(report.stuckOperations.filter((row) => row.operationKey === operationKey)).toEqual([]);
+  });
+
+
+  it('does not flag an old claim when its matching reserve just committed', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'old-claim-new-effect-' + randomUUID();
+    const operationKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    await prisma.orderCreationIdempotency.create({
+      data: {
+        buyerId: buyer.id, key, payloadHash: 'retried-intent',
+        createdAt: new Date(Date.now() - 40 * 60_000),
+      },
+    });
+    await svc.restock(productId, storeId, 2);
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 1 }], buyer.id, operationKey)).toBe(true);
+    const before = await svc.getLevel(storeId, productId);
+
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies.filter((row) => row.kind.includes('unlinked_create'))).toEqual([]);
+    expect(report.stuckOperations.filter((row) => row.operationKey === operationKey)).toEqual([]);
+    expect(await svc.getLevel(storeId, productId)).toEqual(before);
+  });
+
+  it('does not flag a committed order with its linked claim and mature stock journal', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'linked-order-' + randomUUID();
+    const operationKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    const order = await prisma.order.create({
+      data: {
+        buyerId: buyer.id, storeId, status: 'CREATED',
+        items: { create: [{ productId, quantity: 1, unitPricePaisa: 10_000 }] },
+      },
+    });
+    await prisma.orderCreationIdempotency.create({
+      data: {
+        buyerId: buyer.id, key, payloadHash: 'confirmed-order',
+        orderId: order.id, createdAt: new Date(Date.now() - 35 * 60_000),
+      },
+    });
+    await svc.restock(productId, storeId, 2);
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 1 }], buyer.id, operationKey)).toBe(true);
+    await prisma.stockOperation.update({
+      where: { operationKey },
+      data: { createdAt: new Date(Date.now() - 30 * 60_000) },
+    });
+
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies.filter((row) => row.kind.includes('unlinked_create'))).toEqual([]);
+    expect(report.stuckOperations.filter((row) => row.operationKey === operationKey)).toEqual([]);
+  });
+
+  it('flags a corrupted mature stock journal as unverifiable, not an authorized release', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'corrupted-journal-' + randomUUID();
+    const operationKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    await prisma.orderCreationIdempotency.create({
+      data: {
+        buyerId: buyer.id, key, payloadHash: 'corrupted-journal-intent',
+        createdAt: new Date(Date.now() - 40 * 60_000),
+      },
+    });
+    await svc.restock(productId, storeId, 2);
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 1 }], buyer.id, operationKey)).toBe(true);
+    await prisma.stockOperation.update({
+      where: { operationKey },
+      data: {
+        createdAt: new Date(Date.now() - 30 * 60_000),
+        requestHash: 'incorrect-journal-request-hash',
+      },
+    });
+    const before = await svc.getLevel(storeId, productId);
+
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies).toContainEqual(expect.objectContaining({
+      kind: 'unlinked_create_reservation_effect_unverifiable',
+      detail: expect.stringContaining(operationKey),
+    }));
+    expect(report.stuckOperations.filter((row) => row.operationKey === operationKey)).toEqual([]);
+    expect(await svc.getLevel(storeId, productId)).toEqual(before);
+  });
+
+  it('rejects an invalid journal kind/status rather than treating it as reserved stock proof', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'invalid-reservation-journal-' + randomUUID();
+    const operationKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    await prisma.orderCreationIdempotency.create({
+      data: {
+        buyerId: buyer.id, key, payloadHash: 'invalid-operation-kind',
+        createdAt: new Date(Date.now() - 40 * 60_000),
+      },
+    });
+    await svc.restock(productId, storeId, 2);
+    expect(await svc.reserveLines(storeId, [{ productId, quantity: 1 }], buyer.id, operationKey)).toBe(true);
+    await prisma.stockOperation.update({
+      where: { operationKey },
+      data: { kind: 'release', status: 'pending', createdAt: new Date(Date.now() - 30 * 60_000) },
+    });
+    const before = await svc.getLevel(storeId, productId);
+
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies).toContainEqual(expect.objectContaining({
+      kind: 'unlinked_create_reservation_journal_invalid',
+      detail: expect.stringContaining(operationKey),
+    }));
+    expect(report.stuckOperations.filter((row) => row.operationKey === operationKey)).toEqual([]);
+    expect(await svc.getLevel(storeId, productId)).toEqual(before);
+  });
+
+  it('does not correlate another store\'s reservation with this store\'s report', async () => {
+    const { prisma, svc } = await load();
+    const original = await seedStoreProduct();
+    const different = await seedStoreProduct();
+    const buyer = await prisma.user.create({ data: { id: randomUUID() } });
+    const key = 'other-store-' + randomUUID();
+    const operationKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({
+      buyerId: buyer.id, key,
+    })).digest('hex');
+    await prisma.orderCreationIdempotency.create({
+      data: {
+        buyerId: buyer.id, key, payloadHash: 'other-store-intent',
+        createdAt: new Date(Date.now() - 40 * 60_000),
+      },
+    });
+    await svc.restock(original.productId, original.storeId, 1);
+    expect(await svc.reserveLines(original.storeId, [{ productId: original.productId, quantity: 1 }], buyer.id, operationKey)).toBe(true);
+    await prisma.stockOperation.update({
+      where: { operationKey },
+      data: { createdAt: new Date(Date.now() - 30 * 60_000) },
+    });
+
+    const report = await svc.reconcileStore(different.storeId);
+
+    expect(report.discrepancies.filter((row) => row.kind.includes('unlinked_create'))).toEqual([]);
+    expect(report.stuckOperations.filter((row) => row.operationKey === operationKey)).toEqual([]);
+  });
+
+
+  it('marks a store journal scan incomplete at the 500-row cap without changing stock', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    await svc.restock(productId, storeId, 2);
+    const snapshot = await svc.getLevel(storeId, productId);
+    const matureAt = new Date(Date.now() - 30 * 60_000);
+    const salt = randomUUID();
+
+    // Bulk fixture rather than 501 stock movements. It verifies the bounded
+    // audit contract, not the physical reserve workflow.
+    await prisma.stockOperation.createMany({
+      data: Array.from({ length: 501 }, (_, index) => ({
+        operationKey: 'order:create:reserve:' +
+          createHash('sha256').update(salt + ':' + index).digest('hex'),
+        storeId,
+        kind: 'reserve',
+        status: 'committed',
+        requestHash: 'fixture-no-claim',
+        createdAt: matureAt,
+      })),
+    });
+
+    const report = await svc.reconcileStore(storeId);
+
+    expect(report.discrepancies).toContainEqual(expect.objectContaining({
+      kind: 'unlinked_create_reservation_scan_capped',
+      detail: expect.stringContaining('newest 500'),
+    }));
+    expect(report.stuckOperations.filter((row) => row.kind === 'potential_unlinked_create_reservation')).toEqual([]);
+    expect(await svc.getLevel(storeId, productId)).toEqual(snapshot);
+  });
+
+
 });

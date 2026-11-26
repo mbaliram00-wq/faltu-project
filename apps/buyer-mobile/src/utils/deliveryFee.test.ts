@@ -8,6 +8,10 @@ import {
 const CITY = { deliveryFeePaisa: 2900, freeDeliveryAbovePaisa: 19900 };
 
 describe('deliveryFee', () => {
+  it('never treats an unknown city fee as free even for a high subtotal', () => {
+    expect(effectiveDeliveryFeePaisa(999_999, cityFee(undefined))).toBeNull();
+  });
+
   it('cityFee(null) → unknown, never a zero fee', () => {
     expect(cityFee(null)).toBeNull();
     expect(effectiveDeliveryFeePaisa(10_000, cityFee(null))).toBeNull();

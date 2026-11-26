@@ -510,7 +510,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/orders/:id/delivery-proof` | buyer owner/assigned rider/ops | Proof status/attempts for own order or authorized assignment; OTP hash and challenge nonce are never returned |
 | `GET` | `/orders/:id/cod` | rider/ops | COD status: due / collected / outstanding |
 | `GET` | `/orders/:id/cod/collections/:key` | rider/ops | Exact keyed receipt for timeout/app-restart recovery; 404 means not recorded |
-| `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; default CASH; CASH/UPI is rider-reported, not PSP-verified. **Required `Idempotency-Key`**: replay requires same amount+tender; otherwise 409 `IDEMPOTENCY_CONFLICT` |
+| `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; omitted tender remains unknown. New UPI collections are gated (`409 DELIVERY_UPI_UNAVAILABLE`); exact historical UPI receipts remain recoverable. **Required `Idempotency-Key`**: replay requires same amount+tender; otherwise 409 `IDEMPOTENCY_CONFLICT` |
 | `POST` | `/orders/:id/cod/fail` | rider/ops | Flag collection failed → RECONCILIATION path |
 | `GET` | `/orders/:id/substitute-candidates` | picker | Ranked same-category candidates for an out-of-stock item (`?productId=` required) |
 | `POST` | `/orders/cx` | owner/ops | B.5 autonomous CX agent reply `{ orderId, query }` (rules-first + optional LLM) |
@@ -521,6 +521,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `POST` | `/orders/:id/settle` | admin/support/manager | RETURNED/REFUNDED → SETTLED |
 | `GET` | `/orders` | Yes | List; optional `?status=` / admin `?buyerId=` |
 | `GET` | `/payments` | admin/support | Payments; filters · Stage 159 providerPrefix · Stage 172 statusPrefix |
+| `GET` | `/payments/methods` | No | Read-only COD and YouPI sandbox UPI availability; no-store; never settlement evidence |
 | `POST` | `/payments/checkout` | Yes | Create payment checkout (idempotent with optional `Idempotency-Key` header) |
 | `GET` | `/payments/:id` | Yes | Get payment by id |
 | `POST` | `/payments/:id/confirm` | Yes | Disabled in deployed monolith (403), even with no online provider configured. Only explicit non-production mock payments may be directly confirmed in isolated unit tests. |
@@ -552,7 +553,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `POST` | `/inventory/:storeId/:productId/restock` | Admin or partner(store) | Body `{ quantity }`; returns level |
 | `POST` | `/inventory/:storeId/count` | Admin or partner(store) | Cycle count: body `{ lines: [{ productId, countedQty }] }` (1–50). Absolute AVAILABLE for submitted lines only; uncounted unchanged; SOFT/HARD untouched. 403 if not store's partner; 409 on post failure |
 | `GET` | `/inventory/:storeId/adjustments` | Admin or partner(store) | Count/restock audit trail `{ adjustments: [{ id, storeId, productId, fromQty, toQty, delta, createdAt }] }` newest first; `?limit=` default 50 (max 200) |
-| `GET` | `/inventory/:storeId/reconcile` | Admin or partner/manager(store) | Read-only grocery check: negative balances, expired/missing-expiry SOFT holds, aggregate HARD shortfalls against active order demand, finalized unresolved short-pick lines, missing terminal hooks, substitution reserve/release journals and verifiable journal kind/status/hash/effect mismatches. Shared HARD excess is not classified because standalone reserve calls are also supported; SOFT is not compared with cart demand. Returns `{ storeId, checkedAt, discrepancies[], stuckOperations[] }`; never mutates stock |
+| `GET` | `/inventory/:storeId/reconcile` | Admin or partner/manager(store) | Read-only grocery check: negative balances, expired/missing-expiry SOFT holds, aggregate HARD shortfalls against active order demand, finalized unresolved short-pick lines, missing terminal hooks, substitution reserve/release journals and verifiable journal kind/status/hash/effect mismatches. Shared HARD excess is not classified because standalone reserve calls are also supported; SOFT is not compared with cart demand. Detects **potential** unlinked order-creation HARD reservations only when both the unlinked claim and matching store-scoped keyed reserve journal are aged at least 15 minutes, and validates effect hash. Both scans are bounded to 500 candidates and may be incomplete; never auto-releases. Returns `{ storeId, checkedAt, discrepancies[], stuckOperations[] }`; never mutates stock |
 | `GET` | `/inventory/:storeId/summary` | Admin or partner/manager(store) | Bounded counts `{ storeId, totalProducts, outCount, lowCount }` for dashboards; `?lowThreshold=` (default 5) |
 | `POST` | `/inventory/:storeId/reserve` | Yes | Conditional AVAILABLE→HARD `{ productId, quantity }`; 409 if short |
 | `POST` | `/inventory/:storeId/release` | Yes | Conditional HARD→AVAILABLE `{ productId, quantity }` |
@@ -637,7 +638,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `POST` | `/cart/reorder-ai` | Yes | AI reorder — best candidate among recent orders (LLM seam, deterministic fallback); 409 `FEATURE_DISABLED`/`REORDER_NOT_CONFIGURED` |
 | `POST` | `/cart/apply-promo` | Yes | Apply promo code; returns discount amount and description |
 | `POST` | `/config/city-launch-drafts` | admin | Persist an inactive DRAFT-only city proposal with operator-supplied slug/name and optional validated hours, fees, timezone and coordinates; never activates checkout/dispatch |
-| `GET` | `/config/city-launch-drafts/:slug` | admin | Read an inactive city proposal; absent slug returns 404 |
+| `GET` | `/config/city-launch-drafts/:slug` | admin | Read an inactive city proposal and a read-only readiness assessment (`configComplete`, missing fields, validation issues, blockers, `publishAllowed:false`); never publishes or enables orders; absent slug returns 404 |
 | `GET` | `/config/cities` | Yes | Cities; filters · Stage 165/176 fee bounds · Stage 155 hasDefaultStore |
 | `GET` | `/config/cities/:slug` | Yes | One city (`gurgaon`, `bangalore`) |
 | `GET` | `/config/serviceability` | Yes | `?lat=&lng=` returns eligible outlet hits (`scope=store`) using GeoHash candidates + exact distance/intake checks; city-anchor fallback is labelled `scope=city`; optional `storeId` probes any outlet, not only the city default |
@@ -671,15 +672,15 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/dispatch/locations` | ops / rider (self) | Pool locations; Stage 157 offset · Stage 178 sort |
 | `POST` | `/dispatch/location/batch` | rider | Up to 20 pings/call, per-ping staleness guard, 10s throttle |
 | `GET` | `/dispatch/assignments/:orderId` | Yes (ops) | Assignment for order |
-| `POST` | `/dispatch/assign` | partner/manager/admin/support | Body `{ orderId, riderId? }` |
-| `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | Assign all PACKED (load + distance when GPS known) |
-| `POST` | `/dispatch/offers` | partner/manager/admin/support | Body `{ orderId, riderId? }` — open top-N offers on a PACKED order (30s expiry) |
+| `POST` | `/dispatch/assign` | partner/manager/admin/support | Body `{ orderId, riderId? }`. **Production:** riderId mandatory; persisted rider-role identity, fresh online heartbeat and real pickup/drop-off coordinates required; 409 `RIDER_NOT_ELIGIBLE`, `RIDER_NOT_AVAILABLE` or `DELIVERY_COORDINATES_MISSING` on refusal. No demo fallback. |
+| `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | Development/demo only until verified store-scoped rider supply is deployed. **Production disabled** (`FEATURE_DISABLED`) even when the legacy feature flag is on; do not auto-assign against seeded pool. |
+| `POST` | `/dispatch/offers` | partner/manager/admin/support | Body `{ orderId, riderId? }`. Production filters on persisted rider-role identity and online heartbeat, including forced riders; missing live pickup/drop-off yields no offers and Ops escalation. No demo candidates. |
 | `GET` | `/dispatch/my-offers` | rider | Open offers for the authenticated rider; stale offers auto-expire on read |
 | `GET` | `/dispatch/availability` | rider | Own online/offline availability (heartbeat TTL) |
 | `POST` | `/dispatch/availability` | rider | Set availability `{ online }`; offline riders excluded from offers |
 | `GET` | `/dispatch/contact-capability` | rider | Returns whether the approved masked-call provider is configured; private, no-store |
 | `POST` | `/dispatch/orders/:orderId/contact-session` | currently assigned rider | Creates/reuses a short-lived one-way Exotel virtual number for the rider → customer call; returns only `maskedNumber` and `expiresAt`, never real phone numbers; 404 if assignment is not active, 409 if allocation is in progress, 429 after 3 new allocations/minute/rider, 503 if provider is off/unavailable; provider allocation is revoked on reassignment/end where possible and auto-expires as fallback |
-| `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept open offer → rivals WITHDRAWN, order→ASSIGNED |
+| `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept open offer → rivals WITHDRAWN, order→ASSIGNED; **production rechecks** rider identity, current online heartbeat, and pickup/drop-off coordinates before claiming the offer (409 on refusal). |
 | `POST` | `/dispatch/offers/:orderId/decline` | rider | Decline own offer → DECLINED, rivals stay open, order stays PACKED |
 | `GET` | `/dispatch/surge` | partner/manager/admin/support | Current surge multiplier (≤ 3.0) + demand/supply breakdown |
 | `GET` | `/dispatch/surge/zones` | any authenticated session | H3 res-7 surge zones + per-zone multiplier (5-min cache) |

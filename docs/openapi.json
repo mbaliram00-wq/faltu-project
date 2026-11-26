@@ -132,7 +132,7 @@
           "Health"
         ],
         "summary": "Liveness probe",
-        "description": "Pure liveness — returns 200 if the process is alive. No dependency check. No authentication required.\n",
+        "description": "Pure liveness \u2014 returns 200 if the process is alive. No dependency check. No authentication required.\n",
         "operationId": "healthzCheck",
         "responses": {
           "200": {
@@ -157,7 +157,7 @@
           "Health"
         ],
         "summary": "Readiness probe",
-        "description": "Readiness — same database and Redis dependency gate as /health. Returns 503 when any check fails. No authentication required.\n",
+        "description": "Readiness \u2014 same database and Redis dependency gate as /health. Returns 503 when any check fails. No authentication required.\n",
         "operationId": "readyzCheck",
         "responses": {
           "200": {
@@ -203,7 +203,7 @@
           "Health"
         ],
         "summary": "Prometheus metrics scrape endpoint",
-        "description": "Prometheus text exposition format (version 0.0.4). In-memory counters/histograms plus scrape-time gauges (e.g. orders stuck in an active status > 45 min). No authentication required — restrict at the network layer in production.\n",
+        "description": "Prometheus text exposition format (version 0.0.4). In-memory counters/histograms plus scrape-time gauges (e.g. orders stuck in an active status > 45 min). No authentication required \u2014 restrict at the network layer in production.\n",
         "operationId": "scrapeMetrics",
         "responses": {
           "200": {
@@ -429,7 +429,7 @@
           "Auth"
         ],
         "summary": "Update own profile",
-        "description": "Updates the caller's display name (0–60 chars, empty clears) and/or email (validated, empty clears). Phone is identity and not updatable here. Rate-limited per IP.\n",
+        "description": "Updates the caller's display name (0\u201360 chars, empty clears) and/or email (validated, empty clears). Phone is identity and not updatable here. Rate-limited per IP.\n",
         "operationId": "updateMe",
         "security": [
           {
@@ -508,7 +508,7 @@
           "Auth"
         ],
         "summary": "Send buyer or partner OTP",
-        "description": "Sends a 6-digit OTP to the phone via SMS webhook (or logs in dev). The phone is canonicalized server-side to `+91` E.164 — equivalent inputs (`9876543210`, `+919876543210`) hit the same identity and rate-limit keys. Rate-limited per IP (10/min) and per phone (5/hour). Does not reveal whether the phone is registered — except with role=partner, where the server answers 404 PARTNER_NOT_REGISTERED so the console can offer restaurant registration.\nThe OTP policy (length, expiry, resend cooldown, remaining attempts) is server-driven: the client renders the countdown, it never decides it. A configured webhook must return 2xx before this route reports success. Production without a configured webhook returns 503; provider rejection or transport failure returns 502. Development/test may use a masked console fallback.\n",
+        "description": "Sends a 6-digit OTP to the phone via SMS webhook (or logs in dev). The phone is canonicalized server-side to `+91` E.164 \u2014 equivalent inputs (`9876543210`, `+919876543210`) hit the same identity and rate-limit keys. Rate-limited per IP (10/min) and per phone (5/hour). Does not reveal whether the phone is registered \u2014 except with role=partner, where the server answers 404 PARTNER_NOT_REGISTERED so the console can offer restaurant registration.\nThe OTP policy (length, expiry, resend cooldown, remaining attempts) is server-driven: the client renders the countdown, it never decides it. A configured webhook must return 2xx before this route reports success. Production without a configured webhook returns 503; provider rejection or transport failure returns 502. Development/test may use a masked console fallback.\n",
         "operationId": "sendOtp",
         "requestBody": {
           "required": true,
@@ -567,16 +567,16 @@
             "$ref": "#/components/responses/BadRequest"
           },
           "404": {
-            "description": "PARTNER_NOT_REGISTERED — no restaurant on this phone"
+            "description": "PARTNER_NOT_REGISTERED \u2014 no restaurant on this phone"
+          },
+          "502": {
+            "description": "SMS_PROVIDER_REJECTED or SMS_DELIVERY_FAILED \u2014 configured SMS webhook rejected or could not accept the request"
+          },
+          "503": {
+            "description": "SMS_UNAVAILABLE \u2014 production SMS provider is not configured"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
-          },
-          "502": {
-            "description": "SMS_PROVIDER_REJECTED or SMS_DELIVERY_FAILED — configured SMS webhook rejected or could not accept the request"
-          },
-          "503": {
-            "description": "SMS_UNAVAILABLE — production SMS provider is not configured"
           }
         }
       }
@@ -587,7 +587,7 @@
           "Auth"
         ],
         "summary": "Register a restaurant (partner account)",
-        "description": "Swiggy-style partner onboarding: the phone OTP proves ownership, the restaurant details are staged for 15 minutes, and the OTP sent here activates the account on POST /auth/otp/verify with role=partner. The restaurant starts closed (isOpen=false, intakeMode=CLOSED) and unapproved — an admin approves it with POST /stores/{storeId}/approve before it can take orders. A phone that already has a non-partner account is refused (409 ALREADY_REGISTERED); an existing partner may register another outlet. Rate-limited per IP and per phone (5/hour). A configured webhook must return 2xx before this route reports success. Production without a configured webhook returns 503; provider rejection or transport failure returns 502. Development/test may use a masked console fallback.\n",
+        "description": "Swiggy-style partner onboarding: the phone OTP proves ownership, the restaurant details are staged for 15 minutes, and the OTP sent here activates the account on POST /auth/otp/verify with role=partner. The restaurant starts closed (isOpen=false, intakeMode=CLOSED) and unapproved \u2014 an admin approves it with POST /stores/{storeId}/approve before it can take orders. A phone that already has a non-partner account is refused (409 ALREADY_REGISTERED); an existing partner may register another outlet. Rate-limited per IP and per phone (5/hour). A configured webhook must return 2xx before this route reports success. Production without a configured webhook returns 503; provider rejection or transport failure returns 502. Development/test may use a masked console fallback.\n",
         "operationId": "registerPartner",
         "requestBody": {
           "required": true,
@@ -662,16 +662,16 @@
             "$ref": "#/components/responses/BadRequest"
           },
           "409": {
-            "description": "ALREADY_REGISTERED — the phone has a non-partner account"
+            "description": "ALREADY_REGISTERED \u2014 the phone has a non-partner account"
+          },
+          "502": {
+            "description": "SMS_PROVIDER_REJECTED or SMS_DELIVERY_FAILED \u2014 configured SMS webhook rejected or could not accept the request"
+          },
+          "503": {
+            "description": "SMS_UNAVAILABLE \u2014 production SMS provider is not configured"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
-          },
-          "502": {
-            "description": "SMS_PROVIDER_REJECTED or SMS_DELIVERY_FAILED — configured SMS webhook rejected or could not accept the request"
-          },
-          "503": {
-            "description": "SMS_UNAVAILABLE — production SMS provider is not configured"
           }
         }
       }
@@ -682,7 +682,7 @@
           "Auth"
         ],
         "summary": "Verify OTP and issue JWT",
-        "description": "Verifies the OTP and issues a 24h JWT (no storeId for buyers). The phone is canonicalized server-side (`+91` E.164); verification is a single atomic consume — two simultaneous requests with the same valid OTP cannot both succeed. Rate-limited per IP and per phone (5/15min). Wrong code is 401.\nrole=buyer (default): finds or creates a buyer User by phone; a non-buyer phone is 403 ROLE_MISMATCH and no buyer row is created. Optional acceptRoles is a constraint (the issued role is always the database role). role=partner: completes a staged restaurant registration (creating the partner + its first restaurant), adds an outlet for an existing partner, or signs in a known partner — the response then carries the outlet list. A phone with no restaurant and no staged registration is 404 PARTNER_NOT_REGISTERED. Store-scoped roles receive storeId from an active Staff row, never from the client. Deleted or inactive staff accounts are 403 ACCOUNT_DISABLED.\n",
+        "description": "Verifies the OTP and issues a 24h JWT (no storeId for buyers). The phone is canonicalized server-side (`+91` E.164); verification is a single atomic consume \u2014 two simultaneous requests with the same valid OTP cannot both succeed. Rate-limited per IP and per phone (5/15min). Wrong code is 401.\nrole=buyer (default): finds or creates a buyer User by phone; a non-buyer phone is 403 ROLE_MISMATCH and no buyer row is created. Optional acceptRoles is a constraint (the issued role is always the database role). role=partner: completes a staged restaurant registration (creating the partner + its first restaurant), adds an outlet for an existing partner, or signs in a known partner \u2014 the response then carries the outlet list. A phone with no restaurant and no staged registration is 404 PARTNER_NOT_REGISTERED. Store-scoped roles receive storeId from an active Staff row, never from the client. Deleted or inactive staff accounts are 403 ACCOUNT_DISABLED.\n",
         "operationId": "verifyOtp",
         "requestBody": {
           "required": true,
@@ -778,10 +778,10 @@
             "description": "OTP_INVALID"
           },
           "403": {
-            "description": "ROLE_MISMATCH — the phone is not the requested role"
+            "description": "ROLE_MISMATCH \u2014 the phone is not the requested role"
           },
           "404": {
-            "description": "PARTNER_NOT_REGISTERED — no restaurant on this phone"
+            "description": "PARTNER_NOT_REGISTERED \u2014 no restaurant on this phone"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -849,7 +849,7 @@
             "$ref": "#/components/responses/BadRequest"
           },
           "401": {
-            "description": "OTP_INVALID — refresh token invalid, expired, or revoked"
+            "description": "OTP_INVALID \u2014 refresh token invalid, expired, or revoked"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -962,7 +962,7 @@
             "$ref": "#/components/responses/BadRequest"
           },
           "409": {
-            "description": "ALREADY_REGISTERED — account exists"
+            "description": "ALREADY_REGISTERED \u2014 account exists"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -1043,7 +1043,7 @@
             "$ref": "#/components/responses/BadRequest"
           },
           "404": {
-            "description": "NOT_FOUND — dev login disabled or user missing"
+            "description": "NOT_FOUND \u2014 dev login disabled or user missing"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -1144,7 +1144,7 @@
           "Health"
         ],
         "summary": "Ops dashboard aggregation snapshot (admin)",
-        "description": "REALTIME_OPS_DASHBOARD.md metrics leg. Active orders by status, order velocity (5-min rolling window over Order.createdAt — proxy for the order.created event stream; single sample, chart is client-side polling), fleet utilization (idle/pool + surge multiplier), the top 3 surge zones and the 5-minute error ring for this process (5xx/total ratio, null below the sample floor).\n",
+        "description": "REALTIME_OPS_DASHBOARD.md metrics leg. Active orders by status, order velocity (5-min rolling window over Order.createdAt \u2014 proxy for the order.created event stream; single sample, chart is client-side polling), fleet utilization (idle/pool + surge multiplier), the top 3 surge zones and the 5-minute error ring for this process (5xx/total ratio, null below the sample floor).\n",
         "operationId": "getOpsMetrics",
         "security": [
           {
@@ -1264,7 +1264,7 @@
           "Health"
         ],
         "summary": "SLA breach list (admin)",
-        "description": "REALTIME_OPS_DASHBOARD.md alerts leg — open orders stuck in an active status beyond the 45-minute SLA threshold, worst first (capped at 100). Incidents/PagerDuty section not built.\nStage 1 W7: moneyExceptions — the money the ledger and the order disagree on (a refund the PSP never settled, a failed payment on a still-open order).\n",
+        "description": "REALTIME_OPS_DASHBOARD.md alerts leg \u2014 open orders stuck in an active status beyond the 45-minute SLA threshold, worst first (capped at 100). Incidents/PagerDuty section not built.\nStage 1 W7: moneyExceptions \u2014 the money the ledger and the order disagree on (a refund the PSP never settled, a failed payment on a still-open order).\n",
         "operationId": "getOpsAlerts",
         "security": [
           {
@@ -1520,7 +1520,7 @@
                 "properties": {
                   "data": {
                     "type": "string",
-                    "description": "canonical base64-encoded JPEG, PNG or WebP bytes (≤ 5MB decoded)"
+                    "description": "canonical base64-encoded JPEG, PNG or WebP bytes (\u2264 5MB decoded)"
                   },
                   "productId": {
                     "type": "string"
@@ -1640,7 +1640,7 @@
           "Orders"
         ],
         "summary": "Create order",
-        "description": "Creates an order in CREATED status for the authenticated buyer.\nbuyerId is taken from the JWT `sub` claim and cannot be set by the client.\nUnit prices from Product.pricePaisa (missing/wrong store → 400). HARD-reserves stock before insert (insufficient → 409).\n",
+        "description": "Creates an order in CREATED status for the authenticated buyer.\nbuyerId is taken from the JWT `sub` claim and cannot be set by the client. Buyer and administrator roles may create an order.\nLegacy direct create remains for existing clients; prefer the quoted POST /cart/quote \u2192 POST /cart/checkout path. Server-resolved store-city delivery fees, free-delivery thresholds and surge are mandatory at the production monolith; the shared cart serviceability and require_pin policies also apply to direct-order coordinates; production requires a complete delivery pin and Idempotency-Key even if serviceability flags are disabled (400 PIN_REQUIRED / IDEMPOTENCY_KEY_REQUIRED). Clients cannot supply pricing overrides. A missing store-city configuration returns 409, rather than silently charging no fee. Client-supplied add-on prices are ignored. Unknown or inactive catalog add-ons return 400 ADDON_NOT_AVAILABLE; ambiguous or invalid active catalog add-on prices return 409 ADDON_CONFIGURATION_INVALID; use cookingInstructions for free text.\nUnit prices from Product.pricePaisa (missing/wrong store \u2192 400). HARD-reserves stock before insert (insufficient \u2192 409). PREPAID and omitted paymentMethod are rejected with ONLINE_PAYMENT_UNAVAILABLE unless the isolated YouPI test provider is configured. COD is permitted.\n",
         "operationId": "createOrder",
         "security": [
           {
@@ -1652,7 +1652,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "Optional idempotency key (8–128 chars of [A-Za-z0-9._:-]). A retry with the same key and same buyer returns the already-created order (200) instead of creating a duplicate. Key → orderId mapping held in Redis for 24h. Legacy alias `X-Idempotency-Key` accepted with identical semantics. ",
+            "description": "Required in production; optional in development (8\u2013128 chars of [A-Za-z0-9._:-]). A retry with the same key and same buyer returns the already-created order (200) instead of creating a duplicate. The durable Postgres order-creation claim is authoritative. Legacy alias `X-Idempotency-Key` accepted with identical semantics. ",
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9._:-]{8,128}$"
@@ -1695,8 +1695,11 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "409": {
-            "description": "Insufficient stock for one or more line items",
+            "description": "Insufficient stock or missing/unavailable store-city pricing",
             "content": {
               "application/json": {
                 "schema": {
@@ -1724,7 +1727,7 @@
           "Orders"
         ],
         "summary": "List orders",
-        "description": "Buyer: own orders. Admin: all orders (newest first, cap 200) or filter with ?buyerId=.\nPartner: every outlet they own (Swiggy partner board — \"All Outlets\"), narrowed by ?storeIds=. Store staff (kitchen/manager): their own store only.\n",
+        "description": "Buyer: own orders. Admin: all orders (newest first, cap 200) or filter with ?buyerId=.\nPartner: every outlet they own (Swiggy partner board \u2014 \"All Outlets\"), narrowed by ?storeIds=. Store staff (kitchen/manager/picker/packer): their authorized store scope only. Store roles may request stable keyset pagination with ?pagination=cursor&limit=200&cursor=<last-order-id>. The cursor is bound to the authorized store scope and uses createdAt DESC, id DESC. Cursor mode accepts only pagination, cursor, limit and partner storeIds; it does not combine with offset, sort or other filters. Without pagination=cursor the legacy Order[] response remains unchanged.\n",
         "operationId": "listOrders",
         "security": [
           {
@@ -1746,7 +1749,7 @@
             "name": "storeIds",
             "in": "query",
             "required": false,
-            "description": "Partner only — the selected outlets (comma-separated uuids). Narrowed to the outlets the partner owns; unknown ids are dropped.",
+            "description": "Partner only \u2014 the selected outlets (comma-separated uuids). Narrowed to the outlets the partner owns; unknown ids are dropped.",
             "schema": {
               "type": "string"
             }
@@ -1764,7 +1767,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Stage 52 — max rows (1–200, default 200)",
+            "description": "Stage 52 \u2014 max rows (1\u2013200, default 200)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -1776,12 +1779,34 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "Stage 58 — skip N rows (0–10000, default 0)",
+            "description": "Stage 58 \u2014 skip N rows (0\u201310000, default 0)",
             "schema": {
               "type": "integer",
               "minimum": 0,
               "maximum": 10000,
               "default": 0
+            }
+          },
+          {
+            "name": "pagination",
+            "in": "query",
+            "required": false,
+            "description": "Store roles only. Set to cursor for the stable keyset page envelope.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "cursor"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Store roles only. UUID of the last order in the previous page; must be in the selected authorized store scope.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -1807,7 +1832,7 @@
             "name": "minTotalPaisa",
             "in": "query",
             "required": false,
-            "description": "Stage 93 — inclusive min order total",
+            "description": "Stage 93 \u2014 inclusive min order total",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -1817,7 +1842,7 @@
             "name": "maxTotalPaisa",
             "in": "query",
             "required": false,
-            "description": "Stage 93 — inclusive max order total",
+            "description": "Stage 93 \u2014 inclusive max order total",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -1827,7 +1852,7 @@
             "name": "storeId",
             "in": "query",
             "required": false,
-            "description": "Stage 103 — filter by store (admin/support list)",
+            "description": "Stage 103 \u2014 filter by store (admin/support list)",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -1837,7 +1862,7 @@
             "name": "since",
             "in": "query",
             "required": false,
-            "description": "Stage 124 — createdAt ≥ ISO",
+            "description": "Stage 124 \u2014 createdAt \u2265 ISO",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -1847,7 +1872,7 @@
             "name": "until",
             "in": "query",
             "required": false,
-            "description": "Stage 124 — createdAt ≤ ISO",
+            "description": "Stage 124 \u2014 createdAt \u2264 ISO",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -1861,7 +1886,7 @@
               "type": "string",
               "maxLength": 32
             },
-            "description": "Stage 149 — status startsWith"
+            "description": "Stage 149 \u2014 status startsWith"
           },
           {
             "name": "updatedSince",
@@ -2085,14 +2110,45 @@
         ],
         "responses": {
           "200": {
-            "description": "Array of orders (may be empty)",
+            "description": "Legacy Order[] without cursor mode; store cursor mode returns a bounded keyset page.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Order"
-                  }
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Order"
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "hasMore"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Order"
+                          }
+                        },
+                        "nextCursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid",
+                          "description": "Last visible order ID when another page exists; otherwise null."
+                        },
+                        "hasMore": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -2115,7 +2171,7 @@
           "Orders"
         ],
         "summary": "List order status events",
-        "description": "Audit trail of status transitions (OrderEvent). Same access as get order.\nStage 74: optional `?limit=` (1–200, default 100).\n",
+        "description": "Audit trail of status transitions (OrderEvent). Same access as get order.\nStage 74: optional `?limit=` (1\u2013200, default 100).\n",
         "operationId": "listOrderEvents",
         "security": [
           {
@@ -2130,7 +2186,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Stage 74 — max events (1–200, default 100)",
+            "description": "Stage 74 \u2014 max events (1\u2013200, default 100)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -2142,7 +2198,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "Stage 89 — skip N events",
+            "description": "Stage 89 \u2014 skip N events",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -2183,7 +2239,7 @@
           "Orders"
         ],
         "summary": "Order timeline + action flags",
-        "description": "Stage 12–13 — status snapshot, event trail, role-aware action flags, and\nheuristic `etaMinutes` / `phase` (city SLA + status; not live GPS).\nStage 17 — includes `rating` and `actions.canRate`.\nStage 20/38 — includes `deliveryNote` + `deliveryNoteCode` when set.\nStage 29–31 — includes `cancelReason` + `cancelCode` when set on cancel.\nStage 32 — includes `returnReason` + `returnCode` when set on return request.\nStage 33 — includes `actions.canEditNote` for pre-dispatch note edits.\n",
+        "description": "Stage 12\u201313 \u2014 status snapshot, event trail, role-aware action flags, and\nheuristic `etaMinutes` / `phase` (city SLA + status; not live GPS).\nStage 17 \u2014 includes `rating` and `actions.canRate`.\nStage 20/38 \u2014 includes `deliveryNote` + `deliveryNoteCode` when set.\nStage 29\u201331 \u2014 includes `cancelReason` + `cancelCode` when set on cancel.\nStage 32 \u2014 includes `returnReason` + `returnCode` when set on return request.\nStage 33 \u2014 includes `actions.canEditNote` for pre-dispatch note edits.\n",
         "operationId": "getOrderTimeline",
         "security": [
           {
@@ -2198,7 +2254,7 @@
             "name": "eventsLimit",
             "in": "query",
             "required": false,
-            "description": "Stage 112 — max events on timeline (1–200)",
+            "description": "Stage 112 \u2014 max events on timeline (1\u2013200)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -2279,7 +2335,7 @@
           "Orders"
         ],
         "summary": "Rate delivered order (buyer)",
-        "description": "Stage 17 lite — buyer only, once per order. Order must be post-delivery\n(DELIVERED / return path / SETTLED). Stored in Redis `faltu:order:rating:{id}`.\n",
+        "description": "Stage 17 lite \u2014 buyer only, once per order. Order must be post-delivery\n(DELIVERED / return path / SETTLED). Stored in Redis `faltu:order:rating:{id}`.\n",
         "operationId": "rateOrder",
         "security": [
           {
@@ -2343,7 +2399,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -2358,7 +2414,7 @@
           "Orders"
         ],
         "summary": "Get order rating",
-        "description": "Stage 17 lite — returns rating when present; 404 if none.",
+        "description": "Stage 17 lite \u2014 returns rating when present; 404 if none.",
         "operationId": "getOrderRating",
         "security": [
           {
@@ -2397,7 +2453,7 @@
           "Orders"
         ],
         "summary": "Delete order rating (buyer)",
-        "description": "Stage 37 lite — buyer only. Removes Redis rating and reverses store aggregate\nbest-effort. Re-rate allowed after delete (`actions.canRate` true again).\n",
+        "description": "Stage 37 lite \u2014 buyer only. Removes Redis rating and reverses store aggregate\nbest-effort. Re-rate allowed after delete (`actions.canRate` true again).\n",
         "operationId": "deleteOrderRating",
         "security": [
           {
@@ -2454,7 +2510,7 @@
           "Orders"
         ],
         "summary": "Update order rating (buyer)",
-        "description": "Stage 51 lite — buyer only. Updates stars/comment on an existing rating.\nStore aggregate is re-folded (reverse old + apply new). Sets `updatedAt`.\n",
+        "description": "Stage 51 lite \u2014 buyer only. Updates stars/comment on an existing rating.\nStore aggregate is re-folded (reverse old + apply new). Sets `updatedAt`.\n",
         "operationId": "updateOrderRating",
         "security": [
           {
@@ -2525,7 +2581,7 @@
           "Orders"
         ],
         "summary": "Add post-delivery tip (buyer)",
-        "description": "Stage 40 lite — buyer only, once per order, after delivery (same statuses as rating).\nStores Redis `faltu:order:tip-extra:{id}`. Does **not** change order.totalPaisa or\nrecapture PSP (ops ledger / future rider payout only).\n",
+        "description": "Stage 40 lite \u2014 buyer only, once per order, after delivery (same statuses as rating).\nStores Redis `faltu:order:tip-extra:{id}`. Does **not** change order.totalPaisa or\nrecapture PSP (ops ledger / future rider payout only).\n",
         "operationId": "addOrderTipExtra",
         "security": [
           {
@@ -2605,7 +2661,7 @@
           "Orders"
         ],
         "summary": "Update post-delivery tip (buyer)",
-        "description": "Stage 55 lite — replace tip amount when already set. 404 if no tip yet.\nRedis only; no PSP / order total change.\n",
+        "description": "Stage 55 lite \u2014 replace tip amount when already set. 404 if no tip yet.\nRedis only; no PSP / order total change.\n",
         "operationId": "updateOrderTipExtra",
         "security": [
           {
@@ -2685,7 +2741,7 @@
           "Orders"
         ],
         "summary": "Remove post-delivery tip (buyer)",
-        "description": "Stage 56 lite — clear tip-extra. Buyer may re-add afterward.\n404 if no tip. Redis only; no PSP.\n",
+        "description": "Stage 56 lite \u2014 clear tip-extra. Buyer may re-add afterward.\n404 if no tip. Redis only; no PSP.\n",
         "operationId": "deleteOrderTipExtra",
         "security": [
           {
@@ -2747,7 +2803,7 @@
           "Orders"
         ],
         "summary": "Update delivery note (pre-dispatch)",
-        "description": "Stage 33 lite — buyer only. Allowed while status is CREATED … PACKED\n(before rider ASSIGNED). Empty note + no code clears. Stored in Redis\n`faltu:order:note:{id}` (same as checkout deliveryNote).\nStage 38: optional structured `code` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).\n",
+        "description": "Stage 33 lite \u2014 buyer only. Allowed while status is CREATED \u2026 PACKED\n(before rider ASSIGNED). Empty note + no code clears. Stored in Redis\n`faltu:order:note:{id}` (same as checkout deliveryNote).\nStage 38: optional structured `code` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).\n",
         "operationId": "updateOrderNote",
         "security": [
           {
@@ -2921,7 +2977,7 @@
           "Orders"
         ],
         "summary": "Substitute an out-of-stock item (picker, PICKING only)",
-        "description": "Swaps the item's product in place. Same store + same category required; substitute price must be ≤ 1.3× the original. Order total stays as paid — the platform absorbs the price delta (reported as `substitutionDeltaPaisa`). Buyer gets a notification + live ws push. Substituting an already-substituted item is rejected.\n",
+        "description": "Swaps the item's product in place. Same store + same category required; substitute price must be \u2264 1.3\u00d7 the original. Order total stays as paid \u2014 the platform absorbs the price delta (reported as `substitutionDeltaPaisa`). Buyer gets a notification + live ws push. Substituting an already-substituted item is rejected.\n",
         "operationId": "substituteOrderItem",
         "security": [
           {
@@ -2973,7 +3029,7 @@
                       "properties": {
                         "substitutionDeltaPaisa": {
                           "type": "integer",
-                          "description": "New − old unit price × quantity in paisa (negative = cheaper)"
+                          "description": "New \u2212 old unit price \u00d7 quantity in paisa (negative = cheaper)"
                         }
                       }
                     }
@@ -3009,7 +3065,7 @@
           "Orders"
         ],
         "summary": "Ranked substitution candidates (picker)",
-        "description": "Substitution V2 — ranked same-category candidates for an out-of-stock order item before swapping. Requires `productId` query param.\n",
+        "description": "Substitution V2 \u2014 ranked same-category candidates for an out-of-stock order item before swapping. Requires `productId` query param.\n",
         "operationId": "suggestSubstituteCandidates",
         "security": [
           {
@@ -3190,7 +3246,7 @@
           "Orders"
         ],
         "summary": "Add items after payment (5-minute window)",
-        "description": "Buyer may add lines while the order is PAYMENT_CONFIRMED or STORE_ACCEPTED and within 5 minutes of the PAYMENT_CONFIRMED event. Idempotency-Key is required and must be persisted by the client for retries. The durable saga journals request identity, stock reservation, payment amount synchronization and order-line append. Same key + same payload resumes/replays the original intent; same key + different payload returns IDEMPOTENCY_KEY_CONFLICT. A deliberate second add, even with identical lines, needs a new key. Payment amount sync is ledger-only and does not re-capture a real PSP payment. A captured payment that cannot be increased is compensated by a journalled stock release. A confirmed payment cannot be lowered by add-items sync; a decrease attempt returns AMOUNT_SYNC_DECREASE_FORBIDDEN and compensates its reserved stock. Mock-only increases use a confirmed-state monotonic database update. An unrepresentable PostgreSQL Int32 order or COD total is rejected with ADD_ITEMS_TOTAL_OUT_OF_RANGE before stock reservation or payment effects.",
+        "description": "Buyer may add lines while the order is PAYMENT_CONFIRMED or STORE_ACCEPTED and within\n5 minutes of the PAYMENT_CONFIRMED event. Idempotency-Key is required and must be\npersisted by the client for retries. The durable saga journals request identity, stock\nreservation, payment amount synchronization and order-line append. Same key + same\npayload resumes/replays the original intent; same key + different payload returns\nIDEMPOTENCY_KEY_CONFLICT. A deliberate second add, even with identical lines, needs\na new key. Payment amount sync is ledger-only and does not re-capture a real PSP payment.\nA captured payment that cannot be increased is compensated by a journalled stock release.\nA confirmed payment cannot be lowered by add-items sync; a decrease attempt returns AMOUNT_SYNC_DECREASE_FORBIDDEN and compensates its reserved stock. Mock-only increases use a confirmed-state monotonic database update.\nAn unrepresentable PostgreSQL Int32 order or COD total is rejected with\nADD_ITEMS_TOTAL_OUT_OF_RANGE before stock reservation or payment effects.\n",
         "operationId": "addOrderItems",
         "security": [
           {
@@ -3200,6 +3256,18 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/OrderId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Request identity; reuse only for retries of the same intentional add",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
           }
         ],
         "requestBody": {
@@ -3310,7 +3378,14 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Wrong status, window expired, or insufficient stock"
+            "description": "Wrong status, expired window, insufficient stock, conflicting idempotency key, in-flight request, or recoverable saga state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -3324,7 +3399,7 @@
           "Orders"
         ],
         "summary": "Request return after delivery (24h window)",
-        "description": "Stage 6 lite — buyer only. Order must be DELIVERED and within 24 hours of the\nDELIVERED event. Transitions to RETURN_REQUESTED. Stock unchanged until complete.\nGated by feature flag `buyer_returns`.\nStage 32: optional `{ reason, code }` stored in Redis; timeline `returnReason` + `returnCode`.\nStage 6: optional `evidence` (image URLs, max 4 x 500 chars) — requires a reason or code.\n",
+        "description": "Stage 6 lite \u2014 buyer only. Order must be DELIVERED and within 24 hours of the\nDELIVERED event. Transitions to RETURN_REQUESTED. Stock unchanged until complete.\nGated by feature flag `buyer_returns`.\nStage 32: optional `{ reason, code }` stored in Redis; timeline `returnReason` + `returnCode`.\nStage 6: optional `evidence` (image URLs, max 4 x 500 chars) \u2014 requires a reason or code.\n",
         "operationId": "requestOrderReturn",
         "security": [
           {
@@ -3442,7 +3517,7 @@
           "Orders"
         ],
         "summary": "Complete post-delivery return (restock + refund)",
-        "description": "Stage 6 lite — partner/manager/admin/support/rider. RETURN_REQUESTED → RETURNED\nand restocks AVAILABLE (HARD already consumed at DELIVERED).\nStage 9 lite — when flag `auto_refund_on_return` is on, marks CONFIRMED payment\nREFUNDED (ledger only; order stays RETURNED). Best-effort if payment missing.\n",
+        "description": "Stage 6 lite \u2014 partner/manager/admin/support/rider. RETURN_REQUESTED \u2192 RETURNED\nand restocks AVAILABLE (HARD already consumed at DELIVERED).\nStage 9 lite \u2014 when flag `auto_refund_on_return` is on, marks CONFIRMED payment\nREFUNDED (ledger only; order stays RETURNED). Best-effort if payment missing.\n",
         "operationId": "completeOrderReturn",
         "security": [
           {
@@ -3525,7 +3600,7 @@
           "Orders"
         ],
         "summary": "Cancel order (pre-delivery) + optional auto-refund",
-        "description": "Stage 10 lite — buyer/ops when ACL allows CANCELLED transition.\nReleases HARD stock. When flag `auto_refund_on_cancel` is on and payment is\nCONFIRMED, ledger-refunds and advances order CANCELLED → REFUNDED.\nStage 11: with `auto_settle_on_refund`, may end as SETTLED.\nStage 29: optional `{ reason }` free text (max 200).\nStage 31: optional `{ code }` enum (CHANGED_MIND, FOUND_CHEAPER, TOO_SLOW, DUPLICATE, OTHER).\nStored in Redis; returned as `cancelReason` (display) + `cancelCode` and on timeline.\nMode Q (Blinkit shape): on a dark store a buyer cancel at PACKED is refused 409 CANCEL_AFTER_PACK — the bag is sealed. Support/manager/admin still cancel. On a menu store a buyer cancel from STORE_ACCEPTED through PACKED parks as mac PENDING instead (see POST /orders/{id}/mac).\n",
+        "description": "Stage 10 lite \u2014 buyer/ops when ACL allows CANCELLED transition.\nReleases HARD stock. When flag `auto_refund_on_cancel` is on and payment is\nCONFIRMED, ledger-refunds and advances order CANCELLED \u2192 REFUNDED.\nStage 11: with `auto_settle_on_refund`, may end as SETTLED.\nStage 29: optional `{ reason }` free text (max 200).\nStage 31: optional `{ code }` enum (CHANGED_MIND, FOUND_CHEAPER, TOO_SLOW, DUPLICATE, OTHER).\nStored in Redis; returned as `cancelReason` (display) + `cancelCode` and on timeline.\nMode Q (Blinkit shape): on a dark store a buyer cancel at PACKED is refused 409 CANCEL_AFTER_PACK \u2014 the bag is sealed. Support/manager/admin still cancel. On a menu store a buyer cancel from STORE_ACCEPTED through PACKED parks as mac PENDING instead (see POST /orders/{id}/mac).\n",
         "operationId": "cancelOrder",
         "security": [
           {
@@ -3659,7 +3734,7 @@
           "Orders"
         ],
         "summary": "Merchant refuses a live order (ETERNAL_SPLIT Mode F)",
-        "description": "Zomato `order/reject` on Faltu's one state machine — ends in the existing\nCANCELLED status; no new state is added.\n\nAllowed from PAYMENT_CONFIRMED or STORE_ACCEPTED only (before the kitchen\nstarts moving); a later cancel stays on `POST /orders/{id}/cancel`.\n\nRoles: `kitchen`, `partner`, `manager`, `admin` (admin bypasses the store\nmatch). `IOOS` additionally hides the named items from the catalog and\nrequires `productIds` naming lines of this order — and only on a\nrestaurant (menu) store. A dark-store out-of-stock is the picker's\nsubstitution flow, so `IOOS` is refused there with 400.",
+        "description": "Zomato `order/reject` on Faltu's one state machine \u2014 ends in the existing\nCANCELLED status; no new state is added.\n\nAllowed from PAYMENT_CONFIRMED or STORE_ACCEPTED only (before the kitchen\nstarts moving); a later cancel stays on `POST /orders/{id}/cancel`.\n\nRoles: `kitchen`, `partner`, `manager`, `admin` (admin bypasses the store\nmatch). `IOOS` additionally hides the named items from the catalog and\nrequires `productIds` naming lines of this order \u2014 and only on a\nrestaurant (menu) store. A dark-store out-of-stock is the picker's\nsubstitution flow, so `IOOS` is refused there with 400.",
         "operationId": "merchantRejectOrder",
         "security": [
           {
@@ -3790,7 +3865,7 @@
           "Orders"
         ],
         "summary": "Merchant answers a parked buyer cancel (Zomato MAC, Mode F)",
-        "description": "On a restaurant (menu) store, a buyer cancel from STORE_ACCEPTED through\nPACKED parks as `mac: \"PENDING\"` instead of cancelling: the kitchen answers\nit here. `confirm` performs the real cancel (stock release + refund hook);\n`deny` closes the request and leaves the order untouched.\n\nOnly roles `kitchen`, `partner`, `manager`, `admin` may answer (admin\nbypasses the store match). Support/manager cancels never park — they use\n`POST /orders/{id}/cancel` directly.",
+        "description": "On a restaurant (menu) store, a buyer cancel from STORE_ACCEPTED through\nPACKED parks as `mac: \"PENDING\"` instead of cancelling: the kitchen answers\nit here. `confirm` performs the real cancel (stock release + refund hook);\n`deny` closes the request and leaves the order untouched.\n\nOnly roles `kitchen`, `partner`, `manager`, `admin` may answer (admin\nbypasses the store match). Support/manager cancels never park \u2014 they use\n`POST /orders/{id}/cancel` directly.",
         "operationId": "decideMerchantCancel",
         "security": [
           {
@@ -3859,7 +3934,7 @@
           "Orders"
         ],
         "summary": "Settle order after refund (ops)",
-        "description": "Stage 11 lite — admin/support/manager. Advances\nRETURNED | REFUNDED → SETTLEMENT_PENDING → SETTLED (idempotent if SETTLED).\nAlso auto-run after refund when flag `auto_settle_on_refund` is on.\n",
+        "description": "Stage 11 lite \u2014 admin/support/manager. Advances\nRETURNED | REFUNDED \u2192 SETTLEMENT_PENDING \u2192 SETTLED (idempotent if SETTLED).\nAlso auto-run after refund when flag `auto_settle_on_refund` is on.\n",
         "operationId": "settleOrder",
         "security": [
           {
@@ -3921,7 +3996,7 @@
             "name": "includeEvents",
             "in": "query",
             "required": false,
-            "description": "Stage 111 — embed events array",
+            "description": "Stage 111 \u2014 embed events array",
             "schema": {
               "type": "boolean"
             }
@@ -4439,7 +4514,7 @@
           "Orders"
         ],
         "summary": "Record a COD collection (rider)",
-        "description": "Partial collections allowed; status becomes PAID when the full amount is in. Optional method is CASH or UPI; omitted method defaults to CASH for older rider clients. Tender is rider-reported, not PSP-verified.\nIdempotency-Key is REQUIRED: retries must use the same key, amount and tender. Reusing a key with a different amount or known tender → 409 IDEMPOTENCY_CONFLICT. Use GET /orders/{id}/cod/collections/{key} to resolve ambiguous outcomes after a timeout or app restart. A fully paid order → 409 COD_ALREADY_PAID; a failed collection must be reconciled first (COD_FAILED); a terminal order → 409 COD_ORDER_TERMINAL; collecting more than the outstanding balance → 400 COD_OVERPAY.\n",
+        "description": "Partial collections allowed; status becomes PAID when the full amount is in. Optional method is CASH or UPI; omitted method defaults to CASH for older rider clients. Tender is rider-reported, not PSP-verified.\nIdempotency-Key is REQUIRED: retries must use the same key, amount and tender. Reusing a key with a different amount or known tender \u2192 409 IDEMPOTENCY_CONFLICT. Use GET /orders/{id}/cod/collections/{key} to resolve ambiguous outcomes after a timeout or app restart. A fully paid order \u2192 409 COD_ALREADY_PAID; a failed collection must be reconciled first (COD_FAILED); a terminal order \u2192 409 COD_ORDER_TERMINAL; collecting more than the outstanding balance \u2192 400 COD_OVERPAY.\n",
         "operationId": "collectOrderCod",
         "security": [
           {
@@ -4454,7 +4529,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
-            "description": "8–128 chars of [A-Za-z0-9._:-]. Scoped to the order. Reuse it only when retrying the same amount; a different amount needs a new key.\n",
+            "description": "8\u2013128 chars of [A-Za-z0-9._:-]. Scoped to the order. Reuse it only when retrying the same amount; a different amount needs a new key.\n",
             "schema": {
               "type": "string",
               "minLength": 8,
@@ -4567,7 +4642,7 @@
           "Orders"
         ],
         "summary": "Transition order status",
-        "description": "Owner or admin. Buyers may only transition to CANCELLED when the state machine allows.\nAdmins may use any legal edge. CANCELLED releases stock; DELIVERED consumes stock.\nIN_TRANSIT → DELIVERED requires a VERIFIED delivery proof (request the OTP, then submit it via POST /orders/{id}/delivery-proof). A direct status PATCH is rejected with 409 PROOF_REQUIRED, for every caller.\nIdempotent replay: with the same target status already applied, the committed order is returned (200) and no stock hook or event re-runs — a client retrying after an ambiguous timeout recovers without double effects.\n",
+        "description": "Owner or admin. Buyers may only transition to CANCELLED when the state machine allows.\nAdmins may use any legal edge. CANCELLED releases stock; DELIVERED consumes stock.\nIN_TRANSIT \u2192 DELIVERED requires a VERIFIED delivery proof (request the OTP, then submit it via POST /orders/{id}/delivery-proof). A direct status PATCH is rejected with 409 PROOF_REQUIRED, for every caller.\nIdempotent replay: with the same target status already applied, the committed order is returned (200) and no stock hook or event re-runs \u2014 a client retrying after an ambiguous timeout recovers without double effects.\n",
         "operationId": "transitionOrderStatus",
         "security": [
           {
@@ -4609,6 +4684,16 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "409": {
+            "description": "Legal edge but incomplete precondition \u2014 details.code PROOF_REQUIRED when IN_TRANSIT \u2192 DELIVERED has no VERIFIED proof.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Order not found or transition not allowed",
             "content": {
@@ -4621,16 +4706,6 @@
                     "code": "NOT_FOUND",
                     "message": "Order not found"
                   }
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Legal edge but incomplete precondition — details.code PROOF_REQUIRED when IN_TRANSIT → DELIVERED has no VERIFIED proof.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4659,7 +4734,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Stage 83 — max rows (1–200)",
+            "description": "Stage 83 \u2014 max rows (1\u2013200)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -4671,7 +4746,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "Stage 83 — skip N rows",
+            "description": "Stage 83 \u2014 skip N rows",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -4683,7 +4758,7 @@
             "name": "provider",
             "in": "query",
             "required": false,
-            "description": "Stage 90 — payment provider filter",
+            "description": "Stage 90 \u2014 payment provider filter",
             "schema": {
               "type": "string",
               "maxLength": 32
@@ -4693,7 +4768,7 @@
             "name": "sort",
             "in": "query",
             "required": false,
-            "description": "Stage 94/452 — created/amount/status/provider/userId/orderId/gatewayTxId sorts",
+            "description": "Stage 94/452 \u2014 created/amount/status/provider/userId/orderId/gatewayTxId sorts",
             "schema": {
               "type": "string",
               "enum": [
@@ -4718,7 +4793,7 @@
             "name": "minAmountPaisa",
             "in": "query",
             "required": false,
-            "description": "Stage 108 — inclusive min amount",
+            "description": "Stage 108 \u2014 inclusive min amount",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -4728,7 +4803,7 @@
             "name": "maxAmountPaisa",
             "in": "query",
             "required": false,
-            "description": "Stage 108 — inclusive max amount",
+            "description": "Stage 108 \u2014 inclusive max amount",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -4738,7 +4813,7 @@
             "name": "userId",
             "in": "query",
             "required": false,
-            "description": "Stage 117 — filter by payer userId",
+            "description": "Stage 117 \u2014 filter by payer userId",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -4766,7 +4841,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Stage 131 — createdAt ≥ ISO"
+            "description": "Stage 131 \u2014 createdAt \u2265 ISO"
           },
           {
             "name": "until",
@@ -4776,7 +4851,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Stage 131 — createdAt ≤ ISO"
+            "description": "Stage 131 \u2014 createdAt \u2264 ISO"
           },
           {
             "name": "orderId",
@@ -4786,7 +4861,7 @@
               "type": "string",
               "format": "uuid"
             },
-            "description": "Stage 141 — filter by orderId"
+            "description": "Stage 141 \u2014 filter by orderId"
           },
           {
             "name": "providerPrefix",
@@ -5190,13 +5265,73 @@
         }
       }
     },
+    "/payments/methods": {
+      "get": {
+        "tags": [
+          "Payments"
+        ],
+        "summary": "Discover available payment methods",
+        "description": "Public, non-cacheable capability discovery; COD is always offered, YouPI UPI is sandbox-only and requires explicit server configuration. Does not confirm payments.",
+        "operationId": "getPaymentMethods",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Current tender capabilities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "cod",
+                    "upi"
+                  ],
+                  "properties": {
+                    "cod": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "upi": {
+                      "type": "object",
+                      "required": [
+                        "available",
+                        "provider",
+                        "mode"
+                      ],
+                      "properties": {
+                        "available": {
+                          "type": "boolean"
+                        },
+                        "provider": {
+                          "type": "string",
+                          "enum": [
+                            "youpi"
+                          ]
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "sandbox"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/payments/checkout": {
       "post": {
         "tags": [
           "Payments"
         ],
         "summary": "Create payment checkout",
-        "description": "Creates a PENDING payment. userId from JWT sub.\namountPaisa optional (defaults to order totalPaisa); must match if sent.\nOrder must be CREATED or PENDING_PAYMENT and owned by caller.\nDuplicate orderId → 409 PAYMENT_EXISTS.\nOptional Idempotency-Key header (alias X-Idempotency-Key): replay with the same key + same body returns the existing payment (200) instead of a duplicate; same key + different body → 409 IDEMPOTENCY_KEY_CONFLICT. No header → legacy non-idempotent behavior.\n",
+        "description": "Creates a PENDING payment. userId from JWT sub.\namountPaisa optional (defaults to order totalPaisa); must match if sent.\nAn authoritative order lookup is required (503 ORDER_LOOKUP_UNAVAILABLE if not injected). Order must be CREATED or PENDING_PAYMENT and owned by caller; COD is rejected (409 DELIVERY_TENDER_NOT_PREPAID). The total must match and fit positive integer Int32 paisa. Following remote YouPI I/O, checkout revalidates order owner/status/total before returning a hosted link. Cancelled or repriced orders get 409 even when the provider session correlation was stored.\nDuplicate orderId \u2192 409 PAYMENT_EXISTS.\nOptional Idempotency-Key header (alias X-Idempotency-Key): replay with the same key + same body returns the existing payment (200) instead of a duplicate; same key + different body \u2192 409 IDEMPOTENCY_KEY_CONFLICT. No header \u2192 legacy non-idempotent behavior.\n",
         "operationId": "createPaymentCheckout",
         "security": [
           {
@@ -5208,7 +5343,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "8–128 chars of [A-Za-z0-9._:-]. Replay guard: same key + same body → 200 with the existing payment; same key + different body → 409. Legacy alias X-Idempotency-Key accepted.",
+            "description": "8\u2013128 chars of [A-Za-z0-9._:-]. Replay guard: same key + same body \u2192 200 with the existing payment; same key + different body \u2192 409. Legacy alias X-Idempotency-Key accepted.",
             "schema": {
               "type": "string",
               "minLength": 8,
@@ -5231,8 +5366,8 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "Idempotent replay — existing payment returned for the same Idempotency-Key + body",
+          "201": {
+            "description": "Payment created",
             "content": {
               "application/json": {
                 "schema": {
@@ -5241,8 +5376,8 @@
               }
             }
           },
-          "201": {
-            "description": "Payment created",
+          "200": {
+            "description": "Idempotent replay \u2014 existing payment returned for the same Idempotency-Key + body",
             "content": {
               "application/json": {
                 "schema": {
@@ -5258,7 +5393,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "409": {
-            "description": "Conflict — payment already exists for order (PAYMENT_EXISTS), order not payable (ORDER_NOT_PAYABLE), or Idempotency-Key reused with a different request (IDEMPOTENCY_KEY_CONFLICT)",
+            "description": "Conflict \u2014 payment already exists for order (PAYMENT_EXISTS), order not payable (ORDER_NOT_PAYABLE), repriced (PAYMENT_AMOUNT_MISMATCH), or Idempotency-Key reused with a different request (IDEMPOTENCY_KEY_CONFLICT)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5269,6 +5404,16 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "Required authoritative order lookup unavailable; no new payment initiated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -5373,12 +5518,14 @@
                   },
                   "deliveryId": {
                     "type": "string",
-                    "description": "Signed stable webhook delivery ID, if supplied"
+                    "description": "Signed stable webhook delivery ID",
+                    "if supplied": null
                   },
                   "timestamp": {
                     "type": "integer",
                     "format": "int64",
-                    "description": "Millisecond timestamp, if supplied"
+                    "description": "Millisecond timestamp",
+                    "if supplied": null
                   }
                 }
               }
@@ -5460,8 +5607,8 @@
         "tags": [
           "Payments"
         ],
-        "summary": "Payment webhook (Stage 1 sim)",
-        "description": "Accepts sim webhook bodies: flat {paymentId, gatewayTxId} or a Razorpay-like {payload.payment.entity} envelope (entity.id = gatewayTxId, entity.notes.paymentId). Auth: either x-webhook-secret (shared secret) or x-razorpay-signature (HMAC of raw body) — at least one required.",
+        "summary": "Retired legacy PSP webhook (disabled in deployed monolith)",
+        "description": "Disabled by disableLegacyWebhook=true in the monolith; returns 404 and cannot confirm payments or process refunds. Historical route implementation remains for migration compatibility only.",
         "operationId": "paymentWebhook",
         "parameters": [
           {
@@ -5520,14 +5667,14 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -5702,7 +5849,7 @@
           "Payments"
         ],
         "summary": "Ledger refund payment",
-        "description": "Marks CONFIRMED payment as REFUNDED (idempotent). Admin/support only.\nNo PSP call. Side effect: cancel order if allowed, then CANCELLED→REFUNDED.\nStage 1 R4: every refund writes a row to the refund ledger (Refund model)\nkeyed by the PSP idempotency key, so a replay updates one row and never\nregisters a second money-out. Stage 1 R7: a support-role refund MUST pass\ncaseId of an open refund-intent support case bound to the payment order.\n",
+        "description": "Marks CONFIRMED payment as REFUNDED (idempotent). Admin/support only.\nNo PSP call. Side effect: cancel order if allowed, then CANCELLED\u2192REFUNDED.\nStage 1 R4: every refund writes a row to the refund ledger (Refund model)\nkeyed by the PSP idempotency key, so a replay updates one row and never\nregisters a second money-out. Stage 1 R7: a support-role refund MUST pass\ncaseId of an open refund-intent support case bound to the payment order.\n",
         "operationId": "refundPayment",
         "security": [
           {
@@ -5759,7 +5906,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Payment not refundable (PAYMENT_NOT_REFUNDABLE), PSP refund failed (REFUND_FAILED), still pending (REFUND_PENDING), or stuck after 3 retries — manual ops required (REFUND_ESCALATED)",
+            "description": "Payment not refundable (PAYMENT_NOT_REFUNDABLE), PSP refund failed (REFUND_FAILED), still pending (REFUND_PENDING), or stuck after 3 retries \u2014 manual ops required (REFUND_ESCALATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5896,8 +6043,8 @@
         "tags": [
           "Payments"
         ],
-        "summary": "Confirm payment",
-        "description": "Marks payment CONFIRMED with gatewayTxId (idempotent if already seen).\nOwner, admin, or support only. Advances order CREATED→PENDING_PAYMENT→PAYMENT_CONFIRMED via monolith inject.\nReturns 403 FORBIDDEN when client-side confirm is disabled (real PSP provider configured — confirmation arrives via the verified webhook only).\nInvalid body → 400 VALIDATION_ERROR.\n",
+        "summary": "Direct payment confirmation (disabled in deployed monolith)",
+        "description": "Always returns 403 in deployed monolith. Only explicit non-production mock payments can be confirmed by this seam in isolated tests. Production gateway payments must be reconciled independently.",
         "operationId": "confirmPayment",
         "security": [
           {
@@ -5957,7 +6104,7 @@
           "Inventory"
         ],
         "summary": "List inventory levels for a store",
-        "description": "Returns available/reserved/consumed for products that have StockSlot rows in the store.\nOptional `?limit=` (1–500) and `?productIds=` (comma-separated UUIDs, max 100, deduped) to bound the response to a product page. Omit both for the legacy full-store read.\n",
+        "description": "Returns available/reserved/consumed for products that have StockSlot rows in the store.\nOptional `?limit=` (1\u2013500) and `?productIds=` (comma-separated UUIDs, max 100, deduped) to bound the response to a product page. Omit both for the legacy full-store read.\n",
         "operationId": "listStoreInventory",
         "security": [
           {
@@ -5978,7 +6125,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Stage 79 — max products (1–500)",
+            "description": "Stage 79 \u2014 max products (1\u2013500)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -6009,11 +6156,11 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -6027,7 +6174,7 @@
           "Inventory"
         ],
         "summary": "Reserve stock (HARD)",
-        "description": "Conditional updateMany AVAILABLE→HARD for store/product/quantity; 409 on insufficient stock. Stage 82.",
+        "description": "Conditional updateMany AVAILABLE\u2192HARD for store/product/quantity; 409 on insufficient stock. Stage 82.",
         "operationId": "reserveStock",
         "parameters": [
           {
@@ -6091,8 +6238,8 @@
         "tags": [
           "Inventory"
         ],
-        "summary": "Release reserved stock (HARD→AVAILABLE)",
-        "description": "Conditional updateMany HARD→AVAILABLE for store/product/quantity. Stage 82.",
+        "summary": "Release reserved stock (HARD\u2192AVAILABLE)",
+        "description": "Conditional updateMany HARD\u2192AVAILABLE for store/product/quantity. Stage 82.",
         "operationId": "releaseStock",
         "parameters": [
           {
@@ -6153,8 +6300,8 @@
         "tags": [
           "Inventory"
         ],
-        "summary": "Consume stock (HARD→CONSUMED)",
-        "description": "Conditional updateMany HARD→CONSUMED for store/product/quantity. Stage 82.",
+        "summary": "Consume stock (HARD\u2192CONSUMED)",
+        "description": "Conditional updateMany HARD\u2192CONSUMED for store/product/quantity. Stage 82.",
         "operationId": "consumeStock",
         "parameters": [
           {
@@ -6215,8 +6362,8 @@
         "tags": [
           "Inventory"
         ],
-        "summary": "Promote soft hold to HARD (SOFT→HARD)",
-        "description": "Conditional updateMany SOFT→HARD for store/product/quantity; falls back to a fresh AVAILABLE reserve for never-held lines. Stage 82.",
+        "summary": "Promote soft hold to HARD (SOFT\u2192HARD)",
+        "description": "Conditional updateMany SOFT\u2192HARD for store/product/quantity; falls back to a fresh AVAILABLE reserve for never-held lines. Stage 82.",
         "operationId": "promoteStock",
         "parameters": [
           {
@@ -6277,7 +6424,7 @@
         "tags": [
           "Inventory"
         ],
-        "summary": "Soft-reserve stock (AVAILABLE→SOFT)",
+        "summary": "Soft-reserve stock (AVAILABLE\u2192SOFT)",
         "description": "TTL-bound hold (reservedUntil, 60s), swept lazily. Stage 82.",
         "operationId": "softReserveStock",
         "parameters": [
@@ -6339,8 +6486,8 @@
         "tags": [
           "Inventory"
         ],
-        "summary": "Release soft hold (SOFT→AVAILABLE)",
-        "description": "Best-effort SOFT→AVAILABLE for store/product/quantity; TTL sweep catches leaks. Stage 82.",
+        "summary": "Release soft hold (SOFT\u2192AVAILABLE)",
+        "description": "Best-effort SOFT\u2192AVAILABLE for store/product/quantity; TTL sweep catches leaks. Stage 82.",
         "operationId": "releaseSoftStock",
         "parameters": [
           {
@@ -6402,7 +6549,7 @@
           "Inventory"
         ],
         "summary": "Post cycle-count lines",
-        "description": "Absolute AVAILABLE set for submitted lines only — uncounted lines unchanged, SOFT/HARD reserved untouched (countedQty is sellable shelf count). Auth: admin or partner/manager/supplier JWT with matching storeId claim. No count-session table; the draft is client-side.",
+        "description": "Absolute AVAILABLE set for submitted lines only \u2014 uncounted lines unchanged, SOFT/HARD reserved untouched (countedQty is sellable shelf count). Auth: admin or partner/manager/supplier JWT with matching storeId claim. No count-session table; the draft is client-side.",
         "operationId": "postInventoryCount",
         "parameters": [
           {
@@ -6481,9 +6628,6 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -6506,6 +6650,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           }
         }
       }
@@ -6516,7 +6663,7 @@
           "Inventory"
         ],
         "summary": "List count/adjustment audit entries",
-        "description": "Recent InventoryAdjustment rows for the store (cycle counts, restocks)\n— fromQty/toQty/delta per product), newest first. Auth: admin or partner/manager\nJWT with matching storeId claim.\n",
+        "description": "Recent InventoryAdjustment rows for the store (cycle counts, restocks)\n\u2014 fromQty/toQty/delta per product), newest first. Auth: admin or partner/manager\nJWT with matching storeId claim.\n",
         "operationId": "listStoreAdjustments",
         "security": [
           {
@@ -6537,7 +6684,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Max entries (default 50, clamped 1–200)",
+            "description": "Max entries (default 50, clamped 1\u2013200)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -6623,7 +6770,7 @@
           "Inventory"
         ],
         "summary": "Reconcile store inventory (read-only)",
-        "description": "Read-only consistency check: negative balances, inconsistent reservation totals, and order hooks (cancel/release/consume/restock) that never recorded a StockOperation. Never mutates stock; unresolved cases surface as discrepancies/stuckOperations for an operator.\n",
+        "description": "Read-only stock consistency check: negative buckets, open grocery-order aggregate HARD shortfalls, SOFT expiration, missing or inconsistent order-hook journals, and potential unlinked order-create HARD reservations. Only aged, matching unlinked claims and committed, store-scoped reserve journals with valid effect hash are reported. Both reads are capped at 500 newest mature candidates; page limits make the audit incomplete and are disclosed. An old claim with a new reserve is not flagged. This snapshot cannot prove that a reservation should be compensated. Never mutates stock, reclaims a claim, or releases HARD reservations.\n",
         "operationId": "reconcileStoreInventory",
         "security": [
           {
@@ -6804,9 +6951,6 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -6819,6 +6963,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -6944,7 +7091,7 @@
           "Catalog"
         ],
         "summary": "List stores",
-        "description": "All stores (cap 100). Any authenticated JWT.\nStage 18: each store may include `rating` aggregate from order ratings.\nStage 64: optional `?q=` filters name/location (case-insensitive contains).\nStage 76: optional `?limit=` (1–100, default 100).\n",
+        "description": "All stores (cap 100). Any authenticated JWT.\nStage 18: each store may include `rating` aggregate from order ratings.\nStage 64: optional `?q=` filters name/location (case-insensitive contains).\nStage 76: optional `?limit=` (1\u2013100, default 100).\n",
         "operationId": "listStores",
         "security": [
           {
@@ -6956,7 +7103,7 @@
             "name": "q",
             "in": "query",
             "required": false,
-            "description": "Stage 64 — name or location contains",
+            "description": "Stage 64 \u2014 name or location contains",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -6966,7 +7113,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Stage 76 — max stores (1–100)",
+            "description": "Stage 76 \u2014 max stores (1\u2013100)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -6978,7 +7125,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "Stage 95 — skip N stores",
+            "description": "Stage 95 \u2014 skip N stores",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -6990,7 +7137,7 @@
             "name": "minRating",
             "in": "query",
             "required": false,
-            "description": "Stage 107 — min average stars (excludes unrated)",
+            "description": "Stage 107 \u2014 min average stars (excludes unrated)",
             "schema": {
               "type": "number",
               "minimum": 0,
@@ -7230,14 +7377,14 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -7298,9 +7445,6 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -7309,6 +7453,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           }
         }
       }
@@ -7348,9 +7495,6 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -7359,6 +7503,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           }
         }
       }
@@ -7422,9 +7569,6 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -7433,6 +7577,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           }
         }
       }
@@ -7480,14 +7627,14 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           }
         }
       }
@@ -7535,13 +7682,13 @@
                               "PAUSED",
                               "CLOSED"
                             ],
-                            "description": "Intake mode — anything but OPEN/BUSY pauses new orders"
+                            "description": "Intake mode \u2014 anything but OPEN/BUSY pauses new orders"
                           },
                           "approvedAt": {
                             "type": "string",
                             "format": "date-time",
                             "nullable": true,
-                            "description": "Admin approval stamp — null while the restaurant is pending approval"
+                            "description": "Admin approval stamp \u2014 null while the restaurant is pending approval"
                           }
                         }
                       }
@@ -7611,14 +7758,14 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           }
         }
       }
@@ -7733,14 +7880,14 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/ValidationError"
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           }
         }
       }
@@ -7751,7 +7898,7 @@
           "Catalog"
         ],
         "summary": "Get one product by id",
-        "description": "Authoritative single product for the buyer PDP — deep link, cold\nstart, and revalidation. Returns the row with identity fields (brand,\npackSize, unit, mrpPaisa, variantGroupId/variantLabel) and live `available`\nstock. 404 when the id is unknown or deleted. Any authenticated JWT.\n",
+        "description": "Authoritative single product for the buyer PDP \u2014 deep link, cold\nstart, and revalidation. Returns the row with identity fields (brand,\npackSize, unit, mrpPaisa, variantGroupId/variantLabel) and live `available`\nstock. 404 when the id is unknown or deleted. Any authenticated JWT.\n",
         "operationId": "getProduct",
         "security": [
           {
@@ -7944,7 +8091,7 @@
           "Catalog"
         ],
         "summary": "List products for a store",
-        "description": "Stage 1 minimal catalog read. Returns products for storeId (cap 200).\nAny authenticated JWT.\nStage 35: optional `inStock=true` keeps products with available > 0.\nStage 63: optional `sort=name|price_asc|price_desc`.\nStage 71: optional `limit` (1–200). Stage 75: `minPricePaisa` / `maxPricePaisa`.\n",
+        "description": "Stage 1 minimal catalog read. Returns products for storeId (cap 200).\nAny authenticated JWT.\nStage 35: optional `inStock=true` keeps products with available > 0.\nStage 63: optional `sort=name|price_asc|price_desc`.\nStage 71: optional `limit` (1\u2013200). Stage 75: `minPricePaisa` / `maxPricePaisa`.\n",
         "operationId": "listStoreProducts",
         "security": [
           {
@@ -7982,7 +8129,7 @@
             "name": "inStock",
             "in": "query",
             "required": false,
-            "description": "Stage 35 — when true/1/yes, only products with available > 0",
+            "description": "Stage 35 \u2014 when true/1/yes, only products with available > 0",
             "schema": {
               "type": "boolean",
               "default": false
@@ -7992,7 +8139,7 @@
             "name": "includeUnlisted",
             "in": "query",
             "required": false,
-            "description": "Partner menu read — when true/1/yes, also returns 86'd rows (`Product.listed=false`). Partner/manager (own store) or admin only; buyers never see unlisted rows.",
+            "description": "Partner menu read \u2014 when true/1/yes, also returns 86'd rows (`Product.listed=false`). Partner/manager (own store) or admin only; buyers never see unlisted rows.",
             "schema": {
               "type": "boolean",
               "default": false
@@ -8002,7 +8149,7 @@
             "name": "sort",
             "in": "query",
             "required": false,
-            "description": "Stage 63 — name (default), price_asc, price_desc",
+            "description": "Stage 63 \u2014 name (default), price_asc, price_desc",
             "schema": {
               "type": "string",
               "enum": [
@@ -8017,7 +8164,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Stage 71 — max products (1–200)",
+            "description": "Stage 71 \u2014 max products (1\u2013200)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -8029,7 +8176,7 @@
             "name": "minPricePaisa",
             "in": "query",
             "required": false,
-            "description": "Stage 75 — inclusive min price",
+            "description": "Stage 75 \u2014 inclusive min price",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -8039,7 +8186,7 @@
             "name": "maxPricePaisa",
             "in": "query",
             "required": false,
-            "description": "Stage 75 — inclusive max price",
+            "description": "Stage 75 \u2014 inclusive max price",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -8049,7 +8196,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "Stage 88 — skip N products",
+            "description": "Stage 88 \u2014 skip N products",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -8061,7 +8208,7 @@
             "name": "variantGroupId",
             "in": "query",
             "required": false,
-            "description": "Pack-size variant group — returns every sibling row (SKU stays Product.id)",
+            "description": "Pack-size variant group \u2014 returns every sibling row (SKU stays Product.id)",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -8075,7 +8222,7 @@
               "type": "string",
               "maxLength": 64
             },
-            "description": "Stage 122 — category startsWith"
+            "description": "Stage 122 \u2014 category startsWith"
           },
           {
             "name": "namePrefix",
@@ -8085,7 +8232,7 @@
               "type": "string",
               "maxLength": 64
             },
-            "description": "Stage 140 — name startsWith"
+            "description": "Stage 140 \u2014 name startsWith"
           },
           {
             "name": "hasCategory",
@@ -8283,7 +8430,7 @@
               "type": "string",
               "maxLength": 128
             },
-            "description": "Stage 464 — exact description"
+            "description": "Stage 464 \u2014 exact description"
           },
           {
             "name": "excludeDescription",
@@ -8356,7 +8503,7 @@
           "Catalog"
         ],
         "summary": "Create a product in a store",
-        "description": "Partner catalog write. Requires name + pricePaisa (integer paisa, ≥ 1).\nAuth: admin or partner/manager JWT with matching storeId claim. Returns 201 with\nthe created row.\n",
+        "description": "Partner catalog write. Requires name + pricePaisa (integer paisa, \u2265 1).\nAuth: admin or partner/manager JWT with matching storeId claim. Returns 201 with\nthe created row.\n",
         "operationId": "createStoreProduct",
         "security": [
           {
@@ -8509,7 +8656,7 @@
         "tags": [
           "Catalog"
         ],
-        "summary": "Partner feedback — store rating aggregate + recent order ratings",
+        "summary": "Partner feedback \u2014 store rating aggregate + recent order ratings",
         "description": "Partner/manager of the store (or admin/support). Aggregate comes from the order-rating store summary; items are the store's recent rateable orders that carry a rating, newest first. No buyer identity returned.",
         "operationId": "listStoreOrderRatings",
         "security": [
@@ -8833,7 +8980,7 @@
           "Catalog"
         ],
         "summary": "Per-dish average stars (feedback drill)",
-        "description": "Partner/manager of the store (or admin/support). Dishes scored by the stars of recent rated orders they shipped in (weighted by units). Faltu rates the order, so a dish inherits its order's stars — derived, not per-dish buttons.",
+        "description": "Partner/manager of the store (or admin/support). Dishes scored by the stars of recent rated orders they shipped in (weighted by units). Faltu rates the order, so a dish inherits its order's stars \u2014 derived, not per-dish buttons.",
         "operationId": "dishRatings",
         "security": [
           {
@@ -8854,7 +9001,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Max dishes returned (1–25).",
+            "description": "Max dishes returned (1\u201325).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -8936,7 +9083,7 @@
             "name": "days",
             "in": "query",
             "required": false,
-            "description": "Trailing window in days (1–30, default 7)",
+            "description": "Trailing window in days (1\u201330, default 7)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -8997,7 +9144,7 @@
         "tags": [
           "Catalog"
         ],
-        "summary": "Partner Owner's Hub — trailing-window sales/order report",
+        "summary": "Partner Owner's Hub \u2014 trailing-window sales/order report",
         "description": "Partner/manager of the store (or admin/support). Completed sales and order counts for the trailing `days` window (today included), the same completed counts for the equal-length window before it (deltas), and today's completed sales by local hour. No buyer identity returned.",
         "operationId": "getStoreReport",
         "security": [
@@ -9075,7 +9222,7 @@
                     },
                     "byHour": {
                       "type": "array",
-                      "description": "Today's completed sales in paisa per local hour, index 0–23",
+                      "description": "Today's completed sales in paisa per local hour, index 0\u201323",
                       "minItems": 24,
                       "maxItems": 24,
                       "items": {
@@ -9085,7 +9232,7 @@
                     },
                     "byDay": {
                       "type": "array",
-                      "description": "Completed sales in paisa per day of the current window, oldest → newest (length = windowDays). Refunded orders are excluded (money back is not sales).",
+                      "description": "Completed sales in paisa per day of the current window, oldest \u2192 newest (length = windowDays). Refunded orders are excluded (money back is not sales).",
                       "items": {
                         "type": "integer",
                         "minimum": 0
@@ -9093,7 +9240,7 @@
                     },
                     "prevByDay": {
                       "type": "array",
-                      "description": "Same per-day series for the equal-length window before `window` — the sparkline comparison basis.",
+                      "description": "Same per-day series for the equal-length window before `window` \u2014 the sparkline comparison basis.",
                       "items": {
                         "type": "integer",
                         "minimum": 0
@@ -9373,7 +9520,7 @@
           "Catalog"
         ],
         "summary": "Open a store support case",
-        "description": "Body `{ subject, message? }` → 201 OPEN case; the first message is stored as a SupportCaseMessage authored by the JWT sub.",
+        "description": "Body `{ subject, message? }` \u2192 201 OPEN case; the first message is stored as a SupportCaseMessage authored by the JWT sub.",
         "operationId": "createStoreSupportCase",
         "security": [
           {
@@ -9525,7 +9672,7 @@
           "Catalog"
         ],
         "summary": "Append a merchant reply to a store support case",
-        "description": "Body `{ body | message }` → appends a SupportCaseMessage (authorId = sub, authorRole = JWT role).",
+        "description": "Body `{ body | message }` \u2192 appends a SupportCaseMessage (authorId = sub, authorRole = JWT role).",
         "operationId": "replyStoreSupportCase",
         "security": [
           {
@@ -9769,7 +9916,7 @@
           "Catalog"
         ],
         "summary": "List the store's add-on groups",
-        "description": "The store's add-ons grouped by name — the partner menu screen's \"Add-ons\" tab (Swiggy). Buyers/support see active add-ons only; owners also see the inactive ones. `count` is the number of add-ons in the group, `products` the number of dishes that offer it.",
+        "description": "The store's add-ons grouped by name \u2014 the partner menu screen's \"Add-ons\" tab (Swiggy). Buyers/support see active add-ons only; owners also see the inactive ones. `count` is the number of add-ons in the group, `products` the number of dishes that offer it.",
         "operationId": "listStoreAddons",
         "security": [
           {
@@ -10759,7 +10906,7 @@
             "name": "includeMeta",
             "in": "query",
             "required": false,
-            "description": "Stage 102 — add lineCount + itemCount",
+            "description": "Stage 102 \u2014 add lineCount + itemCount",
             "schema": {
               "type": "boolean"
             }
@@ -10768,7 +10915,7 @@
             "name": "includeStock",
             "in": "query",
             "required": false,
-            "description": "Stage 125 — embed stock-check result",
+            "description": "Stage 125 \u2014 embed stock-check result",
             "schema": {
               "type": "boolean"
             }
@@ -10918,7 +11065,7 @@
           "Cart"
         ],
         "summary": "Bulk set cart line quantities",
-        "description": "Stage 50 lite — body `{ items: [{ productId, quantity }] }` (max 50).\nLines not in cart are skipped; `quantity: 0` removes. Stock cap per line\nwhen `cart_stock_check` on (same as single PATCH).\n",
+        "description": "Stage 50 lite \u2014 body `{ items: [{ productId, quantity }] }` (max 50).\nLines not in cart are skipped; `quantity: 0` removes. Stock cap per line\nwhen `cart_stock_check` on (same as single PATCH).\n",
         "operationId": "setCartItemQuantities",
         "security": [
           {
@@ -11085,7 +11232,7 @@
           "Cart"
         ],
         "summary": "Set cart line quantity",
-        "description": "Stage 22 lite — set absolute quantity for a line already in the cart.\n`quantity: 0` removes the line (same as DELETE).\nStage 41: when `cart_stock_check` is on and inventory is wired, rejects\nquantity above AVAILABLE with `409 CART_INSUFFICIENT_STOCK`.\n",
+        "description": "Stage 22 lite \u2014 set absolute quantity for a line already in the cart.\n`quantity: 0` removes the line (same as DELETE).\nStage 41: when `cart_stock_check` is on and inventory is wired, rejects\nquantity above AVAILABLE with `409 CART_INSUFFICIENT_STOCK`.\n",
         "operationId": "setCartItemQuantity",
         "security": [
           {
@@ -11138,14 +11285,14 @@
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
+          "409": {
+            "description": "Quantity exceeds available stock (Stage 41)"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "description": "Quantity exceeds available stock (Stage 41)"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -11197,7 +11344,7 @@
           "Cart"
         ],
         "summary": "Create a server-priced checkout quote",
-        "description": "Read-only checkout preview for the authenticated buyer and current cart. Returns server catalogue/add-on prices, delivery fee and surge, promo discount, rider tip and final payable amount. Quote is bound to the cart and checkout options, expires after 120 seconds, and creates neither an order nor a HARD inventory reservation. In production, a missing city is resolved from the persisted cart store, never the Gurgaon demo default; unknown mappings fail with STORE_CITY_NOT_CONFIGURED, and mismatched selected/saved cities fail with STORE_CITY_MISMATCH before pricing or HARD stock. The buyer must submit quoteId to POST /cart/checkout. Cart, options, stock, promo, fee and catalogue pricing are revalidated before order creation. The response is private and no-store.",
+        "description": "Read-only checkout preview for the authenticated buyer and current cart. Returns server catalogue/add-on prices, delivery fee and surge, promo discount, rider tip and final payable amount. Quote is bound to the cart and checkout options, expires after 120 seconds, and creates neither an order nor a HARD inventory reservation. In production, an omitted city is resolved from the cart store's durable city association, never the Gurgaon demo default; an unknown association returns 409 STORE_CITY_NOT_CONFIGURED. A selected or saved city that does not own the cart store returns 409 STORE_CITY_MISMATCH; missing enabled fee config returns 409 CITY_PRICING_UNAVAILABLE. The buyer must submit quoteId to POST /cart/checkout. Cart, options, stock, promo, fee and catalogue pricing are revalidated before order creation. PREPAID or omitted paymentMethod is rejected with ONLINE_PAYMENT_UNAVAILABLE unless an isolated YouPI test provider is enabled. COD stays available. The response is private and no-store.",
         "operationId": "quoteCheckout",
         "security": [
           {
@@ -11237,7 +11384,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "409": {
-            "description": "Empty cart, store closed, pin not serviceable, invalid promo, or insufficient stock"
+            "description": "Empty cart, store-city mismatch, missing city pricing, store closed, pin not serviceable, invalid promo, or insufficient stock"
           }
         }
       }
@@ -11248,7 +11395,7 @@
           "Cart"
         ],
         "summary": "Checkout cart to order",
-        "description": "Requires quoteId from POST /cart/quote. Revalidates the buyer-bound cart/options/pricing quote before\ncreating the order (stock reserve) and clearing the unchanged cart.\nOptional `citySlug` is a city hint checked against the persisted cart store.\nProduction derives an omitted city from that store, never from the Gurgaon demo default.\nUnknown store-city mapping fails with STORE_CITY_NOT_CONFIGURED before pricing or HARD stock.\nDelivery fee is waived only when server-configured rules allow; fee is included in order.totalPaisa.\nStage 8 lite: when flag `serviceability_enforcement` is on, rejects if city is closed\n(`STORE_CLOSED`) or if `lat`/`lng` are outside city radius (`NOT_SERVICEABLE`).\nProduction always requires a real delivery pin (PIN_REQUIRED). Only local/demo flows may use a city anchor.\nStage 14 lite: optional `tipPaisa` (0–50000) added to order total when `tips_enabled`.\nStage 15 lite: optional `promoCode` (FREEDEL, SAVE50, WELCOME20) when `promos_enabled`.\nStage 20 lite: optional `deliveryNote` (max 200 chars) stored in Redis for ops/timeline.\nStage 38 lite: optional `deliveryNoteCode` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).\nStage 25 lite: when `cart_stock_check` is on, rejects if AVAILABLE stock cannot cover lines\n(`CART_INSUFFICIENT_STOCK`).\nStage 46 lite: optional `trimStock: true` auto-trims short lines then retries stock check\n(`pricing.stockTrimmed` / `stockRemoved` when applied).\nStage 28 lite: if `lat`/`lng` (or city) omitted, uses saved `GET /cart/pin` when present;\nresponse `pricing.pinApplied` is true when pin filled missing fields.\nQuoted checkout links the order and buyer-bound quote claim atomically in PostgreSQL; Redis replay is supplemental. A changed checkout intent returns 409 CHECKOUT_QUOTE_USED, missing durable claim wiring returns 409 CHECKOUT_IDEMPOTENCY_UNAVAILABLE, and a cleared-cart retry of an already committed quote returns 409 CHECKOUT_ALREADY_PLACED with buyer-owned orderId.\n",
+        "description": "Requires quoteId from POST /cart/quote. Revalidates the buyer-bound cart/options/pricing quote before\ncreating the order (stock reserve) and clearing the unchanged cart. PREPAID or omitted paymentMethod returns ONLINE_PAYMENT_UNAVAILABLE when no approved online provider is active. COD checkout is permitted.\nOptional `citySlug` is a client hint that must match the durable cart store. In production, an omitted city is resolved from that store's persisted association, not from a Gurgaon demo default. An unconfigured store fails closed with STORE_CITY_NOT_CONFIGURED before fees or stock reservation.\nStore-city mismatch (409 STORE_CITY_MISMATCH) or missing configured fee\n(409 CITY_PRICING_UNAVAILABLE) blocks checkout instead of granting a zero fee.\nDelivery fee is waived only when the verified rule/threshold permits it.\nStage 8 lite: when flag `serviceability_enforcement` is on, rejects if city is closed\n(`STORE_CLOSED`) or if `lat`/`lng` are outside city radius (`NOT_SERVICEABLE`).\nA delivery pin is mandatory in production (PIN_REQUIRED) regardless of serviceability flags. Only local demo flows may use city anchor fallback.\nStage 14 lite: optional `tipPaisa` (0\u201350000) added to order total when `tips_enabled`.\nStage 15 lite: optional `promoCode` (FREEDEL, SAVE50, WELCOME20) when `promos_enabled`.\nStage 20 lite: optional `deliveryNote` (max 200 chars) stored in Redis for ops/timeline.\nStage 38 lite: optional `deliveryNoteCode` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).\nStage 25 lite: when `cart_stock_check` is on, rejects if AVAILABLE stock cannot cover lines\n(`CART_INSUFFICIENT_STOCK`).\nStage 46 lite: optional `trimStock: true` auto-trims short lines then retries stock check\n(`pricing.stockTrimmed` / `stockRemoved` when applied).\nStage 28 lite: if `lat`/`lng` (or city) omitted, uses saved `GET /cart/pin` when present;\nresponse `pricing.pinApplied` is true when pin filled missing fields.\nA quoted checkout inserts the order and links the buyer-bound quote claim in one PostgreSQL transaction; a Redis cache never replaces that authority. Changed checkout intent returns 409 CHECKOUT_QUOTE_USED; missing durable claim wiring returns 409 CHECKOUT_IDEMPOTENCY_UNAVAILABLE; a cleared-cart retry of an already committed quote returns 409 CHECKOUT_ALREADY_PLACED with the existing buyer-owned orderId.\n",
         "operationId": "checkoutCart",
         "security": [
           {
@@ -11307,12 +11454,12 @@
                   "cookingInstructions": {
                     "type": "string",
                     "maxLength": 500,
-                    "description": "Zomato parity — buyer kitchen instructions forwarded onto the order"
+                    "description": "Zomato parity \u2014 buyer kitchen instructions forwarded onto the order"
                   },
                   "noCutlery": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Zomato parity — \"don't send cutlery\" forwarded onto the order"
+                    "description": "Zomato parity \u2014 \"don't send cutlery\" forwarded onto the order"
                   },
                   "trimStock": {
                     "type": "boolean",
@@ -11441,7 +11588,7 @@
                         },
                         "pinApplied": {
                           "type": "boolean",
-                          "description": "Stage 28 — true when saved pin filled missing lat/lng/city"
+                          "description": "Stage 28 \u2014 true when saved pin filled missing lat/lng/city"
                         },
                         "lat": {
                           "type": "number",
@@ -11463,7 +11610,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "409": {
-            "description": "Empty cart, store closed, pin not serviceable, invalid promo, CART_INSUFFICIENT_STOCK, CHECKOUT_QUOTE_USED, CHECKOUT_IDEMPOTENCY_UNAVAILABLE, or CHECKOUT_ALREADY_PLACED (existing buyer-owned orderId in error details)."
+            "description": "Empty cart, store closed, pin not serviceable, invalid promo, CART_INSUFFICIENT_STOCK, CHECKOUT_QUOTE_USED, CHECKOUT_IDEMPOTENCY_UNAVAILABLE, or CHECKOUT_ALREADY_PLACED (existing buyer-owned orderId in the error details). "
           }
         }
       }
@@ -11474,7 +11621,7 @@
           "Cart"
         ],
         "summary": "Preview promo discount",
-        "description": "Stage 15 lite — resolve a promo code and return the discount without applying it. Returns 404 if code is invalid or expired.",
+        "description": "Stage 15 lite \u2014 resolve a promo code and return the discount without applying it. Returns 404 if code is invalid or expired.",
         "operationId": "applyPromo",
         "security": [
           {
@@ -11559,7 +11706,7 @@
           "Cart"
         ],
         "summary": "Get saved delivery pin",
-        "description": "Stage 27 lite — last lat/lng (+ optional citySlug) for the JWT subject.\nRedis `faltu:buyer:pin:{userId}` (90d TTL). 404 when never saved.\n",
+        "description": "Stage 27 lite \u2014 last lat/lng (+ optional citySlug) for the JWT subject.\nRedis `faltu:buyer:pin:{userId}` (90d TTL). 404 when never saved.\n",
         "operationId": "getDeliveryPin",
         "security": [
           {
@@ -11593,7 +11740,7 @@
           "Cart"
         ],
         "summary": "Save delivery pin",
-        "description": "Stage 27 lite — upsert lat/lng and optional citySlug.\nStage 49: optional `label` (max 240) for a human-readable place name.\n",
+        "description": "Stage 27 lite \u2014 upsert lat/lng and optional citySlug.\nStage 49: optional `label` (max 240) for a human-readable place name.\n",
         "operationId": "setDeliveryPin",
         "security": [
           {
@@ -11630,7 +11777,7 @@
                     "type": "string",
                     "maxLength": 80,
                     "description": "Stage 49 human label (no reverse-geocode)",
-                    "example": "Home — Sector 29"
+                    "example": "Home \u2014 Sector 29"
                   }
                 }
               }
@@ -11707,7 +11854,7 @@
           "Cart"
         ],
         "summary": "List saved addresses (pin book)",
-        "description": "Stage 54 lite — multi-address book for JWT subject.\nRedis `faltu:buyer:pins:{userId}` (cap 5, 90d TTL).\n",
+        "description": "Stage 54 lite \u2014 multi-address book for JWT subject.\nRedis `faltu:buyer:pins:{userId}` (cap 5, 90d TTL).\n",
         "operationId": "listDeliveryPins",
         "security": [
           {
@@ -11719,7 +11866,7 @@
             "name": "sort",
             "in": "query",
             "required": false,
-            "description": "Stage 106 — label_asc|label_desc|updated_desc",
+            "description": "Stage 106 \u2014 label_asc|label_desc|updated_desc",
             "schema": {
               "type": "string",
               "enum": [
@@ -11735,7 +11882,7 @@
             "name": "citySlug",
             "in": "query",
             "required": false,
-            "description": "Stage 119 — filter saved addresses by city",
+            "description": "Stage 119 \u2014 filter saved addresses by city",
             "schema": {
               "type": "string",
               "maxLength": 48
@@ -11750,7 +11897,7 @@
               "minimum": 1,
               "maximum": 20
             },
-            "description": "Stage 143 — max addresses"
+            "description": "Stage 143 \u2014 max addresses"
           },
           {
             "name": "offset",
@@ -11936,7 +12083,7 @@
           "Cart"
         ],
         "summary": "Clear address book",
-        "description": "Stage 68 lite — remove all saved addresses.",
+        "description": "Stage 68 lite \u2014 remove all saved addresses.",
         "operationId": "clearDeliveryPins",
         "security": [
           {
@@ -11967,7 +12114,7 @@
           "Cart"
         ],
         "summary": "Add address to pin book",
-        "description": "Stage 54 — add lat/lng (+ optional city/label). 409 when full (5).",
+        "description": "Stage 54 \u2014 add lat/lng (+ optional city/label). 409 when full (5).",
         "operationId": "addDeliveryPin",
         "security": [
           {
@@ -12087,7 +12234,7 @@
           "Cart"
         ],
         "summary": "Edit saved address",
-        "description": "Stage 57 — patch lat/lng/citySlug/label on a book entry.",
+        "description": "Stage 57 \u2014 patch lat/lng/citySlug/label on a book entry.",
         "operationId": "updateDeliveryPin",
         "security": [
           {
@@ -12170,7 +12317,7 @@
           "Cart"
         ],
         "summary": "Activate address as primary pin",
-        "description": "Stage 54 — copies book entry into `GET /cart/pin` primary.",
+        "description": "Stage 54 \u2014 copies book entry into `GET /cart/pin` primary.",
         "operationId": "useDeliveryPin",
         "security": [
           {
@@ -12232,7 +12379,7 @@
           "Cart"
         ],
         "summary": "Check cart lines against AVAILABLE stock",
-        "description": "Stage 25 lite — returns per-line `available` vs requested `quantity`.\n`ok: false` when any line cannot be filled. Does not modify cart.\nStage 101: `?shortOnly=true` returns only short lines.\n",
+        "description": "Stage 25 lite \u2014 returns per-line `available` vs requested `quantity`.\n`ok: false` when any line cannot be filled. Does not modify cart.\nStage 101: `?shortOnly=true` returns only short lines.\n",
         "operationId": "checkCartStock",
         "security": [
           {
@@ -12244,7 +12391,7 @@
             "name": "shortOnly",
             "in": "query",
             "required": false,
-            "description": "Stage 101 — only lines with ok=false",
+            "description": "Stage 101 \u2014 only lines with ok=false",
             "schema": {
               "type": "boolean"
             }
@@ -12276,7 +12423,7 @@
           "Cart"
         ],
         "summary": "Trim cart quantities to AVAILABLE stock",
-        "description": "Stage 26 lite — for each line: if available is 0 remove the line;\nif available is below qty set qty to available. Returns updated cart + stock check.\n",
+        "description": "Stage 26 lite \u2014 for each line: if available is 0 remove the line;\nif available is below qty set qty to available. Returns updated cart + stock check.\n",
         "operationId": "trimCartStock",
         "security": [
           {
@@ -12333,7 +12480,7 @@
           "Cart"
         ],
         "summary": "Reorder past order into cart",
-        "description": "Stage 3 lite — fills cart from order lines (replaces current cart).\nOmit body.orderId to use last DELIVERED for buyer (else newest with items).\n",
+        "description": "Stage 3 lite \u2014 fills cart from order lines (replaces current cart).\nOmit body.orderId to use last DELIVERED for buyer (else newest with items).\n",
         "operationId": "reorderCart",
         "security": [
           {
@@ -12400,8 +12547,8 @@
         "tags": [
           "Cart"
         ],
-        "summary": "AI reorder — best candidate among recent orders",
-        "description": "Roadmap 2.5 — picks the best recent order via the LLM seam (deterministic fallback) and fills the cart. Feature-gated on the `reorder` flag; 409 FEATURE_DISABLED / REORDER_NOT_CONFIGURED when unwired.\n",
+        "summary": "AI reorder \u2014 best candidate among recent orders",
+        "description": "Roadmap 2.5 \u2014 picks the best recent order via the LLM seam (deterministic fallback) and fills the cart. Feature-gated on the `reorder` flag; 409 FEATURE_DISABLED / REORDER_NOT_CONFIGURED when unwired.\n",
         "operationId": "reorderAi",
         "security": [
           {
@@ -12453,7 +12600,7 @@
           "Cart"
         ],
         "summary": "List buyer favorites",
-        "description": "Stage 19 lite — saved products for the JWT subject.\nRedis `faltu:favorites:{userId}` (cap 50, 90d TTL).\nStage 36: each item may include `name` from catalog join (null if missing).\nStage 47: optional `?storeId=` filters items to one store.\nStage 61: optional `?limit=` caps returned items (1–200).\nStage 69: optional `?offset=` skip.\n",
+        "description": "Stage 19 lite \u2014 saved products for the JWT subject.\nRedis `faltu:favorites:{userId}` (cap 50, 90d TTL).\nStage 36: each item may include `name` from catalog join (null if missing).\nStage 47: optional `?storeId=` filters items to one store.\nStage 61: optional `?limit=` caps returned items (1\u2013200).\nStage 69: optional `?offset=` skip.\n",
         "operationId": "listFavorites",
         "security": [
           {
@@ -12465,7 +12612,7 @@
             "name": "storeId",
             "in": "query",
             "required": false,
-            "description": "Stage 47 — only favorites for this store",
+            "description": "Stage 47 \u2014 only favorites for this store",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -12475,7 +12622,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Stage 61 — max items (1–200)",
+            "description": "Stage 61 \u2014 max items (1\u2013200)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -12486,7 +12633,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "Stage 69 — skip N items (0–10000)",
+            "description": "Stage 69 \u2014 skip N items (0\u201310000)",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -12498,7 +12645,7 @@
             "name": "q",
             "in": "query",
             "required": false,
-            "description": "Stage 97 — product name or productId contains",
+            "description": "Stage 97 \u2014 product name or productId contains",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -12700,7 +12847,7 @@
           "Cart"
         ],
         "summary": "Add product to favorites",
-        "description": "Stage 19 lite — body `{ storeId, productId }`. Idempotent; re-add moves to front.\n",
+        "description": "Stage 19 lite \u2014 body `{ storeId, productId }`. Idempotent; re-add moves to front.\n",
         "operationId": "addFavorite",
         "security": [
           {
@@ -12758,7 +12905,7 @@
           "Cart"
         ],
         "summary": "Clear all favorites",
-        "description": "Stage 30 lite — remove every saved product for the JWT subject.\nReturns empty list plus `cleared` count.\n",
+        "description": "Stage 30 lite \u2014 remove every saved product for the JWT subject.\nReturns empty list plus `cleared` count.\n",
         "operationId": "clearFavorites",
         "security": [
           {
@@ -12808,7 +12955,7 @@
           "Cart"
         ],
         "summary": "Add favorites to cart",
-        "description": "Stage 23 lite — copy saved products into cart (+1 qty each, merge).\nOptional body `{ productId }` for one favorite; omit to add all for the\nfirst favorite's store (other stores skipped).\nStage 42: optional `clear: true` removes favorites after add\n(single product when `productId` set; all when bulk).\nStage 45: optional `storeId` picks which store's favorites to add.\nStage 48: optional `quantity` (1–99, default 1) per favorite line.\n",
+        "description": "Stage 23 lite \u2014 copy saved products into cart (+1 qty each, merge).\nOptional body `{ productId }` for one favorite; omit to add all for the\nfirst favorite's store (other stores skipped).\nStage 42: optional `clear: true` removes favorites after add\n(single product when `productId` set; all when bulk).\nStage 45: optional `storeId` picks which store's favorites to add.\nStage 48: optional `quantity` (1\u201399, default 1) per favorite line.\n",
         "operationId": "favoritesToCart",
         "security": [
           {
@@ -12829,19 +12976,19 @@
                   "clear": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Stage 42 — clear favorites after successful add"
+                    "description": "Stage 42 \u2014 clear favorites after successful add"
                   },
                   "storeId": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "Stage 45 — add only favorites for this store"
+                    "description": "Stage 45 \u2014 add only favorites for this store"
                   },
                   "quantity": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 99,
                     "default": 1,
-                    "description": "Stage 48 — qty per favorite when adding"
+                    "description": "Stage 48 \u2014 qty per favorite when adding"
                   }
                 }
               }
@@ -12910,7 +13057,7 @@
           "Cart"
         ],
         "summary": "Remove product from favorites",
-        "description": "Stage 19 lite — no-op if product was not favorited.",
+        "description": "Stage 19 lite \u2014 no-op if product was not favorited.",
         "operationId": "removeFavorite",
         "security": [
           {
@@ -13052,7 +13199,8 @@
         "tags": [
           "Config"
         ],
-        "summary": "Read inactive city launch draft (admin)",
+        "summary": "Read inactive city launch draft and safety readiness (admin)",
+        "description": "Read-only completeness assessment. Even a fully configured draft is not an approved, serviceable city. publishAllowed is always false; outlet/rider capacity, legal/finance approvals and city publication are not implemented by this endpoint. Does not modify live city registry.",
         "operationId": "getCityLaunchDraft",
         "security": [
           {
@@ -13072,7 +13220,77 @@
         ],
         "responses": {
           "200": {
-            "description": "Inactive DRAFT details"
+            "description": "Inactive DRAFT details with readiness blockers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "slug",
+                    "name",
+                    "state",
+                    "proposedConfig",
+                    "readiness"
+                  ],
+                  "properties": {
+                    "slug": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "DRAFT"
+                      ]
+                    },
+                    "proposedConfig": {
+                      "type": "object"
+                    },
+                    "readiness": {
+                      "type": "object",
+                      "required": [
+                        "configComplete",
+                        "missingFields",
+                        "validationIssues",
+                        "publishAllowed",
+                        "blockers"
+                      ],
+                      "properties": {
+                        "configComplete": {
+                          "type": "boolean"
+                        },
+                        "missingFields": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "validationIssues": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "publishAllowed": {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ]
+                        },
+                        "blockers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -13107,7 +13325,7 @@
             "name": "q",
             "in": "query",
             "required": false,
-            "description": "Stage 67 — slug or name contains",
+            "description": "Stage 67 \u2014 slug or name contains",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -13117,7 +13335,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Stage 77 — max cities (1–50)",
+            "description": "Stage 77 \u2014 max cities (1\u201350)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -13128,7 +13346,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "Stage 96 — skip N cities",
+            "description": "Stage 96 \u2014 skip N cities",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -13140,7 +13358,7 @@
             "name": "maxSlaMinutes",
             "in": "query",
             "required": false,
-            "description": "Stage 116 — cities with slaMinutes ≤ N",
+            "description": "Stage 116 \u2014 cities with slaMinutes \u2264 N",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -13151,7 +13369,7 @@
             "name": "minRadiusKm",
             "in": "query",
             "required": false,
-            "description": "Stage 130 — radiusKm ≥ N",
+            "description": "Stage 130 \u2014 radiusKm \u2265 N",
             "schema": {
               "type": "number",
               "minimum": 0
@@ -13161,7 +13379,7 @@
             "name": "maxRadiusKm",
             "in": "query",
             "required": false,
-            "description": "Stage 130 — radiusKm ≤ N",
+            "description": "Stage 130 \u2014 radiusKm \u2264 N",
             "schema": {
               "type": "number",
               "minimum": 0
@@ -13176,7 +13394,7 @@
               "minimum": 0,
               "maximum": 10000
             },
-            "description": "Stage 136 — min slaMinutes inclusive"
+            "description": "Stage 136 \u2014 min slaMinutes inclusive"
           },
           {
             "name": "sort",
@@ -13551,7 +13769,7 @@
               "type": "string",
               "maxLength": 64
             },
-            "description": "Stage 489 — exact city name"
+            "description": "Stage 489 \u2014 exact city name"
           },
           {
             "name": "exactSlaMinutes",
@@ -13680,7 +13898,7 @@
                   },
                   "peakBands": {
                     "type": "array",
-                    "description": "Per-city surge peak windows (endHour exclusive; endHour ≤ startHour wraps midnight).",
+                    "description": "Per-city surge peak windows (endHour exclusive; endHour \u2264 startHour wraps midnight).",
                     "minItems": 1,
                     "items": {
                       "type": "object",
@@ -13870,7 +14088,7 @@
           "Config"
         ],
         "summary": "Rebuild GeoHash coverage index (admin)",
-        "description": "SERVICEABILITY.md: rebuilds the Redis tile index from city config\n(city anchor + radius) plus per-store coords (`PATCH /config/stores/{storeId}/geo`\noverrides the anchor for that store). No geoKv wired (Redis down) → returns\nzero counts, lookups fail open to scan.\n",
+        "description": "SERVICEABILITY.md: rebuilds the Redis tile index from city config\n(city anchor + radius) plus per-store coords (`PATCH /config/stores/{storeId}/geo`\noverrides the anchor for that store). No geoKv wired (Redis down) \u2192 returns\nzero counts, lookups fail open to scan.\n",
         "operationId": "rebuildServiceabilityIndex",
         "security": [
           {
@@ -14046,7 +14264,7 @@
             "name": "includeDisabled",
             "in": "query",
             "required": false,
-            "description": "Stage 66 — include disabled promos",
+            "description": "Stage 66 \u2014 include disabled promos",
             "schema": {
               "type": "boolean",
               "default": false
@@ -14056,7 +14274,7 @@
             "name": "q",
             "in": "query",
             "required": false,
-            "description": "Stage 73 — code or description contains",
+            "description": "Stage 73 \u2014 code or description contains",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -14066,7 +14284,7 @@
             "name": "kind",
             "in": "query",
             "required": false,
-            "description": "Stage 78 — promo kind filter",
+            "description": "Stage 78 \u2014 promo kind filter",
             "schema": {
               "type": "string",
               "enum": [
@@ -14080,7 +14298,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Stage 105 — max promos (1–100)",
+            "description": "Stage 105 \u2014 max promos (1\u2013100)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -14091,7 +14309,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "Stage 115 — skip N promos",
+            "description": "Stage 115 \u2014 skip N promos",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -14112,7 +14330,7 @@
                 "kind_desc"
               ]
             },
-            "description": "Stage 134 — sort by code"
+            "description": "Stage 134 \u2014 sort by code"
           },
           {
             "name": "minDiscountPaisa",
@@ -14122,7 +14340,7 @@
               "type": "integer",
               "minimum": 0
             },
-            "description": "Stage 144 — discountPaisa ≥"
+            "description": "Stage 144 \u2014 discountPaisa \u2265"
           },
           {
             "name": "maxDiscountPaisa",
@@ -14467,7 +14685,7 @@
           "Config"
         ],
         "summary": "List feature flags",
-        "description": "Stage 5 lite boolean flags + killSwitch. Optional Redis overlay\n`faltu:flags` merges over code defaults (map of key → bool or partial).\nStage 70: optional `?enabled=true|false` filters by effective enabled state.\nStage 72: optional `?q=` filters key/description.\n",
+        "description": "Stage 5 lite boolean flags + killSwitch. Optional Redis overlay\n`faltu:flags` merges over code defaults (map of key \u2192 bool or partial).\nStage 70: optional `?enabled=true|false` filters by effective enabled state.\nStage 72: optional `?q=` filters key/description.\n",
         "operationId": "listFlags",
         "security": [
           {
@@ -14479,7 +14697,7 @@
             "name": "enabled",
             "in": "query",
             "required": false,
-            "description": "Stage 70 — filter by enabled state",
+            "description": "Stage 70 \u2014 filter by enabled state",
             "schema": {
               "type": "boolean"
             }
@@ -14488,7 +14706,7 @@
             "name": "q",
             "in": "query",
             "required": false,
-            "description": "Stage 72 — key or description contains",
+            "description": "Stage 72 \u2014 key or description contains",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -14498,7 +14716,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Stage 104 — max flags (1–100)",
+            "description": "Stage 104 \u2014 max flags (1\u2013100)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -14509,7 +14727,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "Stage 114 — skip N flags",
+            "description": "Stage 114 \u2014 skip N flags",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -14521,7 +14739,7 @@
             "name": "killSwitch",
             "in": "query",
             "required": false,
-            "description": "Stage 129 — filter by killSwitch",
+            "description": "Stage 129 \u2014 filter by killSwitch",
             "schema": {
               "type": "boolean"
             }
@@ -14541,7 +14759,7 @@
                 "enabled_desc"
               ]
             },
-            "description": "Stage 135 — sort by key"
+            "description": "Stage 135 \u2014 sort by key"
           },
           {
             "name": "keyPrefix",
@@ -14551,7 +14769,7 @@
               "type": "string",
               "maxLength": 64
             },
-            "description": "Stage 145 — key startsWith"
+            "description": "Stage 145 \u2014 key startsWith"
           },
           {
             "name": "keySuffix",
@@ -14691,7 +14909,7 @@
               "type": "string",
               "maxLength": 128
             },
-            "description": "Stage 455 — exact description match"
+            "description": "Stage 455 \u2014 exact description match"
           },
           {
             "name": "excludeDescription",
@@ -14813,7 +15031,7 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 100,
-                    "description": "Staged rollout — % of users (consistent hash on userId)"
+                    "description": "Staged rollout \u2014 % of users (consistent hash on userId)"
                   },
                   "userIds": {
                     "type": "array",
@@ -14934,7 +15152,7 @@
           "Webhooks"
         ],
         "summary": "Register a partner webhook (admin)",
-        "description": "Admin-only. Creates an outbound endpoint for a store. The signing\nsecret is auto-generated (or caller-supplied, min 16 chars) and returned\n**exactly once** — it is never readable again.\nURL host must be a public address (localhost/private/link-local ranges rejected — SSRF guard);\nnon-production environments may allow private hosts for local testing.\n",
+        "description": "Admin-only. Creates an outbound endpoint for a store. The signing\nsecret is auto-generated (or caller-supplied, min 16 chars) and returned\n**exactly once** \u2014 it is never readable again.\nURL host must be a public address (localhost/private/link-local ranges rejected \u2014 SSRF guard);\nnon-production environments may allow private hosts for local testing.\n",
         "operationId": "createWebhook",
         "security": [
           {
@@ -14972,7 +15190,7 @@
         },
         "responses": {
           "201": {
-            "description": "Created — secret visible once",
+            "description": "Created \u2014 secret visible once",
             "content": {
               "application/json": {
                 "schema": {
@@ -15010,7 +15228,7 @@
           "Webhooks"
         ],
         "summary": "Update a partner webhook (admin)",
-        "description": "Admin-only. Patch `url`, `secret`, or `enabled`. Re-enabling resets\nthe failure streak and clears the auto-disable.\nURL host must be a public address (localhost/private/link-local ranges rejected — SSRF guard);\nnon-production environments may allow private hosts for local testing.\n",
+        "description": "Admin-only. Patch `url`, `secret`, or `enabled`. Re-enabling resets\nthe failure streak and clears the auto-disable.\nURL host must be a public address (localhost/private/link-local ranges rejected \u2014 SSRF guard);\nnon-production environments may allow private hosts for local testing.\n",
         "operationId": "updateWebhook",
         "security": [
           {
@@ -15170,7 +15388,7 @@
             "name": "inStock",
             "in": "query",
             "required": false,
-            "description": "Stage 35 — when true/1/yes, only products with available > 0",
+            "description": "Stage 35 \u2014 when true/1/yes, only products with available > 0",
             "schema": {
               "type": "boolean",
               "default": false
@@ -15180,7 +15398,7 @@
             "name": "sort",
             "in": "query",
             "required": false,
-            "description": "Stage 63 — name (default), price_asc, price_desc",
+            "description": "Stage 63 \u2014 name (default), price_asc, price_desc",
             "schema": {
               "type": "string",
               "enum": [
@@ -15195,7 +15413,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Stage 71 — max products (1–200)",
+            "description": "Stage 71 \u2014 max products (1\u2013200)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -15207,7 +15425,7 @@
             "name": "minPricePaisa",
             "in": "query",
             "required": false,
-            "description": "Stage 75 — inclusive min price",
+            "description": "Stage 75 \u2014 inclusive min price",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -15217,7 +15435,7 @@
             "name": "maxPricePaisa",
             "in": "query",
             "required": false,
-            "description": "Stage 75 — inclusive max price",
+            "description": "Stage 75 \u2014 inclusive max price",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -15227,7 +15445,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "Stage 88 — skip N products",
+            "description": "Stage 88 \u2014 skip N products",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -15239,7 +15457,7 @@
             "name": "categoryPrefix",
             "in": "query",
             "required": false,
-            "description": "Stage 122 — category startsWith",
+            "description": "Stage 122 \u2014 category startsWith",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -15253,7 +15471,7 @@
               "type": "string",
               "maxLength": 64
             },
-            "description": "Stage 140 — name startsWith"
+            "description": "Stage 140 \u2014 name startsWith"
           },
           {
             "name": "hasCategory",
@@ -15511,7 +15729,7 @@
           "Catalog"
         ],
         "summary": "Cross-store search (products + matched stores)",
-        "description": "Buyer App global search. `mode` scopes the store pool (food = stores with cuisine, grocery = cuisine null; omitted = all stores, cap 100).\nReturns matching products across stores + stores whose name/location/ cuisine match `q` (cap 8, empty when `q` empty) + exact category facet counts over the full match set.\nBackend: Typesense typo-tolerant relevance when configured (skipped when `inStock=true` — stock lives outside Typesense); else PostgreSQL relevance rank (exact → prefix → token → contains → description → category, out-of- stock demoted). Fail-open to Postgres. `total` is exact.",
+        "description": "Buyer App global search. `mode` scopes the store pool (food = stores with cuisine, grocery = cuisine null; omitted = all stores, cap 100).\nReturns matching products across stores + stores whose name/location/ cuisine match `q` (cap 8, empty when `q` empty) + exact category facet counts over the full match set.\nBackend: Typesense typo-tolerant relevance when configured (skipped when `inStock=true` \u2014 stock lives outside Typesense); else PostgreSQL relevance rank (exact \u2192 prefix \u2192 token \u2192 contains \u2192 description \u2192 category, out-of- stock demoted). Fail-open to Postgres. `total` is exact.",
         "operationId": "searchGlobalProducts",
         "security": [
           {
@@ -15704,7 +15922,7 @@
           "Dispatch"
         ],
         "summary": "List dispatch queue",
-        "description": "PACKED and ASSIGNED orders with optional assignment row. Store-scoped for partner/manager.\nStage 80: optional `?limit=` (1–200, default 100).\nStage 84: optional `?status=PACKED|ASSIGNED`.\n",
+        "description": "PACKED and ASSIGNED orders with optional assignment row. Store-scoped for partner/manager.\nStage 80: optional `?limit=` (1\u2013200, default 100).\nStage 84: optional `?status=PACKED|ASSIGNED`.\n",
         "operationId": "listDispatchQueue",
         "security": [
           {
@@ -15716,7 +15934,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Stage 80 — max queue rows (1–200)",
+            "description": "Stage 80 \u2014 max queue rows (1\u2013200)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -15728,7 +15946,7 @@
             "name": "status",
             "in": "query",
             "required": false,
-            "description": "Stage 84 — PACKED or ASSIGNED only",
+            "description": "Stage 84 \u2014 PACKED or ASSIGNED only",
             "schema": {
               "type": "string",
               "enum": [
@@ -15741,7 +15959,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "Stage 110 — skip N queue rows",
+            "description": "Stage 110 \u2014 skip N queue rows",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -16007,7 +16225,7 @@
           "Dispatch"
         ],
         "summary": "List active jobs for the authenticated rider",
-        "description": "ASSIGNED | PICKED_UP | IN_TRANSIT for JWT rider sub.\nAdmin/support may pass `riderId` query; otherwise empty list.\nStage 81: optional `?limit=` (1–100, default 50).\n",
+        "description": "ASSIGNED | PICKED_UP | IN_TRANSIT for JWT rider sub.\nAdmin/support may pass `riderId` query; otherwise empty list.\nStage 81: optional `?limit=` (1\u2013100, default 50).\n",
         "operationId": "listMyDispatchAssignments",
         "security": [
           {
@@ -16023,13 +16241,13 @@
               "type": "string",
               "format": "uuid"
             },
-            "description": "Admin/support only — target rider"
+            "description": "Admin/support only \u2014 target rider"
           },
           {
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Stage 81 — max jobs (1–100)",
+            "description": "Stage 81 \u2014 max jobs (1\u2013100)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -16041,7 +16259,7 @@
             "name": "status",
             "in": "query",
             "required": false,
-            "description": "Stage 99 — ASSIGNED|PICKED_UP|IN_TRANSIT",
+            "description": "Stage 99 \u2014 ASSIGNED|PICKED_UP|IN_TRANSIT",
             "schema": {
               "type": "string",
               "enum": [
@@ -16055,7 +16273,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "Stage 127 — skip N assignments",
+            "description": "Stage 127 \u2014 skip N assignments",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -16239,7 +16457,7 @@
           "Dispatch"
         ],
         "summary": "Active job counts per seed-pool rider",
-        "description": "Stage 2 lite — transparency for least-load auto-assign.\nCounts ASSIGNED | PICKED_UP | IN_TRANSIT per configured riderPool.\n",
+        "description": "Stage 2 lite \u2014 transparency for least-load auto-assign.\nCounts ASSIGNED | PICKED_UP | IN_TRANSIT per configured riderPool.\n",
         "operationId": "listDispatchLoads",
         "security": [
           {
@@ -16271,7 +16489,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Stage 82 — max riders (1–100)",
+            "description": "Stage 82 \u2014 max riders (1\u2013100)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -16282,7 +16500,7 @@
             "name": "minActive",
             "in": "query",
             "required": false,
-            "description": "Stage 100 — only riders with active ≥ N",
+            "description": "Stage 100 \u2014 only riders with active \u2265 N",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -16293,7 +16511,7 @@
             "name": "maxActive",
             "in": "query",
             "required": false,
-            "description": "Stage 118 — only riders with active ≤ N",
+            "description": "Stage 118 \u2014 only riders with active \u2264 N",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -16307,7 +16525,7 @@
             "schema": {
               "type": "boolean"
             },
-            "description": "Stage 137 — only riders with known GPS"
+            "description": "Stage 137 \u2014 only riders with known GPS"
           },
           {
             "name": "sort",
@@ -16461,7 +16679,7 @@
               "minimum": 0,
               "maximum": 100
             },
-            "description": "Stage 458 — active === N"
+            "description": "Stage 458 \u2014 active === N"
           },
           {
             "name": "exactDistanceKm",
@@ -16471,7 +16689,7 @@
               "type": "number",
               "minimum": 0
             },
-            "description": "Stage 469 — distanceKm === N"
+            "description": "Stage 469 \u2014 distanceKm === N"
           }
         ],
         "responses": {
@@ -16534,7 +16752,7 @@
           "Dispatch"
         ],
         "summary": "Update rider GPS (self)",
-        "description": "Stage 2 lite — raw lat/lng, Redis key `faltu:rider:loc:{id}` (24h) or memory.\nUsed by distance-aware auto-assign (haversine to store anchor). No H3/map-match.\n",
+        "description": "Stage 2 lite \u2014 raw lat/lng, Redis key `faltu:rider:loc:{id}` (24h) or memory.\nUsed by distance-aware auto-assign (haversine to store anchor). No H3/map-match.\n",
         "operationId": "updateDispatchLocation",
         "security": [
           {
@@ -16658,7 +16876,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Stage 91 — max locations (1–100)",
+            "description": "Stage 91 \u2014 max locations (1\u2013100)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -16669,7 +16887,7 @@
             "name": "withGps",
             "in": "query",
             "required": false,
-            "description": "Stage 121 — only riders with lat/lng",
+            "description": "Stage 121 \u2014 only riders with lat/lng",
             "schema": {
               "type": "boolean"
             }
@@ -16906,7 +17124,7 @@
           "Dispatch"
         ],
         "summary": "Assign rider to packed order",
-        "description": "Upserts DispatchAssignment and transitions order PACKED → ASSIGNED when applicable.\nDefault seed rider if riderId omitted.\n",
+        "description": "Upserts DispatchAssignment and transitions order PACKED \u2192 ASSIGNED when applicable.\nDefault seed rider if riderId omitted (development only).\nProduction requires explicit riderId, a persisted rider-role identity, live online heartbeat and real pickup/drop-off coordinates; no default assignment is made without them.\n",
         "operationId": "assignDispatch",
         "security": [
           {
@@ -16971,7 +17189,7 @@
           "Dispatch"
         ],
         "summary": "Auto-assign all PACKED orders (load + optional distance)",
-        "description": "Stage 2 lite. Assigns every PACKED order in store scope (FIFO).\nWith body.riderId: all go to that rider. Without: score = load×10 + km\nto store anchor when rider GPS known (else large distance penalty);\nfalls back to least-load only when no locations.\n",
+        "description": "Stage 2 lite. Assigns every PACKED order in store scope (FIFO).\nWith body.riderId: all go to that rider. Without: score = load\u00d710 + km\nto store anchor when rider GPS known (else large distance penalty);\nfalls back to least-load only when no locations.\nProduction refuses auto-assignment with FEATURE_DISABLED until verified store-scoped rider supply and capacity are available.\n",
         "operationId": "autoAssignDispatch",
         "security": [
           {
@@ -17038,7 +17256,7 @@
           "Dispatch"
         ],
         "summary": "Open offers on a PACKED order for the best rider candidates",
-        "description": "Stage B3. Top-N pool riders ranked by load×10 + km-to-anchor (first-wins on accept); withdraws prior open offers for the order; each offer expires after 30s (lazy sweep on read). Does NOT assign the order.\n",
+        "description": "Stage B3. Top-N pool riders ranked by load\u00d710 + km-to-anchor (first-wins on accept); withdraws prior open offers for the order; each offer expires after 30s (lazy sweep on read). Does NOT assign the order.\nProduction filters on persisted rider-role identity and current online heartbeat even for forced riders; missing live pickup/drop-off points escalate without creating any offers. Demo riders never enter the pool.\n",
         "operationId": "createDispatchOffers",
         "security": [
           {
@@ -17195,6 +17413,134 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/dispatch/contact-capability": {
+      "get": {
+        "tags": [
+          "Dispatch"
+        ],
+        "summary": "Rider masked-customer-call capability",
+        "description": "Rider-only. Reports whether an explicitly configured and Privacy/Legal approved one-way masked-call provider is available. This endpoint never exposes either party's real telephone number. Response is private and must not be cached.",
+        "operationId": "getRiderContactCapability",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Masked-call capability",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "private, no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "enabled"
+                  ],
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/dispatch/orders/{orderId}/contact-session": {
+      "post": {
+        "tags": [
+          "Dispatch"
+        ],
+        "summary": "Create or reuse a masked customer-call session",
+        "description": "Rider-only. The backend verifies the authenticated rider is the current assignee of an active delivery, resolves both telephone numbers from the database, and allocates a short-lived one-way Exotel virtual number. The rider can call the customer through this virtual number only. The request accepts no phone numbers; the response contains no real phone numbers. Provider and explicit Privacy/Legal approval must be configured server-side or the route returns 503.",
+        "operationId": "createRiderContactSession",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Short-lived masked call session",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "private, no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "maskedNumber",
+                    "expiresAt"
+                  ],
+                  "properties": {
+                    "maskedNumber": {
+                      "type": "string",
+                      "description": "Provider-issued virtual number only; never a rider or customer number.",
+                      "example": "+914048212136"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No active delivery assignment for this rider and order"
+          },
+          "409": {
+            "description": "Another request is currently preparing the same session"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -17409,7 +17755,7 @@
           "Dispatch"
         ],
         "summary": "Peak override (admin)",
-        "description": "Ops knob — force peak (batch) or immediate mode regardless of the surge predicate.\n",
+        "description": "Ops knob \u2014 force peak (batch) or immediate mode regardless of the surge predicate.\n",
         "operationId": "setBatchPeakOverride",
         "security": [
           {
@@ -17478,7 +17824,7 @@
           "Dispatch"
         ],
         "summary": "Rider accepts an open offer (first wins, rivals withdrawn)",
-        "description": "Rider-only. Offer must be OFFERED and unexpired; persists the assignment and transitions order → ASSIGNED.",
+        "description": "Rider-only. Offer must be OFFERED and unexpired; persists the assignment and transitions order \u2192 ASSIGNED. Production rechecks current online heartbeat, persisted rider identity and real coordinates before claiming the offer; offline/stale accept cannot assign.",
         "operationId": "acceptDispatchOffer",
         "security": [
           {
@@ -17578,7 +17924,7 @@
           "Dispatch"
         ],
         "summary": "Current zone surge multiplier with demand/supply breakdown",
-        "description": "Ops-only (partner/manager/admin/support). Rule-based multiplier (demand/supply × peak-hour × rain), capped at 3.0. Zone = configured pool + store anchor until per-zone keys exist. Consumed by Delivery Matching via the `getSurgeMultiplier` seam.",
+        "description": "Ops-only (partner/manager/admin/support). Rule-based multiplier (demand/supply \u00d7 peak-hour \u00d7 rain), capped at 3.0. Zone = configured pool + store anchor until per-zone keys exist. Consumed by Delivery Matching via the `getSurgeMultiplier` seam.",
         "operationId": "getSurgeStatus",
         "security": [
           {
@@ -17831,7 +18177,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "422": {
-            "description": "OUT_OF_BOUNDS — lat/lng out of bounds"
+            "description": "OUT_OF_BOUNDS \u2014 lat/lng out of bounds"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -17845,7 +18191,7 @@
           "Dispatch"
         ],
         "summary": "Ops advisory rider pre-positioning suggestions (AI plan B.3)",
-        "description": "Advisory only. Partner/manager/admin/support. Query params: minDemandMultiplier (number ≥ 1), limit (integer 1–100).\n",
+        "description": "Advisory only. Partner/manager/admin/support. Query params: minDemandMultiplier (number \u2265 1), limit (integer 1\u2013100).\n",
         "operationId": "dispatchRepositionSuggestions",
         "security": [
           {
@@ -17949,7 +18295,7 @@
           "Dispatch"
         ],
         "summary": "Mark an escalation handled (ops, idempotent)",
-        "description": "Body { note? } (≤ 500 chars). Partner/manager/admin/support.\n",
+        "description": "Body { note? } (\u2264 500 chars). Partner/manager/admin/support.\n",
         "operationId": "resolveDispatchEscalation",
         "security": [
           {
@@ -18281,7 +18627,7 @@
           "Notifications"
         ],
         "summary": "List notifications",
-        "description": "Stage 1 durable inbox. Buyer sees own rows; admin/support see global newest (cap 100).\nWritten on order status change. No push providers.\nStage 34: optional `unreadOnly=true` filters status ≠ READ.\nStage 53: optional `type=` exact match on notification.type.\nStage 62: optional `offset=` skip (0–10000).\nStage 86: optional `since=` ISO date-time (createdAt ≥).\n",
+        "description": "Stage 1 durable inbox. Buyer sees own rows; admin/support see global newest (cap 100).\nWritten on order status change. No push providers.\nStage 34: optional `unreadOnly=true` filters status \u2260 READ.\nStage 53: optional `type=` exact match on notification.type.\nStage 62: optional `offset=` skip (0\u201310000).\nStage 86: optional `since=` ISO date-time (createdAt \u2265).\n",
         "operationId": "listNotifications",
         "security": [
           {
@@ -18304,7 +18650,7 @@
             "name": "unreadOnly",
             "in": "query",
             "required": false,
-            "description": "Stage 34 — when true/1/yes, only unread (status ≠ READ)",
+            "description": "Stage 34 \u2014 when true/1/yes, only unread (status \u2260 READ)",
             "schema": {
               "type": "boolean",
               "default": false
@@ -18314,7 +18660,7 @@
             "name": "type",
             "in": "query",
             "required": false,
-            "description": "Stage 53 — exact notification type (e.g. ORDER_STATUS)",
+            "description": "Stage 53 \u2014 exact notification type (e.g. ORDER_STATUS)",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -18324,7 +18670,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "Stage 62 — skip N rows (0–10000)",
+            "description": "Stage 62 \u2014 skip N rows (0\u201310000)",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -18336,7 +18682,7 @@
             "name": "since",
             "in": "query",
             "required": false,
-            "description": "Stage 86 — ISO date-time; only createdAt ≥ since",
+            "description": "Stage 86 \u2014 ISO date-time; only createdAt \u2265 since",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -18346,7 +18692,7 @@
             "name": "until",
             "in": "query",
             "required": false,
-            "description": "Stage 98 — ISO date-time; only createdAt ≤ until",
+            "description": "Stage 98 \u2014 ISO date-time; only createdAt \u2264 until",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -18356,7 +18702,7 @@
             "name": "typePrefix",
             "in": "query",
             "required": false,
-            "description": "Stage 120 — type startsWith (ignored if type set)",
+            "description": "Stage 120 \u2014 type startsWith (ignored if type set)",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -18379,7 +18725,7 @@
                 "body_desc"
               ]
             },
-            "description": "Stage 138/460 — createdAt/type/title/body sort"
+            "description": "Stage 138/460 \u2014 createdAt/type/title/body sort"
           },
           {
             "name": "q",
@@ -18389,7 +18735,7 @@
               "type": "string",
               "maxLength": 64
             },
-            "description": "Stage 148 — title/body contains"
+            "description": "Stage 148 \u2014 title/body contains"
           },
           {
             "name": "readOnly",
@@ -18668,7 +19014,7 @@
           "Notifications"
         ],
         "summary": "Clear all notifications",
-        "description": "Stage 65 lite — hard-delete entire inbox for JWT subject.",
+        "description": "Stage 65 lite \u2014 hard-delete entire inbox for JWT subject.",
         "operationId": "clearAllNotifications",
         "security": [
           {
@@ -18710,7 +19056,7 @@
           "Notifications"
         ],
         "summary": "Unread notification count",
-        "description": "Stage 21 lite — count of caller's notifications with status ≠ READ.\n",
+        "description": "Stage 21 lite \u2014 count of caller's notifications with status \u2260 READ.\n",
         "operationId": "getNotificationUnreadCount",
         "security": [
           {
@@ -18722,7 +19068,7 @@
             "name": "type",
             "in": "query",
             "required": false,
-            "description": "Stage 128 — exact type",
+            "description": "Stage 128 \u2014 exact type",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -18732,7 +19078,7 @@
             "name": "typePrefix",
             "in": "query",
             "required": false,
-            "description": "Stage 128 — type startsWith",
+            "description": "Stage 128 \u2014 type startsWith",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -18794,7 +19140,7 @@
           "Notifications"
         ],
         "summary": "Mark all notifications read",
-        "description": "Stage 21 lite — sets status=READ for all of the caller's non-READ notifications.\n",
+        "description": "Stage 21 lite \u2014 sets status=READ for all of the caller's non-READ notifications.\n",
         "operationId": "markAllNotificationsRead",
         "security": [
           {
@@ -18883,7 +19229,7 @@
           "Notifications"
         ],
         "summary": "Delete notification",
-        "description": "Stage 59 lite — hard-delete own notification.",
+        "description": "Stage 59 lite \u2014 hard-delete own notification.",
         "operationId": "deleteNotification",
         "security": [
           {
@@ -18997,7 +19343,7 @@
           "Notifications"
         ],
         "summary": "Mark notification unread",
-        "description": "Stage 60 lite — reverse read state to PENDING.",
+        "description": "Stage 60 lite \u2014 reverse read state to PENDING.",
         "operationId": "markNotificationUnread",
         "security": [
           {
@@ -19047,7 +19393,7 @@
           "Compliance"
         ],
         "summary": "Welfare fee summary for state+quarter",
-        "description": "Aggregates delivered-ride welfare accruals (Karnataka act rates: ₹0.50/2W, ₹0.75/3W, ₹1.00/4W per ride) and merges the quarterly filing record if any. Ops roles only.",
+        "description": "Aggregates delivered-ride welfare accruals (Karnataka act rates: \u20b90.50/2W, \u20b90.75/3W, \u20b91.00/4W per ride) and merges the quarterly filing record if any. Ops roles only.",
         "operationId": "getWelfareSummary",
         "security": [
           {
@@ -19284,7 +19630,7 @@
           "Moderation"
         ],
         "summary": "Classify text for the review queue (admin)",
-        "description": "Advisory classifier for review-queue triage — deterministic keyword classes + optional LLM classification + support-ticket routing intent (refund/order_status/delivery/payment/account/product/other). Deterministic fallback whenever the LLM seam is absent or fails.\n",
+        "description": "Advisory classifier for review-queue triage \u2014 deterministic keyword classes + optional LLM classification + support-ticket routing intent (refund/order_status/delivery/payment/account/product/other). Deterministic fallback whenever the LLM seam is absent or fails.\n",
         "operationId": "classifyForReview",
         "security": [
           {
@@ -19423,7 +19769,7 @@
           "Moderation"
         ],
         "summary": "Moderate content (admin)",
-        "description": "Stage 1 pre-filter (PII/injection blocklist) + Stage 3 policy engine (medical claims, alcohol). BLOCK → result + P0 review (appeal); FLAG → result + P2 review (24h SLA); ALLOW → result only. Deterministic zero-ML gate — ML classifiers are target design.\n",
+        "description": "Stage 1 pre-filter (PII/injection blocklist) + Stage 3 policy engine (medical claims, alcohol). BLOCK \u2192 result + P0 review (appeal); FLAG \u2192 result + P2 review (24h SLA); ALLOW \u2192 result only. Deterministic zero-ML gate \u2014 ML classifiers are target design.\n",
         "operationId": "moderateContent",
         "security": [
           {
@@ -19741,7 +20087,7 @@
           "Moderation"
         ],
         "summary": "List review queue (admin)",
-        "description": "Human review queue — FLAG/BLOCK items pending resolution. `?status=` filter (PENDING/APPROVED/REJECTED/ESCALATED/ALL, default ALL).\n",
+        "description": "Human review queue \u2014 FLAG/BLOCK items pending resolution. `?status=` filter (PENDING/APPROVED/REJECTED/ESCALATED/ALL, default ALL).\n",
         "operationId": "listModerationQueue",
         "security": [
           {
@@ -19797,7 +20143,7 @@
           "Moderation"
         ],
         "summary": "Review a queue item (admin)",
-        "description": "APPROVE overrules the moderation decision (result → ALLOW); REJECT keeps it; ESCALATE marks escalatedAt for ops.\n",
+        "description": "APPROVE overrules the moderation decision (result \u2192 ALLOW); REJECT keeps it; ESCALATE marks escalatedAt for ops.\n",
         "operationId": "reviewModerationItem",
         "security": [
           {
@@ -19872,7 +20218,7 @@
           "Moderation"
         ],
         "summary": "AI reply drafts for a customer message (admin)",
-        "description": "B.6 — body { text }. Local Ollama when LLM_ENABLED=1, else deterministic canned drafts. Returns { drafts }.\n",
+        "description": "B.6 \u2014 body { text }. Local Ollama when LLM_ENABLED=1, else deterministic canned drafts. Returns { drafts }.\n",
         "operationId": "moderationReplySuggestions",
         "security": [
           {
@@ -19974,7 +20320,7 @@
           "Moderation"
         ],
         "summary": "Create a moderation policy rule (admin)",
-        "description": "Body: { name (required, ^[a-z0-9_]{1,64}$), pattern (required, valid regex ≤ 256), action? (BLOCK|FLAG), reason?, excludeCategories? }.\n",
+        "description": "Body: { name (required, ^[a-z0-9_]{1,64}$), pattern (required, valid regex \u2264 256), action? (BLOCK|FLAG), reason?, excludeCategories? }.\n",
         "operationId": "createModerationRule",
         "security": [
           {
@@ -20233,7 +20579,7 @@
           "Moderation"
         ],
         "summary": "Escalate PENDING reviews past their SLA (admin)",
-        "description": "Body { olderThanMs? } override. Idempotent — only PENDING rows move to ESCALATED. Returns { escalated, count }.\n",
+        "description": "Body { olderThanMs? } override. Idempotent \u2014 only PENDING rows move to ESCALATED. Returns { escalated, count }.\n",
         "operationId": "moderationSlaScan",
         "security": [
           {
@@ -20513,7 +20859,7 @@
           "Returns"
         ],
         "summary": "Record inspection decision",
-        "description": "Admin/support. verified=true → restock + auto-refund via order flow; false → RESOLVED REJECTED, order → REJECTED (terminal).",
+        "description": "Admin/support. verified=true \u2192 restock + auto-refund via order flow; false \u2192 RESOLVED REJECTED, order \u2192 REJECTED (terminal).",
         "operationId": "inspectReturnRequest",
         "security": [
           {
@@ -20794,7 +21140,7 @@
           "Support"
         ],
         "summary": "Update case status/intent (ops)",
-        "description": "Admin/support only. Status OPEN↔RESOLVED; CLOSED is terminal. Intent overrides the routing hint.",
+        "description": "Admin/support only. Status OPEN\u2194RESOLVED; CLOSED is terminal. Intent overrides the routing hint.",
         "operationId": "updateSupportCase",
         "security": [
           {
@@ -20857,7 +21203,7 @@
           "Support"
         ],
         "summary": "Case timeline (messages + order event trail)",
-        "description": "Stage 1 W7 — the case messages merged with the order's AUTHORITATIVE event trail, ordered by time. The order events are the truth about what happened to the order; the messages are what the buyer said about it. Empty order trail when the case has no order (or the order trail is unavailable).",
+        "description": "Stage 1 W7 \u2014 the case messages merged with the order's AUTHORITATIVE event trail, ordered by time. The order events are the truth about what happened to the order; the messages are what the buyer said about it. Empty order trail when the case has no order (or the order trail is unavailable).",
         "operationId": "getSupportCaseTimeline",
         "security": [
           {
@@ -21162,7 +21508,7 @@
           "Supplier"
         ],
         "summary": "Raise a replenishment request",
-        "description": "Partner/admin only. The caller supplies the quantity — there is no forecast engine.",
+        "description": "Partner/admin only. The caller supplies the quantity \u2014 there is no forecast engine.",
         "operationId": "createReplenishment",
         "security": [
           {
@@ -21490,7 +21836,7 @@
           "Ads"
         ],
         "summary": "Set campaign status",
-        "description": "DRAFT → ACTIVE → PAUSED. Only ACTIVE campaigns are ranked.",
+        "description": "DRAFT \u2192 ACTIVE \u2192 PAUSED. Only ACTIVE campaigns are ranked.",
         "operationId": "setAdCampaignStatus",
         "security": [
           {
@@ -21631,7 +21977,7 @@
           "Ads"
         ],
         "summary": "Rank active campaigns for a store",
-        "description": "Score = bidPaisa × min(relevance, 1) where relevance is the click share of impressions from Redis. A zero-relevance campaign scores 0 regardless of bid. Redis unreachable degrades to bid-only ordering, never a 500.",
+        "description": "Score = bidPaisa \u00d7 min(relevance, 1) where relevance is the click share of impressions from Redis. A zero-relevance campaign scores 0 regardless of bid. Redis unreachable degrades to bid-only ordering, never a 500.",
         "operationId": "rankAdCampaigns",
         "security": [
           {
@@ -21726,12 +22072,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
           "409": {
             "description": "Rider rate card is not approved; no settlement rows are written",
             "content": {
@@ -21753,6 +22093,12 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "429": {
             "$ref": "#/components/responses/RateLimited"
           }
@@ -21765,7 +22111,7 @@
           "Payouts"
         ],
         "summary": "My earnings (rider/partner)",
-        "description": "C1.4 — read-only accrual: current-week settlement, last settled week, pending payout total.",
+        "description": "C1.4 \u2014 read-only accrual: current-week settlement, last settled week, pending payout total.",
         "operationId": "myEarnings",
         "security": [
           {
@@ -21829,7 +22175,7 @@
           "Payouts"
         ],
         "summary": "List settlements for a payee",
-        "description": "C1.3 — self-scoped for riders/partners; admin/support pass payeeId + payeeType. Self-scoped history includes orderCount and a minimal payout summary; ops stale-attention rows remain settlement-only.",
+        "description": "C1.3 \u2014 self-scoped for riders/partners; admin/support pass payeeId + payeeType. Self-scoped history includes orderCount and a minimal payout summary; ops stale-attention rows remain settlement-only.",
         "operationId": "listSettlementsForPayee",
         "security": [
           {
@@ -22004,11 +22350,11 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           }
         }
       }
@@ -22019,7 +22365,7 @@
           "Payouts"
         ],
         "summary": "Create a payout (admin)",
-        "description": "C1.6 — idempotent on idempotencyKey. Client-supplied razorpayFundAccountId is rejected until a trusted server-side beneficiary lookup exists; payout records remain manual/operational. Marks the settlement PAYOUT_CREATED.",
+        "description": "C1.6 \u2014 idempotent on idempotencyKey. Client-supplied razorpayFundAccountId is rejected until a trusted server-side beneficiary lookup exists; payout records remain manual/operational. Marks the settlement PAYOUT_CREATED.",
         "operationId": "createPayout",
         "security": [
           {
@@ -22099,7 +22445,7 @@
           "Payouts"
         ],
         "summary": "Record a fraud clawback (admin)",
-        "description": "C1.5 — PENDING clawback against an executed payout. The original payout is never modified (audit integrity). Amounts above ₹10,000 require demandNoticeRef (CONTEXT.md §Payout exception).",
+        "description": "C1.5 \u2014 PENDING clawback against an executed payout. The original payout is never modified (audit integrity). Amounts above \u20b910,000 require demandNoticeRef (CONTEXT.md \u00a7Payout exception).",
         "operationId": "createClawback",
         "security": [
           {
@@ -22138,7 +22484,7 @@
                   "demandNoticeRef": {
                     "type": "string",
                     "maxLength": 200,
-                    "description": "Legal demand-notice reference, mandatory above ₹10,000"
+                    "description": "Legal demand-notice reference, mandatory above \u20b910,000"
                   }
                 }
               }
@@ -22156,14 +22502,14 @@
               }
             }
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -22174,7 +22520,7 @@
           "Payouts"
         ],
         "summary": "Apply a clawback to the next payout (admin)",
-        "description": "C1.5 — decrements the next payout amount and marks the clawback APPLIED. Rejects non-PENDING clawbacks and clawbacks exceeding the payout amount.",
+        "description": "C1.5 \u2014 decrements the next payout amount and marks the clawback APPLIED. Rejects non-PENDING clawbacks and clawbacks exceeding the payout amount.",
         "operationId": "applyClawback",
         "security": [
           {
@@ -22222,17 +22568,17 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -22243,7 +22589,7 @@
           "Payouts"
         ],
         "summary": "Ingest a PSP settlement report (admin)",
-        "description": "C2.1 — reconciles the PSP-reported daily batch against CONFIRMED internal payments (provider + createdAt day). Status: MATCHED (zero variance), PENDING_REVIEW (within ₹1 tolerance), MISMATCH_OVER/UNDER (beyond tolerance).",
+        "description": "C2.1 \u2014 reconciles the PSP-reported daily batch against CONFIRMED internal payments (provider + createdAt day). Status: MATCHED (zero variance), PENDING_REVIEW (within \u20b91 tolerance), MISMATCH_OVER/UNDER (beyond tolerance).",
         "operationId": "ingestFinancialSettlement",
         "security": [
           {
@@ -22362,8 +22708,8 @@
         "tags": [
           "AI"
         ],
-        "summary": "Smart search — products + summary line",
-        "description": "Buyer search seam (api-client / useAI). Body `{ query, storeId?, cartItemIds? }`. Store-scoped catalog hits (budget-filtered) plus a summary line — LLM-refined when `LLM_ENABLED=1`, else deterministic intent summary.\n",
+        "summary": "Smart search \u2014 products + summary line",
+        "description": "Buyer search seam (api-client / useAI). Body `{ query, storeId?, cartItemIds? }`. Store-scoped catalog hits (budget-filtered) plus a summary line \u2014 LLM-refined when `LLM_ENABLED=1`, else deterministic intent summary.\n",
         "operationId": "aiSuggest",
         "requestBody": {
           "required": true,
@@ -22464,7 +22810,7 @@
         "tags": [
           "AI"
         ],
-        "summary": "Voice transcript → structured intent",
+        "summary": "Voice transcript \u2192 structured intent",
         "description": "Voice-search seam (buyer-mobile fire-and-forget). Deterministic parse of the transcript; LLM-refined when `LLM_ENABLED=1` with fallback to the local parse. Client keeps its local parse as source of truth.\n",
         "operationId": "aiVoiceIntent",
         "requestBody": {
@@ -22528,8 +22874,8 @@
         "tags": [
           "AI"
         ],
-        "summary": "Spark — partner console assistant over real store facts",
-        "description": "api-client `sparkAsk`. Partner/manager of the store (or admin/support; kitchen is 403'd — Spark reads KPI signal). Answers are grounded: the deterministic engine phrases the store's Owner's-Hub report, rating aggregate and window bestseller; when `LLM_ENABLED=1` the LLM may paraphrase the same facts (degraded or failed → deterministic stands). Never invents numbers.",
+        "summary": "Spark \u2014 partner console assistant over real store facts",
+        "description": "api-client `sparkAsk`. Partner/manager of the store (or admin/support; kitchen is 403'd \u2014 Spark reads KPI signal). Answers are grounded: the deterministic engine phrases the store's Owner's-Hub report, rating aggregate and window bestseller; when `LLM_ENABLED=1` the LLM may paraphrase the same facts (degraded or failed \u2192 deterministic stands). Never invents numbers.",
         "operationId": "sparkAsk",
         "security": [
           {
@@ -22752,7 +23098,7 @@
           "AI"
         ],
         "summary": "Per-feature AI spend snapshot (admin)",
-        "description": "D2 — in-memory cost/call/latency rows per AI feature from the live onCall hook. Resets on restart.",
+        "description": "D2 \u2014 in-memory cost/call/latency rows per AI feature from the live onCall hook. Resets on restart.",
         "operationId": "getAiCosts",
         "security": [
           {
@@ -22793,7 +23139,7 @@
           "Payouts"
         ],
         "summary": "List reconciliation mismatches (admin/support)",
-        "description": "C2.2 — rows with status MISMATCH_OVER / MISMATCH_UNDER / PENDING_REVIEW, newest first.",
+        "description": "C2.2 \u2014 rows with status MISMATCH_OVER / MISMATCH_UNDER / PENDING_REVIEW, newest first.",
         "operationId": "listReconciliationMismatches",
         "security": [
           {
@@ -22830,134 +23176,6 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      }
-    },
-    "/dispatch/contact-capability": {
-      "get": {
-        "tags": [
-          "Dispatch"
-        ],
-        "summary": "Rider masked-customer-call capability",
-        "description": "Rider-only. Reports whether an explicitly configured and Privacy/Legal approved one-way masked-call provider is available. This endpoint never exposes either party's real telephone number. Response is private and must not be cached.",
-        "operationId": "getRiderContactCapability",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Masked-call capability",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string"
-                },
-                "example": "private, no-store"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "enabled"
-                  ],
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      }
-    },
-    "/dispatch/orders/{orderId}/contact-session": {
-      "post": {
-        "tags": [
-          "Dispatch"
-        ],
-        "summary": "Create or reuse a masked customer-call session",
-        "description": "Rider-only. The backend verifies the authenticated rider is the current assignee of an active delivery, resolves both telephone numbers from the database, and allocates a short-lived one-way Exotel virtual number. The rider can call the customer through this virtual number only. The request accepts no phone numbers; the response contains no real phone numbers. Provider and explicit Privacy/Legal approval must be configured server-side or the route returns 503.",
-        "operationId": "createRiderContactSession",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "orderId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Short-lived masked call session",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string"
-                },
-                "example": "private, no-store"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "maskedNumber",
-                    "expiresAt"
-                  ],
-                  "properties": {
-                    "maskedNumber": {
-                      "type": "string",
-                      "description": "Provider-issued virtual number only; never a rider or customer number.",
-                      "example": "+914048212136"
-                    },
-                    "expiresAt": {
-                      "type": "string",
-                      "format": "date-time"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "description": "No active delivery assignment for this rider and order"
-          },
-          "409": {
-            "description": "Another request is currently preparing the same session"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }
@@ -23006,7 +23224,7 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": false,
-        "description": "Optional idempotency key (8–128 chars of [A-Za-z0-9._:-]). A retry with the same key and the same request body returns the recorded response instead of re-applying the mutation (double restock / double reserve). Same key with a different body → 409 IDEMPOTENCY_KEY_CONFLICT. Key held in Redis for 24h. Legacy alias `X-Idempotency-Key` accepted with identical semantics. Without the header, legacy non-idempotent behaviour applies.",
+        "description": "Optional idempotency key (8\u2013128 chars of [A-Za-z0-9._:-]). A retry with the same key and the same request body returns the recorded response instead of re-applying the mutation (double restock / double reserve). Same key with a different body \u2192 409 IDEMPOTENCY_KEY_CONFLICT. Key held in Redis for 24h. Legacy alias `X-Idempotency-Key` accepted with identical semantics. Without the header, legacy non-idempotent behaviour applies.",
         "schema": {
           "type": "string"
         }
@@ -23308,7 +23526,7 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "Line id — reference for partial-line returns (ReturnRequest.orderItemIds)"
+            "description": "Line id \u2014 reference for partial-line returns (ReturnRequest.orderItemIds)"
           },
           "productId": {
             "type": "string",
@@ -23382,7 +23600,7 @@
           "deliveryFeePaisa": {
             "type": "integer",
             "minimum": 0,
-            "description": "Delivery fee actually charged (0 = free). DYNAMIC_PRICING.md fee itemization — base city fee × surge multiplier."
+            "description": "Delivery fee actually charged (0 = free). DYNAMIC_PRICING.md fee itemization \u2014 base city fee \u00d7 surge multiplier."
           },
           "surgeMultiplier": {
             "type": "number",
@@ -23419,12 +23637,12 @@
           "returnWindowMsRemaining": {
             "type": "integer",
             "minimum": 0,
-            "description": "Live return window remaining (ms) — DELIVERED orders only"
+            "description": "Live return window remaining (ms) \u2014 DELIVERED orders only"
           },
           "returnExpiresAt": {
             "type": "string",
             "format": "date-time",
-            "description": "Return window expiry — DELIVERED orders only"
+            "description": "Return window expiry \u2014 DELIVERED orders only"
           },
           "pickerId": {
             "type": "string",
@@ -23589,12 +23807,12 @@
           "cookingInstructions": {
             "type": "string",
             "maxLength": 500,
-            "description": "Zomato parity — buyer kitchen instructions persisted on the order; editable later by the merchant route PATCH /orders/{id}/cooking-instructions"
+            "description": "Zomato parity \u2014 buyer kitchen instructions persisted on the order; editable later by the merchant route PATCH /orders/{id}/cooking-instructions"
           },
           "noCutlery": {
             "type": "boolean",
             "default": false,
-            "description": "Zomato parity — \"don't send cutlery\" preference"
+            "description": "Zomato parity \u2014 \"don't send cutlery\" preference"
           },
           "deliveryLat": {
             "type": "number",
@@ -23672,7 +23890,25 @@
           },
           "gatewayTxId": {
             "type": "string",
-            "description": "Present after confirmation"
+            "description": "Present after independently authorized confirmation"
+          },
+          "youpiPaymentId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Durable YouPI gateway hosted-session ID bound to this payment; not settlement evidence"
+          },
+          "youpi": {
+            "type": "object",
+            "description": "Non-production hosted checkout handle, present only when YouPI sandbox initiation succeeds",
+            "properties": {
+              "paymentId": {
+                "type": "string"
+              },
+              "checkoutUrl": {
+                "type": "string",
+                "format": "uri"
+              }
+            }
           },
           "createdAt": {
             "type": "string",
@@ -23722,7 +23958,7 @@
           },
           "pspRefundId": {
             "type": "string",
-            "description": "PSP refund id (Razorpay) — absent for the mock/dev ledger path"
+            "description": "PSP refund id (Razorpay) \u2014 absent for the mock/dev ledger path"
           },
           "reason": {
             "type": "string"
@@ -23948,16 +24184,17 @@
           },
           "provider": {
             "type": "string",
-            "description": "Defaults to razorpay",
+            "description": "Defaults to Razorpay unless experimental YouPI sandbox enabled; YouPI is forbidden in production",
             "examples": [
-              "razorpay"
+              "razorpay",
+              "youpi"
             ]
           },
           "cardToken": {
             "type": "string",
             "minLength": 6,
             "maxLength": 200,
-            "description": "Opaque tokenized-card handle — fingerprinted via the mock PSP seam (sha256 hex16) and stored on the Payment for card-velocity fraud checks."
+            "description": "Opaque tokenized-card handle \u2014 fingerprinted via the mock PSP seam (sha256 hex16) and stored on the Payment for card-velocity fraud checks."
           }
         }
       },
@@ -24119,7 +24356,7 @@
           "distanceKm": {
             "type": "number",
             "nullable": true,
-            "description": "Straight-line rider → drop-off distance in km (null when unknown)"
+            "description": "Straight-line rider \u2192 drop-off distance in km (null when unknown)"
           },
           "lastFixAt": {
             "type": "string",
@@ -24265,31 +24502,31 @@
               },
               "canRate": {
                 "type": "boolean",
-                "description": "Stage 17 — buyer may submit first rating"
+                "description": "Stage 17 \u2014 buyer may submit first rating"
               },
               "canDeleteRating": {
                 "type": "boolean",
-                "description": "Stage 37 — buyer may delete existing rating"
+                "description": "Stage 37 \u2014 buyer may delete existing rating"
               },
               "canEditRating": {
                 "type": "boolean",
-                "description": "Stage 51 — buyer may edit existing rating"
+                "description": "Stage 51 \u2014 buyer may edit existing rating"
               },
               "canEditNote": {
                 "type": "boolean",
-                "description": "Stage 33 — buyer may edit delivery note (pre-dispatch)"
+                "description": "Stage 33 \u2014 buyer may edit delivery note (pre-dispatch)"
               },
               "canAddTip": {
                 "type": "boolean",
-                "description": "Stage 40 — buyer may add post-delivery tip"
+                "description": "Stage 40 \u2014 buyer may add post-delivery tip"
               },
               "canEditTip": {
                 "type": "boolean",
-                "description": "Stage 55 — buyer may change post-delivery tip"
+                "description": "Stage 55 \u2014 buyer may change post-delivery tip"
               },
               "canDeleteTip": {
                 "type": "boolean",
-                "description": "Stage 56 — buyer may remove post-delivery tip"
+                "description": "Stage 56 \u2014 buyer may remove post-delivery tip"
               }
             }
           },
@@ -24301,17 +24538,17 @@
           "etaMin": {
             "type": "integer",
             "nullable": true,
-            "description": "Stage 13 ETA window lower bound — the point estimate (null when terminal)"
+            "description": "Stage 13 ETA window lower bound \u2014 the point estimate (null when terminal)"
           },
           "etaMax": {
             "type": "integer",
             "nullable": true,
-            "description": "Stage 13 ETA window upper bound — widens while the order is early (null when terminal)"
+            "description": "Stage 13 ETA window upper bound \u2014 widens while the order is early (null when terminal)"
           },
           "liveEtaMin": {
             "type": "integer",
             "nullable": true,
-            "description": "Live arrival window lower bound — from the rider's live fix when there is a fresh one, else the SLA estimate (see etaBasis)"
+            "description": "Live arrival window lower bound \u2014 from the rider's live fix when there is a fresh one, else the SLA estimate (see etaBasis)"
           },
           "liveEtaMax": {
             "type": "integer",
@@ -24338,7 +24575,7 @@
           "etaDistanceKm": {
             "type": "number",
             "nullable": true,
-            "description": "Straight-line rider → drop-off distance in km (null when unknown)"
+            "description": "Straight-line rider \u2192 drop-off distance in km (null when unknown)"
           },
           "etaLastFixAt": {
             "type": "string",
@@ -24348,7 +24585,7 @@
           },
           "phase": {
             "type": "string",
-            "description": "Stage 13 UI phase (preparing, out_for_delivery, delivered, …)",
+            "description": "Stage 13 UI phase (preparing, out_for_delivery, delivered, \u2026)",
             "example": "out_for_delivery"
           },
           "rating": {
@@ -24426,7 +24663,7 @@
           "riderFix": {
             "type": "object",
             "nullable": true,
-            "description": "Live rider GPS fix — present from ASSIGNED through IN_TRANSIT; null otherwise",
+            "description": "Live rider GPS fix \u2014 present from ASSIGNED through IN_TRANSIT; null otherwise",
             "properties": {
               "lat": {
                 "type": "number"
@@ -24477,7 +24714,7 @@
             "type": "string",
             "format": "date-time",
             "nullable": true,
-            "description": "Admin approval stamp for self-registered restaurants — null while pending approval."
+            "description": "Admin approval stamp for self-registered restaurants \u2014 null while pending approval."
           },
           "location": {
             "type": "string",
@@ -24486,7 +24723,7 @@
           "cuisine": {
             "type": "string",
             "nullable": true,
-            "description": "Food discovery — restaurant cuisine (e.g. Biryani); null = grocery store",
+            "description": "Food discovery \u2014 restaurant cuisine (e.g. Biryani); null = grocery store",
             "example": "Biryani"
           },
           "imageUrl": {
@@ -24539,7 +24776,7 @@
           "etaMinutes": {
             "type": "integer",
             "nullable": true,
-            "description": "Delivery ETA in minutes from the store's city anchor (`CityConfig.slaMinutes`). null = store has no city anchor — clients must show no promise rather than invent one.",
+            "description": "Delivery ETA in minutes from the store's city anchor (`CityConfig.slaMinutes`). null = store has no city anchor \u2014 clients must show no promise rather than invent one.",
             "example": 10
           },
           "openNow": {
@@ -24768,12 +25005,12 @@
           "brand": {
             "type": "string",
             "nullable": true,
-            "description": "Catalogued brand — never inferred from the image"
+            "description": "Catalogued brand \u2014 never inferred from the image"
           },
           "packSize": {
             "type": "string",
             "nullable": true,
-            "description": "Pack size display ('500 g', '1 L') — input to unit price"
+            "description": "Pack size display ('500 g', '1 L') \u2014 input to unit price"
           },
           "unit": {
             "type": "string",
@@ -24788,7 +25025,7 @@
           "mrpPaisa": {
             "type": "integer",
             "nullable": true,
-            "description": "MRP in paisa — discount shown only when > pricePaisa"
+            "description": "MRP in paisa \u2014 discount shown only when > pricePaisa"
           },
           "images": {
             "type": "array",
@@ -25194,7 +25431,7 @@
           "storeId",
           "lines"
         ],
-        "description": "Stage 25–26 cart line stock evaluation",
+        "description": "Stage 25\u201326 cart line stock evaluation",
         "properties": {
           "ok": {
             "type": "boolean"
@@ -25706,7 +25943,7 @@
           },
           "peakBands": {
             "type": "array",
-            "description": "Per-city surge peak windows (local wall clock). Missing → dispatch defaults apply.",
+            "description": "Per-city surge peak windows (local wall clock). Missing \u2192 dispatch defaults apply.",
             "items": {
               "type": "object",
               "required": [
@@ -25724,7 +25961,7 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 23,
-                  "description": "Exclusive; ≤ startHour wraps midnight."
+                  "description": "Exclusive; \u2264 startHour wraps midnight."
                 },
                 "multiplier": {
                   "type": "number",
@@ -25858,7 +26095,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 100,
-            "description": "0–100 staged rollout (100 = everyone)"
+            "description": "0\u2013100 staged rollout (100 = everyone)"
           },
           "userIds": {
             "type": "array",
@@ -25948,7 +26185,7 @@
             "properties": {
               "secret": {
                 "type": "string",
-                "description": "Signing secret — returned exactly once, never readable again"
+                "description": "Signing secret \u2014 returned exactly once, never readable again"
               }
             }
           }
@@ -26363,7 +26600,7 @@
             "maxLength": 1000
           },
           "orderItemIds": {
-            "description": "Partial-line return — OrderItem ids being returned (empty/absent = whole order)",
+            "description": "Partial-line return \u2014 OrderItem ids being returned (empty/absent = whole order)",
             "type": "array",
             "maxItems": 50,
             "items": {

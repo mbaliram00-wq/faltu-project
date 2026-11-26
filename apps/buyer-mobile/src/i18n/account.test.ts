@@ -33,6 +33,16 @@ describe('account i18n', () => {
     expect(t('hi', 'cart.stockUnknown')).toContain('चेकआउट');
     expect(t('bho', 'cart.stockUnknown')).toContain('चेकआउट');
     expect(t('en', 'checkout.waitingTotal')).toBe('Total not ready');
+    for (const locale of LOCALES) {
+      expect(DICTS[locale]['checkout.payment.cash']).toBeTruthy();
+      expect(DICTS[locale]['checkout.payment.upiWarning']).toBeTruthy();
+      expect(DICTS[locale]['checkout.payment.upiOpenFailed']).toBeTruthy();
+      for (const key of ['checkout.payment.continueUpi', 'checkout.payment.placeCash']) {
+        expect(t(locale, key).split('{amount}')).toHaveLength(2);
+      }
+    }
+    expect(t('hi', 'checkout.payment.upiWarning')).not.toBe(t('en', 'checkout.payment.upiWarning'));
+    expect(t('bho', 'checkout.payment.upiOpenFailed')).not.toBe(t('en', 'checkout.payment.upiOpenFailed'));
     expect(t('hi', 'checkout.checkingAddress')).toContain('डिलीवरी');
     expect(t('bho', 'checkout.quoteExpired')).toContain('भुगतान');
     expect(t('en', 'orders.emptyTitle')).toBe('No orders yet');

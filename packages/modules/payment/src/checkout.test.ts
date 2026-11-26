@@ -146,26 +146,26 @@ describe('createCheckout (service)', () => {
     { scenario: 'disappears', latest: null, statusCode: 404 },
     {
       scenario: 'returns a different order ID',
-      latest: { id: 'another-order', buyerId: 'user-1', totalPaisa: 9000, status: 'CREATED' },
+      latest: { id: 'another-order', buyerId: 'user-1', totalPaisa: 9000, status: 'CREATED', paymentMethod: 'PREPAID' },
       statusCode: 404,
     },
     {
       scenario: 'changes buyer',
-      latest: { id: 'ord-1', buyerId: 'other-buyer', totalPaisa: 9000, status: 'CREATED' },
+      latest: { id: 'ord-1', buyerId: 'other-buyer', totalPaisa: 9000, status: 'CREATED', paymentMethod: 'PREPAID' },
       statusCode: 403,
     },
     {
       scenario: 'is repriced',
-      latest: { id: 'ord-1', buyerId: 'user-1', totalPaisa: 9001, status: 'CREATED' },
+      latest: { id: 'ord-1', buyerId: 'user-1', totalPaisa: 9001, status: 'CREATED', paymentMethod: 'PREPAID' },
       statusCode: 409,
     },
     {
       scenario: 'is cancelled',
-      latest: { id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'CANCELLED' },
+      latest: { id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'CANCELLED', paymentMethod: 'PREPAID' },
       statusCode: 409,
     },
   ])('does not write a YouPI payment if the order $scenario between reads', async ({ latest, statusCode }) => {
-    const initial = { id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'CREATED' };
+    const initial = { id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'CREATED', paymentMethod: 'PREPAID' };
     const getOrder = vi.fn().mockResolvedValueOnce(initial).mockResolvedValueOnce(latest);
     const youpi = { createPayment: vi.fn(), verifyWebhook: vi.fn() } as any;
 
@@ -184,7 +184,7 @@ describe('createCheckout (service)', () => {
       id: 'ord-1',
       buyerId: 'user-1',
       totalPaisa: 9000,
-      status: 'CREATED',
+      status: 'CREATED', paymentMethod: 'PREPAID',
     });
     await expect(
       createCheckout(
@@ -200,7 +200,7 @@ describe('createCheckout (service)', () => {
       id: 'ord-1',
       buyerId: 'user-1',
       totalPaisa: 9000,
-      status: 'CREATED',
+      status: 'CREATED', paymentMethod: 'PREPAID',
     });
     vi.mocked(prisma.payment.create).mockResolvedValue({
       id: 'pay-1',
@@ -348,7 +348,7 @@ describe('createCheckout amount optional', () => {
       id: 'ord-1',
       buyerId: 'user-1',
       totalPaisa: 4500,
-      status: 'CREATED',
+      status: 'CREATED', paymentMethod: 'PREPAID',
     });
     vi.mocked(prisma.payment.create).mockResolvedValue({
       id: 'pay-2',
@@ -392,7 +392,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     id: 'ord-1',
     buyerId: 'user-1',
     totalPaisa: 9000,
-    status: 'CREATED',
+    status: 'CREATED', paymentMethod: 'PREPAID',
   });
   const youpi = {
     createPayment: vi.fn().mockResolvedValue({
@@ -442,7 +442,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
   it('does not issue a hosted URL when the original order was cancelled before an idempotent retry', async () => {
     vi.mocked(prisma.payment.findUnique).mockResolvedValue(pendingRow);
     const getCancelledOrder = vi.fn().mockResolvedValue({
-      id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'CANCELLED',
+      id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'CANCELLED', paymentMethod: 'PREPAID',
     });
     await expect(createCheckout(
       { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
@@ -459,10 +459,10 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
     vi.mocked(prisma.payment.findUnique).mockResolvedValue(pendingRow);
     const getRepricedOrder = vi.fn()
       .mockResolvedValueOnce({
-        id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'PENDING_PAYMENT',
+        id: 'ord-1', buyerId: 'user-1', totalPaisa: 9000, status: 'PENDING_PAYMENT', paymentMethod: 'PREPAID',
       })
       .mockResolvedValueOnce({
-        id: 'ord-1', buyerId: 'user-1', totalPaisa: 9001, status: 'PENDING_PAYMENT',
+        id: 'ord-1', buyerId: 'user-1', totalPaisa: 9001, status: 'PENDING_PAYMENT', paymentMethod: 'PREPAID',
       });
     await expect(createCheckout(
       { orderId: 'ord-1', userId: 'user-1', idempotencyKey: 'checkout_ord-1' },
@@ -481,7 +481,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
         {
           youpi,
           getOrder: vi.fn().mockResolvedValue({
-            id: 'ord-1', buyerId: 'user-2', totalPaisa: 9000, status: 'CREATED',
+            id: 'ord-1', buyerId: 'user-2', totalPaisa: 9000, status: 'CREATED', paymentMethod: 'PREPAID',
           }),
         },
       ),
@@ -500,7 +500,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
         {
           youpi,
           getOrder: vi.fn().mockResolvedValue({
-            id: 'ord-2', buyerId: 'user-1', totalPaisa: 9000, status: 'CREATED',
+            id: 'ord-2', buyerId: 'user-1', totalPaisa: 9000, status: 'CREATED', paymentMethod: 'PREPAID',
           }),
         },
       ),
@@ -542,7 +542,7 @@ describe('createCheckout idempotency (Idempotency-Key)', () => {
         {
           youpi,
           getOrder: vi.fn().mockResolvedValue({
-            id: 'ord-1', buyerId: 'user-2', totalPaisa: 9000, status: 'CREATED',
+            id: 'ord-1', buyerId: 'user-2', totalPaisa: 9000, status: 'CREATED', paymentMethod: 'PREPAID',
           }),
         },
       ),

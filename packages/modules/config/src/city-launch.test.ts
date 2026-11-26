@@ -3,6 +3,7 @@ import {
   createCityLaunchDraft,
   getCityLaunchDraft,
   parseCityLaunchDraft,
+  assessCityLaunchReadiness,
 } from './city-launch.js';
 
 describe('draft-only city launch intake', () => {
@@ -106,4 +107,72 @@ describe('draft-only city launch intake', () => {
     await expect(getCityLaunchDraft('patna', db)).rejects.toMatchObject({ statusCode: 404 });
     expect(findUnique).toHaveBeenCalledWith({ where: { slug: 'patna' } });
   });
+  it('lists missing launch parameters without guessing values or approving publication', () => {
+    const draft = {
+      ...parseCityLaunchDraft({ slug: 'patna', name: 'Patna', timezone: 'Asia/Kolkata' }),
+      state: 'DRAFT',
+      createdBy: 'admin-id',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const result = assessCityLaunchReadiness(draft);
+    expect(result.configComplete).toBe(false);
+    expect(result.missingFields).toContain('lat');
+    expect(result.missingFields).toContain('deliveryFeePaisa');
+    expect(result.missingFields).toContain('openLocal');
+    expect(result.missingFields).not.toContain('timezone');
+    expect(result.publishAllowed).toBe(false);
+    expect(result.blockers).toContain('CITY_PUBLICATION_WORKFLOW_NOT_IMPLEMENTED');
+  });
+
+  it('a fully configured proposal remains inactive until legal, ops and release approval', () => {
+    const draft = {
+      ...parseCityLaunchDraft({
+        slug: 'patna',
+        name: 'Patna',
+        timezone: 'Asia/Kolkata',
+        lat: 25.6,
+        lng: 85.1,
+        radiusKm: 3,
+        deliveryFeePaisa: 2_900,
+        freeDeliveryAbovePaisa: 19_900,
+        slaMinutes: 30,
+        openLocal: '07:00',
+        closeLocal: '22:00',
+      }),
+      state: 'DRAFT',
+      createdBy: 'admin-id',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const result = assessCityLaunchReadiness(draft);
+    expect(result.configComplete).toBe(true);
+    expect(result.missingFields).toEqual([]);
+    expect(result.validationIssues).toEqual([]);
+    expect(result.publishAllowed).toBe(false);
+    expect(result.blockers).toContain('OPERATIONS_OUTLET_AND_RIDER_CAPACITY_NOT_VERIFIED');
+    expect(result.blockers).toContain('LEGAL_AND_FINANCE_APPROVAL_NOT_RECORDED');
+  });
+
+  it('does not mark out-of-band invalid persisted draft values as ready', () => {
+    const valid = {
+      ...parseCityLaunchDraft({ slug: 'patna', name: 'Patna' }),
+      state: 'DRAFT',
+      createdBy: 'admin-id',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const tampered = {
+      ...valid,
+      proposedConfig: { timezone: 'Invalid/Zone', deliveryFeePaisa: -1 },
+    };
+    const result = assessCityLaunchReadiness(tampered);
+    expect(result.configComplete).toBe(false);
+    expect(result.validationIssues).toContain('PROPOSED_CITY_CONFIG_INVALID');
+    expect(result.publishAllowed).toBe(false);
+
+    expect(assessCityLaunchReadiness({ ...valid, state: 'PUBLISHED' }).validationIssues)
+      .toContain('UNEXPECTED_CITY_DRAFT_STATE');
+  });
+
 });

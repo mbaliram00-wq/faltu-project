@@ -11,10 +11,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
+import { runWithRedisJobLease, RELEASE_JOB_LEASE_SCRIPT } from './redis-job-lease.js';
+import { createBackgroundJobs } from './background-jobs.js';
 import { incCounter, observeDuration, renderMetrics, setGauge, recordHttpRequest, httpErrorSnapshot } from './metrics.js';
 import { createOrderStatusReaction } from './order-reactions.js';
 import { reserveWithFallback, whenStocked } from './fulfilment.js';
 import { apiVersionMiddleware } from './versioning.js';
+import { requestLogRoute, resolveCorrelationId } from './request-observability.js';
 import { ordersListFork } from './versioned-handlers.js';
 import { assertCheckoutStoreCityMatch, resolveCheckoutStoreCity } from './checkout-store-city.js';
 import { resolveDirectOrderPricing as resolveLegacyDirectOrderPricing } from './direct-order-pricing.js';
@@ -122,6 +125,7 @@ import {
   canManageStore,
   reserveLines,
   promoteLines,
+  reserveCheckoutLines,
   softReserveLines,
   releaseSoftLines,
   releaseLines,
@@ -579,10 +583,9 @@ app.use(
 app.use((req: Request, res: Response, next: NextFunction) => {
   // X-Correlation-ID is the canonical trace header (architecture doc §3.4/§19.1);
   // X-Request-Id kept as a legacy alias — accept either, echo both downstream.
-  const id =
-    (req.headers['x-correlation-id'] as string) ??
-    (req.headers['x-request-id'] as string) ??
-    crypto.randomUUID();
+  // Accept only bounded, single-line trace IDs; never echo or log arbitrary
+  // client-supplied header values such as URLs, tokens, or control characters.
+  const id = resolveCorrelationId(req.headers);
   req.headers['x-correlation-id'] = id;
   req.headers['x-request-id'] = id;
   res.setHeader('X-Correlation-ID', id);
@@ -691,14 +694,16 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   const start = Date.now();
   res.on('finish', () => {
     const durationMs = Date.now() - start;
-    const route = req.route?.path ?? 'unmatched';
+    // Only the matched Express route template is safe for metrics and logs.
+    // req.originalUrl may contain coordinates, addresses, tokens and free text.
+    const route = requestLogRoute(req);
     const labels = { route, method: req.method, status: String(res.statusCode) };
     incCounter('http_requests_total', labels);
     recordHttpRequest(route, res.statusCode);
     observeDuration('http_request_duration_seconds', { route, method: req.method }, durationMs / 1000);
     logger.info({
       method: req.method,
-      url: req.originalUrl,
+      route,
       status: res.statusCode,
       duration: durationMs,
       requestId: req.headers['x-request-id'],
@@ -1221,6 +1226,17 @@ const supportRefundGate: SupportRefundGate = {
 
 const orderStock: OrderServiceDeps = {
   reserveLines: whenStocked(isMenuStore, reserveStoreLinesInstrumented),
+  reserveCheckoutLines: async (storeId, lines, claim) => {
+    if (await isMenuStore(storeId)) return true;
+    try {
+      const ok = await reserveCheckoutLines(storeId, lines, claim);
+      if (!ok) incCounter('inventory_reservation_failures_total', { reason: 'out_of_stock' });
+      return ok;
+    } catch (err) {
+      incCounter('inventory_reservation_failures_total', { reason: 'error' });
+      throw err;
+    }
+  },
   releaseLines: whenStocked(isMenuStore, releaseLines),
   consumeLines: whenStocked(isMenuStore, consumeLines),
   restockLines: whenStocked(isMenuStore, restockLines),
@@ -1771,7 +1787,7 @@ app.use(
     getOrder: async (orderId) => {
       const o = await getOrder(orderId);
       if (!o) return null;
-      return { id: o.id, buyerId: o.buyerId, totalPaisa: o.totalPaisa, status: o.status };
+      return { id: o.id, buyerId: o.buyerId, totalPaisa: o.totalPaisa, status: o.status, paymentMethod: o.paymentMethod };
     },
     onConfirmed: async (orderId, actorId) => {
       await advanceToPaymentConfirmed(orderId, actorId, orderStock);
@@ -2318,7 +2334,10 @@ app.use(
   }),
 );
 // Seed riders — least-load (+ distance when locations known) auto-assign
-const DISPATCH_RIDER_POOL = [
+// Demo identities must never enter a production rider candidate pool.
+// Real rider supply needs an approved persisted eligibility and store-coverage
+// model; until then production cannot auto-dispatch.
+const DISPATCH_RIDER_POOL = env.NODE_ENV === 'production' ? [] : [
   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2',
 ];
@@ -2638,8 +2657,16 @@ const dispatchDeps = {
         },
       }
     : {}),
-  defaultRiderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  defaultRiderId: env.NODE_ENV === 'production' ? undefined : 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   riderPool: DISPATCH_RIDER_POOL,
+  requireLiveRiderSignals: env.NODE_ENV === 'production',
+  isPersistedRiderIdentity: async (riderId: string) => {
+    const user = await prisma.user.findUnique({
+      where: { id: riderId },
+      select: { role: true, deletedAt: true },
+    });
+    return user?.role === 'rider' && user.deletedAt == null;
+  },
   // Partner/manager writes must be bound to the target order's persisted store,
   // not only the storeId claim on the caller's token.
   canManageOrderStore,
@@ -2706,7 +2733,10 @@ const dispatchDeps = {
       }
     },
     // Delivery Matching surge seam — rule-based until a Dynamic Pricing service exists
-    getSurgeMultiplier: async () => (await currentSurgeStatus(await surgeDeps())).multiplier,
+    // With no independently verified live rider supply or city capacity,
+    // production must not add a fabricated demand-based surcharge.
+    getSurgeMultiplier: async () =>
+      env.NODE_ENV === 'production' ? 1 : (await currentSurgeStatus(await surgeDeps())).multiplier,
     // Surge zone detection (CONTEXT.md SurgeEvent): per-store demand cells ×
     // idle supply per H3 res-7 zone; offer path consumes the store's zone value.
     getStoreLocation: dispatchStoreLocation,
@@ -2743,8 +2773,9 @@ const dispatchDeps = {
       const s = await zoneSurgeStatus(await surgeDeps());
       return s.zones.find((z) => z.cell === cell)?.multiplier ?? 1.0;
     },
-    // Demo store ~ Gurgaon Sector 29
-    storeAnchor: { lat: 28.4595, lng: 77.0266 },
+    // Only local/demo flows get a synthetic anchor. Production offers require
+    // persisted per-order store/drop-off coordinates in the dispatch module.
+    storeAnchor: env.NODE_ENV === 'production' ? undefined : { lat: 28.4595, lng: 77.0266 },
     // Valhalla ETA seam (DELIVERY_MATCHING.md): road ETA when VALHALLA_URL
     // set; haversine straight-line proxy otherwise (fail-open).
     etaProvider: createEtaProvider({
@@ -2827,7 +2858,10 @@ const dispatchDeps = {
       logger.info({ riderId, orderId, penaltyCount: current + 1 }, 'Dispatch penalty applied for timeout');
     },
     busEvents,
-    isFeatureEnabled,
+    // Auto-dispatch cannot run against demo riders in live operations.
+    // Restore only when real store-scoped rider supply + eligibility are verified.
+    isFeatureEnabled: async (key: string) =>
+      key === 'auto_dispatch' && env.NODE_ENV === 'production' ? false : isFeatureEnabled(key),
     transitionOrder: async (orderId: string, status: string, actorId: string) => {
       if (status === 'ASSIGNED') {
         incCounter('dispatch_assigns_total', {});
@@ -3422,7 +3456,9 @@ const cartDeps = {
   },
   /** DYNAMIC_PRICING.md — live rule-based surge (dispatch), fee itemization at checkout. */
   getSurgeMultiplier: async () =>
-    (await currentSurgeStatus({ timeZone: await surgeTimeZone(), weatherAt: surgeWeatherAt })).multiplier,
+    env.NODE_ENV === 'production'
+      ? 1
+      : (await currentSurgeStatus({ timeZone: await surgeTimeZone(), weatherAt: surgeWeatherAt })).multiplier,
   /** Stage 15: lookup promo (min subtotal enforced in createOrder). */
   resolvePromo: async ({ code }: { code: string }) => {
     try {
@@ -3504,7 +3540,7 @@ const cartDeps = {
   createOrder: (
     input: Parameters<typeof createOrder>[0],
     expectedPricingFingerprint?: string,
-    creationIdempotency?: { key: string; payloadHash: string },
+    creationIdempotency?: { key: string; payloadHash: string; claimId: string },
   ) => {
     incCounter('orders_total', {});
     return createOrder(input, orderStock, expectedPricingFingerprint, creationIdempotency);
@@ -3677,7 +3713,7 @@ let surgePrecomputeTimer: ReturnType<typeof setInterval> | null = null;
 // replica processes one bounded batch at a time.
 const WEBHOOK_WORKER_INTERVAL_MS = 2_000;
 let webhookWorkerTimer: ReturnType<typeof setInterval> | null = null;
-let webhookWorkerRunning = false;
+const backgroundJobs = createBackgroundJobs((name, err) => logger.error({ name, err }, 'Background job failed'));
 // Internal refund → order side-effect outbox. DB row locks/leases coordinate
 // replicas; Redis is deliberately not a dependency for this recovery path.
 const REFUND_ORDER_OUTBOX_INTERVAL_MS = 2_000;
@@ -3692,7 +3728,7 @@ let softHoldSweepTimer: ReturnType<typeof setInterval> | null = null;
 
 function startSurgePrecompute() {
   if (surgePrecomputeTimer) return;
-  surgePrecomputeTimer = setInterval(async () => {
+  surgePrecomputeTimer = backgroundJobs.interval('surge', async () => {
     try {
       const cached = await precomputeZoneSurgeCache({
         ...(await surgeDeps()),
@@ -3709,7 +3745,7 @@ function startSurgePrecompute() {
 
 function startRefundOrderOutboxWorker() {
   if (refundOrderOutboxTimer) return;
-  refundOrderOutboxTimer = setInterval(async () => {
+  refundOrderOutboxTimer = backgroundJobs.interval('refund-order-outbox', async () => {
     try {
       const handled = await processRefundOrderSideEffects(orderStock);
       if (handled > 0) logger.info({ handled }, 'Refund order outbox processed rows');
@@ -3721,11 +3757,9 @@ function startRefundOrderOutboxWorker() {
 }
 function startWebhookWorker() {
   if (webhookWorkerTimer) return;
-  webhookWorkerTimer = setInterval(async () => {
-    // Local guard caps this replica at one five-row batch. Across replicas,
-    // PostgreSQL SKIP LOCKED and renewable per-row leases prevent duplicate claims.
-    if (webhookWorkerRunning) return;
-    webhookWorkerRunning = true;
+  webhookWorkerTimer = backgroundJobs.interval('webhook', async () => {
+    // The scheduler caps this replica at one batch. PostgreSQL row leases
+    // continue coordinating independent replicas.
     try {
       const handled = await processWebhookDeliveries({
         prisma,
@@ -3734,8 +3768,6 @@ function startWebhookWorker() {
       if (handled > 0) logger.debug({ handled }, 'Webhook outbox worker processed rows');
     } catch (err) {
       logger.warn({ err }, 'Webhook outbox worker failed');
-    } finally {
-      webhookWorkerRunning = false;
     }
   }, WEBHOOK_WORKER_INTERVAL_MS);
   webhookWorkerTimer.unref?.();
@@ -3756,6 +3788,13 @@ const ORDER_EVENTS_BUS_BATCH = 200;
 const ORDER_EVENTS_CURSOR_KEY = 'faltu:bus:order-events-cursor';
 const ORDER_EVENTS_LOCK_KEY = 'faltu:bus:order-events-lock';
 const ORDER_EVENTS_LOCK_TTL_SEC = 30;
+const ADVANCE_ORDER_EVENTS_CURSOR_SCRIPT = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  redis.call('SET', KEYS[2], ARGV[2])
+  return 1
+end
+return 0
+`;
 let orderEventsBusTimer: ReturnType<typeof setInterval> | null = null;
 
 async function publishOrderEventsToBus(): Promise<void> {
@@ -3769,12 +3808,9 @@ async function publishOrderEventsToBus(): Promise<void> {
   }
   if (acquired !== 'OK') return; // another replica is publishing
   try {
-    let raw: string | null = null;
-    try {
-      raw = await redis.get(ORDER_EVENTS_CURSOR_KEY);
-    } catch {
-      // fresh cursor
-    }
+    // A failed read is not an absent cursor. Retry on the next tick rather
+    // than replaying the entire history during a transient Redis failure.
+    const raw = await redis.get(ORDER_EVENTS_CURSOR_KEY);
     const cursor = parseOrderEventsCursor(raw);
     const rows = await prisma.orderEvent.findMany({
       where: orderEventsKeysetWhere(cursor),
@@ -3796,11 +3832,17 @@ async function publishOrderEventsToBus(): Promise<void> {
       });
     }
     const last = rows[rows.length - 1]!;
-    await redis.set(ORDER_EVENTS_CURSOR_KEY, serializeOrderEventsCursor(last.createdAt.getTime(), last.id));
+    // A slow publisher may have lost its lease. Do not overwrite the cursor
+    // advanced by a newer owner. The ownership check and write are atomic.
+    const advanced = await redis.eval(
+      ADVANCE_ORDER_EVENTS_CURSOR_SCRIPT, 2, ORDER_EVENTS_LOCK_KEY,
+      ORDER_EVENTS_CURSOR_KEY, token, serializeOrderEventsCursor(last.createdAt.getTime(), last.id),
+    );
+    if (Number(advanced) !== 1) logger.warn('Order-events publisher lost lease before cursor advance');
   } finally {
     // Release only our own lock; a failed release is covered by the TTL.
     try {
-      if ((await redis.get(ORDER_EVENTS_LOCK_KEY)) === token) await redis.del(ORDER_EVENTS_LOCK_KEY);
+      await redis.eval(RELEASE_JOB_LEASE_SCRIPT, 1, ORDER_EVENTS_LOCK_KEY, token);
     } catch {
       /* TTL will clear it */
     }
@@ -3809,7 +3851,7 @@ async function publishOrderEventsToBus(): Promise<void> {
 
 function startOrderEventsBusPublisher() {
   if (orderEventsBusTimer || !env.KAFKA_BROKER) return;
-  orderEventsBusTimer = setInterval(async () => {
+  orderEventsBusTimer = backgroundJobs.interval('order-events', async () => {
     try {
       await publishOrderEventsToBus();
     } catch (err) {
@@ -3818,79 +3860,11 @@ function startOrderEventsBusPublisher() {
   }, ORDER_EVENTS_BUS_INTERVAL_MS);
 }
 
-const RENEW_JOB_LEASE_SCRIPT = `
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-  return redis.call('EXPIRE', KEYS[1], ARGV[2])
-end
-return 0
-`;
-const RELEASE_JOB_LEASE_SCRIPT = `
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-  return redis.call('DEL', KEYS[1])
-end
-return 0
-`;
-
-/**
- * Renewable owner-token lease for singleton background jobs. A fixed EX lock
- * could lapse while a slow database sweep was still running, allowing a
- * second monolith instance to overlap it. Renew at one third of the TTL and
- * release only when this worker still owns the key.
- */
-async function runWithRedisJobLease(
-  key: string,
-  ttlSeconds: number,
-  failureMessage: string,
-  work: () => Promise<void>,
-): Promise<void> {
-  const ownerToken = randomUUID();
-  let acquired: string | null;
-  try {
-    acquired = await redis.set(key, ownerToken, 'EX', ttlSeconds, 'NX');
-  } catch (err) {
-    logger.warn({ err }, failureMessage);
-    return;
-  }
-  if (acquired !== 'OK') return;
-
-  const heartbeat = setInterval(() => {
-    void redis.eval(
-      RENEW_JOB_LEASE_SCRIPT,
-      1,
-      key,
-      ownerToken,
-      String(ttlSeconds),
-    ).then((result) => {
-      if (Number(result) !== 1) {
-        clearInterval(heartbeat);
-        logger.error({ key }, 'Background job lease ownership lost');
-      }
-    }).catch((err: unknown) => {
-      // Do not assume the lease is lost on one transient Redis error; the
-      // next heartbeat retries, while the existing TTL remains authoritative.
-      logger.warn({ err, key }, 'Background job lease renewal failed');
-    });
-  }, Math.max(1_000, Math.floor((ttlSeconds * 1_000) / 3)));
-  heartbeat.unref();
-
-  try {
-    await work();
-  } catch (err) {
-    logger.warn({ err }, failureMessage);
-  } finally {
-    clearInterval(heartbeat);
-    try {
-      await redis.eval(RELEASE_JOB_LEASE_SCRIPT, 1, key, ownerToken);
-    } catch (err) {
-      logger.warn({ err, key }, 'Background job lease release failed');
-    }
-  }
-}
-
 function startAcceptanceSweep() {
   if (acceptSweepTimer) return;
-  acceptSweepTimer = setInterval(() => {
-    void runWithRedisJobLease(
+  acceptSweepTimer = backgroundJobs.interval('acceptance', async () => {
+    await runWithRedisJobLease(
+      redis, logger,
       'faltu:jobs:accept-sweep-lock',
       30,
       'Acceptance SLA sweep failed',
@@ -3904,8 +3878,9 @@ function startAcceptanceSweep() {
 
 function startSoftHoldSweep() {
   if (softHoldSweepTimer) return;
-  softHoldSweepTimer = setInterval(() => {
-    void runWithRedisJobLease(
+  softHoldSweepTimer = backgroundJobs.interval('soft-holds', async () => {
+    await runWithRedisJobLease(
+      redis, logger,
       'faltu:jobs:soft-hold-sweep-lock',
       30,
       'Soft-hold sweep failed',
@@ -3935,8 +3910,9 @@ let offlineRiderSweepTimer: ReturnType<typeof setInterval> | null = null;
 
 function startDispatchWatchdog() {
   if (dispatchWatchdogTimer) return;
-  dispatchWatchdogTimer = setInterval(() => {
-    void runWithRedisJobLease(
+  dispatchWatchdogTimer = backgroundJobs.interval('dispatch', async () => {
+    await runWithRedisJobLease(
+      redis, logger,
       'faltu:jobs:dispatch-watchdog-lock',
       30,
       'Dispatch watchdog sweep failed',
@@ -3950,8 +3926,9 @@ function startDispatchWatchdog() {
 
 function startOfflineRiderSweep() {
   if (offlineRiderSweepTimer) return;
-  offlineRiderSweepTimer = setInterval(() => {
-    void runWithRedisJobLease(
+  offlineRiderSweepTimer = backgroundJobs.interval('offline-rider', async () => {
+    await runWithRedisJobLease(
+      redis, logger,
       'faltu:jobs:offline-rider-sweep-lock',
       60,
       'Offline-rider sweep failed',
@@ -3965,8 +3942,7 @@ function startOfflineRiderSweep() {
 
 // Run once on startup
 setImmediate(() => {
-  // eslint-disable-next-line @typescript-eslint/no-floating-promises
-  (async () => {
+  void backgroundJobs.run('surge', async () => {
     try {
       const cached = await precomputeZoneSurgeCache({
         ...(await surgeDeps()),
@@ -3974,7 +3950,7 @@ setImmediate(() => {
       });
       if (cached > 0) logger.info({ cached }, 'Initial zone surge cache populated');
     } catch { /* ignore startup failure */ }
-  })();
+  });
 });
 
 const server = app.listen(env.PORT, () => {
@@ -3989,7 +3965,11 @@ const server = app.listen(env.PORT, () => {
   startOfflineRiderSweep();
 });
 
+let shuttingDown = false;
 function shutdown(signal: string) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  backgroundJobs.stop();
   logger.info({ signal }, 'Shutdown signal received');
   clearInterval(riderRelayPruneTimer);
   if (surgePrecomputeTimer) clearInterval(surgePrecomputeTimer);
@@ -3999,11 +3979,20 @@ function shutdown(signal: string) {
   if (orderEventsBusTimer) clearInterval(orderEventsBusTimer);
   if (acceptSweepTimer) clearInterval(acceptSweepTimer);
   if (softHoldSweepTimer) clearInterval(softHoldSweepTimer);
+  if (dispatchWatchdogTimer) clearInterval(dispatchWatchdogTimer);
+  if (offlineRiderSweepTimer) clearInterval(offlineRiderSweepTimer);
   server.close(() => {
-    void Promise.all([prisma.$disconnect(), redis.quit()]).finally(() => {
-      logger.info('Connections closed');
-      process.exit(0);
-    });
+    // Do not disconnect dependencies while a tracked job still owns a
+    // transaction or lease. The existing shutdown deadline bounds draining.
+    void backgroundJobs.drain()
+      .then(() => Promise.all([prisma.$disconnect(), redis.quit()]))
+      .then(() => {
+        logger.info('Connections closed');
+        process.exit(0);
+      }, (err: unknown) => {
+        logger.error({ err }, 'Graceful shutdown failed');
+        process.exit(1);
+      });
   });
   setTimeout(() => {
     logger.error('Forced shutdown after timeout');

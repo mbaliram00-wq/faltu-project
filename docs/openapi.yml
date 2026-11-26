@@ -3727,6 +3727,38 @@ paths:
                 $ref: '#/components/schemas/ErrorBody'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /payments/methods:
+    get:
+      tags:
+      - Payments
+      summary: Discover available payment methods
+      description: Public, non-cacheable capability discovery; COD is always offered, YouPI UPI is sandbox-only and requires explicit server configuration. Does not confirm payments.
+      operationId: getPaymentMethods
+      security: []
+      responses:
+        '200':
+          description: Current tender capabilities
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cod, upi]
+                properties:
+                  cod:
+                    type: boolean
+                    enum: [true]
+                  upi:
+                    type: object
+                    required: [available, provider, mode]
+                    properties:
+                      available:
+                        type: boolean
+                      provider:
+                        type: string
+                        enum: [youpi]
+                      mode:
+                        type: string
+                        enum: [sandbox]
   /payments/checkout:
     post:
       tags:
@@ -3738,7 +3770,7 @@ paths:
 
         An authoritative order lookup is required (503 ORDER_LOOKUP_UNAVAILABLE
         if not injected). Order must be CREATED or PENDING_PAYMENT and owned by
-        caller; the total must match and fit positive integer Int32 paisa.
+        caller; COD is rejected (409 DELIVERY_TENDER_NOT_PREPAID). The total must match and fit positive integer Int32 paisa.
         Following remote YouPI I/O, checkout revalidates order owner/status/total
         before returning a hosted link. Cancelled or repriced orders get 409
         even when the provider session correlation was stored.
@@ -4660,10 +4692,16 @@ paths:
       tags:
       - Inventory
       summary: Reconcile store inventory (read-only)
-      description: 'Read-only consistency check: negative balances, inconsistent
-        reservation totals, and order hooks (cancel/release/consume/restock) that
-        never recorded a StockOperation. Never mutates stock; unresolved cases
-        surface as discrepancies/stuckOperations for an operator.
+      description: 'Read-only stock consistency check: negative buckets,
+        open grocery-order aggregate HARD shortfalls, SOFT expiration,
+        missing or inconsistent order-hook journals, and potential unlinked
+        order-create HARD reservations. Only aged, matching unlinked claims
+        and committed, store-scoped reserve journals with valid effect hash
+        are reported. Both reads are capped at 500 newest mature candidates;
+        page limits make the audit incomplete and are disclosed. An old claim
+        with a new reserve is not flagged. This snapshot cannot prove that
+        a reservation should be compensated.
+        Never mutates stock, reclaims a claim, or releases HARD reservations.
 
         '
       operationId: reconcileStoreInventory
@@ -7767,7 +7805,7 @@ paths:
         rider tip and final payable amount. Quote is bound to the cart and checkout
         options, expires after 120 seconds, and creates neither an order nor a HARD
         inventory reservation. In production, an omitted city is resolved from
-        the cart store's durable city association, never the Gurgaon demo default;
+        the cart store''s durable city association, never the Gurgaon demo default;
         an unknown association returns 409 STORE_CITY_NOT_CONFIGURED.
         A selected or saved city that does not own the cart store returns
         409 STORE_CITY_MISMATCH; missing enabled fee config returns
@@ -7813,7 +7851,7 @@ paths:
         when no approved online provider is active. COD checkout is permitted.
 
         Optional `citySlug` is a client hint that must match the durable cart store.
-        In production, an omitted city is resolved from that store's persisted
+        In production, an omitted city is resolved from that store''s persisted
         association, not from a Gurgaon demo default. An unconfigured store fails
         closed with STORE_CITY_NOT_CONFIGURED before fees or stock reservation.
 
@@ -9096,7 +9134,11 @@ paths:
   /config/city-launch-drafts/{slug}:
     get:
       tags: [Config]
-      summary: Read inactive city launch draft (admin)
+      summary: Read inactive city launch draft and safety readiness (admin)
+      description: 'Read-only completeness assessment. Even a fully configured draft
+        is not an approved, serviceable city. publishAllowed is always false;
+        outlet/rider capacity, legal/finance approvals and city publication are
+        not implemented by this endpoint. Does not modify live city registry.'
       operationId: getCityLaunchDraft
       security: [{bearerAuth: []}]
       parameters:
@@ -9105,7 +9147,27 @@ paths:
         required: true
         schema: {type: string, maxLength: 48}
       responses:
-        '200': {description: Inactive DRAFT details}
+        '200':
+          description: Inactive DRAFT details with readiness blockers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [slug, name, state, proposedConfig, readiness]
+                properties:
+                  slug: {type: string}
+                  name: {type: string}
+                  state: {type: string, enum: [DRAFT]}
+                  proposedConfig: {type: object}
+                  readiness:
+                    type: object
+                    required: [configComplete, missingFields, validationIssues, publishAllowed, blockers]
+                    properties:
+                      configComplete: {type: boolean}
+                      missingFields: {type: array, items: {type: string}}
+                      validationIssues: {type: array, items: {type: string}}
+                      publishAllowed: {type: boolean, enum: [false]}
+                      blockers: {type: array, items: {type: string}}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -11810,7 +11872,11 @@ paths:
       summary: Assign rider to packed order
       description: 'Upserts DispatchAssignment and transitions order PACKED → ASSIGNED when applicable.
 
-        Default seed rider if riderId omitted.
+        Default seed rider if riderId omitted (development only).
+
+        Production requires explicit riderId, a persisted rider-role identity,
+        live online heartbeat and real pickup/drop-off coordinates; no default
+        assignment is made without them.
 
         '
       operationId: assignDispatch
@@ -11861,6 +11927,9 @@ paths:
 
         falls back to least-load only when no locations.
 
+        Production refuses auto-assignment with FEATURE_DISABLED until verified
+        store-scoped rider supply and capacity are available.
+
         '
       operationId: autoAssignDispatch
       security:
@@ -11906,6 +11975,10 @@ paths:
       description: 'Stage B3. Top-N pool riders ranked by load×10 + km-to-anchor
         (first-wins on accept); withdraws prior open offers for the order;
         each offer expires after 30s (lazy sweep on read). Does NOT assign the order.
+
+        Production filters on persisted rider-role identity and current online
+        heartbeat even for forced riders; missing live pickup/drop-off points
+        escalate without creating any offers. Demo riders never enter the pool.
 
         '
       operationId: createDispatchOffers
@@ -12293,7 +12366,9 @@ paths:
       summary: Rider accepts an open offer (first wins, rivals withdrawn)
       description: >-
         Rider-only. Offer must be OFFERED and unexpired; persists the
-        assignment and transitions order → ASSIGNED.
+        assignment and transitions order → ASSIGNED. Production rechecks
+        current online heartbeat, persisted rider identity and real coordinates
+        before claiming the offer; offline/stale accept cannot assign.
       operationId: acceptDispatchOffer
       security:
       - bearerAuth: []
