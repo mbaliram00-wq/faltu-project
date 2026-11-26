@@ -68,7 +68,7 @@ describe('dark-store recovery presentation', () => {
   it('serializes operational mutations and fences stale completions', () => {
     const runner = source.slice(source.indexOf('const run = useCallback('), source.indexOf('const accept ='));
     expect(runner).toContain('if (detailGeneration !== detailScopeRef.current) return;');
-    expect(runner).toContain('if (mutationPendingRef.current || substitutionPendingRef.current)');
+    expect(runner).toContain('if (storeSwitchPendingRef.current || mutationPendingRef.current || substitutionPendingRef.current)');
     expect(runner).toContain('mutationPendingRef.current = flight');
     expect(runner).toContain('const message = await fn(current);');
     expect(runner).toContain("if (current() && message) say(message, 'success');");
@@ -77,5 +77,17 @@ describe('dark-store recovery presentation', () => {
     expect(source).toContain("await api.getFlag('pickup_handover_verification');\n      if (!current()) return '';");
     expect(source).toContain("await api.issuePickupHandover(id);\n      if (!current()) return '';");
     expect(source).toContain('detailOrderRef.current === id && timelineRequestId.current === detail) closeOrderDetail();');
+  });
+  it('coalesces store switches and rejects old scope refreshes and UI expiry callbacks', () => {
+    const switcher = source.slice(source.indexOf('const switchToStore ='), source.indexOf('useEffect(() =>', source.indexOf('const switchToStore =')));
+    expect(switcher).toContain('detailGeneration !== detailScopeRef.current || storeSwitchPendingRef.current');
+    expect(switcher).toContain('storeSwitchPendingRef.current = flight');
+    expect(switcher).toContain('const r = await api.switchStore(sid);\n        if (!current()) return;');
+    expect(switcher).toContain('generation = ++detailScopeRef.current;');
+    expect(switcher).toContain('scopeGeneration: generation');
+    expect(switcher).toContain('if (storeSwitchPendingRef.current === flight)');
+    expect(source).toContain('generation !== detailScopeRef.current || (storeSwitchPendingRef.current && !opts.api)');
+    expect(source).toContain('if (!token || detailGeneration !== detailScopeRef.current) return;');
+    expect(source).toContain('loading={switchingStore === s.id}');
   });
 });
