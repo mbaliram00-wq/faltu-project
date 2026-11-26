@@ -35,6 +35,13 @@ describe('buyer profile and settings presentation', () => {
     expect(settings).toContain('setPinsKnown(true)');
     expect(settings).toContain("pinsKnown ? pinLabel ?? t('profile.addPin') : t('profile.unavailable')");
     expect(settings).toContain("t('settings.permissionFailed')");
+    expect(settings).toContain('if (accountScope.token !== token)');
+    expect(settings).toContain('setMe(null);');
+    expect(settings).toContain('setPinLabel(null);');
+    expect(settings).toContain('alive && activeScope.current === accountScope');
+    expect(settings).toContain('if (!accountScope.token)');
+    expect(settings).toContain('}, [api, accountScope])');
+    expect(settings.indexOf('Location.getForegroundPermissionsAsync()')).toBeLessThan(settings.indexOf('Promise.allSettled(['));
   });
 
   it('distinguishes unknown notification permissions and unloaded quiet hours', () => {
