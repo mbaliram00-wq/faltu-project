@@ -265,6 +265,18 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [pickupHandoverEnabled, setPickupHandoverEnabled] = useState(false);
   const [timeline, setTimeline] = useState<OrderTimeline | null>(null);
   const [timelineLoading, setTimelineLoading] = useState(false);
+  const [timelineError, setTimelineError] = useState('');
+  const timelineRequestId = useRef(0);
+  const detailScopeRef = useRef(0);
+  const closeOrderDetail = useCallback(() => {
+    timelineRequestId.current += 1;
+    setSelected(null);
+    setTimeline(null);
+    setTimelineLoading(false);
+    setTimelineError('');
+    setReplacingId('');
+    setCandidates([]);
+  }, []);
   const [picklist, setPicklist] = useState<any>(null);
   const [picklistLoading, setPicklistLoading] = useState(false);
   const [picklistError, setPicklistError] = useState('');
@@ -318,10 +330,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setNotifications([]);
     setSupplyOrders([]);
     setStatements([]);
-    setSelected(null);
+    detailScopeRef.current += 1;
+    closeOrderDetail();
     setPickupHandoverCodes({});
     setPickupHandoverEnabled(false);
-  }, []);
+  }, [closeOrderDetail]);
 
   // Mock dev mode: replace the real client behind one env flag. No mock in prod.
     const MOCK = __DEV__ && typeof process !== 'undefined' && process.env.EXPO_PUBLIC_USE_MOCK === 'true';
@@ -424,11 +437,13 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     if (t !== token) {
       liveScope.current += 1;
       loadRequestId.current += 1;
+      detailScopeRef.current += 1;
+      closeOrderDetail();
     }
     setToken(t);
     setTokenDraft(t);
     await SecureStore.setItemAsync(TOKEN_KEY, t);
-  }, [say, token]);
+  }, [say, token, closeOrderDetail]);
 
   const devSignIn = useCallback(async () => {
     try {
@@ -680,9 +695,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setStatements([]);
       setSupplyAvailable(null);
       setStatementsAvailable(null);
-      setSelected(null);
-      setTimeline(null);
-      setTimelineLoading(false);
+      detailScopeRef.current += 1;
+      closeOrderDetail();
       setPicklist(null);
       setPicklistLoading(false);
       setPicklistError('');
@@ -732,7 +746,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       await load({ quiet: true, api: nextApi });
       say(`Switched to ${r.storeName}`, 'success');
     },
-    [api, load, say, clearSession, token],
+    [api, load, say, clearSession, token, closeOrderDetail],
   );
 
   useEffect(() => {
@@ -951,7 +965,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     run(`decline:${id}`, async () => {
       await api.cancelOrder(id, { reason: 'Declined by store' });
       await load({ quiet: true });
-      setSelected(null);
+      closeOrderDetail();
       return `Declined ${short(id)}`;
     });
 
@@ -959,22 +973,34 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     run(`return:${id}`, async () => {
       const o = await api.completeOrderReturn(id);
       await load({ quiet: true });
-      setSelected(null);
+      closeOrderDetail();
       return `Return complete ${short(id)} · ${o.status}`;
     });
 
-  const openTimeline = (o: Order) =>
-    run(`timeline:${o.id}`, async () => {
-      setSelected(o);
-      setTimeline(null);
-      setTimelineLoading(true);
-      try {
-        setTimeline(await api.getOrderTimeline(String(o.id)));
-      } finally {
-        setTimelineLoading(false);
-      }
-      return '';
-    });
+  const detailGeneration = detailScopeRef.current;
+  const openTimeline = async (o: Order) => {
+    if (detailGeneration !== detailScopeRef.current) return;
+    if (degraded || ordersReadAvailability !== 'available') {
+      say('Orders are not confirmed — refresh before opening details', 'warning');
+      return;
+    }
+    const request = ++timelineRequestId.current;
+    const current = () => detailGeneration === detailScopeRef.current && request === timelineRequestId.current;
+    setSelected(o);
+    setTimeline(null);
+    setTimelineError('');
+    setTimelineLoading(true);
+    setReplacingId('');
+    setCandidates([]);
+    try {
+      const result = await api.getOrderTimeline(String(o.id));
+      if (current()) setTimeline(result);
+    } catch (e) {
+      if (current()) setTimelineError(friendlyError(e) || 'Timeline unavailable');
+    } finally {
+      if (current()) setTimelineLoading(false);
+    }
+  };
 
   const dispatchOrder = (id: string) =>
     run(`dispatch:${id}`, async () => {
@@ -1885,7 +1911,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     const canReturn = ['admin', 'support'].includes(String(me?.role)) && st === 'RETURN_REQUESTED';
     return (
     <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }}>
-        <Press onPress={() => setSelected(null)} accessibilityLabel="Back to orders" style={{ marginBottom: space.xs }}>
+        <Press onPress={closeOrderDetail} accessibilityLabel="Back to orders" style={{ marginBottom: space.xs }}>
           <Text style={{ color: colors.accent, fontWeight: '600' }}>← Back to orders</Text>
         </Press>
         {st === 'PICKING' ? (
@@ -1962,7 +1988,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <Btn
                 title={t(locale, 'openDispatch')}
                 onPress={() => {
-                  setSelected(null);
+                  closeOrderDetail();
                   setTab('more');
                   setMoreView('dispatch');
                 }}
@@ -2100,6 +2126,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               <ActivityIndicator color={colors.accent} />
               <Text style={{ color: colors.textMuted }}>Loading events…</Text>
             </View>
+          ) : timelineError ? (
+            <View style={{ gap: space.xs }}>
+              <Text accessibilityLiveRegion="polite" style={{ color: colors.statusError, fontSize: 12 }}>{t(locale, 'timelineFailed')}</Text>
+              <Btn title={t(locale, 'retry')} variant="soft" compact onPress={() => void openTimeline(o)} />
+            </View>
           ) : timeline && timeline.events.length > 0 ? (
             timeline.events.map((ev, idx) => (
               <View key={idx} style={styles.detailRow}>
@@ -2109,8 +2140,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 <Text style={{ color: colors.textMuted, fontSize: 12 }}>{relativeTime(String(ev.createdAt ?? ''), now)}</Text>
               </View>
             ))
+          ) : timeline ? (
+            <Text style={{ color: colors.textMuted, fontSize: 13 }}>{t(locale, 'timelineEmpty')}</Text>
           ) : (
-            <Text style={{ color: colors.textMuted, fontSize: 13 }}>No timeline events recorded yet.</Text>
+            <Btn title={t(locale, 'retry')} variant="soft" compact onPress={() => void openTimeline(o)} />
           )}
         </Card>
       </ScrollView>
@@ -3555,7 +3588,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             <View key={item.key} style={styles.tab}>
               <Press
                 onPress={() => {
-                  setSelected(null);
+                  closeOrderDetail();
                   setSearch('');
                   if (item.key === 'more') setMoreView(null);
                   setTab(item.key);
