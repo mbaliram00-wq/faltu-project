@@ -5,6 +5,7 @@
  * that vite cannot parse in this repo).
  */
 import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import React from 'react';
 
 // Same RN-surface mock as a11y-labels.test.tsx: react-native's Flow source
@@ -154,6 +155,19 @@ describe('BillSummary', () => {
     const quoted = renderBill({ ...props, quotedTotalPaisa: 7_500 });
     expect(quoted[quoted.indexOf('To pay') + 1]).toBe('₹75');
     expect(propsOf(BillSummary({ ...props, quotedTotalPaisa: 7_500 }))[0]?.accessibilityLabel).toContain('to pay ₹75');
+  });
+
+  it('keeps absent cart fees unknown and binds both screens to truthful labels', () => {
+    const pending = renderBill({ subtotalPaisa: 20_000 });
+    expect(pending[pending.indexOf('To pay') + 1]).toBe('Total not ready');
+    // Wiring contracts complement the component render assertions, not full-screen UAT.
+    const cart = readFileSync(new URL('../screens/CartScreen.tsx', import.meta.url), 'utf8');
+    const checkout = readFileSync(new URL('../screens/CheckoutScreen.tsx', import.meta.url), 'utf8');
+    expect(cart).toContain('deliveryPaisa === null');
+    expect(cart).toContain("unknownTotalLabel={t('checkout.waitingTotal')}");
+    expect(cart).toContain('{toPayLabel}');
+    expect(checkout).toContain('quotedTotalPaisa={checkoutQuote?.pricing.totalPaisa ?? null}');
+    expect(checkout).toContain("unknownTotalLabel={t('checkout.waitingTotal')}");
   });
 
   it('frees delivery at 0, shows the hint once, savings exactly once', () => {
