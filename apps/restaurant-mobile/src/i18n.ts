@@ -159,6 +159,7 @@ const EN = {
   'menu.syncUnknown': "Menu could not be confirmed",
   'menu.syncUnknownSub': "Retry synchronization before treating the menu as empty.",
   'menu.addonsEmpty': "No add-ons yet",
+  'menu.dishAddonsFailed': 'Add-ons could not be loaded. Retry to confirm this dish’s add-ons.',
   'menu.addonsEmptySub': "Add-ons are set per dish in the editor.",
   'orders.review': '{n} new — review',
 
@@ -409,6 +410,7 @@ const HI: Record<MessageKey, string> = {
   'menu.syncUnknown': "मेन्यू की पुष्टि नहीं हो सकी",
   'menu.syncUnknownSub': "मेन्यू खाली मानने से पहले फिर सिंक करें।",
   'menu.addonsEmpty': "अभी कोई ऐड-ऑन नहीं",
+  'menu.dishAddonsFailed': 'ऐड-ऑन लोड नहीं हो सके। इस व्यंजन के ऐड-ऑन की पुष्टि के लिए फिर कोशिश करें।',
   'menu.addonsEmptySub': "हर व्यंजन के संपादन में ऐड-ऑन सेट करें।",
   'orders.review': '{n} नए — देखें',
 
