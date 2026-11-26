@@ -527,6 +527,26 @@ describe('SearchContext request completion regressions', () => {
     expect(ctx.products.map((p) => p.id)).toEqual(['new']);
   });
 
+  it('keeps confirmed results and blocks automatic pagination after a failed refresh', async () => {
+    mocks.searchGlobal.mockReset()
+      .mockResolvedValueOnce(page(['milk'], 3))
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce(page(['fresh-milk'], 3));
+    render(<SearchProvider><Probe /></SearchProvider>);
+    act(() => ctx.setQuery('milk'));
+    await waitFor(() => expect(ctx.products).toHaveLength(1));
+    act(() => ctx.refresh());
+    await waitFor(() => expect(ctx.status).not.toBe(''));
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    expect(ctx.products.map((p) => p.id)).toEqual(['milk']);
+    act(() => ctx.loadMore());
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(2);
+    act(() => ctx.refresh());
+    await waitFor(() => expect(ctx.products.map((p) => p.id)).toEqual(['fresh-milk']));
+    expect(ctx.status).toBe('');
+    expect(mocks.searchGlobal).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 0 }));
+  });
+
   it('clears pending refresh feedback immediately when the query is cleared', async () => {
     type Page = ReturnType<typeof page>;
     let finish!: (value: Page) => void;
