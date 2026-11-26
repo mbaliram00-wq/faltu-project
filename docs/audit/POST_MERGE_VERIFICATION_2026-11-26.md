@@ -3,7 +3,7 @@
 # Post-Merge Verification and Remaining PR Disposition — 2026-11-26
 
 **Date:** 2026-11-26
-**Decision:** PR #353 merged with a passing exact-head manual gate. Master matches the verified revision. #342–#346 and #349 are superseded by merged content; #348, #351, #352, #338 and the docs/agent PRs are **not** in master and need rebase and review.
+**Decision:** PR #353 merged with a passing exact-head manual gate. Master matches the verified revision. #342–#346 and #349 are candidate superseded PRs; #348's database guard is already present on master (see reconciliation below). #351, #352, #338 and the docs/agent PRs need review and reconciliation.
 **Base:** `master@047ffb02adeb9a75c930fd5476c0ae4ddfeb93e6`
 **Verified head:** `7139d687a930d36a7a845883167901183876e1ae` (tree `1b58afafb80c805ecd8862b0d90906dbb9b6aed4`)
 **Merge commit:** `9f8be765c08ef9e860189560902a1f6e431c3e21` (tree `1b58afafb80c805ecd8862b0d90906dbb9b6aed4`)
@@ -64,9 +64,9 @@ Method: `gh api repos/:owner/:repo/compare/master...<head>` for ahead/behind, th
 `git grep -F <distinctive symbol> origin/master -- <file>` on the merged tree. This is a
 symbol-and-file spot check, not a byte-identical proof of every line.
 
-### Superseded — safe to close
+### Candidate superseded — closure requires complete patch reconciliation
 
-Their fix content and tests are already present on master (carried by #350/#347 through #353).
+Distinctive symbols and test files are reported present on master (carried by #350/#347 through #353); complete equivalence is not yet proven.
 
 | PR | Branch | Evidence on `origin/master` |
 | --- | --- | --- |
@@ -83,8 +83,7 @@ Close these only after a final per-file diff; the symbol check above is strong b
 
 | PR | Branch | What master lacks | Risk |
 | --- | --- | --- | --- |
-| #352 | `fix/mobile-search-no-pin-loop-20261126` | Provider-level guard in `SearchContext.tsx`: skip `setDeliveryByKey` when no-pin outlet statuses are already `unknown` | Low; 12 lines; complements the merged test-mock fix. Base is `integration/architecture-remediation-20261124`, not master — retarget first |
-| #348 | `fix/test-db-guard-identity-20261124` | `ensureTestDatabase`, stricter URL/identity assertions in `test-db-guard.ts` and `setup-integration.ts` + tests | Medium; script-only, but it guards the exact disposable-DB identity this verification depended on |
+| #352 | `fix/mobile-search-no-pin-loop-20261126` | Provider-level guard in `SearchContext.tsx`: skip `setDeliveryByKey` when no-pin outlet statuses are already `unknown` | Low; 12 lines; complements the merged test-mock fix. Retargeted to master during follow-up; merge conflict remains; preserve the stable API mock and add a bounded unstable-reference regression |
 | #351 | `fix/ci-evidence-metadata-20261125` | `steps.length === 0 && runner_id in (0, null) && runner_name in ('', null)` classification in `diagnose-actions-run.mjs` + regression test | Low; CI diagnostics only |
 | #338 | `fix/p1-buyer-mobile-city-fee-unknown-20261123` | `CitySnapshot` scoping in `useCityDelivery.ts`, unknown-not-Gurgaon fee behavior, CartScreen and tests | High user impact: buyer-visible delivery fee. Needs mobile TSX + manual screen check |
 | #337 | `audit/architecture-agent-20261123` | Agent profile line + `docs/audit/architecture-audit-2026-11-23-agent.md` | Docs only |
@@ -95,13 +94,12 @@ Close these only after a final per-file diff; the symbol check above is strong b
 
 1. **Merge #352 first.** It closes the provider half of the render-loop defect whose test half was
    fixed in #353. Retarget to `master`, confirm the merged test fix still passes, run the TSX gate.
-2. **Merge #348 second.** It hardens the disposable integration database identity and Redis checks
-   used by every integration run. Rebase, then run `pnpm test:integration` on a guarded disposable DB.
-3. **Merge #351 third.** Rebase onto master (its base predates #349's merge), run the diagnostic test.
+2. **Reconcile #348, do not merge wholesale.** The database guard and tests are already on master.
+   Review all eight paths, retaining newer Redis isolation and catalog/documentation changes. Close only after every unique change is accounted for.
+3. **Reconcile #351 next.** It is stacked on the older integration branch, not master. Retarget, preserve the current lessons ledger, and run the diagnostic test.
 4. **Review #338 before any release.** It changes a buyer-visible fee from a stale/demo value to
    `UNKNOWN`; verify the checkout quote remains the only payable authority and run the mobile TSX gate.
-5. **Batch #337 + #339 + #340 as one docs/agent PR.** No runtime risk; requires `check:docs`,
-   `check:agents`, `check:agent-instructions`.
+5. **Reconcile #337 + #339 + #340 as one docs/agent PR.** #339 also changes executable policy checks and package scripts; review permissions, current payment and API contracts, and run `check:docs`, `check:agents`, `check:agent-instructions` and relevant checker tests.
 6. **Close #342–#346 and #349** after one final per-file diff against master.
 
 Do not merge more than one of these per verified head, and do not treat a zero-step Actions run as a
@@ -115,3 +113,13 @@ verdict.
   outside this repository.
 - #342–#346/#349 equivalence is a symbol-level spot check, not a line-by-line proof.
 - #352, #348, #351, #338, #337, #339 and #340 were not built or tested in this session.
+
+## Follow-up source audit — 2026-11-26
+
+Pinned master `9f8be765c08ef9e860189560902a1f6e431c3e21`; PR #348 head `3a0ec5fd8a97dd89c5709ba71db4b54d57f1388a`.
+
+- Exact matching GitHub blob SHAs on both heads: `scripts/test-db-guard.ts` (`733bf11984ad5abea15d858e69e1ac0660e85485`), `scripts/test-db-guard.test.ts` (`9d419bb5db8abf9843cf0b75b9fcbfbfe49ff9b6`), and `scripts/setup-integration.test.ts` (`816397b9933104266b06f78e1ceedf821f55d238`).
+- `scripts/setup-integration.ts` differs, but the `ensureTestDatabase` implementation and `ownedTestDb = ensureTestDatabase(testDb)` call are present on master. Master also imports the Redis isolation guard. Do not overwrite it with the older PR file. The four remaining documentation/config paths and other setup differences still need reconciliation.
+- #352 is retargeted to master, remains draft and GitHub reports it is not mergeable. Its old head was 15 commits behind master. A passing assertion with the stable API mock is insufficient to exercise the unstable-reference loop; add a bounded regression.
+- #351 is also 15 commits behind master, with three changed paths including the shared lessons ledger. Do not replace the newer ledger.
+- The connector exposes commit messages and file patches but not tree/parent metadata; the historical tree equality is reported evidence, not independently reconfirmed by this audit. CI and runtime gates were not executed here. No merge or closure.
