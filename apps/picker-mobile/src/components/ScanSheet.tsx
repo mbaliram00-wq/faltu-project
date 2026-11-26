@@ -60,16 +60,17 @@ export function ScanSheet({
   const [useCamera, setUseCamera] = useState(false);
   const processingRef = useRef(false);
   const scopeRef = useRef({ active: false, generation: 0 });
+  const targetProductId = target?.productId;
 
   useLayoutEffect(() => {
     const scope = scopeRef.current;
-    scope.active = visible && target != null;
+    scope.active = visible && targetProductId !== undefined;
     return () => {
       scope.active = false;
       scope.generation += 1;
       processingRef.current = false;
     };
-  }, [visible, storeId, target?.productId]);
+  }, [visible, storeId, targetProductId]);
 
   const close = useCallback(() => {
     if (processingRef.current) return;
