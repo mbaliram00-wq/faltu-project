@@ -122,10 +122,11 @@ export function ScanSheet({
 
   // null while the OS prompt is still unresolved — not yet a denial.
   const denied = permission != null && !permission.granted;
+  const busy = feedback.kind === 'busy' || feedback.kind === 'saving';
   const tc = toneColors('error', theme.colors);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={() => { if (!busy) close(); }}>
       <View style={[styles.scrim, { backgroundColor: theme.colors.scrim }]}>
         <View
           style={[styles.sheet, { backgroundColor: theme.colors.surfaceHighest, borderRadius: theme.radius.lg }]}
@@ -146,7 +147,7 @@ export function ScanSheet({
               style={styles.closeBtn}
               accessibilityRole="button"
               accessibilityLabel={t('close')}
-              accessibilityState={{ disabled: feedback.kind === 'busy' }}
+              accessibilityState={{ disabled: busy, busy }}
             >
               <Feather
                 name="x"
@@ -189,7 +190,7 @@ export function ScanSheet({
                     <Text style={[styles.link, { color: theme.colors.accent }]}>{t('scanAgain')}</Text>
                   </TouchableOpacity>
                 ) : null}
-                <TouchableOpacity onPress={() => setUseCamera(false)} accessibilityRole="button" accessibilityLabel={t('typeInstead')}>
+                <TouchableOpacity onPress={() => setUseCamera(false)} disabled={busy} accessibilityRole="button" accessibilityState={{ disabled: busy }} accessibilityLabel={t('typeInstead')}>
                   <Text style={[styles.link, { color: theme.colors.accent }]}>{t('typeInstead')}</Text>
                 </TouchableOpacity>
               </>
@@ -222,6 +223,7 @@ export function ScanSheet({
                   placeholder="8901030500015"
                   placeholderTextColor={theme.colors.textMuted}
                   keyboardType="number-pad"
+                  editable={!busy}
                   accessibilityLabel={t('typeInstead')}
                 />
                 <TouchableOpacity
@@ -248,7 +250,7 @@ export function ScanSheet({
                   </Text>
                 </TouchableOpacity>
                 {!denied ? (
-                  <TouchableOpacity onPress={() => setUseCamera(true)} accessibilityRole="button" accessibilityLabel={t('useCamera')}>
+                  <TouchableOpacity onPress={() => setUseCamera(true)} disabled={busy} accessibilityRole="button" accessibilityState={{ disabled: busy }} accessibilityLabel={t('useCamera')}>
                     <Text style={[styles.link, { color: theme.colors.accent }]}>{t('useCamera')}</Text>
                   </TouchableOpacity>
                 ) : null}
@@ -336,7 +338,7 @@ const styles = StyleSheet.create({
   headText: { flex: 1, minWidth: 0 },
   title: { fontSize: 17, fontWeight: '800' },
   subtitle: { fontSize: 13, marginTop: 2, lineHeight: 18 },
-  closeBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  closeBtn: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   expect: { borderWidth: 1, padding: 10, gap: 2 },
   expectLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase' },
   expectCode: { fontSize: 17, fontWeight: '800', fontVariant: ['tabular-nums'] },
@@ -346,9 +348,9 @@ const styles = StyleSheet.create({
   input: { borderWidth: 1, paddingHorizontal: 12, minHeight: 48, fontSize: 16, fontVariant: ['tabular-nums'] },
   checkBtn: { minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
   checkText: { fontSize: 15, fontWeight: '800' },
-  miniBtn: { borderWidth: 1, paddingHorizontal: 12, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  miniBtn: { borderWidth: 1, paddingHorizontal: 12, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   miniBtnText: { fontSize: 13, fontWeight: '700' },
-  link: { fontSize: 13, fontWeight: '700', textAlign: 'center', minHeight: 44, justifyContent: 'center' },
+  link: { fontSize: 13, fontWeight: '700', textAlign: 'center', minHeight: 48, justifyContent: 'center' },
   hint: { fontSize: 12, textAlign: 'center' },
   deniedBar: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8, flexWrap: 'wrap' },
   deniedText: { flex: 1, minWidth: 120, fontSize: 12, lineHeight: 17 },
