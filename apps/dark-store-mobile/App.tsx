@@ -1617,7 +1617,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 backgroundColor: colors.surface,
                 paddingHorizontal: 12,
                 paddingVertical: 8,
-                minHeight: 44,
+                minHeight: 48,
                 justifyContent: 'center',
               }}
             >
@@ -1677,7 +1677,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   backgroundColor: colors.surface,
                   paddingHorizontal: 12,
                   paddingVertical: 8,
-                  minHeight: 44,
+                  minHeight: 48,
                   justifyContent: 'center',
                 }}
               >
@@ -1782,7 +1782,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   backgroundColor: orderView === v ? colors.accent : colors.surface,
                   paddingHorizontal: 12,
                   paddingVertical: 6,
-                  minHeight: 36,
+                  minHeight: 48,
                   justifyContent: 'center',
                 }}
               >
@@ -1809,6 +1809,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     backgroundColor: selectedChip ? colors.accent : colors.surface,
                     paddingHorizontal: 10,
                     paddingVertical: 5,
+                    minHeight: 48,
+                    justifyContent: 'center',
                   }}
                 >
                   <Text style={{ color: selectedChip ? (isDark ? colors.accentDeep : colors.textOnAccentPrimary) : colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
@@ -1826,18 +1828,25 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           refreshControl={refreshControl}
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
-            loading ? (
+            loading || refreshing ? (
               <SkeletonList rows={5} />
             ) : ordersReadAvailability === 'unavailable' ? (
-              <Empty icon="package" title="Orders unavailable" sub="Retry when the connection is restored" />
+              <View style={{ gap: space.xs }}>
+                <Empty icon="package" title="Orders unavailable" sub="Retry when the connection is restored" />
+                <Btn title={t(locale, 'retry')} variant="soft" onPress={onRefresh} />
+              </View>
             ) : ordersReadAvailability === 'loading' && orders.length === 0 ? (
               <SkeletonList rows={5} />
             ) : degraded ? (
-              <Empty icon="package" title="Couldn't load orders" sub="Pull to refresh when you're back online" />
-            ) : search.trim() ? (
-              <Empty icon="search" title="No orders found" sub={`No matches for "${search.trim()}".`} />
-            ) : orderView || statusFilter ? (
-              <Empty icon="package" title="No orders in this view" sub="Try clearing filters or pull to refresh" />
+              <View style={{ gap: space.xs }}>
+                <Empty icon="package" title="Couldn't load orders" sub="Refresh to retry." />
+                <Btn title={t(locale, 'retry')} variant="soft" onPress={onRefresh} />
+              </View>
+            ) : search.trim() || orderView || statusFilter ? (
+              <View style={{ gap: space.xs }}>
+                <Empty icon="search" title="No orders in this view" sub="Clear search and filters to see loaded orders." />
+                <Btn title={t(locale, 'clearFilters')} variant="soft" onPress={() => { setSearch(''); setOrderView(''); setStatusFilter(''); }} />
+              </View>
             ) : (
               <Empty icon="package" title="No orders" sub="Pull to refresh" />
             )
@@ -2282,30 +2291,29 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             icon="camera"
             onPress={() => {
               if (camPermission?.granted) { setCameraOn(true); return; }
-              void requestCamPermission().then((granted) => {
-                if (granted) setCameraOn(true);
-                else setScanResult('Camera permission denied — type the barcode instead');
-              });
+              void requestCamPermission().then((permission) => {
+                if (permission.granted) setCameraOn(true);
+                else setScanResult(t(locale, 'cameraDenied'));
+              }).catch(() => setScanResult(t(locale, 'cameraFailed')));
             }}
             accessibilityLabel="Scan barcode"
             accessibilityHint="Opens the camera to scan a GS1 barcode"
             testID="inv-camera"
           />
         </View>
-        {scanBarcode || scanResult || scanHit ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <TextInput
               style={[styles.input, { flex: 1, minWidth: 100, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
               value={scanBarcode}
               onChangeText={(v) => { scanRequestId.current += 1; setScanBarcode(v); setScanResult(''); setScanHit(null); }}
-              placeholder="Barcode"
+              placeholder={t(locale, 'barcodeLookup')}
               placeholderTextColor={colors.textMuted}
-              accessibilityLabel="Barcode lookup"
+              accessibilityLabel={t(locale, 'barcodeLookup')}
               testID="inv-barcode"
               keyboardType="numeric"
             />
-            <Btn title="Find" compact variant="soft" onPress={() => resolveScan(scanBarcode)} />
-            {scanResult ? <Text style={{ color: colors.text, fontSize: 12, fontWeight: '600' }}>{scanResult}</Text> : null}
+            <Btn title={t(locale, 'barcodeFind')} compact variant="soft" disabled={!scanBarcode.trim()} onPress={() => resolveScan(scanBarcode)} />
+            {scanResult ? <Text accessibilityLiveRegion="polite" style={{ color: colors.text, fontSize: 12, fontWeight: '600' }}>{scanResult}</Text> : null}
             {scanHit ? (
               <Btn
                 title="Adjust"
@@ -2317,7 +2325,6 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               />
             ) : null}
           </View>
-        ) : null}
         <View style={{ flexDirection: 'row', gap: 6, marginTop: 2 }}>
           {(['all', 'low', 'out'] as const).map((f) => (
             <Press
@@ -2334,7 +2341,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 backgroundColor: (inventoryReadAvailability === 'available' ? stockFilter : 'all') === f ? colors.accent : colors.surface,
                 paddingHorizontal: 12,
                 paddingVertical: 6,
-                minHeight: 36,
+                minHeight: 48,
                 justifyContent: 'center',
               }}
             >
@@ -2423,7 +2430,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           ) : degraded ? (
             <Empty icon="list" title="Couldn't load inventory" sub="Pull to refresh when you're back online" />
           ) : productQuery.trim() ? (
-            <Empty icon="search" title="No products found" sub={`No matches for "${productQuery.trim()}".`} />
+            <View style={{ gap: space.xs }}>
+              <Empty icon="search" title="No products found" sub={`No matches for "${productQuery.trim()}".`} />
+              <Btn title={t(locale, 'clearFilters')} variant="soft" onPress={() => { setProductQuery(''); setStockFilter('all'); }} />
+            </View>
           ) : stockFilter === 'low' ? (
             <Empty icon="check-circle" title="No confirmed low-stock products" sub="Products with unknown stock are not included in this filter." />
           ) : stockFilter === 'out' ? (
@@ -2526,7 +2536,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                         backgroundColor: adjustMode === m ? colors.accent : colors.surface,
                         paddingHorizontal: 12,
                         paddingVertical: 6,
-                        minHeight: 36,
+                        minHeight: 48,
                         justifyContent: 'center',
                       }}
                     >
@@ -2688,7 +2698,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 backgroundColor: catalogCategory === c ? colors.accent : colors.surface,
                 paddingHorizontal: 12,
                 paddingVertical: 6,
-                minHeight: 36,
+                minHeight: 48,
                 justifyContent: 'center',
               }}
             >
@@ -3494,7 +3504,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             {live === false || degraded ? (
               <Text style={{ color: colors.statusWarning, fontWeight: '700', fontSize: 12 }}>{degraded ? 'OFFLINE' : 'SYNCING'}</Text>
             ) : null}
-            <Press onPress={() => { setTab('more'); setMoreView('alerts'); }} accessibilityLabel={unread ? `${unread} notifications` : 'Notifications'} style={{ minHeight: 44, justifyContent: 'center' }}>
+            <Press onPress={() => { setTab('more'); setMoreView('alerts'); }} accessibilityLabel={unread ? `${unread} notifications` : 'Notifications'} style={{ minHeight: 48, justifyContent: 'center' }}>
             <View>
               <Feather name="bell" size={18} color={unread ? colors.statusError : colors.textMuted} />
               {unread ? (
@@ -3504,7 +3514,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               ) : null}
             </View>
             </Press>
-            <Press onPress={() => setTab('more')} accessibilityLabel="Profile" accessibilityHint="Opens the More tab with profile" style={{ minHeight: 44, justifyContent: 'center', paddingLeft: 8 }}>
+            <Press onPress={() => setTab('more')} accessibilityLabel="Profile" accessibilityHint="Opens the More tab with profile" style={{ minHeight: 48, justifyContent: 'center', paddingLeft: 8 }}>
               <Feather name="user" size={18} color={colors.textMuted} />
             </Press>
           </View>
@@ -3602,7 +3612,7 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   kpiGrid: { flexDirection: 'row', gap: 8 },
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, gap: 8 },
-  input: { borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8, minHeight: 44, fontSize: 12 },
+  input: { borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8, minHeight: 48, fontSize: 12 },
   tabBar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, height: 64, flexShrink: 0 },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, gap: 2, minHeight: 48 },
   badge: {
