@@ -64,4 +64,17 @@ describe('restaurant partner presentation', () => {
     expect(menu).toContain("t(lang, 'menu.dishAddonsFailed')");
     expect(source).toContain('owner.generation === authGenerationRef.current) closeDishEditor();');
   });
+  it('invalidates the old board snapshot immediately on outlet selection changes', () => {
+    const load = source.slice(source.indexOf('const load = useCallback('), source.indexOf('loadRef.current = load;'));
+    expect(load).toContain('const boardVersion = boardVersionRef.current;');
+    expect(load).toContain('generation === authGenerationRef.current && boardVersion === boardVersionRef.current');
+    expect(load).toContain('if (isCurrentSession()) setLoading(false);');
+    const picker = source.slice(source.indexOf('const currentScope = scopedOutletIds(myStores, outletSelectionRef.current);'));
+    expect(picker).toContain('boardVersionRef.current += 1;');
+    expect(picker).toContain('setOrders([]);');
+    expect(picker).toContain('setBusiness(null);');
+    expect(picker).toContain('setRealCounts(null);');
+    expect(picker).toContain('setLoading(true);');
+    expect(source).toContain('if (currentBusiness()) setBusiness(result);');
+  });
 });
