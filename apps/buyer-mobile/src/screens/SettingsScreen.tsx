@@ -10,7 +10,7 @@
  * and quiet hours (server), passkeys/sessions/history (server), addresses,
  * wallet, help, appearance (device-local). No dead rows.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import * as Location from 'expo-location';
 import { Feather } from '@expo/vector-icons';
@@ -50,35 +50,64 @@ export function SettingsScreen() {
   const [loading, setLoading] = useState(true);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [locationPerm, setLocationPerm] = useState<string | null>(null);
+  // Clear private values in the same render cycle as an account change without
+  // remounting the device settings or developer token input.
+  const [accountScope, setAccountScope] = useState({ token });
+  const activeScope = useRef<typeof accountScope | null>(null);
+  if (accountScope.token !== token) {
+    setAccountScope({ token });
+    setMe(null);
+    setPinLabel(null);
+    setPinsKnown(false);
+    setPushOn(null);
+    setLoading(Boolean(token));
+    setLogoutOpen(false);
+  }
+  useLayoutEffect(() => {
+    activeScope.current = accountScope;
+    return () => {
+      if (activeScope.current === accountScope) activeScope.current = null;
+    };
+  }, [accountScope]);
 
   // Rows must show the truth, so every open re-reads. Failures degrade per row
   // instead of blanking the whole screen.
   useFocusEffect(
     useCallback(() => {
       let alive = true;
-      setLoading(true);
+      const current = () => alive && activeScope.current === accountScope;
+      if (!current()) return;
+      setMe(null);
+      setPinLabel(null);
       setPinsKnown(false);
       setPushOn(null);
       setLocationPerm(null);
+      void Location.getForegroundPermissionsAsync()
+        .then((p) => { if (current()) setLocationPerm(p.status); })
+        .catch(() => { if (current()) setLocationPerm(null); });
+      if (!accountScope.token) {
+        setLoading(false);
+        return () => { alive = false; };
+      }
+      setLoading(true);
       void Promise.allSettled([
         api.me(),
         api.listDeliveryPins(),
         getApiClient().getNotificationPreferences(),
       ]).then(([meR, pinsR, notifR]) => {
-        if (!alive) return;
+        if (!current()) return;
         setMe(meR.status === 'fulfilled' ? meR.value : null);
         if (pinsR.status === 'fulfilled') {
           setPinLabel(pinsR.value.items?.[0]?.label ?? null);
           setPinsKnown(true);
         }
         if (notifR.status === 'fulfilled') setPushOn(notifR.value.push);
-        void Location.getForegroundPermissionsAsync().then((p) => { if (alive) setLocationPerm(p.status); }).catch(() => { if (alive) setLocationPerm(null); });
         setLoading(false);
       });
       return () => {
         alive = false;
       };
-    }, [api]),
+    }, [api, accountScope]),
   );
 
   const handleLogout = useCallback(async () => {
