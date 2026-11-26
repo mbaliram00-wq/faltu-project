@@ -6,7 +6,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
-import { type } from '../theme/type';
+import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -93,7 +93,7 @@ export function PrivacyScreen() {
         accessibilityRole="button"
         accessibilityLabel={t('privacy.retry')}
         testID={testID}
-        style={{ alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
+        style={{ alignSelf: 'flex-start', minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, justifyContent: 'center', paddingHorizontal: 8 }}
       >
         <Text style={{ color: colors.accent, fontWeight: '600' }}>{t('privacy.retry')}</Text>
       </TouchableOpacity>
@@ -150,7 +150,7 @@ export function PrivacyScreen() {
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
       <ScreenHeader title={t('privacy.title')} onBack={() => navigation.goBack()} />
-      {error ? <Text style={[type.caption, { color: colors.statusError }]}>{error}</Text> : null}
+      {error ? <Text style={[type.caption, { color: colors.statusError }]} accessibilityRole="alert" accessibilityLiveRegion="polite">{error}</Text> : null}
 
       <Text style={styles.section} accessibilityRole="header">{t('privacy.sessions')}</Text>
       {sessions === null && sessionsLoading ? (
