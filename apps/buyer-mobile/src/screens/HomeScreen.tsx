@@ -34,7 +34,7 @@ import { SectionHeader } from '../components/SectionHeader';
 import { maxContentWidth, productGridColumns } from '../theme/adaptive';
 import { ProductTile } from '../components/ProductTile';
 import { RestaurantCard } from '../components/RestaurantCard';
-import { applyFoodFilters, DEFAULT_FOOD_FILTERS, FOOD_SORT_LABELS, type FoodFilters, type FoodSortKey } from '../utils/foodFilters';
+import { applyFoodFilters, DEFAULT_FOOD_FILTERS, type FoodFilters, type FoodSortKey } from '../utils/foodFilters';
 import { StickyCartBar } from '../components/StickyCartBar';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
@@ -278,7 +278,7 @@ export function HomeScreen() {
   // authLoading: SecureStore hydration hasn't finished — signed-in users would
   // otherwise flash the empty/sign-in state for a beat on cold start.
   const showEmpty =
-    !loading && !refreshing && !authLoading && status === '' && !notServiceable &&
+    !loading && !refreshing && !authLoading && status === '' && !notServiceable && !loadFailed &&
     (serviceMode === 'food' ? foodStores.length === 0 : products.length === 0);
 
   // Cart lines are thin (id + qty); price them from the catalog so the sticky
@@ -468,7 +468,7 @@ export function HomeScreen() {
             onPress={() => (navigation as any).navigate('notifications')}
             testID="home-inbox"
             accessibilityRole="button"
-            accessibilityLabel={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : t('home.notifications')}
+            accessibilityLabel={unreadCount > 0 ? t('home.unreadNotifications').replace('{count}', String(unreadCount)) : t('home.notifications')}
             style={styles.inboxBtn}
           >
             <Feather name="bell" size={20} color={colors.text} accessible={false} />
@@ -494,7 +494,7 @@ export function HomeScreen() {
             onPress={() => openSearch()}
             testID="home-search-entry"
             accessibilityLabel={searchLabel}
-            accessibilityHint="Opens search"
+            accessibilityHint={t('home.searchHint')}
             accessibilityRole="button"
           >
             <Feather name="search" size={20} color={config.tint} style={{ marginRight: 10 }} accessible={false} />
@@ -557,14 +557,14 @@ export function HomeScreen() {
             testID="home-live-order"
             onPress={() => (navigation as any).navigate('orders', { screen: 'orderTracking', params: { orderId: String((liveOrder as { id: string }).id) } })}
             accessibilityRole="button"
-            accessibilityLabel="Track live order"
+            accessibilityLabel={t('home.trackOrder')}
             style={[styles.liveOrder, { backgroundColor: colors.accentPale, borderColor: colors.accent }]}
           >
             <Feather name="navigation" size={16} color={colors.accent} accessible={false} />
             <Text style={[type.label, { color: colors.accent, flex: 1 }]} numberOfLines={1}>
               {liveStripText}
             </Text>
-            <Text style={[type.caption, { color: colors.accent }]}>Track</Text>
+            <Text style={[type.caption, { color: colors.accent }]}>{t('home.track')}</Text>
           </TouchableOpacity>
         ) : null}
 
@@ -576,7 +576,7 @@ export function HomeScreen() {
                 style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}
                 onPress={() => openSearch(q, recentSearches.length > 0 ? 'home_recent' : 'home_trending')}
                 accessibilityRole="button"
-                accessibilityLabel={`Search for ${q}`}
+                accessibilityLabel={t('search.forTerm').replace('{term}', q)}
               >
                 <Feather name="clock" size={12} color={colors.textMuted} />
                 <Text style={[type.caption, { color: colors.text }]}>{q}</Text>
@@ -598,6 +598,10 @@ export function HomeScreen() {
           </Text>
         ) : null}
 
+        {loadFailed && !loading && !refreshing && !notServiceable ? (
+          <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={onRefresh} />
+        ) : null}
+
         {notServiceable ? (
           <EmptyStateView
             kind="serviceable"
@@ -617,7 +621,7 @@ export function HomeScreen() {
                       style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}
                       onPress={() => openSearch(c, 'home_cuisine')}
                       accessibilityRole="button"
-                      accessibilityLabel={`Search ${c}`}
+                      accessibilityLabel={t('search.forTerm').replace('{term}', c)}
                     >
                       <View style={[styles.cuisineAvatar, { backgroundColor: config.tintSoft }]}>
                         <Text style={[type.caption, styles.cuisineAvatarText, { color: config.tint }]}>{c.charAt(0).toUpperCase()}</Text>
@@ -847,7 +851,7 @@ export function HomeScreen() {
                     style={[styles.seeAllRow, { borderColor: colors.border }]}
                     onPress={() => openSearch(undefined, 'home_see_all')}
                     accessibilityRole="button"
-                    accessibilityLabel={t('home.showAllRestaurants').replace('{count}', String(products.length))}
+                    accessibilityLabel={t('home.allProducts').replace('{count}', String(products.length))}
                   >
                     <Text style={[type.label, { color: colors.accent }]}>{t('home.seeAll')} {products.length}</Text>
                   </TouchableOpacity>
@@ -917,7 +921,7 @@ export function HomeScreen() {
                     : t('home.availableHere').replace('{count}', String(foodStores.length))
                   : t('home.matchFilters').replace('{visible}', String(visibleFoodStores.length)).replace('{total}', String(foodStores.length))
               }
-              actionLabel={t('home.sortBy').replace('{sort}', FOOD_SORT_LABELS[foodFilters.sort])}
+              actionLabel={t('home.sortBy').replace('{sort}', t(foodFilters.sort === 'rating' ? 'home.sortRating' : foodFilters.sort === 'eta' ? 'home.sortFastest' : 'filters.relevance'))}
               onAction={() => {
                 const order: FoodSortKey[] = ['relevance', 'rating', 'eta'];
                 const next = order[(order.indexOf(foodFilters.sort) + 1) % order.length];
@@ -957,11 +961,18 @@ export function HomeScreen() {
               ))}
             </View>
             {visibleFoodStores.length === 0 ? (
-              <Text style={[type.body, { color: colors.textMuted, textAlign: 'center', paddingVertical: space.lg }]} testID="home-filter-empty">
-                {foodStores.length === 0 && serviceableStoreIds !== null
-                  ? t('home.noRestaurantsAddress')
-                  : t('home.noRestaurantsFilters')}
-              </Text>
+              <View style={{ gap: space.sm, paddingVertical: space.lg }} testID="home-filter-empty">
+                <Text style={[type.body, { color: colors.textMuted, textAlign: 'center' }]}>{t('home.noRestaurantsFilters')}</Text>
+                <TouchableOpacity
+                  testID="home-filter-reset"
+                  style={[styles.seeAllRow, { borderColor: colors.border }]}
+                  onPress={() => setFoodFilters(DEFAULT_FOOD_FILTERS)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('category.clearFilters')}
+                >
+                  <Text style={[type.label, { color: colors.accent }]}>{t('category.clearFilters')}</Text>
+                </TouchableOpacity>
+              </View>
             ) : (
               <FlatList
                 data={restaurantsExpanded ? visibleFoodStores : visibleFoodStores.slice(0, 8)}
@@ -1084,18 +1095,18 @@ export function HomeScreen() {
                   <Feather name="log-in" size={30} color={colors.accent} />
                 </View>
               </View>
-              <Text style={[type.section, styles.signinTitle, { color: colors.text }]}>Sign in to Faltu</Text>
+              <Text style={[type.section, styles.signinTitle, { color: colors.text }]}>{t('home.signInTitle')}</Text>
               <Text style={[type.body, styles.signinBody, { color: colors.textMuted }]}>
-                Sign in to see your orders, saved items and offers.
+                {t('home.signInBody')}
               </Text>
               <TouchableOpacity
                 style={[styles.signinCta, { backgroundColor: colors.accent, borderRadius: radius.sm, paddingHorizontal: space.lg }]}
                 activeOpacity={0.7}
                 onPress={() => (navigation as any).navigate('orders')}
                 accessibilityRole="button"
-                accessibilityLabel="Sign in"
+                accessibilityLabel={t('home.signIn')}
               >
-                <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>Sign in</Text>
+                <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{t('home.signIn')}</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -1103,7 +1114,7 @@ export function HomeScreen() {
             // searched. Say what happened (this address has no stock to show)
             // and offer the one action that can change it.
             <EmptyStateView
-              kind={loadFailed ? 'offline' : serviceMode === 'grocery' ? 'catalog' : 'search'}
+              kind={serviceMode === 'grocery' ? 'catalog' : 'search'}
               onCTA={onRefresh}
               body={catalogEmptyBody}
             />
@@ -1253,7 +1264,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    seeAllRow: { marginTop: 12, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 12 },
+    seeAllRow: { marginTop: 12, minHeight: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 12 },
     foodReorderCard: {
       width: 252,
       minHeight: 142,
