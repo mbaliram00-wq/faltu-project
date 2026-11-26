@@ -30,7 +30,8 @@ export function findTrackedHygieneViolations(paths) {
     if (LOCAL_OUTPUT.test(path) || ANDROID_OUTPUT.test(path)) {
       reasons.push('generated build or dependency directory');
     }
-    if (GENERATED_FILE.test(path) || TEMP_EXTENSION.test(path)) {
+    if (GENERATED_FILE.test(path) || TEMP_EXTENSION.test(path) ||
+        /^pr\d+\.patch$/i.test(path) || /^apps\/[^/]+\/tsx-matrix\.txt$/i.test(path)) {
       reasons.push('generated, temporary or diagnostic output');
     }
     const filename = path.split('/').at(-1);

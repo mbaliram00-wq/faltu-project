@@ -50,6 +50,17 @@ describe('tracked repository hygiene', () => {
     expect(patterns).not.toContain('docs/openapi.yml');
   });
 
+  it('rejects temporary PR exports and app TSX matrices without banning curated patches', () => {
+    const files = ['pr338.patch', 'pr339.patch', 'pr351.patch', 'apps/buyer-mobile/tsx-matrix.txt'];
+    expect(findTrackedHygieneViolations(files).map(({ path }) => path)).toEqual([...files].sort((a, b) => a.localeCompare(b)));
+    expect(findTrackedHygieneViolations(['.\\pr42.patch', 'apps\\restaurant-mobile\\tsx-matrix.txt']).map(({ path }) => path))
+      .toEqual(['apps/restaurant-mobile/tsx-matrix.txt', 'pr42.patch']);
+    expect(findTrackedHygieneViolations([
+      'patches/react-native.patch', 'docs/audit/pr338.patch', 'apps/buyer-mobile/README.txt',
+      'docs/tsx-matrix.txt', 'pr-guide.patch',
+    ])).toEqual([]);
+  });
+
   it('reports deterministic paths and does not modify the input list', () => {
     const paths = ['z.png', 'x.ts.log', 'docs/assets/real.png', 'a.png'];
     const copy = [...paths];
