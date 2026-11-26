@@ -1581,7 +1581,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     run(`edit:${String(p.id)}`, async () => {
       const owner = dishEditorRef.current;
       if (!owner || owner.pid !== String(p.id) || owner.storeId !== storeId ||
-          owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) return 'Editor changed';
+          owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) throw new Error('Editor changed. Reopen the dish and retry.');
       const paisaVal = parsePaisaInput(editPriceValue);
       if (paisaVal == null) return 'Enter whole rupees (≥ ₹1)';
       const description = editDescriptionValue.trim();
@@ -1644,7 +1644,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     run(`addon-add:${String(p.id)}`, async () => {
       const owner = dishEditorRef.current;
       if (!owner || !storeId || owner.pid !== String(p.id) || owner.storeId !== storeId ||
-          owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) return 'Editor changed';
+          owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) throw new Error('Editor changed. Reopen the dish and retry.');
       const name = (detailFields['addon-name'] ?? '').trim();
       if (!name) return 'Add-on name required';
       const priceRaw = (detailFields['addon-price'] ?? '').trim();
@@ -1661,8 +1661,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const deleteProductAddon = (a: Addon) =>
     run(`addon-del:${a.id}`, async () => {
       const owner = dishEditorRef.current;
-      if (!owner || owner.pid !== a.productId || owner.storeId !== storeId ||
-          owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) return 'Editor changed';
+      if (!owner || owner.pid !== a.productId || owner.storeId !== storeId || a.storeId !== storeId ||
+          owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) throw new Error('Editor changed. Reopen the dish and retry.');
       await api.deleteAddon(a.id);
       if (dishEditorRef.current === owner && owner.generation === authGenerationRef.current) await fetchAddons(a.productId);
       return 'Add-on deleted';
@@ -1673,7 +1673,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     run(`variant-add:${String(p.id)}`, async () => {
       const owner = dishEditorRef.current;
       if (!owner || !storeId || owner.pid !== String(p.id) || owner.storeId !== storeId ||
-          owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) return 'Editor changed';
+          owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) throw new Error('Editor changed. Reopen the dish and retry.');
       const name = (detailFields['v-name'] ?? '').trim();
       if (!name) return 'Variant name required';
       const priceRaw = (detailFields['v-price'] ?? '').trim();
