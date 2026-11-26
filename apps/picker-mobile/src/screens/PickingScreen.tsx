@@ -486,7 +486,7 @@ export function PickingScreen({
       ) : null}
 
       <ScanSheet
-        key={JSON.stringify([id, state.storeId, scanFor])}
+        key={JSON.stringify([id, state.storeId, scanFor, canPick])}
         visible={canPick && scanFor != null}
         target={
           scanFor == null
