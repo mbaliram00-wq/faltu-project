@@ -112,7 +112,15 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
 
     if (!hasDeliveryPin) {
       const updates: Record<string, SearchOutletAvailability> = {};
-      for (const storeId of storeIds) updates['no-pin|' + storeId] = 'unknown';
+      for (const storeId of storeIds) {
+        const requestKey = 'no-pin|' + storeId;
+        if (deliveryByKeyRef.current[requestKey] !== 'unknown') {
+          updates[requestKey] = 'unknown';
+        }
+      }
+      // A changed API reference can re-run this effect. Do not publish a new
+      // state object when the no-pin outlet statuses are already unchanged.
+      if (Object.keys(updates).length === 0) return;
       deliveryByKeyRef.current = { ...deliveryByKeyRef.current, ...updates };
       setDeliveryByKey(deliveryByKeyRef.current);
       return;
