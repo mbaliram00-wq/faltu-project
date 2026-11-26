@@ -10,17 +10,20 @@ tags:
     visible:
       id: "search-input"
     timeout: 15000
-- assertVisible: "You're offline"
+- assertVisible:
+    id: "search-status"
 
 # 09a leaves the IME open; the Retry CTA then sits behind the keyboard strip
 # (blind tap lands on a Gboard suggestion and rewrites the query). Close it first.
 - hideKeyboard
-- tapOn: "Retry"
+- tapOn:
+    id: "search-retry"
 - extendedWaitUntil:
     visible: "Amul Butter 100g"
     timeout: 20000
 - assertVisible: "Amul Cheese 200g"
-- assertNotVisible: "You're offline"
+- assertNotVisible:
+    id: "search-retry"
 - assertNotVisible:
     id: "search-status"
 - assertVisible:
