@@ -421,6 +421,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Owner's Hub range: 1 / 7 / 30 days (server clamps 1–30). */
   const [reportDays, setReportDays] = useState(7);
   const reportDaysRef = useRef(7);
+  const reportRangeVersion = useRef(0);
+  const reportRequestIds = useRef({ business: 0, store: 0, metrics: 0 });
+  const [reportRangeLoading, setReportRangeLoading] = useState(false);
   /** Owner's Hub tab (Overview/Sales/Funnel/Dishes). */
   const [hubTab, setHubTab] = useState<HubTab>('overview');
   const [timeline, setTimeline] = useState<{ id: string; toStatus: string; createdAt: string }[]>([]);
@@ -539,6 +542,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setDishRatings([]);
     setAdCampaigns([]);
     setMyStores([]);
+    reportRangeVersion.current += 1;
+    setReportRangeLoading(false);
     setReport(null);
     setBusiness(null);
     setMetrics(null);
@@ -799,7 +804,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     async (opts: { quiet?: boolean } = {}) => {
       const generation = loadGeneration;
       const boardVersion = boardVersionRef.current;
+      const rangeVersion = reportRangeVersion.current;
+      const days = reportDaysRef.current;
       const isCurrentSession = () => generation === authGenerationRef.current && boardVersion === boardVersionRef.current;
+      const currentRange = () => isCurrentSession() && rangeVersion === reportRangeVersion.current;
       if (!isCurrentSession()) return;
       if (loadInFlight.current) {
         pendingLoadRef.current = true;
@@ -897,17 +905,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (!isCurrentSession()) return;
 
         // Business card (All Outlets): one report for the scope.
-        if (u.role === 'partner' && boardScope) {
-          try {
-            const result = await api.getBusinessReport({ days: reportDaysRef.current, storeIds: boardScope });
-            if (!isCurrentSession()) return;
-            setBusiness(result);
-          } catch {
-            if (!isCurrentSession()) return;
+        if (currentRange()) {
+          const request = ++reportRequestIds.current.business;
+          const current = () => currentRange() && request === reportRequestIds.current.business;
+          if (u.role === 'partner' && boardScope) {
+            try {
+              const result = await api.getBusinessReport({ days, storeIds: boardScope });
+              if (!isCurrentSession()) return;
+              if (current()) setBusiness(result);
+            } catch {
+              if (!isCurrentSession()) return;
+              if (current()) setBusiness(null);
+            }
+          } else {
             setBusiness(null);
           }
-        } else {
-          setBusiness(null);
         }
 
         // Foreign roles get a notice, not a board — their own orders must not drive the KDS or ringer.
@@ -977,21 +989,32 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           } else {
             setAdCampaigns([]);
           }
-          try {
-            const result = await api.getStoreReport(sid, reportDaysRef.current);
-            if (!isCurrentSession()) return;
-            setReport(result);
-          } catch {
-            if (!isCurrentSession()) return;
-            setReport(null);
+          if (currentRange()) {
+            const request = ++reportRequestIds.current.store;
+            const current = () => currentRange() && request === reportRequestIds.current.store;
+            setReportRangeLoading(true);
+            try {
+              const result = await api.getStoreReport(sid, days);
+              if (!isCurrentSession()) return;
+              if (current()) setReport(result);
+            } catch {
+              if (!isCurrentSession()) return;
+              if (current()) setReport(null);
+            } finally {
+              if (current()) setReportRangeLoading(false);
+            }
           }
-          try {
-            const result = await api.getStoreMetrics(sid, reportDaysRef.current);
-            if (!isCurrentSession()) return;
-            setMetrics(result);
-          } catch {
-            if (!isCurrentSession()) return;
-            setMetrics(null);
+          if (currentRange()) {
+            const request = ++reportRequestIds.current.metrics;
+            const current = () => currentRange() && request === reportRequestIds.current.metrics;
+            try {
+              const result = await api.getStoreMetrics(sid, days);
+              if (!isCurrentSession()) return;
+              if (current()) setMetrics(result);
+            } catch {
+              if (!isCurrentSession()) return;
+              if (current()) setMetrics(null);
+            }
           }
           if (OWNER_ROLES.has(String(u.role))) {
             const supportScopeKey = `${String(u.sub ?? '')}|${String(u.role ?? '')}|${sid}`;
@@ -1058,8 +1081,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setDishRatings([]);
           setStoreAddons([]);
           setAdCampaigns([]);
-          setReport(null);
-          setMetrics(null);
+          if (currentRange()) {
+            reportRequestIds.current.store += 1;
+            reportRequestIds.current.metrics += 1;
+            setReport(null);
+            setMetrics(null);
+            setReportRangeLoading(false);
+          }
           setStoreStaff([]);
           setStoreLeaves([]);
           setStoreCases([]);
@@ -1515,13 +1543,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const pickReportDays = (d: number) => {
     const generation = loadGeneration;
     if (generation !== authGenerationRef.current) return;
+    const rangeVersion = ++reportRangeVersion.current;
+    const boardVersion = boardVersionRef.current;
+    const currentRange = () => generation === authGenerationRef.current &&
+      boardVersion === boardVersionRef.current && rangeVersion === reportRangeVersion.current;
     reportDaysRef.current = d;
     setReportDays(d);
+    setBusiness(null);
+    setReport(null);
+    setMetrics(null);
+    setReportRangeLoading(Boolean(storeId));
     // Business card follows the same range (one window for the scope).
-    const boardVersion = boardVersionRef.current;
-    const currentBusiness = () => generation === authGenerationRef.current && boardVersion === boardVersionRef.current && reportDaysRef.current === d;
     const scope = scopedOutletIds(myStores, outletSelectionRef.current);
     if (me?.role === 'partner' && scope.length > 0) {
+      const request = ++reportRequestIds.current.business;
+      const currentBusiness = () => currentRange() && request === reportRequestIds.current.business;
       void api
         .getBusinessReport({ days: d, storeIds: scope })
         .then((result) => {
@@ -1532,20 +1568,29 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         });
     }
     if (!storeId) return;
+    const storeRequest = ++reportRequestIds.current.store;
+    const currentStore = () => currentRange() && storeRequest === reportRequestIds.current.store;
     void api
       .getStoreReport(storeId, d)
       .then((result) => {
-        if (generation === authGenerationRef.current) setReport(result);
+        if (currentStore()) setReport(result);
       })
       .catch(() => {
-        if (generation === authGenerationRef.current) say('Report unavailable', 'error');
+        if (currentStore()) setReport(null);
+      })
+      .finally(() => {
+        if (currentStore()) setReportRangeLoading(false);
       });
+    const metricsRequest = ++reportRequestIds.current.metrics;
+    const currentMetrics = () => currentRange() && metricsRequest === reportRequestIds.current.metrics;
     void api
       .getStoreMetrics(storeId, d)
       .then((result) => {
-        if (generation === authGenerationRef.current) setMetrics(result);
+        if (currentMetrics()) setMetrics(result);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (currentMetrics()) setMetrics(null);
+      });
   };
 
   /** Put every 86'd dish back on the menu (86 is manual — nothing resets at open). */
@@ -3227,6 +3272,48 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 8 }}>
           {t(lang, 'kpi.todaySales', { amount: report ? paisa(report.today.salesPaisa) : '—' })}
         </Text>
+        {storeId ? (
+          <>
+            <SectionTitle>{reportDays === 1 ? t(lang, 'hub.title.today') : t(lang, 'hub.title.last', { n: reportDays })}</SectionTitle>
+          <View style={{ flexDirection: 'row', gap: 6, marginBottom: space.xs, flexWrap: 'wrap' }}>
+            {HUB_TABS.map((tabDef) => (
+              <Btn
+                key={tabDef.id}
+                title={hubTabLabel(lang, tabDef.id)}
+                compact
+                variant={hubTab === tabDef.id ? 'primary' : 'soft'}
+                onPress={() => setHubTab(tabDef.id)}
+                accessibilityLabel={`Hub tab ${hubTabLabel(lang, tabDef.id)}`}
+                accessibilityState={{ selected: hubTab === tabDef.id }}
+              />
+            ))}
+          </View>
+          <View style={{ flexDirection: 'row', gap: 6, marginBottom: space.xs }}>
+            {[
+              { d: 1, label: t(lang, 'range.today') },
+              { d: 7, label: t(lang, 'range.7days') },
+              { d: 30, label: t(lang, 'range.30days') },
+            ].map((o) => (
+              <Btn
+                key={o.d}
+                title={o.label}
+                compact
+                variant={reportDays === o.d ? 'primary' : 'soft'}
+                onPress={() => pickReportDays(o.d)}
+                accessibilityLabel={`Report range ${o.label}`}
+              />
+            ))}
+          </View>
+            {!report ? (
+              <View style={{ gap: space.xs }}>
+                <Text accessibilityLiveRegion="polite" style={{ color: colors.textMuted, fontSize: 12 }}>
+                  {t(lang, loading || reportRangeLoading ? 'common.loading' : 'hub.reportUnavailable')}
+                </Text>
+                {!loading && !reportRangeLoading ? <Btn title={t(lang, 'common.retry')} compact variant="soft" onPress={() => pickReportDays(reportDays)} /> : null}
+              </View>
+            ) : null}
+          </>
+        ) : null}
         {report
           ? (() => {
               const maxHour = Math.max(...report.byHour, 1);
@@ -3262,38 +3349,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               ];
               return (
                 <>
-                  <SectionTitle>
-                    {report.windowDays === 1 ? t(lang, 'hub.title.today') : t(lang, 'hub.title.last', { n: report.windowDays })}
-                  </SectionTitle>
-                  <View style={{ flexDirection: 'row', gap: 6, marginBottom: space.xs, flexWrap: 'wrap' }}>
-                    {HUB_TABS.map((tabDef) => (
-                      <Btn
-                        key={tabDef.id}
-                        title={hubTabLabel(lang, tabDef.id)}
-                        compact
-                        variant={hubTab === tabDef.id ? 'primary' : 'soft'}
-                        onPress={() => setHubTab(tabDef.id)}
-                        accessibilityLabel={`Hub tab ${hubTabLabel(lang, tabDef.id)}`}
-                        accessibilityState={{ selected: hubTab === tabDef.id }}
-                      />
-                    ))}
-                  </View>
-                  <View style={{ flexDirection: 'row', gap: 6, marginBottom: space.xs }}>
-                    {[
-                      { d: 1, label: t(lang, 'range.today') },
-                      { d: 7, label: t(lang, 'range.7days') },
-                      { d: 30, label: t(lang, 'range.30days') },
-                    ].map((o) => (
-                      <Btn
-                        key={o.d}
-                        title={o.label}
-                        compact
-                        variant={reportDays === o.d ? 'primary' : 'soft'}
-                        onPress={() => pickReportDays(o.d)}
-                        accessibilityLabel={`Report range ${o.label}`}
-                      />
-                    ))}
-                  </View>
                   <Card>
                     {hubTab === 'overview' && (
                       <>
@@ -5166,6 +5221,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         : [...currentScope, o.id];
                       const all = next.length === myStores.length;
                       boardVersionRef.current += 1;
+                      setReportRangeLoading(false);
                       outletSelectionRef.current = all ? [] : next;
                       setOutletSelection(outletSelectionRef.current);
                       setOrders([]);
