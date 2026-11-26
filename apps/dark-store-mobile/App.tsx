@@ -311,6 +311,24 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [editName, setEditName] = useState('');
   const [editEmail, setEditEmail] = useState('');
   const [editSaving, setEditSaving] = useState(false);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [notifError, setNotifError] = useState(false);
+  const notifReadId = useRef(0);
+  const profileRevision = useRef(0);
+  const settingsWriteRef = useRef<{ kind: 'profile' | 'prefs' } | null>(null);
+  const resetAccountSettings = useCallback(() => {
+    notifReadId.current += 1;
+    profileRevision.current += 1;
+    settingsWriteRef.current = null;
+    setNotifPrefs(null);
+    setNotifLoading(false);
+    setNotifError(false);
+    setNotifSaving(false);
+    setEditName('');
+    setEditEmail('');
+    setEditSaving(false);
+    setMoreView(null);
+  }, []);
 
   const say = useCallback((msg: string, tone: Tone = 'neutral') => {
     setToast({ msg, tone });
@@ -353,6 +371,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setSupplyOrders([]);
     setStatements([]);
     detailScopeRef.current += 1;
+    resetAccountSettings();
     storeSwitchPendingRef.current = null;
     setSwitchingStore('');
     mutationPendingRef.current = null;
@@ -362,7 +381,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     closeOrderDetail();
     setPickupHandoverCodes({});
     setPickupHandoverEnabled(false);
-  }, [closeOrderDetail]);
+  }, [closeOrderDetail, resetAccountSettings]);
 
   // Mock dev mode: replace the real client behind one env flag. No mock in prod.
     const MOCK = __DEV__ && typeof process !== 'undefined' && process.env.EXPO_PUBLIC_USE_MOCK === 'true';
@@ -466,6 +485,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       liveScope.current += 1;
       loadRequestId.current += 1;
       detailScopeRef.current += 1;
+      resetAccountSettings();
+      setMe(null);
       storeSwitchPendingRef.current = null;
       setSwitchingStore('');
       mutationPendingRef.current = null;
@@ -477,7 +498,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setToken(t);
     setTokenDraft(t);
     await SecureStore.setItemAsync(TOKEN_KEY, t);
-  }, [say, token, closeOrderDetail]);
+  }, [say, token, closeOrderDetail, resetAccountSettings]);
 
   const devSignIn = useCallback(async () => {
     try {
@@ -510,6 +531,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       if (generation !== detailScopeRef.current || (storeSwitchPendingRef.current && !opts.api)) return;
       const activeApi = opts.api ?? api;
       const requestId = ++loadRequestId.current;
+      const profileRead = profileRevision.current;
+      const profileWriteInProgress = settingsWriteRef.current?.kind === 'profile';
       const inventoryRequest = ++inventoryReadId.current;
       const currentInventory = () => requestId === loadRequestId.current && inventoryRequest === inventoryReadId.current;
       if (!opts.quiet) setLoading(true);
@@ -523,7 +546,12 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       try {
         const u = await activeApi.me();
         if (requestId !== loadRequestId.current) return;
-        setMe(u);
+        if (!profileWriteInProgress && profileRevision.current === profileRead) {
+          setMe(u);
+        } else {
+          // Keep confirmed profile edits while accepting the fresh role/store snapshot.
+          setMe((prev) => prev?.sub === u.sub ? { ...u, name: prev.name, email: prev.email } : u);
+        }
         setDegraded(false);
         const sid = (u.storeId as string | undefined) || '';
         setStoreId(sid);
@@ -703,7 +731,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const switchToStore = useCallback(
     async (sid: string) => {
       if (!sid || sid === storeId || detailGeneration !== detailScopeRef.current || storeSwitchPendingRef.current) return;
-      if (mutationPendingRef.current || substitutionPendingRef.current) {
+      if (mutationPendingRef.current || substitutionPendingRef.current || settingsWriteRef.current) {
         say('Another operation is in progress — retry when it finishes', 'warning');
         return;
       }
@@ -750,6 +778,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         setSupplyAvailable(null);
         setStatementsAvailable(null);
         generation = ++detailScopeRef.current;
+        resetAccountSettings();
+        setMe(null);
         liveScope.current += 1;
         mutationPendingRef.current = null;
         setBusy('');
@@ -814,7 +844,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         }
       }
     },
-    [api, load, say, clearSession, storeId, detailGeneration, closeOrderDetail],
+    [api, load, say, clearSession, storeId, detailGeneration, closeOrderDetail, resetAccountSettings],
   );
 
   useEffect(() => {
@@ -1416,14 +1446,74 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     [catalogProducts, catalogCategory],
   );
 
-  // Load notification prefs lazily when the screen opens.
+  const loadNotifPrefs = useCallback(async () => {
+    if (!token || detailGeneration !== detailScopeRef.current || storeSwitchPendingRef.current ||
+        settingsWriteRef.current?.kind === 'prefs') return;
+    const request = ++notifReadId.current;
+    const current = () => detailGeneration === detailScopeRef.current && request === notifReadId.current;
+    setNotifPrefs(null);
+    setNotifLoading(true);
+    setNotifError(false);
+    try {
+      const result = await api.getNotificationPreferences();
+      if (current()) setNotifPrefs(result);
+    } catch {
+      if (current()) setNotifError(true);
+    } finally {
+      if (current()) setNotifLoading(false);
+    }
+  }, [api, token, detailGeneration]);
+
+  // Refresh when the preference screen opens; failure requires explicit retry.
   useEffect(() => {
-    if (moreView !== 'notif-prefs' || notifPrefs !== null) return;
-    api
-      .getNotificationPreferences()
-      .then((p) => setNotifPrefs(p))
-      .catch((e) => say(friendlyError(e), 'warning'));
-  }, [moreView, notifPrefs, api, say]);
+    if (moreView === 'notif-prefs') void loadNotifPrefs();
+  }, [moreView, loadNotifPrefs]);
+
+  const saveProfile = async () => {
+    if (!token || !me || detailGeneration !== detailScopeRef.current ||
+        storeSwitchPendingRef.current || settingsWriteRef.current) return;
+    const flight = { kind: 'profile' as const };
+    settingsWriteRef.current = flight;
+    profileRevision.current += 1;
+    setEditSaving(true);
+    const current = () => detailGeneration === detailScopeRef.current && settingsWriteRef.current === flight;
+    try {
+      const u = await api.updateMe({ name: editName, email: editEmail });
+      if (!current()) return;
+      setMe((prev) => prev?.sub === u.sub ? { ...prev, name: u.name, email: u.email } : prev);
+      say('Profile updated', 'success');
+    } catch (e) {
+      if (current()) say(friendlyError(e), 'warning');
+    } finally {
+      if (current()) {
+        profileRevision.current += 1;
+        settingsWriteRef.current = null;
+        setEditSaving(false);
+      }
+    }
+  };
+
+  const saveNotifPreference = async (key: 'push' | 'sms' | 'email', value: boolean) => {
+    if (!token || !notifPrefs || detailGeneration !== detailScopeRef.current ||
+        storeSwitchPendingRef.current || settingsWriteRef.current) return;
+    const flight = { kind: 'prefs' as const };
+    settingsWriteRef.current = flight;
+    notifReadId.current += 1;
+    setNotifLoading(false);
+    setNotifSaving(true);
+    const current = () => detailGeneration === detailScopeRef.current && settingsWriteRef.current === flight;
+    try {
+      const result = await api.updateNotificationPreferences({ channels: { [key]: value } });
+      if (current()) setNotifPrefs(result);
+    } catch (e) {
+      if (current()) say(friendlyError(e), 'warning');
+    } finally {
+      if (current()) {
+        settingsWriteRef.current = null;
+        setNotifSaving(false);
+      }
+    }
+  };
 
   /* ── Auth gate ───────────────────────────────────────────────────────── */
 
@@ -3195,7 +3285,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   title={s.name + (s.id === storeId ? ' · current' : '')}
                   variant={s.id === storeId ? 'primary' : 'ghost'}
                   compact
-                  disabled={s.id === storeId || Boolean(switchingStore) || busy !== '' || Boolean(substitutionBusy)}
+                  disabled={s.id === storeId || Boolean(switchingStore) || busy !== '' || Boolean(substitutionBusy) || editSaving || notifSaving}
                   loading={switchingStore === s.id}
                   onPress={() => void switchToStore(s.id)}
                   accessibilityLabel={`Switch to ${s.name}`}
@@ -3308,6 +3398,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           <TextInput
             style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
             value={editName}
+            editable={!editSaving}
             onChangeText={setEditName}
             placeholder="Your name"
             placeholderTextColor={colors.textMuted}
@@ -3319,6 +3410,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           <TextInput
             style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
             value={editEmail}
+            editable={!editSaving}
             onChangeText={setEditEmail}
             autoCapitalize="none"
             autoCorrect={false}
@@ -3334,19 +3426,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           <View style={{ marginTop: space.md }}>
             <Btn
               title={editSaving ? 'Saving…' : 'Save'}
-              disabled={!canSave || editSaving}
-              onPress={() => {
-                setEditSaving(true);
-                void api
-                  .updateMe({ name: editName, email: editEmail })
-                  .then((u) => {
-                    setMe(u);
-                    say('Profile updated', 'success');
-                    setMoreView('profile');
-                  })
-                  .catch((e) => say(friendlyError(e), 'warning'))
-                  .finally(() => setEditSaving(false));
-              }}
+              disabled={!canSave || editSaving || notifSaving || Boolean(switchingStore)}
+              onPress={() => void saveProfile()}
             />
           </View>
         </Card>
@@ -3358,18 +3439,15 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     if (notifPrefs === null) {
       return (
         <View style={{ padding: space.md }}>
-          <SkeletonList rows={3} />
+          {notifLoading ? <SkeletonList rows={3} /> : (
+            <View style={{ gap: space.xs }}>
+              {notifError ? <Text accessibilityLiveRegion="polite" style={{ color: colors.statusError }}>{t(locale, 'notifPrefsFailed')}</Text> : null}
+              <Btn title={t(locale, 'retry')} variant="soft" compact onPress={() => void loadNotifPrefs()} />
+            </View>
+          )}
         </View>
       );
     }
-    const toggle = (key: 'push' | 'sms' | 'email', value: boolean) => {
-      setNotifSaving(true);
-      void api
-        .updateNotificationPreferences({ channels: { [key]: value } })
-        .then((p) => setNotifPrefs(p))
-        .catch((e) => say(friendlyError(e), 'warning'))
-        .finally(() => setNotifSaving(false));
-    };
     const row = (key: 'push' | 'sms' | 'email', label: string, hint: string) => (
       <View style={[styles.rowBetween, { paddingVertical: 6 }]}>
         <View style={{ flex: 1, paddingRight: 8 }}>
@@ -3378,8 +3456,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         </View>
         <Switch
           value={notifPrefs[key]}
-          disabled={notifSaving}
-          onValueChange={(v) => toggle(key, v)}
+          disabled={notifSaving || editSaving || Boolean(switchingStore)}
+          onValueChange={(v) => void saveNotifPreference(key, v)}
           trackColor={{ false: colors.borderStrong, true: colors.accent }}
           thumbColor={colors.surface}
           accessibilityLabel={`${label} notifications, ${notifPrefs[key] ? 'on' : 'off'}`}
