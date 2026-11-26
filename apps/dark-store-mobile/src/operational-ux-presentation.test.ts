@@ -65,4 +65,17 @@ describe('dark-store recovery presentation', () => {
     expect(restock).toContain('api.restockInventory(sid, productId, qty, { idempotencyKey })');
     expect(inventory).toContain('api.postInventoryCount(sid, lines, { idempotencyKey })');
   });
+  it('serializes operational mutations and fences stale completions', () => {
+    const runner = source.slice(source.indexOf('const run = useCallback('), source.indexOf('const accept ='));
+    expect(runner).toContain('if (detailGeneration !== detailScopeRef.current) return;');
+    expect(runner).toContain('if (mutationPendingRef.current || substitutionPendingRef.current)');
+    expect(runner).toContain('mutationPendingRef.current = flight');
+    expect(runner).toContain('const message = await fn(current);');
+    expect(runner).toContain("if (current() && message) say(message, 'success');");
+    expect(runner).toContain('if (mutationPendingRef.current === flight)');
+    expect(source).toContain('mutationPendingRef.current || substitutionPendingRef.current || !owner');
+    expect(source).toContain("await api.getFlag('pickup_handover_verification');\n      if (!current()) return '';");
+    expect(source).toContain("await api.issuePickupHandover(id);\n      if (!current()) return '';");
+    expect(source).toContain('detailOrderRef.current === id && timelineRequestId.current === detail) closeOrderDetail();');
+  });
 });
