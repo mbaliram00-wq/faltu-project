@@ -248,3 +248,21 @@ Source master `91915c24b612a931f9127d9c24deb5f77dcaf201`; #357 `5cf39dc829904cf8
 #360 test-only commit `2ea0c0ba63ea3303873dcac6381a0cb141fb6586` adds `scripts/pnpm-bootstrap.test.mjs` (blob `01a06dcc4664dc73c75dee559e4e289c7be1d725`, verified locally and by GitHub readback). Actual `node --test scripts/pnpm-bootstrap.node-test.mjs` exit 0, six passed: exact-version skip, npm fallback, Corepack path, both installers' failure and wrong-version refusal. Temporary copy changed only runner import from Vitest to node:test and used the extracted exact Make recipe from #360 in a minimal fixture. Mock-only PATH, no installer/network/DB action; repository Vitest pending. Node 26.13.1 LTS download retry `curl -fsSI --connect-timeout 4 --max-time 8 https://nodejs.org/dist/v26.13.1/SHASUMS256.txt` exit 6, DNS failure; installed runtime still 22.16.0. No pnpm, Redis, Docker, OpenCode or ADB found.
 
 CI raw Jobs API: eight runs across #357, #358 and previous #360 head `abc3db2e01f16a338289acab5cb6e9ca93db93dc` (45787628158, 45787628144, 45787628150, 45829644133, 45829644095, 45829644061, 45830517648, 45830517793) total 50 jobs, 44 failed/6 skipped, all failed runner_id 0, all zero recorded steps. #54 and #154 remain open. GET /branches/master/protection returned 403 Resource not accessible by integration; actual protection settings unverified, no attempt to change them. New #360 head requires its own CI and local supported-runtime acceptance. No production-facing dispatch source change: existing protocol cannot distinguish legacy online commands from renewal and requires a coordinated atomic Redis/HTTP migration with owning specialists, which are not available in this environment. No full backend integrity audit, generated catalog regeneration, real DB/mobile acceptance, independent agent review, merge, closure or deployment claimed.
+
+## Addendum — subsequent merges (2026-11-26 → 2026-11-27)
+
+After the initial publication of this report, the following PRs were verified at exact heads and merged to `master`:
+
+| PR | Title | Merge SHA | Verified gate |
+| --- | --- | --- | --- |
+| #352 | fix(mobile): settle no-pin search availability without render loops | 04e45264e | `pnpm verify` PASS at `8120d0733` |
+| #355 | fix(ci): require explicit zero-step and unassigned-runner metadata | 4f4214e8a | `pnpm verify` PASS at `8718b133f` |
+| #356 | fix(mobile): never invent a city delivery fee | 91915c24b | `pnpm verify` PASS at `8120d0733` |
+| #359 | chore(agents): add on-demand Faltu engineering skills | 8c43f18b | `pnpm verify` PASS at `147becf47` |
+| #365 | docs(agent): architecture audit protocol and source-pinned P0 checkout findings | c0688d195 | `pnpm verify` PASS at `d881ead6a` |
+
+PRs closed as superseded: #337, #338, #341–#349, #350, #351.
+
+`master` is now `c0688d1958b329025b1b495e81f68140d7601b1a` (tree `c7c383ab488b646d27027b31c1ce95d20a8e7402`).
+
+Remaining open PRs at the time of this addendum: #340, #354, #357, #358, #360, #362, #364.
