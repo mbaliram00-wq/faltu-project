@@ -191,3 +191,28 @@ Changed-path reconciliation: #359 includes all 38 paths from current #339, all 3
 Runtime preflight: Node 22.16.0 and Git available; pnpm, Docker, ADB, OpenCode and a local repository checkout unavailable; host lookup returned no addresses for GitHub, npm registry or Node.js. No full docs gate, React tests, database tests, native tests, independent specialist review or production acceptance is claimed by this append.
 
 Revised order: resolve #54 and supported runtime; verify #357 and #358 separately, including account switching, operational background recovery and device tests; regenerate the catalog and verify #359 before considering supersession of #337/#339/#340; verify #354's documentation gate. #154 remains an owner-controlled governance issue. No live payment operations, master update, merge or closure authorized by this snapshot.
+
+## Code-review and quality execution follow-up — 2026-11-26
+
+This snapshot supersedes the earlier open-PR inventory, not the historical evidence. Base `91915c24b612a931f9127d9c24deb5f77dcaf201`. Six PRs are open: #337, #340, #354, #357, #358 and #359; #359 is non-draft, the other five draft.
+
+| PR | Head at review | Disposition |
+| --- | --- | --- |
+| #357 | `5cf39dc829904cf817bd54a201abeb9d37808b11` | Isolated favorites session checks pass; full React/native acceptance not run |
+| #358 | `405d961300b64fda0a3b95cd881cddccf12c4ca9` | Operational lifecycle; behavioral and device acceptance pending |
+| #359 | `b70f26aa94447ccae39631723a2a5d03574515d9` | Catalog regeneration and exact-head acceptance pending |
+| #354 | `f0ac69ab16b54089825f79f45c33aaa14e571c3e` | Audit branch before this documentation-only append |
+| #340 | `54d6426aed83361877128989e89dfa990b549faa` | Retain pending consolidation acceptance |
+| #337 | `c05d3ec36103e1f708c9230c36ece1c61ff63032` | Retain pending consolidation acceptance |
+
+**New isolated runtime evidence for #357:** fetched `apps/buyer-mobile/src/state/favoritesSession.ts` at the pinned head and copied it to an isolated temporary directory; `git hash-object favoritesSession.ts` matched `747074f262a6b36d107171ffbad97392ea89d26e`. Node 22.16.0, `node --experimental-strip-types --test acceptance.test.mjs` in `/tmp/faltu-fav.T4BdkX`, exit 0, six passed / zero failed. The temporary harness used synthetic API mocks and controlled promises: inactive/disabled no reads/writes; refresh coalescing; late read after logout discarded; optimistic write rollback; duplicate taps coalesced and distinct writes serialized; late write and queued write after logout fenced. This tests the exact helper source, not React provider integration, real HTTP, supported-runtime Vitest, or device behavior. The harness is temporary and is not a tracked repository test.
+
+**Consolidation evidence:** exact postimage blob comparisons across all 17 overlapping paths: #340 → #359 eight identical / six different; #337 → #359 two identical / one different. Differing paths: `docs/API_CONTRACT_MATRIX.md`, `docs/PAYMENT_ARCHITECTURE.md`, `docs/RUNBOOK.md`, `docs/SECURITY.md`, `docs/audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md`, `docs/standards/OPENCODE_AGENT_TEAM.md`, `.opencode/agent-directory.md`. Blob inequality is not a regression by itself; review the differences against mounted contracts and current policies before supersession. No file overlap between #357 and #358.
+
+**Remaining P1 review:** #358 `apps/delivery-mobile/src/useRiderData.ts` lines 559–590 still performs asynchronous sign-in identity and vehicle reads without a sign-in-attempt fence, a pre-existing potential race if overlapping attempts are reachable. Confirm actual caller reachability and test delayed responses before changing authentication behavior. Existing `operational-read-safety.test.ts` assertions inspect source strings; supplement with behavioral tests, not a weakened gate. Authentication changes require owner approval and specialist coordination.
+
+**CI evidence at the reviewed heads:** nine workflow runs (CI, Security and Mobile CI for each of #357, #358 and #359) returned 54 failed / six skipped jobs. The connector exposes null or missing steps and log URLs for all 54 failed jobs; runner identifiers are not exposed, so classify as missing execution evidence / suspected infrastructure, not a demonstrated application-test failure or confirmed allocation cause. Issues #54 and #154 remain open; no rerun or settings change.
+
+**Catalog:** independently confirmed the five literal hygiene test declarations versus four catalog entries. Inspected `scripts/sync-test-catalog.mjs`: it walks the full tree and uses the TypeScript AST, so a full regeneration cannot be certified from partial source retrieval. Do not hand-edit the generated table. Run `node scripts/sync-test-catalog.mjs` and then `node scripts/sync-test-catalog.mjs --check` in the full checkout at #359.
+
+**Environment and release boundary:** GitHub connector access works. Local `git ls-remote https://github.com/mbaliram00-wq/faltu-project.git HEAD` exited 128 (DNS resolution failed); Node 22.16.0 is below the declared >=24.3.0; pnpm, Docker, ADB and OpenCode not found. The selected local code-review-and-quality skill file is inaccessible; candidate engineering-delivery and verification-evidence workflows were inspected, not executed as specialist sessions. No product source change, full build, catalog generation, PostgreSQL/Redis test, device test, independent specialist execution, merge, closure, or release is claimed. Keep NO-GO until supported-runtime, exact-head acceptance and owner-controlled governance gates are satisfied.
