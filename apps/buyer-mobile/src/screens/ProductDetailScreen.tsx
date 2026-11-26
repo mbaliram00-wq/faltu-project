@@ -83,6 +83,7 @@ export function ProductDetailScreen() {
   // product itself (source of truth), never the route alone.
   const storeId: string = product?.storeId ?? routeStoreId ?? '';
   const outletProbeKey = storeId + ':' + (hasDeliveryPin ? String(lat) + ':' + String(lng) : 'no-pin');
+  const [deliveryRetry, setDeliveryRetry] = useState(0);
   const [outletProbe, setOutletProbe] = useState<{ key: string; state: SearchOutletAvailability }>({ key: '', state: 'unknown' });
   const outletDeliveryState = outletProbe.key === outletProbeKey
     ? outletProbe.state
@@ -275,7 +276,7 @@ export function ProductDetailScreen() {
     return () => {
       cancelled = true;
     };
-  }, [storeId, lat, lng, hasDeliveryPin, outletProbeKey]);
+  }, [storeId, lat, lng, hasDeliveryPin, outletProbeKey, deliveryRetry]);
 
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
@@ -426,6 +427,8 @@ export function ProductDetailScreen() {
         <EmptyStateView
           kind={network === 'api_unreachable' ? 'offline' : 'browse'}
           onCTA={() => void refresh()}
+          title={t('aux.loadFailed')}
+          body={t('aux.loadFailedBody')}
           ctaLabel={t('product.retry')}
         />
       </View>
@@ -483,13 +486,13 @@ export function ProductDetailScreen() {
           <View style={styles.priceRow}>
             <Text
               style={[type.display, { color: colors.price }]}
-              accessibilityLabel={`Price ${formatPaisa(product.pricePaisa)}`}
+              accessibilityLabel={t('product.priceLabel').replace('{amount}', formatPaisa(product.pricePaisa))}
             >
               {formatPaisa(product.pricePaisa)}
             </Text>
             {disc ? (
               <Text style={[type.caption, styles.strike, { color: colors.textSecondary }]}>
-                MRP {formatPaisa(disc.mrpPaisa)}
+                {t('product.mrp')} {formatPaisa(disc.mrpPaisa)}
               </Text>
             ) : null}
             {disc ? (
@@ -528,6 +531,34 @@ export function ProductDetailScreen() {
             )}
           </View>
 
+          {hasDeliveryPin && outletDeliveryState === 'unknown' ? (
+            <TouchableOpacity
+              onPress={() => setDeliveryRetry((n) => n + 1)}
+              style={styles.recoveryAction}
+              accessibilityRole="button"
+              testID="product-retry-delivery"
+            >
+              <Text style={[type.label, { color: colors.accent }]}>{t('search.retryDeliveryCheck')}</Text>
+            </TouchableOpacity>
+          ) : !hasDeliveryPin || outletDeliveryState === 'unavailable' ? (
+            <TouchableOpacity
+              onPress={() => (navigation as any).navigate('addressPicker')}
+              style={styles.recoveryAction}
+              accessibilityRole="button"
+              testID="product-change-address"
+            >
+              <Text style={[type.label, { color: colors.accent }]}>{t('detail.changeAddress')}</Text>
+            </TouchableOpacity>
+          ) : null}
+          {fetchFailed && !fetching ? (
+            <View style={{ gap: space.xs }} testID="product-refresh-failed">
+              <Text style={[type.body, { color: colors.statusWarning }]} accessibilityLiveRegion="polite">{t('product.refreshFailed')}</Text>
+              <TouchableOpacity onPress={() => void refresh()} style={styles.recoveryAction} accessibilityRole="button" testID="product-refresh-retry">
+                <Text style={[type.label, { color: colors.accent }]}>{t('product.refreshDetails')}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
           {siblings.length > 1 ? (
             <View style={{ marginTop: space.sm }}>
               <Text style={[type.label, { color: colors.text, marginBottom: space.xs }]}>
@@ -557,6 +588,7 @@ export function ProductDetailScreen() {
                       ]}
                     >
                       <Text style={[type.label, { color: selected ? colors.accent : colors.text }]}>{label}</Text>
+                      {s.available === 0 ? <Text style={[type.caption, { color: colors.textSecondary }]}>{t('product.outOfStock')}</Text> : null}
                     </TouchableOpacity>
                   );
                 })}
@@ -704,7 +736,7 @@ export function ProductDetailScreen() {
         <View style={{ flex: 1 }}>
           <Text
             style={[type.section, { color: colors.price }]}
-            accessibilityLabel={`Price ${formatPaisa(stickyPricePaisa)}${addonTotalPaisa ? ' including add-ons' : ''}`}
+            accessibilityLabel={t(addonTotalPaisa ? 'product.priceWithExtras' : 'product.priceLabel').replace('{amount}', formatPaisa(stickyPricePaisa))}
           >
             {formatPaisa(stickyPricePaisa)}
           </Text>
@@ -753,7 +785,8 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     scrollContent: {},
     heroPlaceholder: { alignItems: 'center', justifyContent: 'center' },
     heroMonogram: { fontSize: 72, fontWeight: '800' },
-    chip: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8, minHeight: 36, justifyContent: 'center' },
+    chip: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8, minHeight: MIN_TAP_TARGET, justifyContent: 'center' },
+    recoveryAction: { alignSelf: 'flex-start', minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, justifyContent: 'center' },
     stickyBar: {
       alignSelf: 'center',
       width: '100%',
