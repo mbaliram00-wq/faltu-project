@@ -144,6 +144,27 @@ describe('FavoritesScreen', () => {
 });
 
 describe('NotificationsScreen', () => {
+  it('drops previous-account notices and ignores late results after account switch', async () => {
+    const old = deferred<ReturnType<typeof notice>[]>();
+    mocks.loadInbox.mockResolvedValueOnce([notice('Private A')])
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce([notice('Private B')]);
+    const ui = render(<NotificationsScreen />);
+    await ui.findByText('Private A');
+    fireEvent.click(ui.getByRole('button', { name: 'refresh' }));
+    mocks.auth.token = 'tok-2';
+    ui.rerender(<NotificationsScreen />);
+    expect(ui.queryByText('Private A')).toBeNull();
+    await ui.findByText('Private B');
+    await act(async () => { old.resolve([notice('Late A')]); });
+    expect(ui.queryByText('Late A')).toBeNull();
+    mocks.auth.token = '';
+    ui.rerender(<NotificationsScreen />);
+    expect(ui.queryByText('Private B')).toBeNull();
+    fireEvent.click(ui.getByRole('button', { name: 'refresh' }));
+    expect(mocks.loadInbox).toHaveBeenCalledTimes(3);
+  });
+
   it('ignores an older focus request failure after refresh succeeds', async () => {
     const a = deferred<ReturnType<typeof notice>[]>();
     const b = deferred<ReturnType<typeof notice>[]>();
