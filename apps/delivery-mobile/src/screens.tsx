@@ -392,7 +392,7 @@ export function HomeScreen({
           <View style={{ flex: 1, gap: 3 }}>
             <Body muted>{i18n('home.availability')}</Body>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-              <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: online ? t.colors.statusSuccess : t.colors.textMuted }} />
+              <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: availabilityUpdating ? t.colors.statusWarning : online ? t.colors.statusSuccess : t.colors.textMuted }} />
               <Big size="title" tone={availabilityUpdating ? 'text' : online ? 'accent' : 'text'}>{availabilityUpdating ? i18n('home.availabilityUpdating') : online ? i18n('common.online') : i18n('common.offline')}</Big>
             </View>
             <Body muted>{availabilityUpdating ? i18n('sync.syncing') : online ? i18n('home.waiting') : i18n('home.offlineTitle')}</Body>
