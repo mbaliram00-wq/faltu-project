@@ -8,7 +8,6 @@ import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { formatPaisa } from '../components/PriceText';
-import { toast } from '../components/ToastContainer';
 import { useCart } from '../state/CartProvider';
 import { maxContentWidth } from '../theme/adaptive';
 import type { PromoCode } from '@faltu/api-client';
@@ -61,11 +60,14 @@ export function OffersScreen() {
   const enabledPromos = useMemo(() => promos.filter((p) => p.enabled !== false), [promos]);
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
+  const hasCartItems = Boolean(cart?.items?.length);
   const apply = (code: string) => {
-    toast('success', t('offers.ready').replace('{code}', code));
-    if (cart?.items?.length) {
-      (navigation as any).navigate('cart', { screen: 'checkout', params: { promoCode: code } });
+    if (!hasCartItems) {
+      (navigation as any).navigate('home');
+      return;
     }
+    // Prefill the checkout field only; the server determines eligibility.
+    (navigation as any).navigate('cart', { screen: 'checkout', params: { promoCode: code } });
   };
 
   return (
@@ -78,7 +80,7 @@ export function OffersScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
         contentContainerStyle={{ flexGrow: 1 }}
         ListEmptyComponent={
-          error ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : loading || refreshing ? (
+          error ? <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void load()} /> : loading || refreshing ? (
             <SkeletonView
               count={3}
               blocks={[
@@ -103,13 +105,16 @@ export function OffersScreen() {
             {item.discountPaisa && !item.description?.includes(formatPaisa(item.discountPaisa)) ? (
               <Text style={[type.caption, { color: colors.priceSavings, marginTop: 4 }]}>{formatPaisa(item.discountPaisa)} {t('offers.off')}</Text>
             ) : null}
+            {!hasCartItems ? (
+              <Text style={[type.caption, { color: colors.textMuted, marginTop: 8 }]}>{t('offers.emptyCartHint')}</Text>
+            ) : null}
             <TouchableOpacity
               onPress={() => apply(item.code)}
               style={[styles.apply, { backgroundColor: colors.accent, borderRadius: radius.sm }]}
               accessibilityRole="button"
-              accessibilityLabel={t('offers.applyLabel').replace('{code}', item.code)}
+              accessibilityLabel={t(hasCartItems ? 'offers.applyLabel' : 'offers.shopLabel').replace('{code}', item.code)}
             >
-              <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>{t('offers.apply')}</Text>
+              <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>{t(hasCartItems ? 'offers.apply' : 'offers.shop')}</Text>
             </TouchableOpacity>
           </View>
         )}
