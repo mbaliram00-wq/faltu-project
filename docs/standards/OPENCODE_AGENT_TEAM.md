@@ -1,4 +1,5 @@
-**Status:** Partial
+**Last Updated:** 2026-11-26
+**Status: Partial** — human-readable ownership rules; executable permissions remain in agent profile frontmatter.
 
 # Faltu OpenCode Agent Team — Architecture and Role Contracts
 
@@ -88,8 +89,7 @@ The Product Architect is the independent architecture decision analyst: it recon
 - **Returns vs payments:** the current `packages/modules/returns/src/service.ts` derives a proposed partial-refund amount from returned purchase-price lines and coordinates physical restock completion through injected callbacks. Order Lifecycle owns return eligibility/resolution and that proposed commercial amount; Payments validates the amount against authoritative financial facts and owns refund execution/reconciliation; Fulfilment owns inspection/disposition/restock. Edits to this mixed file stay approval-gated and require all three owners. Do not infer that the returns module directly calls a PSP.
 - **Shared platform vs security:** Backend & Data owns `packages/api-client`, `packages/types`, non-sensitive `packages/utils`, `packages/ai-gateway`, and outbound partner webhook delivery. The auth/session, DPoP and OTP primitives in `packages/utils`, plus WebSocket authorization, remain explicit approval gates.
 - **Cart/config boundary:** Serviceability owns the config serviceability implementation. The cart package combines general basket behavior with quote/checkout eligibility and therefore remains approval-gated until those concerns have clean file boundaries.
-- **Event bus:** Backend & Data is accountable for generic transport/infrastructure, while Order Lifecycle owns order event meaning and Analytics owns analytics taxonomy/metrics. The shared package remains approval-gated until transport and domain event contracts are separated.
-- **Event bus:** Backend & Data is accountable for generic transport/infrastructure, while Order Lifecycle owns order event meaning and Analytics owns analytics taxonomy/metrics. The shared package remains approval-gated until transport and domain contracts are separated.
+- **Event bus:** Backend & Data owns generic transport/infrastructure, Order Lifecycle owns domain event meaning and Analytics owns taxonomy/metrics. Shared event-bus edits stay approval-gated until transport and domain contracts are separated.
 - **Support vs business truth:** Support Resolution owns support cases/messages and reads the injected order timeline. It can authorize a support-role refund only through the existing exact case/order/buyer gate; Payments owns refund execution/ledger, Order owns status, and Returns/Fulfilment owns physical return/restock.
 - **Catalogue vs stock:** Serviceability & Marketplace owns catalogue representation, deterministic retrieval, restaurant menu availability policy and pre-order sellability. Commerce Fulfilment owns grocery stock counts, adjustments, reservations, picking and substitutions. A listing or menu flag is never a grocery stock quantity; do not create competing writers for one availability field.
 - **Search vs analytics:** Catalog/search owns deterministic retrieval and catalog constraints. Analytics owns event definitions, evaluation and experiment methodology. LLM output is never catalog truth.

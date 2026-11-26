@@ -1,60 +1,26 @@
 # Webhooks Reference
 
-**Last Updated:** 2026-11-04
-**Status: Partial** — Stage 1 has sim webhook `POST /payments/webhook` (shared secret **or** Razorpay-style HMAC). Real PSP capture still Planned.
+**Last Updated:** 2026-11-23
+**Status: Partial** — legacy payment callbacks/direct confirmation disabled; non-production YouPI webhook advisory only; outbound partner delivery separate.
 
 > **Related:** [PAYMENT_ARCHITECTURE.md](./PAYMENT_ARCHITECTURE.md) · [API.md](./API.md) · [SECURITY.md](./SECURITY.md) · [ADR-011](./adr/011-payment-webhook-idempotency.md)
 
 ---
 
-## 1. Stage 1 reality
+## 1. Current inbound callback contract
 
-| Topic | Status |
-| --- | --- |
-| Public webhook endpoints on monolith | `POST /payments/webhook` (shared secret **or** Razorpay HMAC) |
-| Payment confirmation | `POST /payments/:id/confirm` (JWT) or `/payments/webhook` |
-| Idempotency store | `ProcessedWebhook` / gatewayTxId dedup in payment module |
-| Signature verification of PSP callbacks | Implemented (shared secret **or** `x-razorpay-signature` HMAC over the raw body); live delivery still requires deployment secrets and raw-body middleware |
-| Payment state event allowlist | Only authenticated `payment.captured` and `payment.failed` mutate payment state; unsupported events are acknowledged as ignored |
-| Refund reconciliation | `refund.processed` / `refund.failed` match an existing ledger row by provider refund ID, payment ID, and amount; processed amount update + ledger transition are atomic and replay-safe |
-
-```mermaid
-sequenceDiagram
-  participant Client
-  participant API as Monolith
-  participant DB as PostgreSQL
-  Client->>API: POST /payments/checkout
-  API->>DB: Payment PENDING
-  Note over Client: External PSP flow (out of band)
-  Client->>API: POST /payments/:id/confirm { gatewayTxId }
-  API->>DB: Dedupe gatewayTxId / mark CONFIRMED
-  API-->>Client: Payment CONFIRMED
-```
-
-## 2. Confirm API (live stand-in)
-
-| Field | Rule |
-| --- | --- |
-| Auth | JWT required |
-| Body | `{ "gatewayTxId": string }` (see OpenAPI) |
-| Replay | Same `gatewayTxId` does not double-charge / double-confirm — `ProcessedWebhook.gatewayTxId` **and** `Payment.gatewayTxId` are `@unique`; confirm is an atomic `PENDING → CONFIRMED` conditional update (loser of a concurrent race re-fetches, side effects fire once) |
-
-Full schemas: [API.md](./API.md) · [openapi.yml](./openapi.yml).
-
-## 3. Inbound webhooks
-
-| Source | Purpose | Security |
+| Endpoint | Actual monolith behavior | Financial authority |
 | --- | --- | --- |
-| Razorpay | `payment.captured`, `payment.failed`, `refund.processed`, `refund.failed` | HMAC signature header verification; refund events must match the stored provider refund ID, payment ID, and amount |
-| Future maps / SMS | delivery receipts | Provider signatures + IP allowlists |
+| `POST /payments/webhook` | Retired; `disableLegacyWebhook: true` → **404** | None |
+| `POST /payments/:id/confirm` | Client confirm disabled → **403** | None |
+| `POST /payments/youpi/webhook` | Only with enabled non-production YouPI sandbox; verify HMAC raw body, INR amount, IDs/session and deduped advisory receipt → **202** | `confirmed: false` — **no** Payment/Order/Inventory/Refund mutation |
+| `/webhooks` | Authenticated outbound partner delivery (leases/retries) | Notifications, **not** settlement |
 
-### Remaining hardening checklist
+A route present in the module or OpenAPI may be disabled by the monolith. A signed YouPI notification, callback `202`, UTR or checkout redirect does not prove bank settlement. Preserve historic Razorpay ledger/refund evidence while new Razorpay checkout remains retired.
 
-1. Keep signature verification over the exact raw body.
-2. Refund callbacks use the provider refund ID and a PENDING → final ledger transition as the idempotency guard.
-3. Unknown or mismatched refund callbacks return non-2xx so delivery can retry; monitor repeated failures operationally.
-4. Full-refund order transitions are written to `RefundOrderOutbox` in the same transaction as the refund/payment update. The monolith claims due rows with `FOR UPDATE SKIP LOCKED`, leases them, and retries failures with bounded exponential backoff; consumers must remain idempotent because a crash after the order transition can replay the same row.
-5. Add a durable provider-event inbox/DLQ when Stage 2+ event infrastructure is introduced.
+## 2. Negative acceptance criteria (not current-head test results)
+
+In an isolated disposable test environment check legacy webhook 404, direct confirm 403, disabled YouPI webhook 404, forged signature denial, duplicate/replayed signed receipt handling and successful advisory `202` with `confirmed: false`. Compare payment, order, inventory and refund rows before/after.
 
 ## 3a. Internal refund order-side-effect outbox (implemented)
 
@@ -101,47 +67,18 @@ Retry & disable policy:
 
 Secret handling: the secret is auto-generated (or caller-supplied, min 16 chars) and returned exactly once at creation — it is never readable again from the API.
 
-## 5. Local simulation
+## 5. Safe diagnostics
 
-Webhook path:
-
-Body shapes:
-
-1. Stage 1: `{ "paymentId": "<uuid>", "gatewayTxId": "<string>" }`
-2. Razorpay-like: `payload.payment.entity.id` = gateway tx; `entity.notes.paymentId` = our Payment UUID
-
-Auth options:
-
-1. `x-webhook-secret: $PAYMENT_WEBHOOK_SECRET`
-2. `x-razorpay-signature: <hmac-sha256-hex of raw body>` with same secret
-
-```bash
-curl -sS -X POST "$API_URL/payments/webhook" \
-  -H "x-webhook-secret: $PAYMENT_WEBHOOK_SECRET" \
-  -H "Content-Type: application/json" \
-  -d '{"paymentId":"'"$PAYMENT_ID"'","gatewayTxId":"sim_txn_001"}'
-```
-
-## 5b. Confirm API simulation
-
-Stage 1:
-
-```bash
-# After checkout, confirm with a unique gatewayTxId
-curl -sS -X POST "$API_URL/payments/$PAYMENT_ID/confirm" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"gatewayTxId":"sim_txn_001"}'
-# Replay same gatewayTxId — should be idempotent
-```
+Old shared-secret and client `gatewayTxId` simulation commands are retired and **must not** be used to manually settle a production payment. A sandbox advisory webhook only acknowledges receipt and cannot capture funds.
 
 ## 6. Troubleshooting
 
-| Issue | Action |
+| Symptom | Action |
 | --- | --- |
-| Confirm 404 | Wrong payment id / ownership |
-| Duplicate capture concern | Check DB for single CONFIRMED + processed row |
-| Future webhook 401 from PSP | Signature secret mismatch |
+| Legacy webhook 404 / direct confirm 403 | Expected closed path; do not bypass |
+| YouPI webhook 404 (sandbox off) | Expected COD-only configuration |
+| YouPI webhook 401/409/503 | Inspect signature/session correlation and safe retry, without leaking secrets |
+| Historical refund executor unavailable | Keep ledger unresolved; escalate to independent Finance/provider reconciliation |
 
 ## 7. References
 
