@@ -375,6 +375,9 @@ describe('SearchContext query replacement', () => {
     });
     await waitFor(() => expect(ctx.products.map((p) => p.id)).toEqual(['milk']));
     expect(ctx.stores.map((s) => s.id)).toEqual(['store-milk']);
+    // The API mock returns a fresh object on each render. Unknown no-pin
+    // availability must settle rather than triggering an effect/render loop.
+    expect(ctx.deliveryByStore).toEqual({ 'store-milk': 'unknown' });
 
     act(() => ctx.setQuery('bread'));
     expect(ctx.products).toEqual([]);
