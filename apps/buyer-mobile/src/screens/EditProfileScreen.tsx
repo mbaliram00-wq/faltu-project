@@ -25,6 +25,8 @@ export function EditProfileScreen() {
   const [phone, setPhone] = useState('');
   const [saved, setSaved] = useState({ name: '', email: '' });
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [loadRetry, setLoadRetry] = useState(0);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState('');
   const dirty = name !== saved.name || email !== saved.email;
@@ -32,6 +34,9 @@ export function EditProfileScreen() {
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
+    setLoaded(false);
+    setStatus('');
     void api
       .me()
       .then((me) => {
@@ -44,13 +49,14 @@ export function EditProfileScreen() {
         setEmail(next.email);
         setSaved(next);
         setPhone(typeof me.phone === 'string' ? me.phone : '');
+        setLoaded(true);
       })
-      .catch((e) => alive && setStatus(errorMessage(e)))
+      .catch(() => { if (alive) setStatus(t('edit.loadFailed')); })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [api]);
+  }, [api, loadRetry, t]);
 
   useEffect(() => {
     const unsub = navigation.addListener('beforeRemove', (e) => {
@@ -65,7 +71,7 @@ export function EditProfileScreen() {
   }, [navigation, dirty, saving, t]);
 
   const save = useCallback(async () => {
-    if (saving) return;
+    if (saving || loading || !loaded) return;
     const nextName = name.trim().replace(/\s+/g, ' ');
     const nextEmail = email.trim();
     if (!isValidEmail(nextEmail)) {
@@ -85,7 +91,7 @@ export function EditProfileScreen() {
     } finally {
       setSaving(false);
     }
-  }, [api, name, navigation, saving, t]);
+  }, [api, name, email, navigation, saving, loading, loaded, t]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
@@ -102,6 +108,9 @@ export function EditProfileScreen() {
         </Text>
       ) : null}
 
+      {!loading && !loaded ? (
+        <AppButton title={t('tracking.retry')} onPress={() => setLoadRetry((n) => n + 1)} testID="edit-load-retry" />
+      ) : null}
       <Text style={styles.label} accessibilityRole="text">
         {t('edit.name')}
       </Text>
@@ -113,7 +122,7 @@ export function EditProfileScreen() {
         placeholderTextColor={colors.textMuted}
         maxLength={60}
         autoCapitalize="words"
-        editable={!saving}
+        editable={loaded && !loading && !saving}
         accessibilityLabel={t('edit.nameA11y')}
         testID="edit-name-input"
       />
@@ -129,7 +138,8 @@ export function EditProfileScreen() {
         placeholderTextColor={colors.textMuted}
         keyboardType="email-address"
         autoCapitalize="none"
-        editable={!saving}
+        autoCorrect={false}
+        editable={loaded && !loading && !saving}
         accessibilityLabel={t('edit.emailA11y')}
         testID="edit-email-input"
       />
@@ -149,7 +159,7 @@ export function EditProfileScreen() {
       <Text style={[type.caption, { color: colors.textMuted }]}>{t('edit.phoneNote')}</Text>
 
       <View style={styles.actions}>
-        <AppButton title={loading ? t('edit.loading') : t('edit.save')} onPress={() => void save()} disabled={loading || saving || !dirty || (email.trim() !== '' && !isValidEmail(email))} testID="edit-save" />
+        <AppButton title={loading ? t('edit.loading') : saving ? t('edit.saving') : t('edit.save')} onPress={() => void save()} disabled={!loaded || loading || saving || !dirty || (email.trim() !== '' && !isValidEmail(email))} testID="edit-save" />
       </View>
     </ScrollView>
   );
