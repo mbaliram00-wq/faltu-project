@@ -33,7 +33,7 @@ describe('picker recovery presentation', () => {
     expect(scan).toContain('if (!current()) return;\n        const verdict');
     expect(scan).toContain('const saved = await onConfirm(nextPickedQty);\n          if (!current()) return;');
     expect(scan).toContain('if (current()) processingRef.current = false;');
-    expect(picking).toContain('key={JSON.stringify([id, state.storeId, scanFor])}');
+    expect(picking).toContain('key={JSON.stringify([id, state.storeId, scanFor, canPick])}');
     expect(picking).toContain('visible={canPick && scanFor != null}');
   });
 });
