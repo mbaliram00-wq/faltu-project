@@ -9,6 +9,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { useAuth } from '../hooks/useAuth';
 import { SkeletonView } from '../components/SkeletonView';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -28,6 +29,16 @@ const ICON_MAP: Record<string, keyof typeof Feather.glyphMap> = {
 const humanize = (s: string, t: (key: string) => string) => s.replace(/\b[A-Z][A-Z0-9_]{2,}\b/g, (m) => localizedStatusLabel(m, t));
 
 export function NotificationsScreen() {
+  const { token } = useAuth();
+  const [scope, setScope] = useState({ token, revision: 0 });
+  if (scope.token !== token) {
+    setScope({ token, revision: scope.revision + 1 });
+    return null;
+  }
+  return <NotificationsContent key={scope.revision} signedIn={Boolean(token)} />;
+}
+
+function NotificationsContent({ signedIn }: { signedIn: boolean }) {
   const { colors, radius, space } = useTheme();
   const { t, locale } = useLocale();
   const navigation = useNavigation();
@@ -40,6 +51,12 @@ export function NotificationsScreen() {
   const load = useCallback(async (refresh = false) => {
     const id = ++requestId.current;
     setError('');
+    if (!signedIn) {
+      setItems([]);
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     setLoading(!refresh);
     setRefreshing(refresh);
     try {
@@ -56,7 +73,7 @@ export function NotificationsScreen() {
         setRefreshing(false);
       }
     }
-  }, [loadInbox]);
+  }, [loadInbox, signedIn]);
 
   useFocusEffect(useCallback(() => {
     void load();
