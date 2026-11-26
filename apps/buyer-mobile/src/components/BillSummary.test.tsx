@@ -141,7 +141,19 @@ describe('BillSummary', () => {
     expect(s).toContain('Calculated at checkout');
     expect(s).not.toContain('FREE');
     const i = s.indexOf('To pay');
-    expect(s[i + 1]).toBe('₹45');
+    expect(s[i + 1]).toBe('Total not ready');
+    const label = propsOf(BillSummary({ subtotalPaisa: 4_500, deliveryPaisa: null }))[0]?.accessibilityLabel;
+    expect(label).toContain('to pay Total not ready');
+    expect(label).not.toContain('to pay ₹45');
+  });
+
+  it('keeps a missing checkout quote unknown and uses the exact server total when present', () => {
+    const props = { subtotalPaisa: 4_500, deliveryPaisa: 2_900, discountPaisa: 1_000, tipPaisa: 500 };
+    const pending = renderBill({ ...props, quotedTotalPaisa: null, unknownTotalLabel: 'Pending total' });
+    expect(pending[pending.indexOf('To pay') + 1]).toBe('Pending total');
+    const quoted = renderBill({ ...props, quotedTotalPaisa: 7_500 });
+    expect(quoted[quoted.indexOf('To pay') + 1]).toBe('₹75');
+    expect(propsOf(BillSummary({ ...props, quotedTotalPaisa: 7_500 }))[0]?.accessibilityLabel).toContain('to pay ₹75');
   });
 
   it('frees delivery at 0, shows the hint once, savings exactly once', () => {
