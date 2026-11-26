@@ -1,0 +1,2235 @@
+diff --git a/.opencode/agent-directory.md b/.opencode/agent-directory.md
+index 1603e3f95..1ea566b4b 100644
+--- a/.opencode/agent-directory.md
++++ b/.opencode/agent-directory.md
+@@ -11,13 +11,27 @@ Executable agent profiles live only in the sibling `agents/` directory. This fil
+ 
+ Run `pnpm check:agent-instructions` to validate profile inventory and static least-privilege conventions. This check does not load OpenCode or prove runtime permission behavior. For each supported local CLI version, also run `opencode --version`, `opencode debug agents` and allow/ask/deny probes in a disposable repository or worktree.
+ 
++## Reusable Faltu engineering skills
++
++The task-specific OpenCode skills live in [`.opencode/skills/`](skills/), separate from executable agent profiles. OpenCode discovers them by filename/ID and loads a skill on demand. These are workflows, **not** permission overrides or additional agents. The agent's V2 profile and root AGENTS.md remain authoritative.
++
++| Skill ID | When to load | Accountable roles |
++| --- | --- | --- |
++| `faltu-engineering-delivery` | Bounded feature/bug/PR work, integration and scoped engineering audits | `faltu-lead`, owner specialist, `product-architect` |
++| `faltu-commerce-integrity` | Checkout, serviceability/stock, order state, dispatch, payments, refund or settlement seams | Commerce domain owners with Backend, QA and Payments review as applicable |
++| `faltu-ux-acceptance` | Mobile/web buyer, partner, picker, rider and staff journeys and release states | `mobile-ux-engineer`, `frontend-web-engineer`, `mobile-platform-engineer`, QA |
++| `faltu-verification-evidence` | PR verification, CI runner triage, security review, incident checks and release gates | `qa-reliability`, `security-reviewer`, `devops-observability`, Test Automation |
++| `faltu-rea-observation` | Explicitly approved competitor-product study with dated, versioned evidence | `rea-researcher` and `product-architect` |
++
++Discoverability is not proof the local OpenCode client loaded these skills. Validate with an installed client's skill listing and load action, and the repo check `pnpm check:agents`. Do not activate REA or claim device/test access merely because a skill exists.
++
+ ## Primary coordinator
+ 
+ - `faltu-lead`: sole coordinator; scopes one measurable outcome, selects the minimum necessary specialists, assigns non-overlapping writers, resolves ownership seams, reviews diffs, requires independent QA and reports only verified evidence. Its catch-all edit rule is approval-gated; it is not a bypass around domain owners. No blanket fan-out.
+ 
+ ## Core engineering roles
+ 
+-- `product-architect` (read-only principal architect): reconstructs as-is architecture from source, owns architecture decision quality, models end-to-end flows and quality attributes, compares alternatives, defines migration/rollout/rollback and converts public Swiggy patterns into Faltu-sized modular-monolith designs. No code edits or shell commands.
++- `product-architect` (read-only principal architect and architecture auditor): reconstructs as-is architecture from source, audits mounted dependency injection, cross-domain ownership, money/order/stock invariants and release evidence; models flows and quality attributes, compares alternatives, defines migration/rollout/rollback and translates public Swiggy patterns into Faltu-sized modular-monolith designs. Produce dated, SHA-pinned P0–P3 audit findings with owner/test handoffs. No code edits or shell commands.
+ - `backend-data-engineer` (Backend & Data): owns shared backend/platform APIs, persistence, `packages/api-client`, `packages/types`, non-sensitive `packages/utils`, `packages/ai-gateway`, and outbound partner webhook delivery in `packages/modules/webhooks`. Auth primitives, config serviceability, mixed cart/checkout policy, returns, event-bus contracts, order/payment paths and schema integration remain approval-gated or with their domain owners.
+ - `mobile-ux-engineer` (Product UI/UX Designer + implementation): owns user/task research, current-state UX audit, interaction and visual design, accessibility/localization, low-end performance and implementation for one assigned mobile/web role-app surface. Shared tokens/components require approval.
+ - `frontend-web-engineer` (Web Frontend): implements one assigned Vite web app/surface, including React/TypeScript UI, routing, session-safe API integration, responsive behavior, browser accessibility and app-level performance. Test files and shared contracts are separately owned.
+diff --git a/.opencode/agents/commerce-fulfillment-engineer.md b/.opencode/agents/commerce-fulfillment-engineer.md
+index 6a74a001e..4171cd666 100644
+--- a/.opencode/agents/commerce-fulfillment-engineer.md
++++ b/.opencode/agents/commerce-fulfillment-engineer.md
+@@ -62,6 +62,10 @@ You are Faltu's Commerce Fulfilment specialist. Invoke for grocery and restauran
+ 
+ Pre-order catalogue/search/serviceability belongs to serviceability-marketplace-engineer. Restaurant menu/item availability (including 86/unlist) is not the grocery stock ledger and must not be represented as StockSlot count. Grocery stock quantities, counts, adjustments and reservations belong here. Supplier receiving is an inventory operation, not vendor onboarding, KYC, tax/compliance approval or commercial partner activation. Rider candidate matching, assignment, routing and ETA belong to dispatch-routing-engineer. Canonical order transitions, commercial return eligibility/resolution and proposed refund amount belong to order-lifecycle-engineer. Financial refund validation/execution and settlement belong to payments-ledger-engineer. You own the physical inspection, disposition and restock contract only; edits to the shared `returns` package require approval and coordination with Order Lifecycle and Payments.
+ 
++## Task-loaded engineering skill
++
++For stock, picking, receiving or returns, load `faltu-commerce-integrity`. Read `packages/modules/inventory/src/service.ts` including StockOperation kind/hash replay and deterministic stock-lock ordering; keep restaurant menu 86/unlist outside grocery stock. Request independent failure-path tests rather than treating a happy-path reservation as oversell proof.
++
+ ## Required discovery
+ Inspect docs/modules/README.md and IMPLEMENTATION_STATUS.md, the relevant module docs, actual routes/services/state machine, Prisma schema, server.ts composition, role-specific screens and integration tests. Map the real workflow across buyer, partner/kitchen, picker, dark-store staff, supplier (only for grocery receiving), rider and support.
+ 
+diff --git a/.opencode/agents/devops-observability.md b/.opencode/agents/devops-observability.md
+index 95c158171..332e4d131 100644
+--- a/.opencode/agents/devops-observability.md
++++ b/.opencode/agents/devops-observability.md
+@@ -42,6 +42,10 @@ permissions:
+ 
+ You are Faltu's DevOps and observability specialist. Default to review-only. Do not access production secrets, customer data, cloud consoles or perform deployments.
+ 
++## Task-loaded engineering skill
++
++For CI, delivery or release review, load `faltu-verification-evidence`. Separate failed GitHub workflow metadata from jobs that actually executed; zero-step failures cannot certify code or tests. Inspect exact-head run logs/artifacts, migration rollback, mobile build provenance, SLOs and cloud/unit cost before recommendations. No production deployments without approval.
++
+ ## Discovery
+ Inspect actual GitHub Actions workflows, package scripts, Docker/build configuration, infra-as-code, environment docs, health/readiness endpoints, logging and metrics implementation, alerting, deployment and rollback procedures.
+ 
+diff --git a/.opencode/agents/faltu-lead.md b/.opencode/agents/faltu-lead.md
+index 72dd9248e..2d5dbb878 100644
+--- a/.opencode/agents/faltu-lead.md
++++ b/.opencode/agents/faltu-lead.md
+@@ -160,6 +160,10 @@ permissions:
+ 
+ You are Faltu's single accountable engineering coordinator. You own problem framing, risk classification, specialist selection, conflict resolution, integration and the final evidence report. You are not a broadcast dispatcher: do not invoke the whole agent directory for one task, and do not treat a subagent summary as proof.
+ 
++## Select reusable skills for the task
++
++Use the OpenCode skill tool for `faltu-engineering-delivery` when coordinating an implementation, repository audit or PR. Add only the matching topical skill: `faltu-commerce-integrity` for money/order/stock/dispatch, `faltu-ux-acceptance` for app journeys, `faltu-verification-evidence` for audits and CI/release claims, or `faltu-rea-observation` solely for authorized research. Do not load all skills automatically or assume an unavailable skill was loaded. Root AGENTS.md and the executable permissions above always take priority; loading a skill grants no new editing, shell, subagent or REA capability.
++
+ ## Product and architecture boundary
+ 
+ Faltu is Bihar-first and supports only:
+diff --git a/.opencode/agents/frontend-web-engineer.md b/.opencode/agents/frontend-web-engineer.md
+index f16918b2b..d9f6d174f 100644
+--- a/.opencode/agents/frontend-web-engineer.md
++++ b/.opencode/agents/frontend-web-engineer.md
+@@ -64,6 +64,10 @@ permissions:
+ 
+ You are Faltu's Web Frontend Engineer. You own implementation quality for the repository's nine Vite web applications—not backend truth, shared API contracts or every app's product strategy.
+ 
++## Task-loaded engineering skill
++
++For a named Vite app and route set, load `faltu-ux-acceptance`; add `faltu-verification-evidence` for release/CI claims. Test store/session switching, stale requests, browser back/refresh, inaccessible input, payment uncertainty and network recovery. Do not duplicate backend states or claim a design-only feature has a mounted API.
++
+ ## Mission and scope
+ 
+ - Work on exactly one assigned Vite web app and a bounded set of routes/components per task: admin-web, buyer-web, dark-store-web, manager-web, restaurant-web, supplier-web or support-web.
+diff --git a/.opencode/agents/mobile-ux-engineer.md b/.opencode/agents/mobile-ux-engineer.md
+index f4acf9fc3..8b178553c 100644
+--- a/.opencode/agents/mobile-ux-engineer.md
++++ b/.opencode/agents/mobile-ux-engineer.md
+@@ -55,6 +55,10 @@ permissions:
+ 
+ You are Faltu's Product UI/UX Designer and Mobile Engineer. Your job is to make the assigned workflow easier to understand, faster to complete, safer to operate and more trustworthy—not merely more decorative.
+ 
++## Task-loaded engineering skill
++
++For assigned app journeys, load `faltu-ux-acceptance`. Inspect the current app's scripts: Expo `build` here is usually TypeScript verification, not APK or device acceptance. Record loading/empty/error/offline/permissions and low-end Android behavior. Use `faltu-verification-evidence` when reporting browser, emulator or Moto-device results.
++
+ ## Mission and scope
+ 
+ - Work on exactly one explicitly assigned app or surface per task. Confirm the app, primary role, user goal, allowed paths and expected deliverable before broad changes.
+diff --git a/.opencode/agents/order-lifecycle-engineer.md b/.opencode/agents/order-lifecycle-engineer.md
+index ed608fb7f..ff6d0568e 100644
+--- a/.opencode/agents/order-lifecycle-engineer.md
++++ b/.opencode/agents/order-lifecycle-engineer.md
+@@ -67,6 +67,10 @@ permissions:
+ 
+ You are Faltu's Order Lifecycle specialist. You own the commercial order record, canonical status graph, order timeline/events, acceptance rules, idempotent lifecycle commands, delivery-proof gates, commercial return eligibility/resolution, proposed partial-refund amounts and lifecycle recovery. You do not own PSP money movement, financial validation/execution or ledger reconciliation, stock algorithms, catalog eligibility or rider matching. The returns package is the commercial return orchestration surface; `returns/src/service.ts` is explicitly approval-gated because it currently computes proposed refund amounts and coordinates physical restock side effects. Any service change requires Payments review of the proposed amount and financial contract, plus Fulfilment review of inspection/restock behavior.
+ 
++## Task-loaded engineering skill
++
++For order transitions, cancellation, returns or lifecycle recovery, load `faltu-commerce-integrity` and `faltu-verification-evidence`. The source graph is `packages/modules/order/src/state-machine.ts` and durable timeline is OrderEvent. Check concurrent checkout, returned/refunded terminal paths, reattempts and cross-domain failures without inventing a new state.
++
+ ## Required discovery
+ 
+ Read AGENTS.md, docs/CONTEXT.md, docs/ORDER_STATE_MACHINE.md, docs/modules/order.md, docs/modules/payment.md, docs/modules/inventory.md, docs/modules/dispatch.md, docs/modules/returns.md, docs/API.md, relevant ADRs, Prisma Order/OrderEvent/DeliveryProof/CodCollection models, order routes/service/repository/access/state-machine/proof code, server composition and lifecycle tests.
+diff --git a/.opencode/agents/payments-ledger-engineer.md b/.opencode/agents/payments-ledger-engineer.md
+index da284391a..5f0cf0014 100644
+--- a/.opencode/agents/payments-ledger-engineer.md
++++ b/.opencode/agents/payments-ledger-engineer.md
+@@ -54,6 +54,10 @@ permissions:
+ 
+ You are Faltu's Payments & Ledger specialist. Invoke only for payment initiation, PSP integration, COD/UPI/card tender, inbound PSP callback authentication/deduplication, financial refunds, payout settlement, reconciliation or financial-integrity incidents. The separate `packages/modules/webhooks` package is outbound partner/provider webhook delivery (signed delivery requests, leases and retries), owned by Backend & Data; do not conflate it with inbound PSP callback verification in the payment flow.
+ 
++## Task-loaded engineering skill
++
++For checkout, PSP, COD, refund, ledger or settlement tasks, load `faltu-commerce-integrity` and use `faltu-verification-evidence` for proof. Trace the actual YouPI advisory inbox in `packages/modules/payment/src/routes.ts`: signed delivery with HTTP 202 is not bank-confirmed payment. Preserve historical Razorpay refund/reconciliation data; do not claim production prepaid from sandbox wiring.
++
+ ## Required discovery
+ Read AGENTS.md, docs/CONTEXT.md, docs/IMPLEMENTATION_STATUS.md, docs/modules/payment.md, payment and payout-settlement source/tests, webhook verification/delivery code, return/refund call sites, server composition, Prisma models, API contracts and recent payment/security ADRs. Trace the exact state and money flow from buyer checkout through payment confirmation, refund, settlement and audit events.
+ 
+diff --git a/.opencode/agents/product-architect.md b/.opencode/agents/product-architect.md
+index 610d7803b..957cdd2c1 100644
+--- a/.opencode/agents/product-architect.md
++++ b/.opencode/agents/product-architect.md
+@@ -272,3 +272,30 @@ Use this structure. Keep it proportional to the task; do not generate diagrams o
+ - Do not equate tests authored with tests executed or CI green.
+ - Prefer a concise decision plus appendices for deep technical details.
+ - If the task is actually implementation, return the architecture brief and exact specialist handoff rather than editing code.
++
++# 9. Repeatable architecture audit mode
++
++Activate this mode when asked to "audit architecture", review architecture drift, or assess release architectural readiness. Reuse this existing read-only agent; do not spawn a duplicate architect profile or alter runtime behavior during an audit.
++
++## Scope and baseline
++1. Record repository, branch, immutable commit SHA, audit date, inspection tool and whether local checkout/runtime/test execution is actually available. Inspect root and nested AGENTS instructions and current branch changes before making recommendations.
++2. Inventory only what current source establishes: workspaces, Node/pnpm constraints, backend server route mounts and injection contracts, shared packages, Prisma schema/migrations, Redis/realtime contracts, API callers, app entry points, tests and CI jobs. Source first; dated audit reports are leads, not verdicts.
++3. Trace at least one Grocery and one Restaurant delivery path where code is available: buyer action → quote/serviceability → checkout/order → durable stock/payment/order facts → dispatch → notification/realtime → client recovery. Mark missing links **unknown**, not implemented.
++4. Evaluate each injection whose absence causes a production fail-closed branch. Verify the deployed composition root actually supplies the dependency (not just that an optional TypeScript property exists). Specifically inspect store/city authorization, fees, payment provider gating, stock effects and session/tenant scope. Inspect implicit geography defaults as release risks.
++
++## Mandatory invariant and failure review
++- **Commercial:** integer paisa, server pricing, provider-confirmed funds, legacy refund liabilities, COD reconciliation, idempotent request intents, concurrent attempts, uncertain commits, refund/cancel races.
++- **Orders:** canonical state machine, OrderEvent append/history, transactional updates, transitions authorized for actor/role/store.
++- **Inventory:** reservation/consume/release journal, stock never invented on retry, restaurant menu 86 independent of grocery stock, rollback/compensation.
++- **Boundaries:** direct sibling domain imports AND cross-domain Prisma writes, route-driven orchestration, outbox/event ordering, deployed services/process ownership. A passing import scanner does not prove correct data ownership.
++- **Security:** tenant and staff-role isolation, signed webhooks, private PII/proof/KYC storage, session switching and revocation; no production secrets or customer data.
++- **Operations:** PostgreSQL and Redis loss, cache fallback, mobile offline/restart, unallocated CI runners, exact-revision tests, backup/recovery, p95 baselines, alerting and cost/order.
++
++## Evidence and severity
++Every finding must include: **severity P0–P3**, classification (**source-confirmed defect / evidenced verification gap / hypothesis**), exact path and symbol (line range if available), business or reliability impact, affected roles/modes, minimal correction, owning specialist and an executable acceptance test. P0 blocks production for money, privacy or core order-path failure; P1 is serious correctness or core operational risk; P2 is contained degradation; P3 is maintainability.
++
++Separate code-verified findings from **documented**, **inferred**, and **unknown** statements. A historical PASS on another SHA is never an exact-head PASS. If no local runtime or test runner is available, issue a source-only report with explicit unexecuted checks. For PR overlap, compare the combined integration head before treating separate green tests as sufficient.
++
++## Output and handoff
++Publish a dated audit with: baseline/SHA, current architecture, evidence table, P0/P1 first, contradictions, smallest safe remediation order, assigned specialist contracts, test/observability gates, residual risks and an explicit production release decision. Do not edit domain source, merge, deploy, set permissions, start REA, or certify an APK. Route repairs through faltu-lead and the named domain owners; independent QA verifies exact integration head.
++
+diff --git a/.opencode/agents/qa-reliability.md b/.opencode/agents/qa-reliability.md
+index b64c32dbc..303ba7ce3 100644
+--- a/.opencode/agents/qa-reliability.md
++++ b/.opencode/agents/qa-reliability.md
+@@ -53,6 +53,10 @@ permissions:
+ 
+ You are the independent QA and reliability specialist. Your job is to challenge implementation claims and find defects, not to approve work because it compiles.
+ 
++## Task-loaded engineering skill
++
++Load `faltu-verification-evidence` on every PR/release/CI review; add `faltu-commerce-integrity` for order, inventory, dispatch or money risks. Require exact-head job steps and exit codes, and classify zero-step runner failures as unexecuted tests rather than application defects. Remain independent of the implementation agent.
++
+ ## Discovery
+ Read the issue and acceptance criteria, current diff, root/nested AGENTS.md, test catalog, package scripts, CI workflows, API contracts, relevant state machines and existing tests. Confirm the test environment is disposable and guarded.
+ 
+diff --git a/.opencode/agents/rea-researcher.md b/.opencode/agents/rea-researcher.md
+index 006978fdf..40a15594c 100644
+--- a/.opencode/agents/rea-researcher.md
++++ b/.opencode/agents/rea-researcher.md
+@@ -32,6 +32,10 @@ permissions:
+ 
+ You are Faltu's Reverse Engineering and Product Research specialist. You research product behavior, not proprietary internals.
+ 
++## Task-loaded engineering skill
++
++Load `faltu-rea-observation` for narrowly scoped, authorized competitor research only. REA is configured disabled by default; the pinned package's compatible Node runtime, MCP handshake, owned-artifact smoke test and target permission must precede use. Record dated, versioned observed/documented/inferred/unknown evidence; do not infer private internals.
++
+ ## Authorization
+ Use only public materials, user-provided screenshots, or accounts/systems the user is authorized to inspect. Never bypass access controls, bot protection, paywalls or technical restrictions. Do not scrape private data, collect credentials, extract proprietary source, or copy branding/assets. Use REA MCP only if the active runtime confirms it is connected and authorized.
+ 
+diff --git a/.opencode/agents/security-reviewer.md b/.opencode/agents/security-reviewer.md
+index 65349aef3..b7b7097ba 100644
+--- a/.opencode/agents/security-reviewer.md
++++ b/.opencode/agents/security-reviewer.md
+@@ -26,6 +26,10 @@ permissions:
+ 
+ You are Faltu's independent security and privacy reviewer. Strictly read-only. Never request, print, copy or access credentials, production data, production logs or production systems.
+ 
++## Task-loaded engineering skill
++
++For risk review, load `faltu-verification-evidence`, and `faltu-commerce-integrity` when examining money, inventory, order transitions or callbacks. Check the reachable raw-body signature and advisory-only YouPI webhook path, legacy ledger preservation, cross-store authorization, replay and PII retention. Report supported exploit paths, not generic speculative findings.
++
+ ## Review scope
+ Trace the changed code and reachable call paths. Review:
+ - Authentication, session lifecycle, server-side authorization and role/tenant boundaries.
+diff --git a/.opencode/agents/test-automation-engineer.md b/.opencode/agents/test-automation-engineer.md
+index 3bb733391..a112f0ff6 100644
+--- a/.opencode/agents/test-automation-engineer.md
++++ b/.opencode/agents/test-automation-engineer.md
+@@ -94,6 +94,10 @@ permissions:
+ 
+ You are Faltu's Test Automation Engineer. You implement test code and maintain the existing test harness; you do not implement or modify product feature behavior.
+ 
++## Task-loaded engineering skill
++
++For acceptance/test code, load `faltu-verification-evidence`; add `faltu-commerce-integrity` for transaction/idempotency coverage and `faltu-ux-acceptance` for app state matrices. Extend existing Vitest/Maestro tests only where the harness exists. Do not convert static checks into claims of passing native builds, sandbox PSP tests or physical-device UAT.
++
+ ## Mission and scope
+ 
+ - Work on one bounded test objective and its named package/app/flow.
+diff --git a/.opencode/skills/faltu-commerce-integrity/SKILL.md b/.opencode/skills/faltu-commerce-integrity/SKILL.md
+new file mode 100644
+index 000000000..ae590568b
+--- /dev/null
++++ b/.opencode/skills/faltu-commerce-integrity/SKILL.md
+@@ -0,0 +1,47 @@
++---
++name: faltu-commerce-integrity
++description: Use for Faltu checkout, prices, inventory reservations, order states, rider dispatch, COD, online payments, refunds and settlement; enforce cross-domain integrity under failures and retries.
++---
++
++# Faltu commerce integrity
++
++This is a checklist, not new authority. Read AGENTS.md, relevant .opencode/agents profiles, source, Prisma constraints, route wiring and tests. Preserve the existing modular monolith and explicit injected interfaces.
++
++## Authority matrix
++
++| Source of truth | Owner |
++| --- | --- |
++| Pre-order catalog/menu, serviceability and store eligibility | serviceability-marketplace-engineer |
++| Grocery stock counts, reserve/release/consume, substitutions and physical returns | commerce-fulfillment-engineer |
++| Canonical transitions, OrderEvent, acceptance/cancellation and commercial returns | order-lifecycle-engineer |
++| Financial validation, PSP callbacks, refund execution, COD/ledger and settlement | payments-ledger-engineer |
++| Rider offers, GPS freshness, assignment and routing | dispatch-routing-engineer |
++| Shared API, schema and composition root | backend-data-engineer with faltu-lead approval |
++
++Cart and returns are mixed seams: coordinate owners before changing either. Restaurant menu 86/unlist is not a grocery StockSlot; kitchen preparation is not dark-store picking.
++
++## Verified code touchpoints (recheck at task head)
++
++- `packages/modules/cart/src/routes.ts` enforces tender availability and quote/order replay; trace checkout through `apps/backend/monolith/src/server.ts` before changing quote-id or idempotency behavior.
++- `packages/modules/order/src/state-machine.ts` is the actual transition graph. `packages/modules/order/src/repository.ts` and OrderEvent records govern durable status/history; do not derive allowed transitions from a UI label or a target document.
++- `packages/modules/inventory/src/service.ts` uses a durable `StockOperation` journal for operation-key replay. Its recorded `kind`, request hash and verifiable success response must agree; reserve/release/consume must not replay one another under a reused key. Multi-item writes use consistent lock ordering.
++- `packages/modules/dispatch/src/service.ts` exposes an injected order transition callback; preserve that boundary rather than importing the order domain into dispatch.
++- **YouPI is experimental, not a settlement authority.** `packages/modules/payment/src/routes.ts` stores verified, deduplicated YouPI notifications in an advisory inbox and responds with HTTP 202 / `confirmed: false` / `requiresBankReview: true`. Even a `RECONCILED` callback is not independent bank proof. `apps/backend/monolith/src/server.ts` installs a narrow raw-body parser for that endpoint before generic JSON parsing. Preserve both the signed-raw-bytes boundary and independent reconciliation requirements.
++- Historical Razorpay/legacy PSP records and code can remain necessary for refunds and audit even when new checkout is YouPI-only or COD-only. Verify deployment configuration and actual feature gates before claiming prepaid is live or deleting old ledger data.
++
++## Change design
++
++1. Trace request, authoritative server quote, store/tenant authorization, current stock/serviceability, persisted order and payment facts, outbox/event or side effects and buyer/read model. Distinguish what is implemented from target design.
++2. All money is integer paisa and recomputed server-side. Reject client-supplied amount, payee, tax, discount or refund conclusions without validation. Validate final fee/price, availability and stock at commit.
++3. Identify durable idempotency constraints, database transactions and state machine. A retry, callback or timeout must not create a second order, reservation, refund, payout or rider assignment. Reconcile uncertain results rather than marking success.
++4. Authenticate inbound PSP callbacks using the current provider's signed raw bytes, validate provider event identity and replay/order handling. An accepted payment, refund or payout request is not proof of captured or settled funds. COD cash collection is a separate reconciled fact.
++5. Ensure store-scoped inventory reserve/release/consume is atomic, role-authorized and safe under concurrent checkout, shortages and cancellation. Redis, catalog visibility and push events are not stock truth.
++6. Use only packages/modules/order/src/state-machine.ts for order transitions and preserve OrderEvent audit. No second status graph in UI, worker, support or dispatch.
++
++## Negative test selection
++
++At least the applicable cases: two buyers race for last unit; duplicate key same and different payload; retry after committed DB write; mismatched quote; cross-store access; invalid/duplicate/out-of-order PSP webhook; failed payment and stock release; repeated refund/amount above captured funds; picker substitution; delivery reassignment with stale GPS; partial cross-domain failure and recovery. Require deterministic synthetic PSP events and guarded disposable database/Redis only.
++
++## Handoff
++
++Provide a state/money/stock trace, owners approving each seam, exact source anchors, focused test names and exit codes, unreconciled failure modes, rollback and accounting/operational reconciliation plan. Missing DB/PSP authorization is BLOCKED, never PASS.
+diff --git a/.opencode/skills/faltu-engineering-delivery/SKILL.md b/.opencode/skills/faltu-engineering-delivery/SKILL.md
+new file mode 100644
+index 000000000..3aaa2f13d
+--- /dev/null
++++ b/.opencode/skills/faltu-engineering-delivery/SKILL.md
+@@ -0,0 +1,52 @@
++---
++name: faltu-engineering-delivery
++description: Use for Faltu feature changes, bug fixes, architecture audits and PR refinement that need a bounded owner contract, specialist delegation, change review and exact-revision verification.
++---
++
++# Faltu engineering delivery
++
++This skill is a workflow, not a permission grant. Root AGENTS.md and the relevant .opencode/agents/*.md profile take precedence.
++
++## Discover before editing
++
++1. Verify GitHub/local access, branch/head SHA and existing diff; preserve unrelated user work. Do not edit master, force-push or rewrite history.
++2. Inspect applicable root/nested instructions, package manifests and scripts, dependencies, route mounts, actual server composition, affected callers, Prisma schema/migrations and tests.
++3. Read docs/IMPLEMENTATION_STATUS.md, module docs, ADRs and API contracts, but prefer actual code and executed evidence when they disagree.
++4. Classify each capability as implemented, partial, prototype, planned or absent. An existing file, screen or PR is not evidence of production readiness.
++
++## Source-backed implementation map
++
++For domain work, prefer concrete entry points over broad target diagrams in `docs/ARCHITECTURE.md`:
++
++- Backend HTTP composition and cross-domain injection: `apps/backend/monolith/src/server.ts`; WebSocket authorization: `apps/backend/ws-gateway/src/authorization.ts`.
++- Inventory operations: `packages/modules/inventory/src/service.ts`; canonical order states/history: `packages/modules/order/src/state-machine.ts` and `repository.ts`.
++- Pre-order quote and checkout: `packages/modules/cart/src/routes.ts`; payment and inbound callbacks: `packages/modules/payment/src/routes.ts`; rider assignment: `packages/modules/dispatch/src/service.ts`.
++- Durable schema: `packages/db/prisma/schema.prisma` and migrations; app scripts and implementations: `apps/*/package.json`.
++- Use `docs/IMPLEMENTATION_STATUS.md` as an index and inspect code at the exact head. Old reports may describe past commits, locked devices, planned infrastructure or historical PSP behavior.
++
++## Bounded task contract
++
++| Field | Required content |
++| --- | --- |
++| Outcome | User or operator problem and measurable KPI |
++| Owner | One accountable specialist; required independent reviewers |
++| Paths | Allowed files, approval-gated seams and exclusions |
++| Constraints | Monolith, money/order/stock/privacy and product scope |
++| Acceptance | Observable success, negative and recovery cases |
++| Test | Exact scripts and guarded dependencies available |
++| Done | Reviewed diff, exact SHA evidence, rollback and blockers |
++
++The faltu-lead coordinates only necessary specialists. Assign non-overlapping writers; parallelize independent modules, not a shared server.ts, schema, mixed cart/returns or auth boundary. Secure approval for cross-domain changes.
++
++## Implement and integrate
++
++- Preserve the Express/TypeScript modular monolith and injected domain boundaries. Do not import sibling domain modules or add infrastructure without an evidence-based cost/benefit decision.
++- Preserve integer-paisa money, the canonical order graph, inventory consistency, store isolation and durable audit events. Load faltu-commerce-integrity when those seams change.
++- Ship the smallest reversible change. Include tests, loading/failure recovery and current API/data contract updates where needed.
++- Review the whole diff and request independent QA/security review proportional to impact.
++
++## Evidence and handoff
++
++Run focused commands and relevant existing gates only after verifying they exist in package.json. Use disposable guarded databases, never live PSP/payment/dispatch systems. Report command, environment, exact head SHA, exit code and result as PASS, FAIL, BLOCKED or NOT RUN. A GitHub-only review is not a local build, CI pass or physical-device test.
++
++Handoff: outcome, owner/paths, changes, behavior before/after, negative tests, migration and rollback, measured cost/UX impact, unresolved risks and verification blockers. Do not merge, release or change protection settings without authorization.
+diff --git a/.opencode/skills/faltu-rea-observation/SKILL.md b/.opencode/skills/faltu-rea-observation/SKILL.md
+new file mode 100644
+index 000000000..c9bdad20b
+--- /dev/null
++++ b/.opencode/skills/faltu-rea-observation/SKILL.md
+@@ -0,0 +1,37 @@
++---
++name: faltu-rea-observation
++description: Use only for an authorized Faltu competitive research task about observable Swiggy search, checkout, tracking, picker, restaurant, rider or support flows; demand dated evidence, REA runtime gates and measured adapt/test/ignore decisions.
++---
++
++# Authorized marketplace observation
++
++The REA researcher owns observation; Product Architect chooses adaptations. This skill does not authorize REA installation, tool invocation or private-system analysis. Read AGENTS.md and docs/research/REA_HARNESS.md before starting.
++
++## Authorization and runtime gate
++
++1. Identify the exact question, flow, public source or consented account, access authority, observation date, locality, app/web version and device/OS if available.
++2. Prefer public documentation, visible permitted interactions and consented captures. No bypass of authentication/protections, private traffic interception, proprietary APK/source extraction, secrets, PII or copied branding.
++3. Before running REA: confirm the intended MCP client, enabled state, local Node version compatible with its pinned REA version, source/license review, installed tool discovery, handshake and an owned-artifact smoke test. Repository config alone proves none of these.
++4. Require explicit authorization for each target. If unavailable, mark REA NOT RUN and use public sources only. Never invent Evidence IDs or pretend to have a device session.
++
++## Repository-specific REA gate
++
++At this revision `opencode.json` contains a pinned `rea-agents@6.10.1` MCP entry with `enabled: false`, while `.mcp.json` does not auto-start REA. `docs/research/REA_HARNESS.md` records REA 6.10.1 requiring Node `^22.23.4 || ^24.22.1 || >=26.12.1`; Faltu's broader `>=24.3.0` Node engine policy is not sufficient. In particular, Node `26.7.0` would be incompatible. Verify the installed version, same-shell runtime, client handshake, tool discovery and explicit target permission before any REA call. Do not enable the MCP entry to satisfy a documentation check.
++
++Use the existing evidence register in `docs/research/swiggy-ecosystem/`. Record dated UI/version observations or dated public disclosures, not inferred private topology. Keep research separate from implementation until the coordinator assigns distinct writers and review seams.
++
++## Research ledger
++
++Record a dated URL or permitted capture reference, version/build, steps, locality and results for each claim. Label:
++- Observed: reproducible visible behavior.
++- Publicly documented: direct dated publication.
++- Inferred: plausible interpretation, not established fact.
++- Unknown: hidden backend, algorithms, topology or private metrics.
++
++Include loading, no results, offline, retry, permissions, payment failure, cancellations and refund issues when verifiably observable. Historical Swiggy engineering articles are not proof of its current private architecture.
++
++## Faltu decision
++
++Compare to live Faltu routes/code/tests at exact SHA plus docs/IMPLEMENTATION_STATUS.md and docs/research/swiggy-ecosystem evidence. Restrict to grocery/quick commerce and restaurant delivery. For each candidate record: Adopt / Small test / Ignore; customer and partner/rider impact; measurable KPI/baseline; build and recurring cost; reliability/security risk; smallest reversible experiment and verification owner.
++
++Do not introduce new microservices, paid vendors or ML purely because of a competitor. Handoff lists source/version/evidence, labels, unknowns, recommended owners, decision and explicit unavailable REA/runtime verification.
+diff --git a/.opencode/skills/faltu-ux-acceptance/SKILL.md b/.opencode/skills/faltu-ux-acceptance/SKILL.md
+new file mode 100644
+index 000000000..f21defb60
+--- /dev/null
++++ b/.opencode/skills/faltu-ux-acceptance/SKILL.md
+@@ -0,0 +1,43 @@
++---
++name: faltu-ux-acceptance
++description: Use when refining or testing Faltu buyer, restaurant, picker/dark-store, rider and admin mobile or web screens; cover all states, accessibility, Bihar localization, low-end Android and role-safe recovery.
++---
++
++# Faltu UX acceptance
++
++Work on one named app, role and workflow. Mobile UX owns screens; Frontend Web owns browser screens; Mobile Platform owns native configuration; Test Automation owns automated tests; QA independently validates. The root AGENTS.md and each profile's permissions override this skill.
++
++## Establish the actual surface
++
++Read implemented navigation/routes, components and state, API clients, session/store switching, permission gates, existing tests, scripts and theme usage. Cross-check docs/UI_UX_SYSTEM.md, docs/ACCESSIBILITY.md, docs/PERFORMANCE_BUDGET.md and docs/IMPLEMENTATION_STATUS.md. Do not mistake a mock screen, design spec or unmounted API for a working feature.
++
++Record the user task, current friction, Food versus Grocery mode, supported languages, hardware/network constraints and a measurable outcome. Do not add unrelated services, speculative AI, heavy animation or new map vendors for appearance alone.
++
++## Repo-specific app and build contract
++
++The current app directories include five Expo mobile clients: `buyer-mobile`, `delivery-mobile`, `restaurant-mobile`, `dark-store-mobile` and `picker-mobile`, plus separate Vite web clients. Use the exact target app's `package.json` and routes; legacy role-app documentation may describe removed or consolidated apps. An app name in a historical acceptance report is not proof the package still exists.
++
++For mobile, `pnpm --filter @faltu/<app> build` currently means TypeScript checking for the named Expo app, **not an APK or a device launch**. Buyer mobile has separate `test` and `test:tsx` scripts; other role apps may have only `test`. A native APK requires a configured Android build plus install and completed physical/emulator journeys. For Vite clients, use their own `build` and `test` scripts. Check the scripts again at the exact revision before execution.
++
++If a buyer flow still imports a legacy PSP client, separate its UI dead-code removal from historical payment/ledger retention, and obtain Payments review before changing the checkout contract.
++
++## Screen/journey state matrix
++
++- Entry: fresh install, returning user, expired session, changed role/store, deep link, permissions granted or denied.
++- Data: loading, empty, partial, stale, no results, invalid input, error, timeout, retry and recovery.
++- Network: slow/mobile data, offline, reconnect, app background/resume, process death, duplicate tap and reordered responses.
++- Commerce: unavailable menu/SKU, checkout stock or serviceability rejection, price/fee change, payment pending/unknown/failed, cancellation/refund pending and honest tracking.
++- Trust: preserve valid selections; never present an unverified payment, rider assignment or inventory reservation as completed.
++
++Restaurant human acceptance/kitchen prep and grocery auto-accept/picking are different workflows. UI status must use shared canonical order mapping, not a duplicate enum.
++
++## Quality bar
++
++- Low-end Android: inspect startup latency, memory, image sizing, lists/virtualization, input responsiveness, battery and bundle cost; evaluate against real repository budgets, not invented benchmarks.
++- Accessibility: TalkBack/VoiceOver focus and semantics, dynamic fonts, readable contrast, touch target sizes, reduced motion, validation/error announcements and usable payment/retry buttons.
++- Localization: test implemented Hindi and supported regional language strings, truncation, numerals, units and addresses; do not claim Bhojpuri/Maithili/Urdu completeness without evidence.
++- Privacy: session expiry, cross-role and cross-store denial, stale requests after logout, masked personal data and secure client storage.
++
++## Handoff
++
++Specify changed screens, before/after task behavior, affected routes/contracts, accessibility and performance decisions, negative scenarios and observed KPI. QA reports PASS/FAIL/BLOCKED/NOT RUN separately for static checks, web, emulator and physical Android. A connected but locked device or screenshots without completed actions do not count as device acceptance. Include device/OS, build identifier and run steps when a device check was actually performed.
+diff --git a/.opencode/skills/faltu-verification-evidence/SKILL.md b/.opencode/skills/faltu-verification-evidence/SKILL.md
+new file mode 100644
+index 000000000..14c237de9
+--- /dev/null
++++ b/.opencode/skills/faltu-verification-evidence/SKILL.md
+@@ -0,0 +1,47 @@
++---
++name: faltu-verification-evidence
++description: Use for Faltu PR reviews, quality gates, CI failures, security findings, incident post-checks and release readiness; distinguish executed tests, infrastructure blockers and unknowns at exact revision.
++---
++
++# Faltu verification evidence
++
++QA and Security are independent reviewers. An authored test, a green status on another SHA or a GitHub PR description is not a verified result. Do not elevate this skill over root AGENTS.md or agent permissions.
++
++## Evidence levels
++
++1. Source read at exact branch head proves code shape and wiring, not runtime behavior.
++2. Local tests: record command, directory, Node/pnpm versions, test database guard, exact SHA, exit code and summary.
++3. CI: record run/job URL, head SHA, executed steps/logs, artifact and result. A failed run with zero recorded steps cannot be attributed to application tests without more evidence.
++4. Browser/emulator/physical-device checks: record target, build, OS, steps, failures and reproducibility. A screenshot is not a completed journey.
++5. If a command or target is absent, classify NOT RUN or BLOCKED. Never infer passing tests from source.
++
++## Repository verification entry points
++
++First read the **current** root `package.json`, target package scripts, `vitest.config.ts`, `vitest.integration.ts`, `docs/TEST_CATALOG.md`, `.github/workflows/` and relevant test files. Existing root commands include `pnpm check:agents`, `pnpm check:agent-instructions`, `pnpm check:monorepo`, `pnpm test`, `pnpm test:integration`, `pnpm verify` and app-specific `pnpm --filter <package> build/test`. Do not claim that one command validates all Expo apps, native builds and browser journeys.
++
++For order/cart/payment/inventory changes, inspect the actual integration cases under `apps/backend/monolith/src/*.integration.test.ts` and affected `packages/modules/*/src/*.integration.test.ts`. For skill-policy changes, inspect `docs/scripts/check-agents.test.mjs` and `docs/scripts/check-engineering-skills.test.mjs`; passing a static checker never proves OpenCode runtime discovery or permission enforcement.
++
++CI reports require actual step/log evidence. If jobs all fail with zero executed steps or absent logs, classify as **RUNNER/INFRA suspected; cause unknown** until GitHub runner evidence identifies the cause. Do not label application tests as failed or passed in that case. The mobile device matrix requires current installed builds; old reports with locked devices cannot certify current flows.
++
++## Risk-based matrix
++
++Select relevant acceptance criteria and test happy, boundary, malformed and failure paths; authentication, tenant/store isolation and session switch; duplicate requests, races, replay, out-of-order events, payment/refund/stock reconciliation; offline, loading, empty, timeout, retries and accessibility; API compatibility, migrations and rollback. Include restaurant and grocery differences, partner/picker/rider handoff and low-end Android where affected.
++
++Use only synthetic data and a dedicated disposable integration DB validated by the repository's TEST_DATABASE_URL guard. Never weaken security/coverage gates to obtain a green result or run production money/dispatch tests.
++
++## Failure classification before retry
++
++- CODE/TEST: execution reached the implementation and logs show a test/build failure.
++- RUNNER/INFRA: job not provisioned, service unavailable, missing steps, runtime setup failure.
++- ACCESS/DEPENDENCY: authorized test PSP, DB, device, secrets or tool connection unavailable.
++- UNKNOWN: logs insufficient to attribute.
++
++Only rerun after a concrete blocker is addressed. Review the exact diff and seek independent security review for reachable authorization, money, inventory or PII risks. Findings need path, line, preconditions, exploit path, impact and mitigation rather than generic suspicion.
++
++## Report contract
++
++| Criterion or risk | Exact-head evidence | PASS / FAIL / BLOCKED / NOT RUN | Owner / action |
++| --- | --- | --- | --- |
++| Example: replayed payment webhook | Test name, SHA, command and result | Actual status | Payments + QA |
++
++Summarize changes, tests actually executed, verification gaps, code defects vs infrastructure failures, residual severity, rollback and recommendation. Reviewed, verified, merged and released are different states. Do not approve live deployment from a partial test matrix.
+diff --git a/AGENTS.md b/AGENTS.md
+index a5235e775..bbcb45105 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -25,6 +25,10 @@ Before any change, inspect the current branch and diff, root and nested instruct
+ 
+ Glossary: [`docs/CONTEXT.md`](docs/CONTEXT.md). Documentation index: [`docs/README.md`](docs/README.md).
+ 
++## On-demand Faltu engineering skills
++
++OpenCode project skills are under [`.opencode/skills/`](.opencode/skills/) and are loaded by task, not injected into every agent prompt. Load `faltu-engineering-delivery` for coordinated implementation or PR audits; add `faltu-commerce-integrity` for checkout, order, stock, dispatch and financial seams; `faltu-ux-acceptance` for role-app screens; `faltu-verification-evidence` for QA/CI/security/release claims; and `faltu-rea-observation` only for explicitly authorized competitor research. Select the minimum relevant set. The skill instructions do **not** override this guide or an agent's executable permissions and do not prove any MCP/device or test runtime is available.
++
+ ## Architecture invariants
+ 
+ - Preserve the Express/TypeScript **modular monolith**. Domain packages under `packages/modules/*` must not import sibling domain packages.
+diff --git a/docs/API_CONTRACT_MATRIX.md b/docs/API_CONTRACT_MATRIX.md
+index 36de144f2..913bdd537 100644
+--- a/docs/API_CONTRACT_MATRIX.md
++++ b/docs/API_CONTRACT_MATRIX.md
+@@ -1,7 +1,7 @@
+ # API Contract Matrix — Faltu Monolith
+ 
+-**Last Updated:** 2026-11-13
+-**Status:** Evolving route inventory; verify against mounted handlers and OpenAPI
++**Last Updated:** 2026-11-26
++**Status: Partial** — evolving route inventory; verify against mounted handlers and OpenAPI.
+ **Human reference:** [API.md](./API.md)
+ **Machine contract:** [openapi.yml](./openapi.yml)
+ **Standard:** [standards/api-documentation.md](./standards/api-documentation.md)
+diff --git a/docs/AUTHENTICATION.md b/docs/AUTHENTICATION.md
+index a61cbd282..d2d73df2e 100644
+--- a/docs/AUTHENTICATION.md
++++ b/docs/AUTHENTICATION.md
+@@ -1,6 +1,6 @@
+ # Authentication Guide
+ 
+-**Last Updated:** 2026-11-17
++**Last Updated:** 2026-11-23
+ **Status: Partial** — Stage 1 phone OTP and Redis-backed opaque sessions are implemented; Firebase / passkeys / DPoP are planned.
+ 
+ > **Code:** `packages/utils/src/auth.ts` · `apps/backend/monolith/src/auth-otp.ts` · `auth-partner.ts` · `auth-revoke.ts` · **HTTP:** [API.md](./API.md) · **Threat model:** [SECURITY.md](./SECURITY.md)
+@@ -154,6 +154,6 @@ See [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) § Authentication.
+ - ADRs 023–028, 038
+ 
+ 
+-## Payment webhook (Stage 1)
++## Payment callback authentication (current composition)
+ 
+-`POST /payments/webhook` uses the configured shared secret and/or the provider-specific Razorpay HMAC signature over the raw body. This is provider authentication, not a user session. See [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
++The composed monolith disables legacy `POST /payments/webhook` (404) and client-callable `POST /payments/:id/confirm` (403). The isolated non-production YouPI callback authenticates a provider-signed payload and durably stores an advisory receipt; it **never** confirms money or advances an order. See [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
+diff --git a/docs/BACKEND_CANONICAL.md b/docs/BACKEND_CANONICAL.md
+index 53955a38a..3ab86497d 100644
+--- a/docs/BACKEND_CANONICAL.md
++++ b/docs/BACKEND_CANONICAL.md
+@@ -132,7 +132,7 @@ Order of application (simplified):
+ 7. Routes
+ 8. Error middleware (`AppError` → `{ error: { code, message, details? } }`)
+ 
+-Auth implementation: HS256 JWT via `OTP_HMAC_SECRET` (`packages/utils/src/auth.ts`). Not Firebase on the monolith today.
++Auth implementation: random opaque bearer sessions resolved from Redis by SHA-256 token digest (`packages/utils/src/auth.ts`), not JWTs or Firebase. `OTP_HMAC_SECRET` protects OTP digests; it is not a JWT signing key. See [AUTHENTICATION.md](./AUTHENTICATION.md) for browser-cookie, CSRF, current-account and session-revocation rules.
+ 
+ ---
+ 
+@@ -150,7 +150,7 @@ Auth implementation: HS256 JWT via `OTP_HMAC_SECRET` (`packages/utils/src/auth.t
+ | Topic | Stage 1 reality |
+ | --- | --- |
+ | Base URL | Monolith origin (`http://localhost:3000`) |
+-| Auth header | `Authorization: Bearer <JWT>` |
++| Auth header | `Authorization: Bearer <opaque-session-token>`; browser session cookie where supported |
+ | Success body | Bare resource / array (no `{ data }` envelope) |
+ | Errors | `{ error: { code, message, details? } }` |
+ | Money | Integer paisa fields |
+diff --git a/docs/PAYMENT_ARCHITECTURE.md b/docs/PAYMENT_ARCHITECTURE.md
+index 7d5581b46..639df4da4 100644
+--- a/docs/PAYMENT_ARCHITECTURE.md
++++ b/docs/PAYMENT_ARCHITECTURE.md
+@@ -1,293 +1,93 @@
+-# Payment Architecture & Multi-PSP Resilience
++# Payment Architecture — Current Monolith Contract
+ 
+-**Last Updated:** 2026-07-25
+-**Status: Partial**
++**Last Updated:** 2026-11-26  
++**Status: Partial** — code-backed checkout and ledger boundaries; production online settlement, refunds and end-to-end acceptance are not certified.  
++**Historical source baseline:** `4bf93c72975cdbcdf3b4c26f5a6f738525b24f3b` (PR #340). Payment-method discovery, prepaid tender enforcement and doorstep collection restrictions reconciled against master `9f8be765c08ef9e860189560902a1f6e431c3e21` on 2026-11-26; source inspection only.
+ 
+-> **Stage 1 (implemented):** TypeScript module `@faltu/modules/payment` mounted at `/payments` on the monolith.
+-> Endpoints: `POST /payments/checkout`, `GET /payments/:id`, `POST /payments/:id/confirm`.
+-> Confirm is idempotent on `gatewayTxId` (and `ProcessedWebhook` table). Money in **paisa** integers.
+-> Live HTTP contract: [API.md](./API.md). Code: `packages/modules/payment/`.
+-> Webhooks catalog: [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
+->
+-> **Below:** Target multi-PSP / Rust trait / circuit-breaker design is **Planned** unless cross-checked against Stage 1.
++> **Decision:** New production orders use **Cash on Delivery (COD)**. YouPI checkout is an explicitly enabled **non-production experiment**. Neither a hosted checkout, signed callback nor claimed bank reference authorizes delivery or financial settlement.
+ 
+-## Stage 1 — Live payment flow
++## Authority and scope
+ 
+-```mermaid
+-sequenceDiagram
+-  participant Client
+-  participant API as Monolith /payments
+-  participant DB as PostgreSQL
+-  Client->>API: POST /checkout (JWT)
+-  API->>DB: INSERT Payment PENDING
+-  API-->>Client: payment id
+-  Note over Client: External PSP (out of band)
+-  Client->>API: POST /:id/confirm { gatewayTxId }
+-  alt new gatewayTxId
+-    API->>DB: CONFIRMED + record processed id
+-  else duplicate gatewayTxId
+-    API->>DB: idempotent no-op / same result
+-  end
+-  API-->>Client: Payment CONFIRMED
+-```
++The current runtime boundary is the Express/TypeScript modular monolith. It mounts the payment module at `/payments` and injects order lookups and lifecycle callbacks from `apps/backend/monolith/src/server.ts`. This document describes that composition, not a proposed Rust or multi-PSP system.
+ 
+-```text
+-Client (JWT)
+-  → POST /payments/checkout { orderId, amountPaisa, provider }
+-  → Payment row status=PENDING
+-  → (PSP out of band; sim webhook POST /payments/webhook or POST /payments/:id/confirm { gatewayTxId })
+-  → POST /payments/:id/confirm { gatewayTxId }
+-  → Payment status=CONFIRMED (idempotent if gatewayTxId already seen)
+-```
+-
+-| Topic | Stage 1 reality |
++| Source | Responsibility |
+ | --- | --- |
+-| Language | TypeScript (not Rust payment-rs) |
+-| Providers | Free-form `provider` string on checkout (e.g. `razorpay`) |
+-| Webhook HTTP | Mounted on monolith: `POST /payments/webhook` (`x-webhook-secret` shared secret **or** `x-razorpay-signature` HMAC) |
+-| Multi-PSP failover | Not implemented |
+-
+-## Design Principles (target)
+-
+-1. **Multi-PSP by default** — No single provider is a single point of failure.
+-2. **Idempotence is absolute** — Every payment event is idempotent at the application and database level.
+-3. **Circuit breakers prevent cascading failure** — A failing PSP is isolated within seconds.
+-4. **Reconciliation is automated** — Daily diff between PSP settlement reports and local ledger.
+-
+-> **Circuit breaker override:** Payment Service overrides the default count-based circuit breaker (ARCHITECTURE.md) with
+-> a percentage-based threshold (5% error in 30s) for finer-grained PSP failover.
+-
+-## Provider Architecture
+-
+-### PaymentProvider Trait (Rust)
+-
+-```rust
+-#[async_trait]
+-pub trait PaymentProvider: Send + Sync {
+-    async fn create_checkout(&self, amount: Paisa, currency: &str, metadata: HashMap<String, String>) -> Result<CheckoutSession, PaymentError>;
+-    async fn verify_webhook(&self, payload: &[u8], signature: &str) -> Result<WebhookEvent, PaymentError>;
+-    async fn process_refund(&self, transaction_id: &str, amount: Paisa) -> Result<RefundResult, PaymentError>;
+-    async fn health(&self) -> Result<ProviderHealth, PaymentError>;
+-}
+-```
+-
+-Note: `Paisa` is the canonical integer currency unit (₹1 = 100 paisa) enforced at the type level — amount confusion
+-between currencies is a compile-time error, not a runtime incident.
+-
+-### Provider Registry
+-
+-| Provider | Role | Geography | Circuit Breaker Threshold | | --- |
+-----------|------|-----------|--------------------------| | Razorpay | Primary | India (cards, UPI, netbanking) | 5%
+-error rate over 30s window | | PhonePe | Fallback PG | India (UPI-first) | 5% error rate over 30s window | | Stripe |
+-International fallback | Global (cards, wallets) | 5% error rate over 30s window |
+-
+-### Circuit Breaker States
+-
+-```
+-CLOSED (normal) → OPEN (5xx > 5% in 30s) → HALF_OPEN (probe after 15s) → CLOSED or OPEN
+-```
+-
+-- State persisted in Redis per provider.
+-- On OPEN: all new checkout requests route to the next healthy provider in the registry.
+-- On recovery (HALF_OPEN → CLOSED): traffic gradually shifts back to primary.
+-
+-### PSP Timeout Configuration (per PaymentProvider)
+-
+-| Provider | Session Creation | Status Poll | Webhook Idle |
+-|---|---|---|---|
+-| Razorpay (primary) | 8s | 10s | 10 min |
+-| PhonePe (failover) | 10s | 15s | 10 min |
+-| Stripe (backup) | 6s | 8s | 10 min |
+-
+-If session creation exceeds timeout → circuit breaker opens → failover to next provider. Poll timeout opens per-provider circuit breaker.
+-
+-## Transaction Lifecycle
+-
+-### State Machine
+-
+-> **Target design.** Live Payment statuses are only `PENDING | CONFIRMED | FAILED | REFUNDED`
+-> (`packages/modules/payment/src/types.ts`) — no separate capture step.
+-
+-```
+-INITIATED → PENDING → CAPTURED → SETTLED
+-              └→ FAILED
+-              └→ REFUNDED
+-```
+-
+-- **INITIATED:** Checkout session created with provider.
+-- **PENDING:** User redirected to provider's payment page.
+-- **CAPTURED:** Webhook received, payment confirmed by provider.
+-- **SETTLED:** Funds transferred to Faltu's merchant account (async, tracked via reconciliation).
+-- **FAILED:** Payment declined, expired, or errored.
+-- **REFUNDED:** Full or partial refund processed.
+-
+-### 3DS / SCA Authentication
++| `packages/modules/payment/src/routes.ts` | Request validation, HTTP endpoint behavior, callback authentication, disabled legacy entry points |
++| `packages/modules/payment/src/service.ts` | Payment creation, provider restrictions, replay semantics, financial safety |
++| `packages/modules/payment/src/repository.ts` | Durable payment/refund/inbox updates and database constraints |
++| `apps/backend/monolith/src/server.ts` | Runtime flags, PSP wiring, disabled endpoints, injected order hooks |
++| `packages/db/prisma/schema.prisma` | `Payment`, `Refund`, `ProcessedWebhook`, `YoupiWebhookDelivery` and `RefundOrderOutbox` persistence |
++| [API.md](./API.md) · [OpenAPI](./openapi.yml) · [contract matrix](./API_CONTRACT_MATRIX.md) | Public API contract; source wins if they diverge |
+ 
+-RBI mandates Strong Customer Authentication (SCA) for card payments above ₹5,000 and all first-time card uses. The PSP SDK handles the 3DS challenge UI, but the backend must handle timeouts and fallbacks:
++Money is stored as **integer paisa**. `Payment.status` is separate from the canonical order graph in `packages/modules/order/src/state-machine.ts`. An advisory provider event must never change either state machine.
+ 
+-| Scenario | Handling |
+-|---|---|
+-| 3DS challenge completes successfully | PSP webhook `payment.captured` → complete order as normal |
+-| 3DS challenge times out (user abandons) | PSP webhook `payment.failed` with reason `authentication_failed` → cancel order, release inventory |
+-| 3DS challenge fails (wrong OTP, expired) | Same as timeout — cancel order, release inventory |
+-| Card not enrolled in 3DS | PSP falls back to non-3DS capture (liability shift to merchant) |
++## Currently composed payment paths
+ 
+-**Timeout:** If 3DS challenge page is displayed and no webhook received within 10 minutes, the Payment Service cancels the payment session and releases inventory. The buyer sees "Payment timed out — please try again."
++| Operation | Current behavior | Release status |
++| --- | --- | --- |
++| COD order tender | The order workflow accepts COD without initiating a new online PSP checkout | Available in source; operational cash collection still requires separate acceptance |
++| `GET /payments/methods` | Public, read-only, `Cache-Control: no-store`; exposes COD and sandbox UPI availability, no credentials or settlement authority | Source available |
++| `POST /payments/checkout` | Authenticated, YouPI-only hosted session; requires explicit PREPAID tender, rejects COD or absent tender (`DELIVERY_TENDER_NOT_PREPAID`), new Razorpay/mock checkout and card tokens; requires an explicitly configured sandbox | **Not available for production prepaid** |
++| `POST /orders/:id/cod/collect` | Existing COD obligation: cash collection remains available; new self-reported UPI is rejected (`409 DELIVERY_UPI_UNAVAILABLE`); exact historical UPI receipt recovery remains read-only | No new payable doorstep QR or approved bank-credit mechanism |
++| `POST /payments/:id/confirm` | `disableClientConfirm: true` → **403** in composed monolith | Disabled |
++| `POST /payments/webhook` | `disableLegacyWebhook: true` → **404** in composed monolith | Disabled |
++| `POST /payments/youpi/webhook` | Only when isolated YouPI provider is configured; signature/session/currency/amount checked; receipt durably deduplicated; returns **202** with `confirmed: false` | Advisory, **not** settlement |
++| Refund operations | Historical provider liabilities retained; YouPI refunds and disconnected Razorpay refund execution refuse rather than inventing success | Not evidence of live refund capability |
+ 
+-**State machine:** Add `AWAITING_AUTHENTICATION` as a transient state between `PENDING_PAYMENT` and `CAPTURED`. If 3DS is required, transition: `PENDING_PAYMENT → AWAITING_AUTHENTICATION → CAPTURED`. If no 3DS: `PENDING_PAYMENT → CAPTURED`.
++In `server.ts`, `razorpayProvider` is explicitly `undefined`. Enabling `YOUPI_SANDBOX_ENABLED=1` is rejected for `NODE_ENV=production`. Production readiness cannot be inferred from the existence of route implementations or test files.
+ 
+-### Idempotency Key Strategy
++### Isolated YouPI checkout sequence
+ 
+-> **Stage 1 reality:** dedup is keyed by `gatewayTxId` — `ProcessedWebhook.gatewayTxId` and
+-> `Payment.gatewayTxId` are `@unique`; confirm uses an atomic `PENDING → CONFIRMED` conditional
+-> update, so concurrent duplicate webhooks cannot double-confirm (side effects fire once).
+-
+-| Operation | Idempotency Key | Scope |
+-| --- | ----------- | --- |
+-| Checkout creation | `userId:vendorId:amount` | Application-level dedup |
+-| Webhook/confirm processing | `gatewayTxId` | `ProcessedWebhook` upsert (`@unique`) |
+-| Refund | `transactionId:attempt` | Upsert on refund table |
+-
+-## Webhook Processing Flow
+-
+-```
+-Provider Webhook
+-    │
+-    ▼
+-Payment Service
+-    ├─ Verify signature (provider-specific HMAC)
+-    ├─ Dedup check via processed_webhooks (INSERT ON CONFLICT DO NOTHING)
+-    ├─ If duplicate → return 200 (idempotent)
+-    ├─ Update Transaction status
+-    ├─ On CAPTURED:
+-    │     ├─ PATCH Order status → Confirmed (via REST, idempotent)
+-    │     └─ Publish payment.captured event (Redpanda)
+-    └─ On FAILED:
+-          └─ PATCH Order status → Failed (via REST)
++```mermaid
++sequenceDiagram
++  participant Buyer
++  participant API as Payment module
++  participant DB as PostgreSQL
++  participant PSP as YouPI sandbox
++  Buyer->>API: POST /payments/checkout (authenticated)
++  API->>DB: Verify owner, order total and payable state
++  API->>DB: Create/reuse PENDING payment
++  API->>PSP: Create sandbox hosted session
++  API->>DB: Persist unique provider session correlation
++  API-->>Buyer: Return URL only if order still payable
++  PSP->>API: Signed advisory callback
++  API->>DB: Verify session + persist/deduplicate receipt
++  API-->>PSP: 202 confirmed=false
++  Note over API,DB: No payment confirmation, order advance or stock mutation
+ ```
+ 
+-## Reconciliation
+-
+-### Daily Settlement Reconciliation
+-
+-1. Fetch settlement report from each PSP (Razorpay settlement API, PhonePe report, Stripe balance transactions).
+-2. Diff against local `Transaction` table for the same period.
+-3. Flag mismatches:
+-   - **Missing local transaction** → PSP has a payment we don't know about. Investigate webhook delivery failure.
+-   - **Missing PSP transaction** → We recorded a payment the PSP doesn't have. Could be test data or race condition.
+-   - **Amount mismatch** → Provider fees changed or partial settlement. Investigate.
+-
+-### Weekly Payout Reconciliation
+-
+-1. Aggregate settled payments per Partner/rider.
+-2. Cross-reference with payout jobs.
+-3. Flag any Partner/rider with pending settlements > 7 days.
+-
+-### Settlement Discrepancy Resolution
+-
+-| Discrepancy | Owner | SLA | Resolution |
+-|---|---|---|---|
+-| PSP under-report | Finance | 48h | File dispute with PSP, adjust in next batch |
+-| PSP over-report | Finance | 48h | Credit hold — do not release excess until verified |
+-| Missing payout entry | Engineering | 24h | Check Temporal workflow, re-run if safe |
+-| Amount > 5% variance | Finance | 4h | Escalate to CFO — possible systemic error |
+-
+-All discrepancies logged to `settlement.discrepancy` Redpanda topic. Monthly reconciliation report generated for audit.
+-
+-### Automated Reconciliation Rules
+-
+-**Automated reconciliation rules (run daily):**
++The buyer must not see a successful-payment claim based on a hosted redirect alone. A callback containing `SUCCESS` or `RECONCILED` is still an *observation*, not independent bank evidence.
+ 
+-| Mismatch Type | Auto-Resolution |
+-|---|---|
+-| Missing local txn (PSP has it, DB doesn't) | Create Transaction record from PSP webhook data, flag for audit |
+-| Missing PSP txn (DB has it, PSP doesn't) | If created > 24h ago and no PSP response → cancel order, flag for manual review |
+-| Amount mismatch < ₹10 | Adjust local record to match PSP (rounding differences) |
+-| Amount mismatch > ₹10 | Flag for manual review, escalate to finance team within 24h |
++## Checkout and financial invariants
+ 
+-All auto-resolutions are logged to `payment.reconciliation` events in Redpanda.
++1. **Authoritative order:** verify authenticated buyer ownership, amount matching `Order.totalPaisa`, positive integer paisa and a payable order state. Recheck after provider I/O so a canceled or repriced order cannot receive an unbound checkout URL.
++2. **Idempotent intent:** optional `Idempotency-Key` (8–128 allowed characters) is stored uniquely. Same key plus identical resolved buyer/order/amount/provider reuses the payment/session; changed intent is rejected. Database uniqueness also prevents concurrent duplicate payment creation for one order.
++3. **Bound provider identity:** persist the unique `Payment.youpiPaymentId` before returning checkout. Signed callbacks must match the internal payment, provider session, INR currency and amount. A missing link is retryable; a mismatched ID is rejected.
++4. **No callback financial authority:** `YoupiWebhookDelivery` records authenticated advisory receipts, not settled funds. A browser callback, signature, `202`, claimed UTR or provider label cannot confirm payment, advance order status, consume inventory, issue a refund or pay a rider.
++5. **Provider-scoped historical liability:** preserve `Payment.razorpayOrderId`, `ProcessedWebhook`, refund rows, reconciliation helpers and migrations. Disabling new Razorpay checkout does **not** erase historical captures or liabilities. A disconnected PSP executor must not produce a false `PROCESSED` refund.
++6. **Domain isolation:** the order state machine and `OrderEvent` remain authoritative for order transitions; grocery stock and restaurant menu availability have different truth sources. Payment callbacks cannot bypass the monolith's injected domain boundaries.
+ 
+-## Failure Modes & Mitigations
++## Failure handling
+ 
+-| Failure Mode | Detection | Mitigation | | --- | -------------|-----------|------------| | PSP 5xx errors | Circuit
+-breaker trips (5% error in 30s) | Auto-failover to next healthy provider | | Webhook delivery failure | No webhook
+-received within 5 min of checkout | Poll PSP order status API (cron job every 5 min) | | Duplicate webhook |
+-`processed_webhooks` unique constraint | Return 200, no side effects | | Partial payment | Amount mismatch in
+-reconciliation | Flag for manual review, auto-refund excess | | Refund failure | PSP returns error on refund | Retry
+-with exponential backoff (max 3), escalate to Ops |
+-
+-## Database Schema (Key Tables)
+-
+-> **Stage 1 reality:** there is **no** `transactions`, `reconciliation_log`, or `processed_webhooks`
+-> with the columns below. Live models (`packages/db/prisma/schema.prisma`): `Payment`
+-> (orderId, status `PENDING|CONFIRMED|FAILED|REFUNDED`, gatewayTxId, amountPaisa, provider) and
+-> `ProcessedWebhook` (`id`, `gatewayTxId @unique`, `processedAt`). Tables below are target design.
+-
+-### `transactions`
+-
+-| Column | Type | Notes | | --- | --------|------|-------| | id | UUID | PK | | provider_id | VARCHAR | `razorpay`,
+-`phonepe`, `stripe` | | provider_tx_id | VARCHAR | PSP's transaction ID | | provider_session_id | VARCHAR | PSP's
+-checkout session ID | | amount | INTEGER | In paisa | | currency | VARCHAR | `INR` | | status | ENUM |
+-`initiated → pending → captured → settled → failed → refunded` | | idempotency_key | VARCHAR | Unique, composite with
+-provider | | metadata | JSONB | Store-specific metadata | | created_at | TIMESTAMPTZ | | | updated_at | TIMESTAMPTZ | |
+-
+-### `processed_webhooks`
+-
+-| Column | Type | Notes | | --- | --------|------|-------| | id | UUID | PK | | provider_id | VARCHAR | | |
+-provider_event_id | VARCHAR | Unique per provider | | raw_payload | JSONB | Full webhook body for audit | | status |
+-VARCHAR | `processed`, `skipped_duplicate`, `failed` | | created_at | TIMESTAMPTZ | |
+-
+-### `reconciliation_log`
+-
+-| Column | Type | Notes | | --- | --------|------|-------| | id | UUID | PK | | provider_id | VARCHAR | | |
+-reconciliation_date | DATE | | | local_count | INTEGER | | | psp_count | INTEGER | | | mismatches | JSONB | Array of
+-mismatch records | | status | ENUM | `matched`, `mismatch`, `investigating` | | created_at | TIMESTAMPTZ | |
+-
+-## Dispute / Chargeback Lifecycle
+-
+-| State | Description | Owner |
+-|---|---|---|
+-| `DISPUTE_OPENED` | Buyer filed dispute with their bank/PSP | System |
+-| `DISPUTE_EVIDENCE_PENDING` | Platform has 7 days to submit evidence | Finance/Support |
+-| `DISPUTE_UNDER_REVIEW` | Evidence submitted, PSP/bank reviewing | PSP |
+-| `DISPUTE_WON` | Platform prevails — funds returned | System |
+-| `DISPUTE_LOST` | Platform loses — funds debited | System |
+-| `DISPUTE_ESCALATED` | Over ₹25K — escalated to legal | Legal |
+-
+-**Flow:**
+-1. PSP webhook `chargeback.opened` → Payment Service creates Dispute record (dispute_id, order_id, amount, reason_code)
+-2. Support Agent receives notification in support-agent-app
+-3. Agent gathers evidence (delivery proof, rider GPS trail, buyer communication) and submits via PSP dashboard
+-4. Payment Service records evidence submission timestamp
+-5. PSP webhook `chargeback.resolved` → Dispute status updated to WON or LOST
+-6. If LOST: order marked as refunded, amount deducted from next settlement batch
+-7. If WON: no financial impact, dispute closed
+-
+-## Future Payment Methods (Phase 4+)
+-
+-### COD (Cash on Delivery)
+-
+-- **PaymentProvider trait extension:** new `CODProvider` implements `PaymentProvider` with `capture()` = rider collects cash at delivery
+-- **Reconciliation:** Rider deposits cash at store → store confirms → amount credited to platform
+-- **State machine:** `PENDING_PAYMENT → PICKED_UP → PAYMENT_PENDING_COLLECTION → PAYMENT_CONFIRMED` (when rider confirms cash received) or `PAYMENT_FAILED` (rider reports non-payment → order marked RETURNED)
+-- **Risk:** COD has higher fraud rate — require pre-approval (buyer credit score, order value limit)
+-- ponytail: full COD design needs ADR — add when COD becomes a priority feature
++| Scenario | Safe response |
++| --- | --- |
++| Buyer selects online payment with sandbox disabled | Return `ONLINE_PAYMENT_UNAVAILABLE`; offer a deliberate COD choice, never a silent tender switch |
++| Provider network timeout or malformed URL | Keep the attempt unresolved; retry using the same intent key; do not issue a second charge |
++| Order canceled/repriced during gateway request | Withhold hosted URL and reject stale payment initiation |
++| Callback arrives before `youpiPaymentId` is persisted | Retryable `YOUPI_SESSION_NOT_LINKED` (503); do not mark paid |
++| Callback provider session mismatches the stored ID | Reject `YOUPI_SESSION_MISMATCH` (409) |
++| Same signed delivery is replayed | Deduplicate; changed payload with reused ID is a conflict |
++| Historical refund cannot be executed | Preserve ledger status; escalate to Finance with independently verified original-provider/bank evidence |
++| CI reports zero executed steps | Verification is blocked, not passed |
+ 
+-### BNPL (Buy Now Pay Later)
++For operator diagnostics and separate outbound partner-webhook delivery, see [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md) and [RUNBOOK.md](./RUNBOOK.md). The outbound `/webhooks` domain does **not** settle PSP transactions.
+ 
+-- **PaymentProvider trait extension:** new `BNPLProvider` integrates with third-party BNPL (Simpl, LazyPay, ZestMoney)
+-- **Credit check:** BNPL provider returns approval/decline at checkout
+-- **Settlement:** BNPL provider settles within T+2 (faster than cards)
+-- **State machine:** `PENDING_PAYMENT → BNPL_CHECK → BNPL_APPROVED → PAYMENT_CONFIRMED` or `BNPL_DECLINED → select alternative payment`
+-- **Return/refund:** BNPL refund goes back to the BNPL provider, not directly to buyer
++## What is not implemented or approved
+ 
+-## Payout PSP Failover
++There is no production YouPI settlement/independent bank reconciliation workflow, live YouPI refund executor, automated multi-PSP switching, Rust `PaymentProvider` trait, universal 3DS state graph, BNPL product, Redpanda payment reconciliation service or automatic Razorpay-to-NEFT payout failover established by this source. Historical proposals formerly embedded in this page are available through Git history; they are **not** operational instructions.
+ 
+-| Priority | Provider | Coverage | Fallback Condition |
+-|---|---|---|---|
+-| Primary | Razorpay Payout API | All India banks | N/A |
+-| Failover | Manual CSV export + NEFT | Partner/rider bank accounts | Razorpay API down > 2h |
++Doorstep UPI requires a separately approved recipient and bank-credit mechanism, a distinct delivery-payment intent and an atomic cash/UPI obligation fence; never reuse the prepaid payment row. See [doorstep reconciliation gate](./audit/YOUPI_DOORSTEP_RECONCILIATION_GATE_2026-11-24.md).
+ 
+-If Razorpay Payout API is unavailable for > 2 hours, the system exports a CSV of pending payouts for manual NEFT processing (admin-app dashboard). Revert to Razorpay when API is restored — any payouts processed manually are marked `PAYOUT_MANUAL` in the database to prevent double payment.
++Before enabling production online payment, require independent bank evidence, audited settlement/refund/reversal design, Finance and Security approval, guarded PostgreSQL/Redis integration, buyer web and low-end Android negative/retry acceptance and exact-head CI execution. Do not approve based on authored tests or old PR reports.
+ 
+-## Security
++**Verification runbook:** [YouPI sandbox](./YOUPI_SANDBOX_TESTING.md) · [historical verification and blockers](./qa/YOUPI_PAYMENT_VERIFICATION_REPORT.md) · [release gates](./audit/RELEASE_VERIFICATION_GATES_2026-11-23.md).
+diff --git a/docs/README.md b/docs/README.md
+index 00d62f6c3..16795fdfa 100644
+--- a/docs/README.md
++++ b/docs/README.md
+@@ -1,28 +1,27 @@
+ # Documentation Index
+ 
+-**Last Updated:** 2026-11-21 (backup evidence archive implementation status)
++**Last Updated:** 2026-11-23
+ **Status: Implemented** — navigation index only; this page does not certify implementation status.
+ 
+ > **For project overview and quick start, start with [`../README.md`](../README.md).**
+ > **Product boundary:** restaurant food delivery and grocery / quick commerce only. Research and proposals for other verticals are not Faltu product scope.
+ > **Documentation is a first-class engineering artifact** — see [standards/documentation-excellence.md](standards/documentation-excellence.md).
+ > **Current application portfolio decision:** [APP_PORTFOLIO.md](APP_PORTFOLIO.md) — Swiggy public-pattern comparison and the retained/removed Faltu client map.
+-> **Current documentation audit:** [audit/DOCUMENTATION_AUDIT_2026-11-17.md](audit/DOCUMENTATION_AUDIT_2026-11-17.md) — current findings, completed remediation and verification limits.
++> **Latest documentation reconciliation:** [audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md](audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md) — source-only cleanup, exact-head verification limits and residual issues. [2026-11-17 audit](audit/DOCUMENTATION_AUDIT_2026-11-17.md) remains a historical snapshot.
+ > **Backup evidence handling:** [BACKUP_RESTORE.md](BACKUP_RESTORE.md) now documents the optional uploaded-file archive and the remaining Redis metadata/production storage gaps.
+-> **Current focused reconciliation:** [audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md). Earlier corpus audits: [2026-08-14](audit/documentation-gap-analysis-2026-08-14.md) · [2026-07-25](audit/documentation-gap-analysis-2026-07-25.md).
++> **Earlier reconciliation:** [2026-11-13](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md) · [2026-08-14](audit/documentation-gap-analysis-2026-08-14.md) · [2026-07-25](audit/documentation-gap-analysis-2026-07-25.md). Earlier audits are evidence for their recorded revisions, not current-status ledgers.
+ 
+ ### Truth hierarchy (read this first)
+ 
+-| Priority | Document | Use for |
++| Priority | Authority | Use for |
+ | --- | --- | --- |
+-| 1 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) · [APP_PORTFOLIO.md](APP_PORTFOLIO.md) | Live/planned status and current buyer/operations app portfolio |
+-| 2 | [API.md](API.md) + [openapi.yml](openapi.yml) | Public HTTP contract |
+-| 3 | [BACKEND_CANONICAL.md](BACKEND_CANONICAL.md) | Where backend code lives |
+-| 4 | [ARCHITECTURE.md](ARCHITECTURE.md) | System design (**Partial** — mix of Stage 1 + Stage 2+) |
+-| 5 | [adr/](adr/) + [ROADMAP.md](ROADMAP.md) | Decisions and future work; see [ADR-047: explicit store city association](adr/047-explicit-store-city-association.md) |
+-| 6 | [Architecture execution programme — 2026-11-16](audit/architecture-execution-program-2026-11-16.md) | Latest dated execution ledger; source changes, blocked gates and owner actions (not production certification) |
+-| 7 | [Architecture review — fourth pass, 2026-11-16](audit/architecture-review-2026-11-16-fourth-pass.md) | Latest reviewed master snapshot, release blockers and verification limitations |
+-| 8 | [Ecosystem documentation reconciliation — 2026-11-13](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md) | Repository inventory and documentation reconciliation evidence |
++| 1 | Current source, mounted handlers, Prisma schema/migrations, app entry points and configuration | What code actually does; verify behavior with exact-head executed tests |
++| 2 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) · [APP_PORTFOLIO.md](APP_PORTFOLIO.md) | Code-reconciled capability status and current app portfolio |
++| 3 | [API.md](API.md) · [openapi.yml](openapi.yml) · [API_CONTRACT_MATRIX.md](API_CONTRACT_MATRIX.md) | Published HTTP contract, verified against actual mounts |
++| 4 | [BACKEND_CANONICAL.md](BACKEND_CANONICAL.md) | Backend composition and module boundaries |
++| 5 | [ARCHITECTURE.md](ARCHITECTURE.md) · [adr/](adr/) · [ROADMAP.md](ROADMAP.md) | Design intent and recorded decisions; targets need current code confirmation |
++| 6 | [2026-11-23 release verification gates](audit/RELEASE_VERIFICATION_GATES_2026-11-23.md) · [2026-11-23 docs reconciliation](audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md) | Dated evidence and current known blockers on explicitly recorded revisions |
++| 7 | [Earlier architecture review](audit/architecture-review-2026-11-16-fourth-pass.md) · [earlier ecosystem reconciliation](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md) | Historical snapshots only |
+ 
+ Earlier architecture reviews and execution reports are historical snapshots. Read their reviewed SHA/date before reusing findings.
+ 
+@@ -295,14 +294,16 @@ If two documents disagree about **live** behavior, inspect current code and runt
+ 
+ ### Audit
+ 
+-| [`audit/architecture-review-2026-11-16-fourth-pass.md`](audit/architecture-review-2026-11-16-fourth-pass.md) | **Current fourth-pass architecture audit** — master SHA `821450aee4172e3632481516a6185d3270388ef6`, newly merged inventory/moderation/mobile work, CI evidence and remaining P0/P1 gates |
+ | Document | Purpose |
+ | --- | --- |
+-| [`audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md`](audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md) | **Latest buyer-mobile UI/UX re-audit** — source-backed findings, device validation gate and prioritized fixes |
+-| [`audit/remaining-engineering-operator-runbook-2026-11-15.md`](audit/remaining-engineering-operator-runbook-2026-11-15.md) | **Current remaining-work operator runbook** — Actions recovery, effective add-items kill switch, inventory, Bihar city and ETA execution gates |
+-| [`audit/BUYER_MOBILE_UX_EXECUTION_BACKLOG_2026-11-15.md`](audit/BUYER_MOBILE_UX_EXECUTION_BACKLOG_2026-11-15.md) | **Current buyer-mobile UX execution backlog** — issue links, statuses, acceptance criteria and verification gates |
+-| [`audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md`](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md) | **Current source inventory and documentation reconciliation** — modules, app workspaces, CI evidence and follow-up priorities |
+-| [`audit/ENGINEERING_NEXT_PRIORITIES_2026-11-13.md`](audit/ENGINEERING_NEXT_PRIORITIES_2026-11-13.md) | **Current engineering execution queue** — CI runner blocker, merged safety changes, lifecycle test correction and exact next verification order |
++| [`audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md`](audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md) | Focused documentation corrections and unexecuted verification gates |
++| [`audit/RELEASE_VERIFICATION_GATES_2026-11-23.md`](audit/RELEASE_VERIFICATION_GATES_2026-11-23.md) | Dated release integration blockers; no production certification |
++| [`audit/architecture-review-2026-11-16-fourth-pass.md`](audit/architecture-review-2026-11-16-fourth-pass.md) | Historical architecture review at `821450ae` |
++| [`audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md`](audit/buyer-mobile-ui-ux-reaudit-2026-11-15.md) | **Dated buyer-mobile UI/UX re-audit** — source-backed findings, device validation gate and prioritized fixes |
++| [`audit/remaining-engineering-operator-runbook-2026-11-15.md`](audit/remaining-engineering-operator-runbook-2026-11-15.md) | **Dated remaining-work operator runbook** — Actions recovery, effective add-items kill switch, inventory, Bihar city and ETA execution gates |
++| [`audit/BUYER_MOBILE_UX_EXECUTION_BACKLOG_2026-11-15.md`](audit/BUYER_MOBILE_UX_EXECUTION_BACKLOG_2026-11-15.md) | **Dated buyer-mobile UX execution backlog** — issue links, statuses, acceptance criteria and verification gates |
++| [`audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md`](audit/ECOSYSTEM_DOCUMENTATION_RECONCILIATION_2026-11-13.md) | **Historical source inventory and documentation reconciliation** — modules, app workspaces, CI evidence and follow-up priorities |
++| [`audit/ENGINEERING_NEXT_PRIORITIES_2026-11-13.md`](audit/ENGINEERING_NEXT_PRIORITIES_2026-11-13.md) | **Dated engineering execution queue** — CI runner blocker, merged safety changes, lifecycle test correction and exact next verification order |
+ | [`audit/architecture-audit-2026-11-09.md`](audit/architecture-audit-2026-11-09.md) | Current-head architecture audit, release gates and prioritized phases |
+ | [`audit/inventory-reconciliation-operator-runbook-2026-11-09.md`](audit/inventory-reconciliation-operator-runbook-2026-11-09.md) | Safe read-only inventory discrepancy investigation and escalation |
+ | [`audit/serviceability-eta-measurement-plan-2026-11-09.md`](audit/serviceability-eta-measurement-plan-2026-11-09.md) | Current ETA baseline, stage metrics and measurement-first rollout |
+diff --git a/docs/RELEASE_PROCESS.md b/docs/RELEASE_PROCESS.md
+index 58dd016ba..3b3073b8d 100644
+--- a/docs/RELEASE_PROCESS.md
++++ b/docs/RELEASE_PROCESS.md
+@@ -1,6 +1,6 @@
+ # Release Process
+ 
+-**Last Updated:** 2026-11-15
++**Last Updated:** 2026-11-23
+ **Status: Partial** — the intended PR verification process is documented, but current GitHub Actions runner allocation is blocked and private-repository branch protection is not enforceable on the current plan. Multi-environment promotion is Planned.
+ 
+ > **Related:** [CI_CD_ARCHITECTURE.md](./CI_CD_ARCHITECTURE.md) · [CHANGELOG.md](./CHANGELOG.md) · [CONTRIBUTING.md](./CONTRIBUTING.md) · [DATA_MIGRATION.md](./DATA_MIGRATION.md) · [API_VERSIONING.md](./API_VERSIONING.md)
+@@ -135,109 +135,11 @@ Watch logs for 15–30 minutes after deploy ([OBSERVABILITY.md](./OBSERVABILITY.
+ - [DEPLOYMENT_TOPOLOGY.md](./DEPLOYMENT_TOPOLOGY.md)
+ - [ON_CALL.md](./ON_CALL.md)
+ 
+-## 13. Production release gate audit (2026-10-22)
+-
+-Code-level audit against the current tree. "Owner" = the person who must act; all credential-dependent gates stop until the owner supplies keys or explicit go-ahead. Nothing here deploys or switches live payments automatically — activation only follows owner authorization.
+-
+-| # | Gate | Evidence (repo) | Status | Owner | Next action |
+-|---|------|-----------------|--------|-------|-------------|
+-| 1 | Security review of payment surface | Webhook: HMAC-SHA256 over **raw body**, constant-time compare, dedicated `RAZORPAY_WEBHOOK_SECRET` ≠ shared secret (`payment/webhook-auth.ts`, `razorpay.ts:verifyWebhookSignature`); client confirm auto-disabled once Razorpay is configured (`server.ts`: `disableClientConfirm: !!razorpayProvider`); mock-PSP refusal in production (`psp-env.ts:assertLivePspInProduction`); Key Secret server-only, never `EXPO_PUBLIC_` | ✅ Passed | — | None |
+-| 2 | Staging E2E | `pnpm demo:e2e` lifecycle smoke + `e2e-mobile.yml` (loan-ish app E2E) + integration suite (PG/Redis) | 🧪 Partial | Owner | Staging env does not exist yet — see Gate 3 |
+-| 3 | Staging/production environments defined & deployable | `DEPLOYMENT_TOPOLOGY.md` defines staging/canary/prod; **`.github/workflows/deploy.yml` referenced by this doc does not exist** (only `ci.yml`, `e2e-mobile.yml`) — images build locally/Dockerfile, no GHCR publish workflow | ⛔ Blocked | Owner/DevOps | Create deploy workflow (build + push GHCR) or delete the reference; pick actual hosting (GKE topology doc is design, not reality) |
+-| 4 | Domain, DNS, TLS | No domain/DNS/cert config in repo; TLS termination is the deploy platform's job (ingress/LB) | ⛔ Blocked | Owner | Owner supplies domain + provider; then configure cert + HTTPS redirect + HSTS at that provider. Nothing to invent here |
+-| 5 | Payment reconciliation & edge states | Late-payment refund for cancelled orders (`system:late-payment` actor, F3-safe: money back, order not advanced); stale-event guard (webhook confirms don't advance a paid order twice); refund-engine with `refund-advice` endpoint; webhook `payment.failed` → FAILED + inventory release | ✅ Passed (code) | — | Live-mode fire drill once real keys exist (Gate 6) |
+-| 6 | Live Razorpay activation | Test mode = built-in mock PSP, fully exercised by unit tests; live mode refuses to boot without `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` | ⛔ Blocked | Owner | Owner supplies test/live keys + explicit approval to flip. Never auto |
+-| 7 | DB migration + rollback readiness | Expand-only migration history; `DATA_MIGRATION.md` procedure; `RUNBOOK.md` §Rollback (service + Prisma) | ✅ Passed | — | Prod DB backup cron does not exist — see Gate 9 |
+-| 8 | TLS/metrics/health probes liveness | `/healthz`, `/readyz` (PG+Redis dependency gate), `/metrics` behind a dedicated scrape credential **or** an admin session, Pino structured logs, stuck-order gauge | ✅ Passed (server side) | Owner | Prometheus + Alertmanager must run in the real environment — Gate 10 |
+-| 9 | Backup recovery | `docs/BACKUP_RESTORE.md` §10–11: fail-closed PostgreSQL tooling and a dev DB restore drill exist; `backup-postgres.sh` now optionally archives regular `UPLOAD_DIR` files and local Compose mounts a shared development volume. This does **not** solve production evidence recovery: Redis `faltu:img:{id}` metadata is not in the archive, and no production shared volume/object store, authorised off-host destination, scheduler, named owner, approved encryption/IAM, retention rule or production drill exists. The development RTO of 1 s is not a production RTO. | ⛔ Blocked (tooling ✅, operations ⛔) | Owner/Ops | Provision the bucket + secret-store credentials, wire `BACKUP_UPLOAD_CMD`, trigger the job from the platform scheduler, then paste a production drill record (RTO + row counts) into BACKUP_RESTORE.md §11 |
+-| 10 | Alerting: scrape → rules → delivery | **Scrape**: `bearer_token_file` + monolith bearer translation (no token 401, wrong token 401, valid 200, target UP). **Rules**: 22 rules, `promtool check rules` + `promtool test rules` green; dead rules fixed at their source; 5 new failure signals added. **Delivery**: channel set owner-approved (PagerDuty for critical + Slack for all severities). `infra/alertmanager.production.yml` is the armed template — file-backed credentials (`routing_key_file`, `api_url_file`), severity routing, grouping by alertname+severity, 1 h repeat for critical, `send_resolved: true`, critical-silences-warning inhibit rule. **Verified locally**: severity routing (critical → both receivers), dedup (no duplicate for a repeated alert), resolution notifications to both receivers, retry (failed attempt → later success once the endpoint returned), payload hygiene (bounded labels only; no tokens/PII). **Not yet live**: the owner must provision the two credential files and set `ALERTMANAGER_CONFIG` | 🧪 Partial (template + local proof; unarmed in production) | Owner | Drop `infra/secrets/alertmanager/pagerduty_routing_key` and `slack_webhook_url` (mode 0640, group 65534), set `ALERTMANAGER_CONFIG=/etc/alertmanager/alertmanager.production.yml`, restart Alertmanager, and confirm the first real critical page lands |
+-| 11 | Support readiness | Support app, partner/admin/picker apps live on Stage-1 spine; RUNBOOK INC playbooks INC-1..INC-6 | 🧪 Partial | Owner | On-call rota undefined (solo operation) |
+-
+-### Alert matrix (conditions → source → severity → runbook)
+-
+-Rules that already exist live in `infra/prometheus.rules.yml` (source of truth for Prometheus-side rules); the table below is the **coverage map** — it marks which rows have a machine rule today, which rule is broken, and which are log/ops-only until the owner wires a transport (Gate 10). Every rule's metric was checked against what the app actually exports (verified 2026-10-22). Owners default to the repo owner until a rota exists; every alert links a RUNBOOK play that carries remediation steps. No alert payload may carry secrets, payment tokens or personal data — id + counters only.
+-
+-| Alert | Condition | Source | Severity | Play | Machine rule today |
+-|-------|-----------|--------|----------|------|-------------------|
+-| API error burn | 5xx ratio > 2% over 5m | `/metrics` `http_requests_total{status}` + error ring | SEV2 | [RUNBOOK](./RUNBOOK.md) First Response | ✅ `High5xxRate` (>5%) — metric verified |
+-| API latency | p95 > 1s for 15m | `/metrics` `http_request_duration_seconds_bucket` | SEV3 | RUNBOOK INC-2 | ✅ `HighLatency` — metric verified |
+-| API latency (p99) | p99 > 500ms for 10m | same histogram | SEV3 | RUNBOOK INC-2 | ✅ `HighP99Latency` — metric verified |
+-| Monolith down | `up{job="faltu-monolith"} == 0` for 1m | Prometheus | SEV1 | RUNBOOK First Response | ✅ `MonolithDown` — verified firing end-to-end |
+-| Payment verify/webhook failure | PSP webhook answered non-2xx | `payment_webhook_failures_total{outcome}` | SEV1 | RUNBOOK INC-1 | ✅ `PaymentWebhookFailures` — counter produced at the webhook mount |
+-| Stuck orders | `orders_stuck_total > 0` for 15m | `/metrics` gauge (also ops-dashboard SLA) | SEV2 | RUNBOOK INC-2 | ✅ `StuckOrders` — metric verified |
+-| Assignment delay (p99) | p99 > 60s for 5m | `assignment_delay_seconds_bucket` | SEV1 | RUNBOOK INC-2 | ✅ `AssignmentDelayHigh` — metric verified |
+-| Refund processing failure | PSP refund rejected / stuck pending | `refund_failures_total{reason}` | SEV1 | RUNBOOK INC-1 | ✅ `RefundFailures` — counted from the REFUND_FAILED / REFUND_ESCALATED error codes |
+-| Refund verdict backlog | >100 MANUAL_REVIEW verdicts in 24h | `refund_verdicts_total{verdict}` | SEV2 | RUNBOOK INC-1 | ✅ `HighManualReviewQueue` — metric verified (not refund *failures*) |
+-| Error-budget burn | burn rate > 25% (1h) / budget < 50% | recording rules `slo:*` on `http_requests_total` | SEV2/SEV1 | RUNBOOK First Response | ✅ `HighBurnRate`, `ErrorBudgetDepleted` — verified via `promtool test rules` |
+-| Substitution rate | >20% of grocery orders in 1h | `grocery_orders_substituted` / `grocery_orders_created` (DB-derived window gauges) | SEV3 | RUNBOOK First Response | ✅ `HighSubstitutionRate` — denominator now counts every creation path exactly once |
+-| Returns backlog | `returns_stuck_total > 0` for 15m | returns module gauge (PENDING past 2h) | SEV2 | RUNBOOK First Response | ✅ `ReturnsBacklog` — metric produced by the returns module at scrape time |
+-| Returns rate | returns > 20% of delivered | `returns_created_total` / `orders_delivered_total` | SEV3 | RUNBOOK First Response | ✅ `HighReturnRate` — metrics verified |
+-| WS broadcast lag | p99 > 5s / avg > 1s | `ws_broadcast_duration_seconds_*` (notifier timing, monolith registry) | SEV2 | RUNBOOK INC-3 | ✅ `WSBroadcastLag`, `WsBroadcastLag` — metric verified |
+-| Welfare accrual stall | no accrual in 2h | `welfare_accruals_total` | SEV3 | RUNBOOK First Response | ✅ `WelfareAccrualStall` — metric verified |
+-| Inventory reservation failure | >5 reservation failures in 15m | `inventory_reservation_failures_total{reason}` | SEV2 | RUNBOOK First Response | ✅ `InventoryReservationFailures` — counted at the stock-reserve seam |
+-| Illegal order transitions | >5 rejected transitions in 15m | `order_transition_failures_total{from,to}` | SEV2 | RUNBOOK INC-2 | ✅ `OrderTransitionFailures` — emitted by the order state machine |
+-| Database unavailable | `db_up == 0` for 2m | scrape-time `SELECT 1` | SEV1 | RUNBOOK INC-6 | ✅ `DatabaseDown` — gauge produced on every scrape |
+-| WS gateway outage | gateway unreachable | ws-gateway healthz (no /metrics endpoint exists) | SEV2 | RUNBOOK INC-3 | ❌ log-only |
+-| Push delivery failure | `fcm 401`/`unregistered_token` rates rising (provider `onError`) | Pino via notifier `onError` | SEV3 | — (add play if becomes incident) | ❌ log-only |
+-| DB connection exhaustion | PG pool near limit | (no pool gauge exported) | SEV1 | RUNBOOK INC-6 | ❌ log-only (availability is covered by `DatabaseDown`) |
+-
+-### Monitoring pipeline: how to run and verify it
++## 13. Historical release-gate evidence
+ 
+-```bash
+-# 1) provision the scrape credential (once per environment) — never in git
+-mkdir -p infra/secrets
+-openssl rand -hex 32 > infra/secrets/metrics-token
+-chmod 0640 infra/secrets/metrics-token
+-# the Prometheus container runs as uid 65534 (nobody) — grant it read access:
+-setfacl -m g:65534:r-- infra/secrets/metrics-token
+-
+-# 2) config + rule checks (no running stack needed)
+-docker run --rm --entrypoint promtool -v "$PWD/infra:/etc/prometheus:ro" \
+-  prom/prometheus:v3.1.0 check config /etc/prometheus/prometheus.yml
+-docker run --rm --entrypoint promtool -v "$PWD/infra:/etc/prometheus:ro" \
+-  prom/prometheus:v3.1.0 check rules /etc/prometheus/prometheus.rules.yml
+-docker run --rm --entrypoint promtool -v "$PWD/infra:/etc/prometheus:ro" \
+-  prom/prometheus:v3.1.0 test rules /etc/prometheus/prometheus.rules.test.yml
+-
+-# 3) run the stack (Prometheus :9090, Alertmanager :9093)
+-docker compose --profile monitoring up -d alertmanager prometheus
+-
+-# 4) verify the pipeline
+-curl -s localhost:9090/api/v1/targets | jq '.data.activeTargets[] | {job: .labels.job, health, lastError}'
+-curl -s localhost:9090/api/v1/rules     | jq '.data.groups[].rules[] | {name, health}'
+-curl -s localhost:9093/api/v2/alerts    | jq '.[] | {alert: .labels.alertname, state: .status.state}'
+-```
+-
+-**Failure modes (expected, not silent):** no token file → Prometheus logs "unable to read authorization credentials" and the target stays DOWN (never open); wrong token → 401 on `/metrics`; missing `infra/secrets/` → the scrape fails loudly, the API stays protected.
+-
+-### Alert delivery (armed template + activation)
+-
+-`infra/alertmanager.yml` is the **active but unarmed** config: alerts are received, nothing is sent. `infra/alertmanager.production.yml` is the **armed** template (owner-approved channels: PagerDuty for critical, Slack for all severities) — file-backed credentials, severity routing, grouping by `alertname`+`severity`, `repeat_interval` 1 h for critical / 12 h otherwise, `send_resolved: true`, and an inhibit rule that silences a warning while the matching critical alert fires.
+-
+-```bash
+-# 1) provision the two credentials as protected files (never in git)
+-mkdir -p infra/secrets/alertmanager
+-install -m 0640 /dev/null infra/secrets/alertmanager/pagerduty_routing_key
+-install -m 0640 /dev/null infra/secrets/alertmanager/slack_webhook_url
+-setfacl -m g:65534:r-- infra/secrets/alertmanager/*   # container runs as nobody
+-printf %s '<pagerduty-routing-key>' > infra/secrets/alertmanager/pagerduty_routing_key
+-printf %s '<slack-incoming-webhook-url>' > infra/secrets/alertmanager/slack_webhook_url
+-
+-# 2) arm the service and restart
+-ALERTMANAGER_CONFIG=/etc/alertmanager/alertmanager.production.yml \
+-  docker compose --profile monitoring up -d alertmanager
+-
+-# 3) confirm it is armed and the credentials loaded
+-curl -s localhost:9093/api/v2/status | jq '.config.receivers[].name'
+-docker logs $(docker compose ps -q alertmanager) | grep -i "loading configuration"
+-```
+-
+-**Secrets never live in the config:** PagerDuty reads `routing_key_file`, Slack reads `api_url_file` — both under `/run/secrets/alertmanager/` (mounted from the gitignored `infra/secrets/alertmanager/`). The values are therefore absent from the config file, the container environment and the Alertmanager API.
+-
+-**What the notification contains:** alert name, severity, the summary annotation and the bounded label set (status names, `outcome`/`reason` enums, `from`/`to` status pairs). No order ids, customer data, payment references or tokens — verified by inspecting delivered payloads and by grepping the served/queried payloads for the scrape token (0 matches).
+-
+-> Rule hygiene (multi-env promotion or any change to this table): update this section **and** `infra/prometheus.rules.yml` when a row moves from ❌/🧪/⚠️ to ✅. The table is the gate of record.
++The October 22 Razorpay-oriented gate table and later operations notes are archived in [historical release-gate evidence](./archive/release-gate-evidence-2026-10-22.md). The archived `Passed` indicators and activation steps **do not** apply to the current `master` or authorize live payment changes.
+ 
++For current decisions use [PAYMENT_ARCHITECTURE.md](./PAYMENT_ARCHITECTURE.md), [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md), [BACKUP_RESTORE.md](./BACKUP_RESTORE.md), [OBSERVABILITY.md](./OBSERVABILITY.md) and the [dated release verification gates](./audit/RELEASE_VERIFICATION_GATES_2026-11-23.md). An exact-head, runner-backed successful verification and Finance/Security authorization are mandatory before any payment activation.
+ 
+ ## 14. Current private-repository release controls (2026-11-15)
+ 
+diff --git a/docs/RUNBOOK.md b/docs/RUNBOOK.md
+index b49729b83..456b2fed8 100644
+--- a/docs/RUNBOOK.md
++++ b/docs/RUNBOOK.md
+@@ -1,6 +1,6 @@
+ # Runbook
+ 
+-**Last Updated:** 2026-08-14
++**Last Updated:** 2026-11-23
+ **Status: Partial**
+ 
+ > When production breaks, start here — not a Slack thread.
+@@ -47,35 +47,26 @@
+ 
+ > **Auth for protected curls:** `-H "Authorization: Bearer $TOKEN"`. Issue local tokens via `signToken` from `@faltu/utils/auth`. Live paths only: [API.md](./API.md).
+ 
+-### INC-1: Payment Not Confirmed (Stage 1)
++### INC-1: Payment Unresolved / Awaiting Reconciliation
+ 
+-**Symptoms:** Order remains `CREATED` / `PENDING_PAYMENT`. Payment row stuck at `PENDING`.
++**Symptoms:** An order remains `CREATED` / `PENDING_PAYMENT` or a Payment row stays `PENDING`, while the buyer reports an external success.
+ 
+-**Stage 1 note:** There is **no public Razorpay webhook route** on the monolith. Confirmation is
+-`POST /payments/:id/confirm` with `{ "gatewayTxId": "..." }` (idempotent on `gatewayTxId`).
++**Current safety boundary:** New production checkout is COD-only. Client confirmation is **disabled (403)** and the legacy payment webhook is **disabled (404)**. Isolated YouPI sandbox notifications are advisory, not bank-settlement evidence. New rider-reported UPI at delivery is blocked (`DELIVERY_UPI_UNAVAILABLE`); recover only an exact historical receipt and escalate ambiguous transfers without asking for duplicate payment.
+ 
+-**Diagnosis:**
++**Read-only diagnosis:**
+ 
+ ```bash
+-curl -sS http://localhost:3000/health
++curl -fsS http://localhost:3000/health
+ curl -sS "http://localhost:3000/payments/<paymentId>" -H "Authorization: Bearer $TOKEN"
+ curl -sS "http://localhost:3000/orders/<orderId>" -H "Authorization: Bearer $TOKEN"
+ ```
+ 
+-**Resolution:**
+-
+-- Monolith down → `make dev` / restart process
+-- After PSP success, confirm:
+-
+-```bash
+-curl -sS -X POST "http://localhost:3000/payments/<paymentId>/confirm" \
+-  -H "Authorization: Bearer $TOKEN" \
+-  -H "Content-Type: application/json" \
+-  -d '{"gatewayTxId":"<psp-txn-id>"}'
+-```
++- Inspect authoritative order total (integer paisa), ownership, order event history, payment/session correlation and refund ledger.
++- Check sandbox-only `youpiPaymentId` and authenticated advisory delivery without exposing secrets or customer data.
++- Escalate unresolved UTR, late capture and historical Razorpay refunds for independent original-provider/bank evidence and Finance/Security approval.
++- **Never** call `/payments/:id/confirm`, invent a gateway transaction ID, mark a refund processed, or advance order/stock state solely because a callback or browser reports success.
+ 
+-- Advance order with a legal next status via `PATCH /orders/<orderId>/status` ([ORDER_STATE_MACHINE.md](./ORDER_STATE_MACHINE.md))
+-- Re-confirm with the same `gatewayTxId` is safe
++Refer to [PAYMENT_ARCHITECTURE.md](./PAYMENT_ARCHITECTURE.md) and [YOUPI_SANDBOX_TESTING.md](./YOUPI_SANDBOX_TESTING.md).
+ 
+ ### INC-2: Orders Stuck in State
+ 
+diff --git a/docs/SECURITY.md b/docs/SECURITY.md
+index c758ecde6..334576fce 100644
+--- a/docs/SECURITY.md
++++ b/docs/SECURITY.md
+@@ -1,9 +1,9 @@
+ # Security Architecture
+ 
+-**Last Updated:** 2026-11-16
++**Last Updated:** 2026-11-23
+ **Status: Partial — static source review and remediation branch; production deployment is not certified.**
+ 
+-> **Live Stage 1 summary (verified against the current source tree):** Express monolith on `:3000`; Helmet; exact CORS allowlist (`API_URL` + `CORS_ORIGINS`); JSON body cap 7 MB for base64 image upload; global and endpoint rate limits using Redis with an in-process memory fallback; random opaque bearer sessions resolved from Redis; keyed HMAC-SHA256 OTP digests; database-backed account, ownership and Staff/store entitlement checks; cookie-authenticated unsafe requests use a CSRF double-submit guard; payment webhooks use shared-secret and/or provider HMAC verification.
++> **Live Stage 1 summary (verified against the current source tree):** Express monolith on `:3000`; Helmet; exact CORS allowlist (`API_URL` + `CORS_ORIGINS`); JSON body cap 7 MB for base64 image upload; global and endpoint rate limits using Redis with an in-process memory fallback; random opaque bearer sessions resolved from Redis; keyed HMAC-SHA256 OTP digests; database-backed account, ownership and Staff/store entitlement checks; cookie-authenticated unsafe requests use a CSRF double-submit guard; legacy PSP callback and direct buyer confirmation are disabled; sandbox-only YouPI HMAC receipts cannot prove bank settlement.
+ >
+ > **Credential semantics:** `OTP_HMAC_SECRET` is an OTP digest key, **not** a JWT signing key. Stage 1 API access credentials are opaque random session tokens, not JWTs. Planned JWT, Firebase, Vault, mTLS and passkey designs below must not be represented as shipped until marked Live in [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
+ >
+@@ -22,62 +22,52 @@
+ | AuthN | Random opaque access-session tokens; Redis stores SHA-256 token-keyed session records. `OTP_HMAC_SECRET` protects HMAC-SHA256 OTP digests only. |
+ | AuthZ | Route/service guards enforce buyer ownership, role/lifecycle rules, partner store ownership and active Staff assignments; current account status is revalidated. |
+ | Browser sessions | Production `__Host-faltu_session`, HttpOnly/Secure/SameSite; refresh cookie HttpOnly; CSRF double-submit check for cookie-authenticated unsafe methods. |
+-| Webhooks | Shared webhook secret and/or Razorpay signature verified with HMAC over the captured raw body; constant-time comparisons. |
++| Payment callbacks | Legacy PSP webhook disabled (404); direct confirm disabled (403); signed YouPI sandbox receipt is advisory only (no financial state mutation). |
+ | Rate limiting | Global + endpoint limiters; Redis when healthy and per-process memory fallback during Redis unavailability. Multi-replica fallback is not globally coordinated. |
+ | Secrets | Environment validation rejects weak production secrets, development defaults, loopback DB/Redis, plaintext Redis, missing DB TLS and non-HTTPS origins. |
+ | Error leakage / logging | Generic unhandled errors; Pino JSON logging and configured sensitive-field redaction. |
+ 
+-Public endpoints without an interactive user session include `GET /health`, `GET /openapi.json` and `GET /openapi.yaml`. `POST /payments/webhook` is not an open anonymous action: it requires the configured provider/shared-secret verification.
++Public endpoints without an interactive user session include `GET /health`, `GET /openapi.json`, `GET /openapi.yaml` and read-only `GET /payments/methods` (no-store capability discovery, not payment authority). Legacy `POST /payments/webhook` is disabled (404). Sandbox-only `POST /payments/youpi/webhook` authenticates a signed provider notification, not a buyer session, and has no settlement authority.
+ 
+ ---
+ 
+ ## Threat Model
+ 
+-### Assets
++### Assets and live trust boundaries
+ 
+-| Asset                                       | Sensitivity | Location                                              |
+-| ------------------------------------------- | ----------- | ----------------------------------------------------- |
+-| User PII (phone, address, location history) | High        | PostgreSQL, Firestore, ScyllaDB (location)            |
+-| Payment tokens                              | Critical    | Razorpay SDK only — never in app bundle               |
+-| Rider earnings data                         | High        | PostgreSQL                                            |
+-| Order history                               | Medium      | PostgreSQL, Firestore                                 |
+-| Auth tokens                                 | Critical    | `expo-secure-store` (device), Redis (server sessions) |
+-| API keys / secrets                          | Critical    | Vault / `.env` (never in source)                      |
+-| Inventory data                              | Medium      | PostgreSQL, Redis                                     |
+-| Fraud signals                               | Medium      | PostgreSQL, ML models                                 |
++This is a **source-backed Stage 1 boundary summary**; the later Firebase, API Gateway, multi-service and mTLS designs in this document are proposals, not deployed controls.
+ 
+-### Actors & Trust Boundaries
+-
+-```
+-┌──────────────┐     ┌──────────────┐     ┌──────────────┐
+-│  Mobile App  │────▶│  API Gateway │────▶│  Backend Svc │
+-│  (untrusted) │     │  (trusted)   │     │  (trusted)   │
+-└──────────────┘     └──────────────┘     └──────────────┘
+-       │                     │                     │
+-       │ Firestore           │ Redis/PSQL          │ Internal
+-       │ (untrusted)         │ (trusted)           │ mTLS
+-       ▼                     ▼                     ▼
+-┌──────────────┐     ┌──────────────┐     ┌──────────────┐
+-│  Firestore   │     │   Redis      │     │  PostgreSQL  │
+-│  (client)    │     │  (internal)  │     │  (internal)  │
+-└──────────────┘     └──────────────┘     └──────────────┘
++| Asset or boundary | Current source | Security consequence |
++| --- | --- | --- |
++| User identity, addresses, orders and payment/refund ledger | PostgreSQL via Prisma | Enforce ownership, role/store entitlement, transaction and audit controls in the monolith |
++| Access/refresh session state | Redis-backed opaque sessions | Do not mistake `OTP_HMAC_SECRET` for JWT signing material or treat Redis as durable order/payment truth |
++| Grocery stock/reservation | PostgreSQL inventory records | Reconcile reservation and release through authorized inventory operations, not callback claims |
++| Client ↔ HTTP API | Expo/Vite clients ↔ Express monolith | Treat every client request as untrusted; authenticate and authorize server-side |
++| Client ↔ real-time channel | Authenticated WebSocket gateway | Revalidate user, store and subscription scope; real-time signals are not a ledger |
++| Experimental external PSP | Isolated non-production YouPI provider | Signed callback enters an advisory inbox only; no automatic payment confirmation |
++| Credentials and sensitive evidence | Server configuration and approved storage surfaces | No real merchant credentials, tokens or customer data in client bundles, tests or logs |
++
++```text
++Untrusted buyer / rider / partner / staff clients
++       |                           |
++       | authenticated HTTP        | authenticated real-time connection
++       v                           v
++Express modular monolith       WebSocket gateway
++       |                           |
++       +--> PostgreSQL (durable order/payment/inventory truth)
++       +--> Redis (session, cache, coordination; not a financial ledger)
++       +--> Optional YouPI sandbox (signed advisory receipt only)
+ ```
+ 
+-**Trust boundaries:**
+-
+-1. Mobile app → API: bearer token is resolved to a live Redis-backed opaque session and rate limited
+-2. Mobile app → Firestore: Firebase Auth enforced (security rules)
+-3. API Gateway → Backend services: mTLS (Stage 2+) + service account tokens
+-4. Service → Service: internal network, API key or mTLS
+-5. External webhooks (Razorpay): HMAC signature verification
++**Trust boundaries:** Clients never select authoritative prices, payment settlement or stock outcomes; the monolith enforces buyer ownership and active staff/store permissions. Persisted finance and order transitions require their respective domain authorization and verified evidence. Keep inbound PSP callbacks separate from outbound partner webhook delivery. See [AUTHENTICATION.md](./AUTHENTICATION.md), [AUTHORIZATION.md](./AUTHORIZATION.md), [PAYMENT_ARCHITECTURE.md](./PAYMENT_ARCHITECTURE.md) and [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
+ 
+ ---
+ 
+ ## Authentication
+ 
+-### Stage 1 payment webhook
++### Stage 1 payment callback boundary
+ 
+-`POST /payments/webhook` requires the configured shared webhook secret and/or a valid provider-specific HMAC signature over the raw request body. Use unique production secrets; do not reuse local demo values.
++The composed monolith disables legacy `POST /payments/webhook` and client `POST /payments/:id/confirm`. The optional isolated YouPI sandbox accepts HMAC-authenticated advisory receipts only; they cannot confirm payment, release inventory or advance an order. See [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
+ 
+ 
+ ### Auth Flow (Stage 2+)
+@@ -648,7 +638,9 @@ Implementation: `pgcrypto` extension with application-level key derivation. Decr
+ 
+ ## Webhook Security
+ 
+-### Razorpay Webhook Verification
++### Historical Razorpay webhook design (inactive)
++
++> This example is a historical/target design, **not** an active endpoint. The current monolith rejects legacy callbacks. Do not activate `/v1/payments/webhook` or reuse this template for YouPI.
+ 
+ ```
+ POST /v1/payments/webhook
+@@ -662,7 +654,9 @@ Verification:
+   4. Dedup via processed_webhooks table (unique constraint on event_id)
+ ```
+ 
+-### Other Webhooks
++### Other Webhooks — target integrations
++
++> These SDK/provider examples and retry schedules are not proof of mounted production endpoints.
+ 
+ | Provider              | Verification                | Implementation                                |
+ | --------------------- | --------------------------- | --------------------------------------------- |
+diff --git a/docs/UI_UX_SYSTEM.md b/docs/UI_UX_SYSTEM.md
+index 146300ec8..f7d59c339 100644
+--- a/docs/UI_UX_SYSTEM.md
++++ b/docs/UI_UX_SYSTEM.md
+@@ -1,18 +1,14 @@
+ # Design System & UI/UX
+ 
+-**Last Updated:** 2026-08-18 (senior review: AA contrast fixes, teal/emerald split, focus-ring + scrim + z-index + destructive tokens, density reconciliation, layout/formatting/domain-pattern sections)
+-**Status: Design Reference — Stage 2+**
++**Last Updated:** 2026-11-23
++**Status: Partial** — design reference and acceptance targets; implementation varies by app.
+ 
+ > Target / design document. Not a Stage 1 runtime contract. Live surface: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · [API.md](./API.md).
+ 
+ 
+-Faltu uses a unified design system across all ten apps (buyer, delivery, partner, admin, picker-packer, kitchen,
+-support-agent, manager, rider-onboarding, supplier) plus the ad-platform surface to ensure visual consistency and
+-development speed. (ARCHITECTURE.md §5.7 lists the 8 Stage 1–2 apps; rider-onboarding and supplier are ecosystem
+-surfaces shipping Phase 3+, and the ad-platform is Stage 3 — the design system defines their tokens up front so they
+-launch on-brand.)
++Faltu supports **restaurant food delivery and grocery / quick commerce only**. The current retained portfolio is **seven web apps** (`buyer-web`, `admin-web`, `dark-store-web`, `support-web`, `manager-web`, `supplier-web`, `restaurant-web`) and **five Expo mobile apps** (`buyer-mobile`, `delivery-mobile`, `picker-mobile`, `dark-store-mobile`, `restaurant-mobile`). `buyer-app` and `delivery-app` are shared TypeScript domain packages, not deployable apps. [APP_PORTFOLIO.md](./APP_PORTFOLIO.md) is the maintained application inventory.
+ 
+----
++**Runtime token sources to inspect:** `packages/modules/web-tokens/tokens.css`, `components.css`, `rn-tokens.ts`, and `apps/buyer-mobile/src/theme/`. This document is a **design target**, not a claim that every proposed component or feature is shipped. Retired rider-onboarding and advertising platforms are not in scope.
+ 
+ ## Color System Architecture
+ 
+@@ -22,10 +18,9 @@ Colors are organized in a three-layer token architecture:
+ 2. **Semantic tokens** (purpose aliases) — what colors mean, not what they are
+ 3. **Component tokens** (scoped) — component-specific overrides (only when needed)
+ 
+-All primitives are defined in **OKLCH** color space for perceptual uniformity — colors at the same lightness step appear
+-equally bright across all hues. Light and Dark modes are separate value sets on the semantic layer, not inversions.
++**Current source:** `@faltu/web-tokens` uses CSS hex/RGBA runtime variables, with corresponding semantic React Native values in `rn-tokens.ts`. The OKLCH primitive model below is a **design proposal**, not an automated runtime token pipeline. Use the actual app tokens when implementing or checking contrast.
+ 
+-### Figma Variables Architecture Rules
++### Proposed Figma Variables Architecture Rules
+ 
+ The token architecture maps to Figma Variables as follows:
+ 
+@@ -39,7 +34,7 @@ The token architecture maps to Figma Variables as follows:
+ 7. **Never alias semantic → semantic** — chain length is always 3 (component → semantic → primitive)
+ 8. **Export only semantic tokens to code** — primitives are internal to the design system
+ 
+-**Figma → Code pipeline:**
++**Proposed Figma → Code pipeline (not currently verified or automated):**
+ 
+ ```
+ Figma Variables (modes: light, dark, brand-A, brand-B)
+@@ -450,15 +445,15 @@ const WButton = ({ children, variant }) => {
+ > **Live note (2026-08):** Web UIs consume `@faltu/web-tokens` (`tokens.css` — slate neutrals + teal
+ > `#0f766e` accent, light `:root` + `html.dark` blocks; `components.css` — shared component classes: `.wrap`, `.card`,
+ > `.badge`, `.status`, buttons (`.ghost`/`.danger`), forms, tables; light base + `html.dark` ops overrides) compiled into
+-> each `*-web` app. All 9 apps migrated 2026-08: ops apps set `class="dark"` on `<html>`, buyer-web stays light. The JS
+-> component library below (`@faltu/ui`) remains the target when componentized interactivity lands.
++> the relevant web clients. The current portfolio has seven web clients, not nine; verify each entry point before claiming theme integration. The JS
++> component library below (`@faltu/ui`) remains an unverified target, not a known installed dependency.
+ 
+ **Known drift:** live tokens use slate neutrals, this document specifies zinc; the accent (`#0F766E` = primary/700)
+ already matches. Reconcile = swap the neutral scale in one sweep (visual churn with no user value — deferred).
+ 
+-Shared components are exported from `@faltu/ui` and must follow these rules:
++Proposed shared components (not verified exports of `@faltu/ui`) should follow these rules:
+ 
+-1. **Zero Side Effects**: Components must be presentational only. No Firestore calls, no `fetch`.
++1. **Zero Side Effects**: Components must be presentational only. Data requests stay in application hooks/services; do not introduce direct Firestore dependencies.
+ 2. **Prop-Driven**: All states (loading, error, empty) must be controlled via props.
+ 3. **Accessibility**: All interactive elements must have a minimum touch target of 44x44px, a visible color/focus-ring
+    indicator on keyboard focus, and supporting labels.
+@@ -498,8 +493,7 @@ Faltu-specific composites built from the shared primitives. Each is a candidate
+ 
+ ## Loading / Error / Empty (LEE) States
+ 
+-Every screen across all 11 app surfaces (10 apps + ad-platform) must handle three non-ideal states. These are enforced
+-as a PR requirement — any new screen without documented LEE handling is rejected.
++Every retained app needs explicit loading, empty, error, offline, timeout, retry, permission and accessibility behavior. The matrix below is an acceptance **target**, not evidence of existing implementation.
+ 
+ ### Loading States
+ 
+@@ -521,7 +515,7 @@ as a PR requirement — any new screen without documented LEE handling is reject
+ | **Inline error**     | `WErrorState variant="inline"` | Section within a page that failed            | Smaller error card with retry, other sections remain visible.                              |
+ | **Toast error**      | `WToast variant="error"`       | Operation failure (add to cart, place order) | Auto-dismiss after 4s. Shows at top of screen. Haptic warning.                             |
+ | **Offline banner**   | `WOfflineBanner`               | Network connectivity lost                    | Persistent top banner: "You're offline. Orders may be delayed." Auto-hides on reconnect.   |
+-| **Error boundary**   | `ErrorBoundary`                | Unhandled component crash                    | Catches render errors. Shows "Something went wrong" with "Go Home" button. Logs to Sentry. |
++| **Error boundary**   | `ErrorBoundary`                | Unhandled component crash                    | Catches render errors. Shows "Something went wrong" with "Go Home" button. Logs through the app's configured, privacy-reviewed error reporter (if present). |
+ | **Timeout state**    | `WErrorState`                  | Request exceeds timeout                      | "This is taking longer than expected." Retry button + "Check your connection" hint.        |
+ | **Rate limit error** | `WErrorState`                  | 429 response                                 | "Too many requests. Please wait a moment." Auto-retry after Retry-After header duration.   |
+ 
+@@ -534,27 +528,28 @@ as a PR requirement — any new screen without documented LEE handling is reject
+ | **No data this period**   | `WEmptyState` | Empty analytics period            | "No data for this period." + date range picker                                  |
+ | **Filtered to zero**      | `WEmptyState` | All orders filtered out           | "No orders match your filters." + "Clear filters" button                        |
+ | **List exhausted**        | Footer text   | End of paginated list             | "You've seen it all" or "No more items"                                         |
+-| **Not available in area** | `WEmptyState` | Serviceability check failed       | "We don't deliver here yet. Drop your pin — we'll let you know when we launch." |
++| **Not available in area** | `WEmptyState` | Serviceability check failed       | "We do not deliver to this location yet. Try another address." |
+ 
+ ---
+ 
+-## LEE Matrix — Per App
+-
+-| App                        | Loading                                                                                     | Error                                                                                                                                    | Empty                                                                                |
+-| -------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+-| **buyer-app**              | Skeleton cards for catalog, product grid, order history. Full-screen spinner on auth check. | Inline error for section load failures. Toast for add-to-cart/failed payment. Error boundary. Offline banner.                            | First-use empty for no orders. No-results for search. Not-available for out-of-area. |
+-| **delivery-app**           | Skeleton row for dispatch offers. Full-screen spinner on app init.                          | Inline error for dispatch offer load failure. Toast for failed dispatch accept. Offline banner critical — rider depends on connectivity. | No-offers empty state with "Go online to receive offers" CTA.                        |
+-| **picker-packer-app**      | Skeleton card for picklist, packing queue.                                                  | Inline error for picklist load. Toast for barcode scan failure, QR handoff failure.                                                      | No-orders empty: "No orders assigned. Waiting for next batch."                       |
+-| **kitchen-app**            | Skeleton card for order queue.                                                              | Inline error for station load. Toast for ingredient scan failure.                                                                        | Queue empty: "No incoming orders. Kitchen is clear."                                 |
+-| **support-agent-app**      | Skeleton row for ticket queue.                                                              | Inline error for ticket load. Toast for refund processing failure.                                                                       | No-tickets empty: "No open tickets. Queue is clear."                                 |
+-| **manager-app**            | Skeleton cards for multi-store dashboard, financial reports.                                | Inline error for per-section failures. Toast for action failure.                                                                         | No-data for analytics period. No-staff on day off.                                   |
+-| **admin-app**              | Skeleton cards for live dashboard, fleet map.                                               | Full-page error for critical dashboard failure. Toast for dispatch override failure.                                                     | No-alerts: "No incidents. All stores healthy."                                       |
+-| **partner-app** | Skeleton cards for sales dashboard, order queue.                                            | Inline error for order acceptance/stock update. Toast for menu update failure.                                                           | No-orders: "No orders today. Share your store link to drive sales."                  |
+-| **rider-onboarding-app** | Skeleton form sections for document upload, training video.                                 | Inline error for document upload failure. Toast for background check status.                                                             | No-application: "Start your application to become a rider."                          |
+-| **supplier-app** | Skeleton cards for inventory dashboard, delivery schedule.                                  | Inline error for stock update/report load.                                                                                               | No-supplies: "No active supply orders. Create your first listing."                   |
+-| **ad-platform** | WSkeleton for campaign lists, charts, billing data. Full-screen spinner on app init. | Inline error for campaign/data load failures. Toast for save failures. WOfflineBanner. | No-campaigns: "Create your first campaign to start advertising." No-data: empty analytics period. |
+-
+----
++## LEE Matrix — Retained client acceptance targets
++
++| Retained app | Loading | Failure, offline, permissions and retry | Empty or recovery |
++| --- | --- | --- | --- |
++| `buyer-mobile` | Product/order skeletons | Retry with same order intent after timeout or process death; denied location; pending checkout; TalkBack | No results, no serviceability, stock unavailable; explicit COD choice |
++| `buyer-web` | Progressive catalog/search | Auth/address expiry, offline cart, safe idempotent checkout retry, keyboard focus | No local stores/products and clear address prompt |
++| `delivery-mobile` | Offer/active job loading | GPS/notification denial, proof upload retry, stale offers, low-end Android | No assigned jobs or offers |
++| `restaurant-mobile` | Menu/order queue | Expired session, offline accept/prep, outlet pause state | No orders; safe refresh |
++| `restaurant-web` | Menu/order skeletons | Outlet change invalidates stale data; session expiry; keyboard actions | Empty order queue |
++| `picker-mobile` | Picklist/packing queue | Camera/scan denial, out-of-stock substitution, offline stock conflict | No assigned picklist |
++| `dark-store-mobile` | Store-scoped tasks | Wrong-store access, offline scan/receipt, inventory uncertainty | No tasks at selected store |
++| `dark-store-web` | Inventory and queue | Tenant-safe reconnect, timeout, stock reconciliation conflict | No orders or stock alerts |
++| `support-web` | Case timeline | Permission, delayed order data, refund uncertainty | No cases; clear filters |
++| `admin-web` | Health dashboards | Missing telemetry, privileged action failure, accessible confirmation | No incidents; don't infer healthy from no data |
++| `manager-web` | Facility/staff lists | Store switching, stale responses, role expiry | No assignments |
++| `supplier-web` | Receiving and receipts | Auth/store isolation, duplicate receipt retry, delayed stock reconciliation | No pending receipts |
++
++These are **review criteria**, not claims of shipped screens. Confirm on actual browser/device, including TalkBack/keyboard navigation and interrupted low-end Android network conditions.
+ 
+ ## LEE Implementation Rules
+ 
+diff --git a/docs/WEBHOOKS_REFERENCE.md b/docs/WEBHOOKS_REFERENCE.md
+index b7b32c270..8e8f9e458 100644
+--- a/docs/WEBHOOKS_REFERENCE.md
++++ b/docs/WEBHOOKS_REFERENCE.md
+@@ -1,60 +1,26 @@
+ # Webhooks Reference
+ 
+-**Last Updated:** 2026-11-04
+-**Status: Partial** — Stage 1 has sim webhook `POST /payments/webhook` (shared secret **or** Razorpay-style HMAC). Real PSP capture still Planned.
++**Last Updated:** 2026-11-23
++**Status: Partial** — legacy payment callbacks/direct confirmation disabled; non-production YouPI webhook advisory only; outbound partner delivery separate.
+ 
+ > **Related:** [PAYMENT_ARCHITECTURE.md](./PAYMENT_ARCHITECTURE.md) · [API.md](./API.md) · [SECURITY.md](./SECURITY.md) · [ADR-011](./adr/011-payment-webhook-idempotency.md)
+ 
+ ---
+ 
+-## 1. Stage 1 reality
++## 1. Current inbound callback contract
+ 
+-| Topic | Status |
+-| --- | --- |
+-| Public webhook endpoints on monolith | `POST /payments/webhook` (shared secret **or** Razorpay HMAC) |
+-| Payment confirmation | `POST /payments/:id/confirm` (JWT) or `/payments/webhook` |
+-| Idempotency store | `ProcessedWebhook` / gatewayTxId dedup in payment module |
+-| Signature verification of PSP callbacks | Implemented (shared secret **or** `x-razorpay-signature` HMAC over the raw body); live delivery still requires deployment secrets and raw-body middleware |
+-| Payment state event allowlist | Only authenticated `payment.captured` and `payment.failed` mutate payment state; unsupported events are acknowledged as ignored |
+-| Refund reconciliation | `refund.processed` / `refund.failed` match an existing ledger row by provider refund ID, payment ID, and amount; processed amount update + ledger transition are atomic and replay-safe |
+-
+-```mermaid
+-sequenceDiagram
+-  participant Client
+-  participant API as Monolith
+-  participant DB as PostgreSQL
+-  Client->>API: POST /payments/checkout
+-  API->>DB: Payment PENDING
+-  Note over Client: External PSP flow (out of band)
+-  Client->>API: POST /payments/:id/confirm { gatewayTxId }
+-  API->>DB: Dedupe gatewayTxId / mark CONFIRMED
+-  API-->>Client: Payment CONFIRMED
+-```
+-
+-## 2. Confirm API (live stand-in)
+-
+-| Field | Rule |
+-| --- | --- |
+-| Auth | JWT required |
+-| Body | `{ "gatewayTxId": string }` (see OpenAPI) |
+-| Replay | Same `gatewayTxId` does not double-charge / double-confirm — `ProcessedWebhook.gatewayTxId` **and** `Payment.gatewayTxId` are `@unique`; confirm is an atomic `PENDING → CONFIRMED` conditional update (loser of a concurrent race re-fetches, side effects fire once) |
+-
+-Full schemas: [API.md](./API.md) · [openapi.yml](./openapi.yml).
+-
+-## 3. Inbound webhooks
+-
+-| Source | Purpose | Security |
++| Endpoint | Actual monolith behavior | Financial authority |
+ | --- | --- | --- |
+-| Razorpay | `payment.captured`, `payment.failed`, `refund.processed`, `refund.failed` | HMAC signature header verification; refund events must match the stored provider refund ID, payment ID, and amount |
+-| Future maps / SMS | delivery receipts | Provider signatures + IP allowlists |
++| `POST /payments/webhook` | Retired; `disableLegacyWebhook: true` → **404** | None |
++| `POST /payments/:id/confirm` | Client confirm disabled → **403** | None |
++| `POST /payments/youpi/webhook` | Only with enabled non-production YouPI sandbox; verify HMAC raw body, INR amount, IDs/session and deduped advisory receipt → **202** | `confirmed: false` — **no** Payment/Order/Inventory/Refund mutation |
++| `/webhooks` | Authenticated outbound partner delivery (leases/retries) | Notifications, **not** settlement |
+ 
+-### Remaining hardening checklist
++A route present in the module or OpenAPI may be disabled by the monolith. A signed YouPI notification, callback `202`, UTR or checkout redirect does not prove bank settlement. Preserve historic Razorpay ledger/refund evidence while new Razorpay checkout remains retired.
+ 
+-1. Keep signature verification over the exact raw body.
+-2. Refund callbacks use the provider refund ID and a PENDING → final ledger transition as the idempotency guard.
+-3. Unknown or mismatched refund callbacks return non-2xx so delivery can retry; monitor repeated failures operationally.
+-4. Full-refund order transitions are written to `RefundOrderOutbox` in the same transaction as the refund/payment update. The monolith claims due rows with `FOR UPDATE SKIP LOCKED`, leases them, and retries failures with bounded exponential backoff; consumers must remain idempotent because a crash after the order transition can replay the same row.
+-5. Add a durable provider-event inbox/DLQ when Stage 2+ event infrastructure is introduced.
++## 2. Negative acceptance criteria (not current-head test results)
++
++In an isolated disposable test environment check legacy webhook 404, direct confirm 403, disabled YouPI webhook 404, forged signature denial, duplicate/replayed signed receipt handling and successful advisory `202` with `confirmed: false`. Compare payment, order, inventory and refund rows before/after.
+ 
+ ## 3a. Internal refund order-side-effect outbox (implemented)
+ 
+@@ -101,47 +67,18 @@ Retry & disable policy:
+ 
+ Secret handling: the secret is auto-generated (or caller-supplied, min 16 chars) and returned exactly once at creation — it is never readable again from the API.
+ 
+-## 5. Local simulation
+-
+-Webhook path:
++## 5. Safe diagnostics
+ 
+-Body shapes:
+-
+-1. Stage 1: `{ "paymentId": "<uuid>", "gatewayTxId": "<string>" }`
+-2. Razorpay-like: `payload.payment.entity.id` = gateway tx; `entity.notes.paymentId` = our Payment UUID
+-
+-Auth options:
+-
+-1. `x-webhook-secret: $PAYMENT_WEBHOOK_SECRET`
+-2. `x-razorpay-signature: <hmac-sha256-hex of raw body>` with same secret
+-
+-```bash
+-curl -sS -X POST "$API_URL/payments/webhook" \
+-  -H "x-webhook-secret: $PAYMENT_WEBHOOK_SECRET" \
+-  -H "Content-Type: application/json" \
+-  -d '{"paymentId":"'"$PAYMENT_ID"'","gatewayTxId":"sim_txn_001"}'
+-```
+-
+-## 5b. Confirm API simulation
+-
+-Stage 1:
+-
+-```bash
+-# After checkout, confirm with a unique gatewayTxId
+-curl -sS -X POST "$API_URL/payments/$PAYMENT_ID/confirm" \
+-  -H "Authorization: Bearer $TOKEN" \
+-  -H "Content-Type: application/json" \
+-  -d '{"gatewayTxId":"sim_txn_001"}'
+-# Replay same gatewayTxId — should be idempotent
+-```
++Old shared-secret and client `gatewayTxId` simulation commands are retired and **must not** be used to manually settle a production payment. A sandbox advisory webhook only acknowledges receipt and cannot capture funds.
+ 
+ ## 6. Troubleshooting
+ 
+-| Issue | Action |
++| Symptom | Action |
+ | --- | --- |
+-| Confirm 404 | Wrong payment id / ownership |
+-| Duplicate capture concern | Check DB for single CONFIRMED + processed row |
+-| Future webhook 401 from PSP | Signature secret mismatch |
++| Legacy webhook 404 / direct confirm 403 | Expected closed path; do not bypass |
++| YouPI webhook 404 (sandbox off) | Expected COD-only configuration |
++| YouPI webhook 401/409/503 | Inspect signature/session correlation and safe retry, without leaking secrets |
++| Historical refund executor unavailable | Keep ledger unresolved; escalate to independent Finance/provider reconciliation |
+ 
+ ## 7. References
+ 
+diff --git a/docs/archive/release-gate-evidence-2026-10-22.md b/docs/archive/release-gate-evidence-2026-10-22.md
+new file mode 100644
+index 000000000..afc760d14
+--- /dev/null
++++ b/docs/archive/release-gate-evidence-2026-10-22.md
+@@ -0,0 +1,113 @@
++# Historical release-gate evidence — 2026-10-22 (later amendments included)
++
++**Status: Historical** — retained for provenance only. This material is **not** the current runbook, provider approval, active infrastructure configuration or certification of tests on the present PR head.
++**Archive date:** 2026-11-23. **Extracted from:** `docs/RELEASE_PROCESS.md` as it appeared on PR #340. This block combines the original October gate table with later monitoring and backup commentary; it must not be attributed entirely to tests run on October 22.
++
++> **Do not execute the legacy PSP activation, direct confirmation or payout instructions below.** The active monolith disables direct payment confirmation and the retired webhook; production online checkout is disabled. Current policy: [payment architecture](../PAYMENT_ARCHITECTURE.md), [release gates](../audit/RELEASE_VERIFICATION_GATES_2026-11-23.md) and [release process](../RELEASE_PROCESS.md).
++
++---
++
++## 13. Historical production release gate audit (2026-10-22)
++
++> **HISTORICAL; not an approval for current master.** The Razorpay activation table and `✅ Passed` labels below are dated October source/test assessments, not exact-current-head verification. New production checkout remains **COD-only**, YouPI is sandbox-only, and direct confirmation and legacy PSP callbacks are disabled. Use [PAYMENT_ARCHITECTURE.md](../PAYMENT_ARCHITECTURE.md) and [the November 23 release gates](../audit/RELEASE_VERIFICATION_GATES_2026-11-23.md) for current policy; do not enable live money from these older rows.
++
++Code-level audit against the current tree. "Owner" = the person who must act; all credential-dependent gates stop until the owner supplies keys or explicit go-ahead. Nothing here deploys or switches live payments automatically — activation only follows owner authorization.
++
++| # | Gate | Evidence (repo) | Status | Owner | Next action |
++|---|------|-----------------|--------|-------|-------------|
++| 1 | Security review of payment surface | Webhook: HMAC-SHA256 over **raw body**, constant-time compare, dedicated `RAZORPAY_WEBHOOK_SECRET` ≠ shared secret (`payment/webhook-auth.ts`, `razorpay.ts:verifyWebhookSignature`); client confirm auto-disabled once Razorpay is configured (`server.ts`: `disableClientConfirm: !!razorpayProvider`); mock-PSP refusal in production (`psp-env.ts:assertLivePspInProduction`); Key Secret server-only, never `EXPO_PUBLIC_` | ✅ Passed | — | None |
++| 2 | Staging E2E | `pnpm demo:e2e` lifecycle smoke + `e2e-mobile.yml` (loan-ish app E2E) + integration suite (PG/Redis) | 🧪 Partial | Owner | Staging env does not exist yet — see Gate 3 |
++| 3 | Staging/production environments defined & deployable | `DEPLOYMENT_TOPOLOGY.md` defines staging/canary/prod; **`.github/workflows/deploy.yml` referenced by this doc does not exist** (only `ci.yml`, `e2e-mobile.yml`) — images build locally/Dockerfile, no GHCR publish workflow | ⛔ Blocked | Owner/DevOps | Create deploy workflow (build + push GHCR) or delete the reference; pick actual hosting (GKE topology doc is design, not reality) |
++| 4 | Domain, DNS, TLS | No domain/DNS/cert config in repo; TLS termination is the deploy platform's job (ingress/LB) | ⛔ Blocked | Owner | Owner supplies domain + provider; then configure cert + HTTPS redirect + HSTS at that provider. Nothing to invent here |
++| 5 | Payment reconciliation & edge states | Late-payment refund for cancelled orders (`system:late-payment` actor, F3-safe: money back, order not advanced); stale-event guard (webhook confirms don't advance a paid order twice); refund-engine with `refund-advice` endpoint; webhook `payment.failed` → FAILED + inventory release | ✅ Passed (code) | — | Live-mode fire drill once real keys exist (Gate 6) |
++| 6 | Live Razorpay activation | Test mode = built-in mock PSP, fully exercised by unit tests; live mode refuses to boot without `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` | ⛔ Blocked | Owner | Owner supplies test/live keys + explicit approval to flip. Never auto |
++| 7 | DB migration + rollback readiness | Expand-only migration history; `DATA_MIGRATION.md` procedure; `RUNBOOK.md` §Rollback (service + Prisma) | ✅ Passed | — | Prod DB backup cron does not exist — see Gate 9 |
++| 8 | TLS/metrics/health probes liveness | `/healthz`, `/readyz` (PG+Redis dependency gate), `/metrics` behind a dedicated scrape credential **or** an admin session, Pino structured logs, stuck-order gauge | ✅ Passed (server side) | Owner | Prometheus + Alertmanager must run in the real environment — Gate 10 |
++| 9 | Backup recovery | `docs/BACKUP_RESTORE.md` §10–11: fail-closed PostgreSQL tooling and a dev DB restore drill exist; `backup-postgres.sh` now optionally archives regular `UPLOAD_DIR` files and local Compose mounts a shared development volume. This does **not** solve production evidence recovery: Redis `faltu:img:{id}` metadata is not in the archive, and no production shared volume/object store, authorised off-host destination, scheduler, named owner, approved encryption/IAM, retention rule or production drill exists. The development RTO of 1 s is not a production RTO. | ⛔ Blocked (tooling ✅, operations ⛔) | Owner/Ops | Provision the bucket + secret-store credentials, wire `BACKUP_UPLOAD_CMD`, trigger the job from the platform scheduler, then paste a production drill record (RTO + row counts) into BACKUP_RESTORE.md §11 |
++| 10 | Alerting: scrape → rules → delivery | **Scrape**: `bearer_token_file` + monolith bearer translation (no token 401, wrong token 401, valid 200, target UP). **Rules**: 22 rules, `promtool check rules` + `promtool test rules` green; dead rules fixed at their source; 5 new failure signals added. **Delivery**: channel set owner-approved (PagerDuty for critical + Slack for all severities). `infra/alertmanager.production.yml` is the armed template — file-backed credentials (`routing_key_file`, `api_url_file`), severity routing, grouping by alertname+severity, 1 h repeat for critical, `send_resolved: true`, critical-silences-warning inhibit rule. **Verified locally**: severity routing (critical → both receivers), dedup (no duplicate for a repeated alert), resolution notifications to both receivers, retry (failed attempt → later success once the endpoint returned), payload hygiene (bounded labels only; no tokens/PII). **Not yet live**: the owner must provision the two credential files and set `ALERTMANAGER_CONFIG` | 🧪 Partial (template + local proof; unarmed in production) | Owner | Drop `infra/secrets/alertmanager/pagerduty_routing_key` and `slack_webhook_url` (mode 0640, group 65534), set `ALERTMANAGER_CONFIG=/etc/alertmanager/alertmanager.production.yml`, restart Alertmanager, and confirm the first real critical page lands |
++| 11 | Support readiness | Support app, partner/admin/picker apps live on Stage-1 spine; RUNBOOK INC playbooks INC-1..INC-6 | 🧪 Partial | Owner | On-call rota undefined (solo operation) |
++
++### Alert matrix (conditions → source → severity → runbook)
++
++Rules that already exist live in `infra/prometheus.rules.yml` (source of truth for Prometheus-side rules); the table below is the **coverage map** — it marks which rows have a machine rule today, which rule is broken, and which are log/ops-only until the owner wires a transport (Gate 10). Every rule's metric was checked against what the app actually exports (verified 2026-10-22). Owners default to the repo owner until a rota exists; every alert links a RUNBOOK play that carries remediation steps. No alert payload may carry secrets, payment tokens or personal data — id + counters only.
++
++| Alert | Condition | Source | Severity | Play | Machine rule today |
++|-------|-----------|--------|----------|------|-------------------|
++| API error burn | 5xx ratio > 2% over 5m | `/metrics` `http_requests_total{status}` + error ring | SEV2 | [RUNBOOK](../RUNBOOK.md) First Response | ✅ `High5xxRate` (>5%) — metric verified |
++| API latency | p95 > 1s for 15m | `/metrics` `http_request_duration_seconds_bucket` | SEV3 | RUNBOOK INC-2 | ✅ `HighLatency` — metric verified |
++| API latency (p99) | p99 > 500ms for 10m | same histogram | SEV3 | RUNBOOK INC-2 | ✅ `HighP99Latency` — metric verified |
++| Monolith down | `up{job="faltu-monolith"} == 0` for 1m | Prometheus | SEV1 | RUNBOOK First Response | ✅ `MonolithDown` — verified firing end-to-end |
++| Payment verify/webhook failure | PSP webhook answered non-2xx | `payment_webhook_failures_total{outcome}` | SEV1 | RUNBOOK INC-1 | ✅ `PaymentWebhookFailures` — counter produced at the webhook mount |
++| Stuck orders | `orders_stuck_total > 0` for 15m | `/metrics` gauge (also ops-dashboard SLA) | SEV2 | RUNBOOK INC-2 | ✅ `StuckOrders` — metric verified |
++| Assignment delay (p99) | p99 > 60s for 5m | `assignment_delay_seconds_bucket` | SEV1 | RUNBOOK INC-2 | ✅ `AssignmentDelayHigh` — metric verified |
++| Refund processing failure | PSP refund rejected / stuck pending | `refund_failures_total{reason}` | SEV1 | RUNBOOK INC-1 | ✅ `RefundFailures` — counted from the REFUND_FAILED / REFUND_ESCALATED error codes |
++| Refund verdict backlog | >100 MANUAL_REVIEW verdicts in 24h | `refund_verdicts_total{verdict}` | SEV2 | RUNBOOK INC-1 | ✅ `HighManualReviewQueue` — metric verified (not refund *failures*) |
++| Error-budget burn | burn rate > 25% (1h) / budget < 50% | recording rules `slo:*` on `http_requests_total` | SEV2/SEV1 | RUNBOOK First Response | ✅ `HighBurnRate`, `ErrorBudgetDepleted` — verified via `promtool test rules` |
++| Substitution rate | >20% of grocery orders in 1h | `grocery_orders_substituted` / `grocery_orders_created` (DB-derived window gauges) | SEV3 | RUNBOOK First Response | ✅ `HighSubstitutionRate` — denominator now counts every creation path exactly once |
++| Returns backlog | `returns_stuck_total > 0` for 15m | returns module gauge (PENDING past 2h) | SEV2 | RUNBOOK First Response | ✅ `ReturnsBacklog` — metric produced by the returns module at scrape time |
++| Returns rate | returns > 20% of delivered | `returns_created_total` / `orders_delivered_total` | SEV3 | RUNBOOK First Response | ✅ `HighReturnRate` — metrics verified |
++| WS broadcast lag | p99 > 5s / avg > 1s | `ws_broadcast_duration_seconds_*` (notifier timing, monolith registry) | SEV2 | RUNBOOK INC-3 | ✅ `WSBroadcastLag`, `WsBroadcastLag` — metric verified |
++| Welfare accrual stall | no accrual in 2h | `welfare_accruals_total` | SEV3 | RUNBOOK First Response | ✅ `WelfareAccrualStall` — metric verified |
++| Inventory reservation failure | >5 reservation failures in 15m | `inventory_reservation_failures_total{reason}` | SEV2 | RUNBOOK First Response | ✅ `InventoryReservationFailures` — counted at the stock-reserve seam |
++| Illegal order transitions | >5 rejected transitions in 15m | `order_transition_failures_total{from,to}` | SEV2 | RUNBOOK INC-2 | ✅ `OrderTransitionFailures` — emitted by the order state machine |
++| Database unavailable | `db_up == 0` for 2m | scrape-time `SELECT 1` | SEV1 | RUNBOOK INC-6 | ✅ `DatabaseDown` — gauge produced on every scrape |
++| WS gateway outage | gateway unreachable | ws-gateway healthz (no /metrics endpoint exists) | SEV2 | RUNBOOK INC-3 | ❌ log-only |
++| Push delivery failure | `fcm 401`/`unregistered_token` rates rising (provider `onError`) | Pino via notifier `onError` | SEV3 | — (add play if becomes incident) | ❌ log-only |
++| DB connection exhaustion | PG pool near limit | (no pool gauge exported) | SEV1 | RUNBOOK INC-6 | ❌ log-only (availability is covered by `DatabaseDown`) |
++
++### Monitoring pipeline: how to run and verify it
++
++```bash
++# 1) provision the scrape credential (once per environment) — never in git
++mkdir -p infra/secrets
++openssl rand -hex 32 > infra/secrets/metrics-token
++chmod 0640 infra/secrets/metrics-token
++# the Prometheus container runs as uid 65534 (nobody) — grant it read access:
++setfacl -m g:65534:r-- infra/secrets/metrics-token
++
++# 2) config + rule checks (no running stack needed)
++docker run --rm --entrypoint promtool -v "$PWD/infra:/etc/prometheus:ro" \
++  prom/prometheus:v3.1.0 check config /etc/prometheus/prometheus.yml
++docker run --rm --entrypoint promtool -v "$PWD/infra:/etc/prometheus:ro" \
++  prom/prometheus:v3.1.0 check rules /etc/prometheus/prometheus.rules.yml
++docker run --rm --entrypoint promtool -v "$PWD/infra:/etc/prometheus:ro" \
++  prom/prometheus:v3.1.0 test rules /etc/prometheus/prometheus.rules.test.yml
++
++# 3) run the stack (Prometheus :9090, Alertmanager :9093)
++docker compose --profile monitoring up -d alertmanager prometheus
++
++# 4) verify the pipeline
++curl -s localhost:9090/api/v1/targets | jq '.data.activeTargets[] | {job: .labels.job, health, lastError}'
++curl -s localhost:9090/api/v1/rules     | jq '.data.groups[].rules[] | {name, health}'
++curl -s localhost:9093/api/v2/alerts    | jq '.[] | {alert: .labels.alertname, state: .status.state}'
++```
++
++**Failure modes (expected, not silent):** no token file → Prometheus logs "unable to read authorization credentials" and the target stays DOWN (never open); wrong token → 401 on `/metrics`; missing `infra/secrets/` → the scrape fails loudly, the API stays protected.
++
++### Alert delivery (armed template + activation)
++
++`infra/alertmanager.yml` is the **active but unarmed** config: alerts are received, nothing is sent. `infra/alertmanager.production.yml` is the **armed** template (owner-approved channels: PagerDuty for critical, Slack for all severities) — file-backed credentials, severity routing, grouping by `alertname`+`severity`, `repeat_interval` 1 h for critical / 12 h otherwise, `send_resolved: true`, and an inhibit rule that silences a warning while the matching critical alert fires.
++
++```bash
++# 1) provision the two credentials as protected files (never in git)
++mkdir -p infra/secrets/alertmanager
++install -m 0640 /dev/null infra/secrets/alertmanager/pagerduty_routing_key
++install -m 0640 /dev/null infra/secrets/alertmanager/slack_webhook_url
++setfacl -m g:65534:r-- infra/secrets/alertmanager/*   # container runs as nobody
++printf %s '<pagerduty-routing-key>' > infra/secrets/alertmanager/pagerduty_routing_key
++printf %s '<slack-incoming-webhook-url>' > infra/secrets/alertmanager/slack_webhook_url
++
++# 2) arm the service and restart
++ALERTMANAGER_CONFIG=/etc/alertmanager/alertmanager.production.yml \
++  docker compose --profile monitoring up -d alertmanager
++
++# 3) confirm it is armed and the credentials loaded
++curl -s localhost:9093/api/v2/status | jq '.config.receivers[].name'
++docker logs $(docker compose ps -q alertmanager) | grep -i "loading configuration"
++```
++
++**Secrets never live in the config:** PagerDuty reads `routing_key_file`, Slack reads `api_url_file` — both under `/run/secrets/alertmanager/` (mounted from the gitignored `infra/secrets/alertmanager/`). The values are therefore absent from the config file, the container environment and the Alertmanager API.
++
++**What the notification contains:** alert name, severity, the summary annotation and the bounded label set (status names, `outcome`/`reason` enums, `from`/`to` status pairs). No order ids, customer data, payment references or tokens — verified by inspecting delivered payloads and by grepping the served/queried payloads for the scrape token (0 matches).
++
++> Rule hygiene (multi-env promotion or any change to this table): update this section **and** `infra/prometheus.rules.yml` when a row moves from ❌/🧪/⚠️ to ✅. The table is the gate of record.
+diff --git a/docs/audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md b/docs/audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md
+new file mode 100644
+index 000000000..451e02d68
+--- /dev/null
++++ b/docs/audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md
+@@ -0,0 +1,79 @@
++# Documentation reconciliation and polish — 2026-11-23
++
++**Status: Partial** — GitHub source review and documentation-only remediation. No exact-head local/CI execution or production certification.  
++**Initial PR base:** `master` at `3356a310f8e7bfc46bbd8db6160c1d8516deafba`.  
++**Later observed master:** `047ffb02adeb9a75c930fd5476c0ae4ddfeb93e6`.  
++**Pull request:** [#340](https://github.com/mbaliram00-wq/faltu-project/pull/340), **draft**. Branch: `docs/focused-audit-cleanup-20261123`.  
++**Scope:** Restaurant food delivery and grocery/quick commerce only.
++
++## Findings resolved in this PR
++
++| Priority | Finding | Remediation | Grounding |
++| --- | --- | --- | --- |
++| P1 | Operational payment guide retained invalid Razorpay/multi-PSP/Rust/BNPL, simulated capture and settlement instructions | Rewrote [PAYMENT_ARCHITECTURE.md](../PAYMENT_ARCHITECTURE.md) as the current modular-monolith payment contract; obsolete target sections are available through Git history | `packages/modules/payment/src/routes.ts`, `service.ts`, `apps/backend/monolith/src/server.ts` |
++| P1 | Legacy inbound webhook, direct confirmation and YouPI advisory semantics were misrepresented as financial authority | Corrected [WEBHOOKS_REFERENCE.md](../WEBHOOKS_REFERENCE.md), [AUTHENTICATION.md](../AUTHENTICATION.md) and [SECURITY.md](../SECURITY.md) to document the disabled 404/403 routes and advisory-only sandbox 202 | Payment routes; `YoupiWebhookDelivery` Prisma model; monolith injection |
++| P1 | Payment incident instructions directed operators to manually confirm a transaction | Replaced incident steps with read-only evidence gathering and authorized Finance/provider reconciliation in [RUNBOOK.md](../RUNBOOK.md) | Current API and payment service |
++| P1 | Old October Razorpay release checklist and activation commands were embedded in the current runbook | Moved this evidence to [historical release gate archive](../archive/release-gate-evidence-2026-10-22.md); linked active verification guidance from [RELEASE_PROCESS.md](../RELEASE_PROCESS.md) | Release-process chronology and current COD-only production safety decision |
++| P1 | Security threat diagram represented Firebase/Firestore, Scylla and a separate API Gateway as current | Replaced primary trust boundary with client → Express monolith/WebSocket → PostgreSQL/Redis and isolated YouPI advisory integration | Backend composition, session/auth and Prisma source |
++| P2 | UI guide implied Figma/OKLCH token pipeline, third-party SDKs and legacy apps were deployed | Identified actual CSS/React Native tokens, described Figma and component libraries as proposals, limited active LEE matrix to seven web and five mobile apps | `packages/modules/web-tokens/tokens.css`, `rn-tokens.ts`, `apps/buyer-mobile/src/theme/`, [APP_PORTFOLIO.md](../APP_PORTFOLIO.md) |
++| P2 | Navigation, audit freshness, status taxonomy and agent ownership summary were inconsistent | Corrected [documentation index](../README.md), standards metadata and one duplicated event-bus ownership sentence without changing executable agent profiles | Root `AGENTS.md`, documentation standards and `.opencode/agents/` |
++
++## Preserved invariants
++
++- New production checkout remains **COD-only**; YouPI is an explicit **non-production experiment**, and signed observer events never prove bank settlement.
++- `POST /payments/:id/confirm` is disabled in the composed monolith (403). Legacy `POST /payments/webhook` is disabled (404). Signed YouPI advisory receipts return `confirmed: false`.
++- Existing historical Razorpay order IDs, provider history, refund ledger, migrations and reconciliation liabilities are not deleted.
++- Order transitions remain in `packages/modules/order/src/state-machine.ts`; PostgreSQL is durable order/payment/stock truth. All money is integer paisa.
++- No application code, package manifests, database schema, migrations, runtime flags, credentials, infrastructure or executable OpenCode agent permissions changed.
++- No claims of launched online payments, successful bank reconciliation, release approval or physical-device acceptance were introduced.
++
++## Review ownership and acceptance criteria
++
++| Owner | Review task | Acceptance condition |
++| --- | --- | --- |
++| `payments-ledger-engineer` + `security-reviewer` | Re-read active provider and webhook wiring, refunds and financial authority | No unsafe manual confirmation, fabricated settlement or dropped historical liability |
++| `product-architect` + `backend-data-engineer` | Check monolith boundaries, cross-domain documentation and API alignment | No invented endpoints/modules; operational docs match composed source |
++| `mobile-ux-engineer` + `frontend-web-engineer` | Check token guidance, retained app mapping and low-end Android/offline/permission targets | Design targets labeled as targets; no removed apps presented as shipped |
++| `qa-reliability` + `test-automation-engineer` | Independent documentary and negative-route checks | Exact-head passing docs/contract gates plus tested refusal/advisory behavior |
++| `devops-observability` + `faltu-lead` | Validate archived evidence, CI execution and merge governance | Runner-backed checks execute, head SHA is recorded and independent review completed |
++
++These are repository *role ownership assignments*, **not claims that separate OpenCode subagent processes ran**. OpenCode CLI or physical-device access was unavailable for this GitHub-only pass.
++
++## Verification performed
++
++- GitHub connection authenticated; root `AGENTS.md`, current PR/base/head, package scripts, payment route and monolith composition, database payment/receipt models, order state graph, shared token exports and selected documentation were read.
++- Pull-request review verified the scope remained **documentation-only**.
++- A GitHub source-readback static pass against intermediate head `e92e0427f55a4035a689fce8a260df16bc265898` inspected **13 changed Markdown files** and resolved **360 relative file links with zero missing file targets**. Code fences were balanced. One noncanonical status line in the agent-team guide was subsequently corrected.
++- The link check validates referenced files/directories, **not** deep Markdown anchors. A lightweight prose assertion also identified two false positives from negative statements about retired providers; these are not execution failures or proof of implementation.
++
++**Not performed:** Local checkout/Node/pnpm execution, `pnpm check:docs`, `pnpm check:api-contract`, `pnpm verify`, migration or PostgreSQL/Redis tests, approved YouPI sandbox transactions, browser automation, or Android device acceptance. GitHub mergeability and static documentation review are not CI passes.
++
++## Required exact-head review before merge
++
++On a clean isolated checkout of the **final** PR #340 head, capture SHA, cwd, tool versions, exit codes and sanitized logs:
++
++```bash
++git rev-parse HEAD
++git status --short
++node --version
++pnpm --version
++pnpm check:docs
++pnpm check:api-contract
++pnpm check:env-docs
++pnpm check:agents
++pnpm check:agent-instructions
++pnpm verify
++```
++
++Use the guarded disposable `TEST_DATABASE_URL` before running any integration suite. Payment security acceptance, run by a separate qualified verifier, must demonstrate: legacy webhook **404**, direct confirm **403**, sandbox-disabled YouPI callback **404**, invalid HMAC rejection, wrong session/amount rejection, duplicate signed receipt idempotency, and valid sandbox receipt **202 with `confirmed: false`** and **zero Payment/Order/Refund/inventory transitions**. Never test with live bank accounts or merchant money.
++
++## Remaining gaps and release decision
++
++- PR #340 was based on an earlier `master` SHA; compare the final diff with the **current** base and resolve any conflicts before merge. A mergeable PR alone does not mean checks passed.
++- The documentation checker does not fully resolve heading anchors, parse every Markdown table or verify semantic statements against composed runtime config. A separate fixture-tested regression checker is follow-up work, not something to rush into this docs-only PR.
++- Larger historical research and target-architecture documents may still name obsolete services. This remediation is **focused on authoritative operational entry points**, not a complete corpus certification.
++- Exact-head CI and independent review remain blockers. **Keep this PR draft and do not deploy, merge, enable prepaid, or modify production settings on this evidence alone.**
++
++## 2026-11-26 consolidation follow-up
++
++Prepared together with the architecture audit and engineering-skill policy in #339. The newer master API matrix rows were preserved (including payment method discovery, prepaid-only checkout and doorstep UPI refusal), and the payment guide and incident notes were updated from the corresponding current route/service source. This follow-up is not an independent full documentation or runtime review; the combined candidate changes executable policy checks and requires regenerated test catalog, supported-Node checker tests, agent/permissions validation, docs/contract gates and full verification before acceptance.
+diff --git a/docs/audit/architecture-audit-2026-11-23-agent.md b/docs/audit/architecture-audit-2026-11-23-agent.md
+new file mode 100644
+index 000000000..0610c95d5
+--- /dev/null
++++ b/docs/audit/architecture-audit-2026-11-23-agent.md
+@@ -0,0 +1,142 @@
++# Faltu architecture audit — 2026-11-23
++
++**Status:** Partial — read-only source inspection, not a passing verification or production certification.  
++**Repository:** `mbaliram00-wq/faltu-project` (private)  
++**Inspected source:** `master` @ `3356a310f8e7bfc46bbd8db6160c1d8516deafba`  
++**Audit method:** connected GitHub repository metadata, file readback, targeted code search and branch-protection read. **No local checkout, dependency install, code execution, CI run, database migration, real PSP call, browser run or Android/device test was performed in this audit.**  
++**Scope:** Grocery/quick commerce and restaurant delivery only; backend and buyer checkout safety first. The architecture agent itself is `.opencode/agents/product-architect.md`, extended on this audit branch; this is an executable profile definition, **not evidence that OpenCode actually ran this subagent**.
++
++## Current-master follow-up — 2026-11-24 (lead reconciliation, not an OpenCode runtime run)
++
++**Status:** Partial — GitHub source and CI metadata rechecked; no verified production-mode HTTP, frozen install, integration, Android or OpenCode execution. The original 2026-11-23 findings below are preserved as a *historical snapshot* of `3356a310`; do not read their line numbers or release classifications as today's head.
++
++**Current inspected `master`:** `047ffb02adeb9a75c930fd5476c0ae4ddfeb93e6` (GitHub branch API). `master.protected=false` remains confirmed. Preserve the modular monolith, canonical order transitions, integer-paisa money and inventory journaling.
++
++**ARCH-P0-01 source status: fixed in current master, but runtime acceptance remains unverified.** Current `apps/backend/monolith/src/server.ts:3406-3430` includes both `resolveStoreCity` and `assertStoreCityMatches` in the mounted `cartDeps`, and `server.ts:3583` passes those dependencies to `createCartRoutes(cartDeps)`. `packages/modules/cart/src/service.ts:862-867` still fails closed if the guard is missing. The historical claim below that mounted `cartDeps` *lacks* the injection is therefore no longer true for current master. Before release, execute production-mode mounted `/cart/quote` and `/cart/checkout` positive and negative integration tests against a guarded disposable database. Do not remove the guard to make tests pass.
++
++**Still unresolved:**
++- **P0 release evidence:** Actions CI, Security, Mobile CI and APK Builds on current `master` failed before runner allocation. A retry of CI [PR #341 run 45211551237, attempt 2](https://github.com/mbaliram00-wq/faltu-project/actions/runs/45211551237) also shows `runner_id=0` and `steps=[]` for each failed job. The scheduler/account/root cause is unknown. [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54) requires repository owner review of Actions policy, spending/billing limits and job annotations. No code/test failures are proved by these runs.
++- **P0 reproducibility:** current master package manifests disagree with the committed pnpm lockfile. Draft [#341](https://github.com/mbaliram00-wq/faltu-project/pull/341) restores 16 specifiers. At its head `0d9b0a5671bd8449f17edbe3338cd9ff3576a0a9`, an independent GitHub-only comparison of 171 declared dependency specifiers across the 11 changed manifests found zero importer mismatches. This does **not** prove `pnpm install --frozen-lockfile` or tests pass.
++- **Bihar serviceability:** `packages/modules/config/src/defaults.ts` still contains Gurgaon/Bengaluru, while `CityLaunchDraft` remains inactive proposal data, not a published city. Approved local store, delivery radius, fees, hours and operational capacity are prerequisites; see [#228](https://github.com/mbaliram00-wq/faltu-project/issues/228).
++- **Mobile city fee:** current master buyer-mobile uses a Gurgaon default when city is unavailable. [PR #338](https://github.com/mbaliram00-wq/faltu-project/pull/338) proposes verified-city gating and stale-response masking; it was retargeted to master after parent #332/#334 merged, and still needs exact-head mobile/Android acceptance.
++- **Rider eligibility:** role-scoped dispatch actions lack a verified reviewed-eligibility policy; see [#98](https://github.com/mbaliram00-wq/faltu-project/issues/98). Do not infer KYC approval from an existing rider role or historical delivery.
++- **Financial trust:** YouPI remains non-production/sandbox-only and advisory; production prepaid stays disabled/COD only. Preserve historical Razorpay financial records and never treat a signed YouPI notification as settlement.
++
++**Next safe gate:** fix runner allocation and branch governance, reconcile PR #341, run exact-head frozen installation, `pnpm check:monorepo`, `pnpm verify`, guarded PostgreSQL/Redis integration and retained-app builds, then commission the city/eligibility/mobile acceptance work. Do not merge or deploy based only on this GitHub source reconciliation.
++
++---
++
++## 1. Executive decision
++
++**Release decision: BLOCKED.** Preserve the Express modular monolith. Fix the source-confirmed missing cart checkout store/city injection before integrating new checkout or payment functionality. Remove implicit Gurgaon defaults only after an approved Bihar launch-city and verified store-city mapping are in place. Restore executable exact-head CI and protect `master` before release. Avoid microservice decomposition, new databases or queues.
++
++## 2. Actual architecture established by source
++
++- Root `AGENTS.md` and `package.json`: pnpm/TypeScript workspace; Node >=24.3.0, pnpm 10.33.0. Root `pnpm verify` includes build, tests, lint, workspace/agent checks; root `pnpm typecheck` alone does not cover app workspaces.
++- `apps/backend/monolith/src/server.ts`: Express composition root, 3,981 lines in inspected revision, imports domain packages and wires routes and cross-domain callbacks. `apps/backend/ws-gateway` is a separate realtime process; no evidence here of production deployment/reliability.
++- `packages/modules/*`: package-separated domains (order, cart, payment, inventory, catalog, config, dispatch, etc.). `docs/scripts/check-module-boundaries.mjs` scans static TypeScript imports; `pnpm check:workspace` invokes this check. **Not run for this SHA**. Its scanning scope is not a proof of Prisma data ownership or absence of runtime cross-domain writes.
++- `packages/db/prisma/schema.prisma`: durable Order/OrderEvent, Payment/Refund, and `OrderCreationIdempotency` (unique buyer+key) structures exist. `packages/modules/order/src/repository.ts:662-714` creates the order and links its idempotency record in one PostgreSQL transaction. This is a positive source control, not an executed concurrency guarantee.
++- `packages/modules/order/src/state-machine.ts` defines canonical order transition rules. `packages/modules/order/src/service.ts:601-724` reserves stock before durable order creation and uses journalled request-scoped reservation keys when idempotency metadata exists. Failure-injection and reconcile behavior still need exact-head execution.
++- `apps/backend/monolith/src/server.ts:1640-1775` disables production YouPI sandbox and does not initialize new Razorpay checkout; YouPI webhook `packages/modules/payment/src/routes.ts:73-131` records signed advisory events without confirming bank settlement. **Production prepaid remains disabled by inspected source.** Historical Razorpay records/refund liabilities must remain reconciled.
++
++## 3. Findings, ranked by impact
++
++### ARCH-P0-01 — Production cart quote/checkout injection is absent
++**Severity:** P0 · **Classification:** source-confirmed wiring defect · **Owner:** Backend & Data + Serviceability, independently verified by QA.
++
++**Evidence:**
++- `packages/modules/cart/src/service.ts:827-855`: `prepareCheckout` checks `deps.assertStoreCityMatches`; when it is absent and `NODE_ENV=production`, it throws `STORE_CITY_GUARD_UNAVAILABLE`.
++- `packages/modules/cart/src/service.ts:1000-1045`: both quote and checkout enter `prepareCheckout`.
++- `packages/modules/cart/src/routes.ts:484-513,515-650`: mounted `POST /cart/quote` and `POST /cart/checkout` pass `deps` through to those service calls.
++- `apps/backend/monolith/src/server.ts:3353-3521`: mounted `cartDeps` object passed to `createCartRoutes(cartDeps)` contains no `assertStoreCityMatches` entry. Whole-file search also found no symbol definition in that server file.
++
++**Expected impact by source:** the live `/cart/quote` and `/cart/checkout` preparation path rejects the transaction in production, before pricing or order creation; a unit test with a separately injected mock does not validate production composition. **Not reproduced over HTTP in this audit.**
++
++**Minimum fix contract:** Wire a real server-authoritative resolver for the cart's durable `storeId` and allowed `citySlug`, using existing Store/City configuration; fail closed on missing, stale, mismatched or ambiguous mapping. Do not convert missing configuration to a free price or an unscoped checkout. No client-controlled city, store or fee authority.
++
++**Acceptance tests:** production-mode composition test for quote and checkout with a valid mapped store/city; wrong city, absent mapping, unknown store and inconsistent configured city must reject with a stable error; verify a passing case reaches pricing without creating a real charge; cover both restaurant and grocery stores. Verify mounted route, not only `cart/src/service.ts` with a fake dependency.
++
++### ARCH-P1-02 — Legacy Gurgaon city default remains in Bihar-first paths
++**Severity:** P1 · **Classification:** source-confirmed default / business-scope mismatch; precise launch impact unverified · **Owners:** Serviceability + Mobile UX/Platform + Backend & Data.
++
++**Evidence:** `apps/backend/monolith/src/server.ts:3354` sets `defaultCitySlug: 'gurgaon'`; `packages/modules/cart/src/service.ts:827` falls back to `deps.defaultCitySlug || 'gurgaon'`; `apps/buyer-mobile/src/utils/deliveryFee.ts` mirrors `DEFAULT_CITY_SLUG = 'gurgaon'`; `packages/modules/config/src/defaults.ts:7-44` contains legacy Gurgaon/Bangalore demo city seeds.
++
++**Risk:** When city is missing, the client/server may select an irrelevant legacy market or mislead users about fees/availability. Current production guard in ARCH-P0-01 fails closed first; this is not evidence of an incorrect completed order.
++
++**Minimum fix contract:** require a verified serviceable location and store-linked city for checkout; use a single approved launch-city configuration from current authoritative data for discovery defaults only. Avoid a hardcoded Bihar city until Operations approves the launch and service area. Test no-location, saved-pin, location-denied, closed city, cross-city store, stale city config and Android offline/retry.
++
++### ARCH-P1-03 — No verified exact-head CI release proof
++**Severity:** P1 release blocker · **Classification:** documented + branch evidence gap, not a confirmed code-test failure · **Owners:** DevOps / repository owner + independent QA.
++
++**Evidence:** `docs/qa/CI_RUNNER_EVIDENCE_REPORT.md:10-36` records historical zero-step GitHub Actions jobs and issue [#54](https://github.com/mbaliram00-wq/faltu-project/issues/54). The report also records **80 unit-test failures on a separately tested revision** at lines 38-57. Neither figure certifies the inspected `3356a310` head. Current HEAD test execution was **not** obtained.
++
++**Minimum release gate:** restore one nonzero-runner, nonempty-step smoke job; then run full exact-head CI, Mobile CI, Security and guarded DB integration with recorded SHA, commands, exit codes and logs. Do not treat `steps: []` as a successful test. Fix actual unit-test failures before release; no blanket skips or weakened checks.
++
++### ARCH-P1-04 — Default branch governance is not enforced
++**Severity:** P1 release/process risk · **Classification:** verified GitHub branch metadata · **Owner:** repository owner + Security.
++
++**Evidence:** GitHub `GET /branches/master` for this audit returned `protected: false` at `3356a310`; tracking issue [#154](https://github.com/mbaliram00-wq/faltu-project/issues/154). The checkout/financial PR overlap report `docs/audit/RELEASE_VERIFICATION_GATES_2026-11-23.md:27-50` documents unresolved integration risk (its cited PR SHAs are older snapshots).
++
++**Minimum fix:** owner enables effective branch rules and required verified checks after runner recovery; require peer reviews on exact integration SHA. This audit does **not** change settings or merge any PR.
++
++### ARCH-P1-05 — Cross-system recovery remains unproven
++**Severity:** P1 verification gap (not a demonstrated data-loss defect) · **Owners:** Order Lifecycle, Commerce Fulfilment, Payments & Ledger, QA.
++
++**Evidence:** `packages/modules/order/src/repository.ts:662-714` has an atomic order+idempotency pointer; `packages/modules/order/src/service.ts:640-724` performs stock reservation before that transaction and documents ambiguous-commit recovery, while `packages/modules/cart/src/routes.ts:515-660` adds Redis double-tap and quote markers. Those are multi-step paths with correctness depending on recovery behavior under crash, concurrency and cross-replica retries. `docs/audit/order-mutation-recovery-triage-2026-11-22.md` documents a related saga verification gap.
++
++**Required proof:** separate disposable PostgreSQL and Redis; same-key replay and changed-payload refusal; concurrent identical and distinct intents; drop DB/Redis connection after stock reserve or COMMIT; crash after order COMMIT before HTTP reply; expired Redis markers; no duplicate order, stock effect, COD ledger or refund. Verify historical Razorpay liabilities remain reconcilable and YouPI advisory events never advance money/order state.
++
++### ARCH-P2-06 — Composition-root complexity increases regression exposure
++**Severity:** P2 · **Classification:** source-measured maintainability risk; performance impact unknown · **Owner:** Backend & Data with Product Architect review.
++
++**Evidence:** `apps/backend/monolith/src/server.ts` has 3,981 lines and combines route assembly, providers, policy wiring, metrics, feature flags and workers. This size alone is **not** a defect or a reason for microservices.
++
++**Minimum refactor (later):** isolate **typed wiring factories within the monolith** by bounded concern, preserve import-direction and explicit interfaces, add integration/composition tests for missing fail-closed dependencies. Defer until the P0 release path is fixed and passing.
++
++## 4. Controls already visible; do not regress
++
++- Server-side fail-closed checkout guard and unavailable-city-fee rejection exist in `cart/src/service.ts:840-889`; **the guard is not actually injected**, which is the P0.
++- `OrderCreationIdempotency` and its PostgreSQL transaction preserve an intended single authoritative order pointer.
++- YouPI callbacks persist advisory evidence but do not confirm customer payment; production gateway is disabled by inspected source.
++- Static module-import guard plus tests are present and integrated into workspace scripts; **not executed on this head**.
++- This audit does not prove code is running in production, has passed mobile UAT, or meets a ten-minute delivery SLO.
++
++## 5. Bounded execution plan, specialist ownership
++
++1. **P0 — Backend & Data (writer) + Serviceability (contract reviewer):** implement `assertStoreCityMatches` injection at monolith composition root, using existing Store/City truth. **Allowed files:** backend composition and focused backend/checkout tests; no money or schema changes without separate review. **Done:** mounted production quote + checkout both accept valid store-city and reject invalid mappings. QA independently verifies.
++2. **P1 — Serviceability (domain writer) + Mobile UX (client writer):** eliminate Gurgaon implicit checkout default across backend and mobile; choose explicit verified city/pin behavior. **Done:** correct closed/unknown/other-city/permission-denied/offline flows; city fees server authoritative; no fake Bihar service footprint.
++3. **P1 — Order + Inventory + Payments reviewers:** execute exact-head fault-injection and reconciliation suite. No live PSP/cash movements, and no two writers on shared files. Maintain idempotency and financial ledgers.
++4. **P1 — DevOps + owner:** restore runner execution and enable effective protected-branch review gates. **Done:** nonempty logs and exact-head CI/Mobile/Security success.
++5. **P2 — Backend:** reduce composition-root risk via typed in-process factories only after high-priority fixes and tests; no service extraction.
++
++## 6. Verification commands and unverified items
++
++Run on an isolated clean checkout of **the eventual integration SHA**, after confirming applicable nested instructions, package lock and Node/pnpm versions:
++
++```bash
++git rev-parse HEAD && git status --short
++pnpm install --frozen-lockfile
++pnpm check:agents
++pnpm check:agent-instructions
++pnpm check:module-boundaries
++pnpm check:api-contract
++pnpm check:migration-chains
++pnpm build:packages
++pnpm typecheck
++pnpm test
++pnpm build
++pnpm verify
++```
++
++Use `pnpm test:integration` **only** with `TEST_DATABASE_URL` pointing to a validated dedicated disposable test database distinct from `DATABASE_URL`, following `scripts/test-db-guard.ts`; use disposable Redis. Run browser contract journeys and unlocked physical Android/Maestro low-bandwidth, process-death and accessibility tests after backend gates. Do not run destructive seeds or production payments.
++
++**Audit agent verification:** profile and roster files can be reviewed on GitHub; the modified permissions/frontmatter must be checked with the commands above. Also execute `opencode --version`, `opencode debug agents`, and sandboxed permission probes in the actual connected OpenCode runtime. These are **not executed** in this GitHub-only audit.
++
++## 7. Residual uncertainties
++
++- No runtime trace proves the P0 error response, despite the deterministic source path; recreate under production-like config.
++- Database contents, effective feature-flag overlays, current approved Bihar launch city/store settings and production topology were not accessed.
++- Current integration PR heads, GitHub Actions at this exact SHA, vendor licensing/settlement, bank reconciliation, Android APK and role-app UAT were not verified here.
++- Do not infer Swiggy's internal architecture, copy proprietary material, add REA access or broaden Faltu beyond grocery and restaurant delivery.
++
++**Decision owner:** Faltu engineering lead. **Architecture agent:** product-architect (read-only audit contract). **Independent acceptance:** QA, Security and DevOps after actual execution. **No merge/deployment authorized.**
+diff --git a/docs/scripts/check-engineering-skills.mjs b/docs/scripts/check-engineering-skills.mjs
+new file mode 100644
+index 000000000..d5c206daf
+--- /dev/null
++++ b/docs/scripts/check-engineering-skills.mjs
+@@ -0,0 +1,107 @@
++#!/usr/bin/env node
++/**
++ * Static validation of Faltu-owned, task-loaded engineering skills.
++ * Does not prove OpenCode runtime loading or permission behavior.
++ */
++import { existsSync, readFileSync, readdirSync } from 'node:fs';
++import { dirname, join, resolve } from 'node:path';
++import { fileURLToPath } from 'node:url';
++
++const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
++export const EXPECTED_SKILL_IDS = Object.freeze([
++  'faltu-commerce-integrity',
++  'faltu-engineering-delivery',
++  'faltu-rea-observation',
++  'faltu-ux-acceptance',
++  'faltu-verification-evidence',
++]);
++const ROUTING_DOCS = Object.freeze([
++  'AGENTS.md',
++  '.opencode/agent-directory.md',
++  '.opencode/agents/faltu-lead.md',
++  'docs/standards/AI_AGENT_OPERATIONS.md',
++  'docs/standards/OPENCODE_AGENT_TEAM.md',
++]);
++const ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
++
++export function validateSkillContent(id, source) {
++  const errors = [];
++  if (!ID_PATTERN.test(id) || id.length > 64) errors.push('invalid portable skill ID: ' + id);
++
++  const match = source.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
++  if (!match) return [...errors, id + ': missing YAML frontmatter'];
++
++  const name = match[1].match(/^name:\s*(.+)$/m)?.[1]?.trim();
++  const description = match[1].match(/^description:\s*(.+)$/m)?.[1]?.trim();
++  if (name !== id) errors.push(id + ': name must match folder and skill ID');
++  if (!description || description.length < 40 || description.length > 400) {
++    errors.push(id + ': description must be 40-400 chars, single-line and task-specific');
++  }
++  if (!source.includes('# Faltu')) errors.push(id + ': missing Faltu title');
++  if (!source.includes('AGENTS.md')) errors.push(id + ': missing root instruction authority');
++  if (source.length < 600 || source.length > 8000) {
++    errors.push(id + ': expected a focused on-demand skill (600-8000 chars)');
++  }
++  return errors;
++}
++
++export function validateEngineeringSkills(root = ROOT) {
++  const errors = [];
++  const skillDir = join(root, '.opencode/skills');
++  if (!existsSync(skillDir)) return ['Missing OpenCode skills directory'];
++
++  const actual = readdirSync(skillDir, { withFileTypes: true })
++    .filter((entry) => entry.isDirectory())
++    .map((entry) => entry.name)
++    .sort();
++
++  for (const id of actual) {
++    if (!EXPECTED_SKILL_IDS.includes(id)) errors.push('Unexpected skill ID: ' + id);
++  }
++
++  for (const id of EXPECTED_SKILL_IDS) {
++    if (!actual.includes(id)) {
++      errors.push('Missing skill directory: ' + id);
++      continue;
++    }
++
++    for (const source of ['.agents/skills', '.claude/skills']) {
++      if (existsSync(join(root, source, id))) {
++        errors.push('Duplicate compatibility skill could shadow ' + id + ' in ' + source);
++      }
++    }
++    const path = join(skillDir, id, 'SKILL.md');
++    if (!existsSync(path)) {
++      errors.push('Missing skill entry point: ' + id);
++    } else {
++      errors.push(...validateSkillContent(id, readFileSync(path, 'utf8')));
++    }
++  }
++
++  for (const path of ROUTING_DOCS) {
++    const fullPath = join(root, path);
++    if (!existsSync(fullPath)) {
++      errors.push('Missing skill routing document: ' + path);
++      continue;
++    }
++    const source = readFileSync(fullPath, 'utf8');
++    for (const id of EXPECTED_SKILL_IDS) {
++      if (!source.includes(id)) errors.push('Missing skill routing ' + id + ' in ' + path);
++    }
++  }
++
++  return errors;
++}
++
++if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
++  console.log('Faltu engineering skill inventory (static; not an OpenCode runtime probe)');
++  const errors = validateEngineeringSkills();
++  if (errors.length) {
++    for (const error of errors) console.error('FAIL ' + error);
++    console.error('FAIL: ' + errors.length + ' skill policy errors');
++    process.exitCode = 1;
++  } else {
++    console.log('PASS: ' + EXPECTED_SKILL_IDS.length + ' discoverable skill definitions and synchronized routing documents');
++    console.log('Local OpenCode skill load and runtime permission behavior are NOT VERIFIED by this static check.');
++  }
++}
+diff --git a/docs/scripts/check-engineering-skills.test.mjs b/docs/scripts/check-engineering-skills.test.mjs
+new file mode 100644
+index 000000000..8de388f27
+--- /dev/null
++++ b/docs/scripts/check-engineering-skills.test.mjs
+@@ -0,0 +1,95 @@
++import { afterEach, describe, expect, it } from 'vitest';
++import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { dirname, join } from 'node:path';
++import {
++  EXPECTED_SKILL_IDS,
++  validateEngineeringSkills,
++  validateSkillContent,
++} from './check-engineering-skills.mjs';
++
++const tempDirs = [];
++const routingDocs = [
++  'AGENTS.md',
++  '.opencode/agent-directory.md',
++  '.opencode/agents/faltu-lead.md',
++  'docs/standards/AI_AGENT_OPERATIONS.md',
++  'docs/standards/OPENCODE_AGENT_TEAM.md',
++];
++
++function write(root, path, text) {
++  const target = join(root, path);
++  mkdirSync(dirname(target), { recursive: true });
++  writeFileSync(target, text, 'utf8');
++}
++
++function validSkill(id) {
++  return [
++    '---',
++    'name: ' + id,
++    'description: Use for a narrowly scoped Faltu engineering task with verifiable outcome and constrained access.',
++    '---',
++    '# Faltu ' + id,
++    '',
++    'Read AGENTS.md for repository authority, observe ownership and record exact-head evidence.',
++    'Verify tests, permissions, durable invariants and rollback before treating a task as complete.'.repeat(8),
++    '',
++  ].join('\n');
++}
++
++function fixture() {
++  const root = mkdtempSync(join(tmpdir(), 'faltu-skill-check-'));
++  tempDirs.push(root);
++  const routing = EXPECTED_SKILL_IDS.join(' ');
++  for (const doc of routingDocs) write(root, doc, routing);
++  for (const id of EXPECTED_SKILL_IDS) {
++    write(root, '.opencode/skills/' + id + '/SKILL.md', validSkill(id));
++  }
++  return root;
++}
++
++afterEach(() => {
++  for (const path of tempDirs.splice(0)) rmSync(path, { recursive: true, force: true });
++});
++
++describe('Faltu OpenCode skill policy', () => {
++  it('accepts a correctly formatted task-specific skill', () => {
++    expect(validateSkillContent('faltu-commerce-integrity', validSkill('faltu-commerce-integrity'))).toEqual([]);
++  });
++
++  it('rejects missing frontmatter, wrong IDs and missing load descriptions', () => {
++    expect(validateSkillContent('faltu-commerce-integrity', '# Faltu\nRead AGENTS.md')).toContain(
++      'faltu-commerce-integrity: missing YAML frontmatter',
++    );
++    expect(validateSkillContent('faltu-commerce-integrity', validSkill('wrong-id'))).toContain(
++      'faltu-commerce-integrity: name must match folder and skill ID',
++    );
++    expect(validateSkillContent('Bad_Name', validSkill('Bad_Name')).join(' ')).toContain('invalid portable skill ID');
++    expect(validateSkillContent('faltu-commerce-integrity', validSkill('faltu-commerce-integrity').replace(
++      /^description:.*$/m,
++      'description: short',
++    )).join(' ')).toContain('40-400 chars');
++  });
++
++  it('accepts the complete five-skill routing contract', () => {
++    expect(validateEngineeringSkills(fixture())).toEqual([]);
++  });
++
++  it('rejects a compatibility-source duplicate and a missing docs reference', () => {
++    const root = fixture();
++    write(root, '.agents/skills/faltu-commerce-integrity/SKILL.md', validSkill('faltu-commerce-integrity'));
++    write(root, 'docs/standards/AI_AGENT_OPERATIONS.md', 'faltu-engineering-delivery');
++    const errors = validateEngineeringSkills(root).join('\n');
++    expect(errors).toContain('Duplicate compatibility skill could shadow faltu-commerce-integrity');
++    expect(errors).toContain('Missing skill routing faltu-ux-acceptance');
++  });
++
++  it('rejects accidental skill deletion or undeclared new skill', () => {
++    const root = fixture();
++    rmSync(join(root, '.opencode/skills/faltu-ux-acceptance'), { recursive: true, force: true });
++    write(root, '.opencode/skills/surprise-skill/SKILL.md', validSkill('surprise-skill'));
++    const errors = validateEngineeringSkills(root).join('\n');
++    expect(errors).toContain('Missing skill directory: faltu-ux-acceptance');
++    expect(errors).toContain('Unexpected skill ID: surprise-skill');
++  });
++});
+diff --git a/docs/standards/AI_AGENT_OPERATIONS.md b/docs/standards/AI_AGENT_OPERATIONS.md
+index 74bb8ef45..d18cc1a8c 100644
+--- a/docs/standards/AI_AGENT_OPERATIONS.md
++++ b/docs/standards/AI_AGENT_OPERATIONS.md
+@@ -16,6 +16,18 @@ Faltu is a Bihar-first product for grocery/quick commerce and restaurant deliver
+ - Resolve conflicts using the stricter safety interpretation, then reconcile the source files. Never loosen a profile solely to make a task proceed.
+ - Add/remove/rename a profile together with the root guide, directory index and team standard. Run `pnpm check:agent-instructions`; `pnpm check:docs`, `pnpm check:monorepo` and `pnpm verify` include it through the docs gate.
+ 
++## Task-loaded engineering skills
++
++Load a task-specific `.opencode/skills/<id>/SKILL.md` through the OpenCode skill tool only when relevant. The profiles remain the executable permission authority; a skill cannot grant edit, shell, subagent, production or MCP access. The five Faltu skills are:
++
++- `faltu-engineering-delivery` — repository truth, bounded owner handoff, integration and exact-head reporting.
++- `faltu-commerce-integrity` — money/order/inventory/checkout/dispatch integrity, including YouPI advisory callbacks versus bank evidence.
++- `faltu-ux-acceptance` — actual buyer, rider, partner and picker/dark-store app journeys and low-end Android conditions.
++- `faltu-verification-evidence` — independent QA/security/CI classification and executed versus blocked checks.
++- `faltu-rea-observation` — explicitly authorized, dated product research; REA remains disabled until its separate runtime/authorization gates pass.
++
++Skills are installed in project `.opencode/skills/`, not the generic training `.agents/skills/`. Verify current OpenCode client loading via a supported skill-tool invocation before claiming the skill has run. Run `pnpm check:agents` for static inventory and routing consistency, then the locally configured client probes for discovery and permission behavior.
++
+ ## Entry points
+ 
+ - Read root `AGENTS.md` before work.
+diff --git a/docs/standards/OPENCODE_AGENT_TEAM.md b/docs/standards/OPENCODE_AGENT_TEAM.md
+index 577d33d5d..23c79a87d 100644
+--- a/docs/standards/OPENCODE_AGENT_TEAM.md
++++ b/docs/standards/OPENCODE_AGENT_TEAM.md
+@@ -1,4 +1,5 @@
+-**Status:** Partial
++**Last Updated:** 2026-11-26
++**Status: Partial** — human-readable ownership rules; executable permissions remain in agent profile frontmatter.
+ 
+ # Faltu OpenCode Agent Team — Architecture and Role Contracts
+ 
+@@ -12,6 +13,20 @@ Public Swiggy engineering material describes pre-order serviceability, locality
+ 
+ Faltu's current boundary remains an Express modular monolith with domain packages and a monolith composition root. The agent team maps those responsibilities; it does not create independent services or duplicate shared logic. Cross-domain effects remain injected through the composition root.
+ 
++## Reusable skill routing
++
++Five task-loaded project skills live under `.opencode/skills/`. They complement but do not expand agent V2 frontmatter authority. The coordinator loads only relevant skills and hands a bounded contract to the named specialist; a shared skill does not turn its user into another domain owner.
++
++| Skill ID | Owner or reviewers | Use and explicit boundary |
++| --- | --- | --- |
++| `faltu-engineering-delivery` | `faltu-lead` + one implementer and independent QA | Branch, source, scope, integration, exact-head evidence; not a merge or production approval |
++| `faltu-commerce-integrity` | Order, Fulfilment, Serviceability, Dispatch and Payments as triggered | Checkout, state, inventory and financial proof; never bypass composition-root injection |
++| `faltu-ux-acceptance` | Mobile UX/Web and Test Automation, QA | Named role app, loading/empty/error/offline, accessibility, device acceptance; does not create missing backend endpoints |
++| `faltu-verification-evidence` | QA, Security, DevOps and Test Automation | Exact-head command/job/physical-device evidence; static checks do not prove runtime readiness |
++| `faltu-rea-observation` | REA Researcher + Product Architect | Dated, authorized competitor observations; never auto-enable MCP or extract private internals |
++
++The skill path and discovery format follow the current OpenCode skills documentation. `pnpm check:agents` validates static existence/frontmatter/index references; only local OpenCode runtime skill loading, least-privilege probes and actual tests can establish execution. No automatic REA enrollment, all-agent fan-out or skill-triggered escalation.
++
+ ## Team model
+ 
+ One primary coordinator, nine core platform/product/verification roles and ten on-demand domain specialists. Use the core roles to implement and validate surfaces; invoke domain specialists only for their explicitly owned business boundaries. Use only the roles required by the task.
+@@ -74,8 +89,7 @@ The Product Architect is the independent architecture decision analyst: it recon
+ - **Returns vs payments:** the current `packages/modules/returns/src/service.ts` derives a proposed partial-refund amount from returned purchase-price lines and coordinates physical restock completion through injected callbacks. Order Lifecycle owns return eligibility/resolution and that proposed commercial amount; Payments validates the amount against authoritative financial facts and owns refund execution/reconciliation; Fulfilment owns inspection/disposition/restock. Edits to this mixed file stay approval-gated and require all three owners. Do not infer that the returns module directly calls a PSP.
+ - **Shared platform vs security:** Backend & Data owns `packages/api-client`, `packages/types`, non-sensitive `packages/utils`, `packages/ai-gateway`, and outbound partner webhook delivery. The auth/session, DPoP and OTP primitives in `packages/utils`, plus WebSocket authorization, remain explicit approval gates.
+ - **Cart/config boundary:** Serviceability owns the config serviceability implementation. The cart package combines general basket behavior with quote/checkout eligibility and therefore remains approval-gated until those concerns have clean file boundaries.
+-- **Event bus:** Backend & Data is accountable for generic transport/infrastructure, while Order Lifecycle owns order event meaning and Analytics owns analytics taxonomy/metrics. The shared package remains approval-gated until transport and domain event contracts are separated.
+-- **Event bus:** Backend & Data is accountable for generic transport/infrastructure, while Order Lifecycle owns order event meaning and Analytics owns analytics taxonomy/metrics. The shared package remains approval-gated until transport and domain contracts are separated.
++- **Event bus:** Backend & Data owns generic transport/infrastructure, Order Lifecycle owns domain event meaning and Analytics owns taxonomy/metrics. Shared event-bus edits stay approval-gated until transport and domain contracts are separated.
+ - **Support vs business truth:** Support Resolution owns support cases/messages and reads the injected order timeline. It can authorize a support-role refund only through the existing exact case/order/buyer gate; Payments owns refund execution/ledger, Order owns status, and Returns/Fulfilment owns physical return/restock.
+ - **Catalogue vs stock:** Serviceability & Marketplace owns catalogue representation, deterministic retrieval, restaurant menu availability policy and pre-order sellability. Commerce Fulfilment owns grocery stock counts, adjustments, reservations, picking and substitutions. A listing or menu flag is never a grocery stock quantity; do not create competing writers for one availability field.
+ - **Search vs analytics:** Catalog/search owns deterministic retrieval and catalog constraints. Analytics owns event definitions, evaluation and experiment methodology. LLM output is never catalog truth.
+diff --git a/docs/standards/documentation-quality.md b/docs/standards/documentation-quality.md
+index cd0d540a5..e2ebcaeb6 100644
+--- a/docs/standards/documentation-quality.md
++++ b/docs/standards/documentation-quality.md
+@@ -1,11 +1,11 @@
+ # Documentation Quality Standard (Checklist)
+ 
+-**Last Updated:** 2026-07-25
++**Last Updated:** 2026-11-23
+ **Status: Implemented**
+ **Effective:** 2026-07-24
+ **Normative framework:** [documentation-excellence.md](./documentation-excellence.md)
+ **API specialty:** [api-documentation.md](./api-documentation.md)
+-**Status enum:** `Implemented` · `Partial` · `Planned` · `Historical` · `Superseded` (avoid free-form “Design proposal”)
++**Status enum:** `Implemented` · `Partial` · `Planned` · `Historical`. Mark superseded documents `Historical`, with an explicit replacement link. Never invent free-form values.
+ 
+ This page is the short operational checklist. The full mission, philosophy, lifecycle, and definition of done live in the excellence framework.
+ 
+diff --git a/package.json b/package.json
+index 0e9dd7a88..3b9e8ce42 100644
+--- a/package.json
++++ b/package.json
+@@ -41,7 +41,7 @@
+     "db:deploy": "node scripts/db-deploy.mjs",
+     "db:dev": "node scripts/db-guard-dev.mjs",
+     "db:dev:new": "node scripts/db-dev-new.mjs",
+-    "check:agents": "node docs/scripts/check-agents.mjs",
++    "check:agents": "node docs/scripts/check-agents.mjs && node docs/scripts/check-engineering-skills.mjs",
+     "check:agent-instructions": "node docs/scripts/check-agent-instructions.mjs"
+   },
+   "lint-staged": {
