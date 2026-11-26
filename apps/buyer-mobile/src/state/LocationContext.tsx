@@ -164,9 +164,12 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         }));
         return;
       }
+      setState((s) => s.lat === lat && s.lng === lng ? { ...s, serviceable: null } : s);
       const result = await api.checkServiceability({ lat, lng });
       if (reqId !== checkReqRef.current) return;
-      const citySlug = result.best?.citySlug ?? null;
+      const citySlug = typeof result.best?.citySlug === 'string'
+        ? result.best.citySlug.trim() || null
+        : null;
       // Food and grocery availability are independent: a hit is food when it
       // carries a cuisine, grocery when it does not. City-only hits (no store
       // type known) stay available for both so we never hide a service the
@@ -199,7 +202,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
               .filter((hit) => hit.serviceable && hit.storeId)
               .map((hit) => String(hit.storeId)))]
           : null,
-        citySlug: citySlug ?? s.citySlug,
+        // The cached slug is not evidence for the newly checked pin.
+        citySlug: overallServiceable ? citySlug : null,
         delivery: toDeliveryInfo(result),
         error: null,
         serviceError: null,
@@ -372,6 +376,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
 
   const clearLocation = useCallback(async () => {
     ++locationRevisionRef.current;
+    ++checkReqRef.current; // An in-flight check must not restore a cleared pin.
+    coordsRef.current = null;
     void AsyncStorage.removeItem(LOCATION_CACHE_KEY);
     setState({
       lat: null,
