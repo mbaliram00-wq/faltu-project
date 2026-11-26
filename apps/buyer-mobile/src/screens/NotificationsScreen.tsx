@@ -88,32 +88,41 @@ function NotificationsContent({ signedIn }: { signedIn: boolean }) {
     const icon = ICON_MAP[kind ?? ''] ?? ICON_MAP.default;
     const unread = !item.read;
     const orderId = item.data?.orderId ?? item.data?.order_id;
+    const isPromo = item.type === 'promo' || kind === 'promo';
+    const canOpen = Boolean(orderId) || isPromo;
     const open = () => {
       if (orderId) {
         (navigation as any).navigate('orders', { screen: 'orderTracking', params: { orderId: String(orderId) } });
         return;
       }
-      if (item.type === 'promo' || kind === 'promo') (navigation as any).navigate('offers');
+      if (isPromo) (navigation as any).navigate('offers');
     };
-    return (
-      <TouchableOpacity
-        style={[styles.item, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, padding: space.sm }]}
-        onPress={open}
-        accessibilityRole="button"
-        accessibilityLabel={`${unread ? t('notifications.unread') + '. ' : ''}${humanize(item.title, t)}. ${item.body ? humanize(item.body, t) : ''}`}
-      >
+    const label = `${unread ? t('notifications.unread') + '. ' : ''}${humanize(item.title, t)}. ${item.body ? humanize(item.body, t) : ''}`;
+    const rowStyle = [styles.item, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, padding: space.sm }];
+    const content = (
+      <>
         <View style={[styles.iconWrap, { backgroundColor: colors.accentSoft }]}>
           <Feather name={icon} size={18} color={colors.textSecondary} />
         </View>
         <View style={styles.itemBody}>
-          <Text style={[type.label, { color: colors.text }]} numberOfLines={2}>{humanize(item.title, t)}</Text>
-          {item.body ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]} numberOfLines={3}>{humanize(item.body, t)}</Text> : null}
+          <Text style={[type.label, { color: colors.text }]}>{humanize(item.title, t)}</Text>
+          {item.body ? <Text style={[type.body, { color: colors.textMuted, marginTop: 2 }]}>{humanize(item.body, t)}</Text> : null}
           <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>
             {new Date(item.createdAt).toLocaleString(locale === 'en' ? 'en-IN' : 'hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}
           </Text>
         </View>
         {unread ? <View style={[styles.unreadDot, { backgroundColor: colors.accent }]} /> : null}
+        {canOpen ? <Feather name="chevron-right" size={18} color={colors.textMuted} /> : null}
+      </>
+    );
+    return canOpen ? (
+      <TouchableOpacity style={rowStyle} onPress={open} accessibilityRole="button" accessibilityLabel={label}>
+        {content}
       </TouchableOpacity>
+    ) : (
+      <View style={rowStyle} accessible accessibilityRole="text" accessibilityLabel={label}>
+        {content}
+      </View>
     );
   }, [colors, radius, space, navigation, locale, t, styles]);
 
@@ -131,7 +140,8 @@ function NotificationsContent({ signedIn }: { signedIn: boolean }) {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         accessibilityRole="list"
         ListEmptyComponent={
-          error ? <EmptyStateView kind="offline" onCTA={onRefresh} /> : loading || refreshing ? (
+          !signedIn ? <EmptyStateView kind="notifications" title={t('aux.signInTitle')} body={t('aux.signInBody')} ctaLabel={t('notifications.browse')} onCTA={() => (navigation as any).navigate('home')} /> :
+          error ? <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} ctaLabel={t('notifications.retry')} onCTA={onRefresh} /> : loading || refreshing ? (
             <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.5, heightPx: 20 }, { kind: 'image', widthRatio: 1, heightPx: 80 }, { kind: 'image', widthRatio: 1, heightPx: 80 }]} />
           ) : (
             <EmptyStateView kind="notifications" title={t('notifications.emptyTitle')} body={t('notifications.emptyBody')} ctaLabel={t('notifications.browse')} onCTA={() => (navigation as any).navigate('home')} />
@@ -145,10 +155,7 @@ function NotificationsContent({ signedIn }: { signedIn: boolean }) {
 function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.bgRaised, padding: 16, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
-    header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
-    backBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', marginLeft: -12 },
-    title: { ...type.title, color: colors.text },
-    item: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', borderWidth: StyleSheet.hairlineWidth },
+    item: { minHeight: MIN_TAP_TARGET, flexDirection: 'row', gap: 12, alignItems: 'flex-start', borderWidth: StyleSheet.hairlineWidth },
     iconWrap: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
     unreadDot: { width: 8, height: 8, borderRadius: 4, marginTop: 6 },
     itemBody: { flex: 1 },
