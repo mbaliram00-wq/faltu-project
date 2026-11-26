@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 
 const mocks = vi.hoisted(() => {
   const listPromos = vi.fn();
-  return { listPromos, api: { raw: { listPromos } } };
+  return { listPromos, api: { raw: { listPromos } }, navigate: vi.fn(), cart: null as { items: unknown[] } | null };
 });
 
 vi.mock('react-native', async () => {
@@ -32,7 +32,7 @@ vi.mock('react-native', async () => {
   };
 });
 vi.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ goBack: vi.fn(), navigate: vi.fn() }),
+  useNavigation: () => ({ goBack: vi.fn(), navigate: mocks.navigate }),
 }));
 vi.mock('../theme/ThemeProvider', () => ({
   useTheme: () => ({ colors: {}, radius: { md: 8, sm: 4 } }),
@@ -50,7 +50,7 @@ vi.mock('../components/SkeletonView', () => ({ SkeletonView: () => <div>loading<
 vi.mock('../components/ScreenHeader', () => ({ ScreenHeader: () => null }));
 vi.mock('../components/PriceText', () => ({ formatPaisa: String }));
 vi.mock('../components/ToastContainer', () => ({ toast: vi.fn() }));
-vi.mock('../state/CartProvider', () => ({ useCart: () => ({ cart: null }) }));
+vi.mock('../state/CartProvider', () => ({ useCart: () => ({ cart: mocks.cart }) }));
 vi.mock('../utils/statusLabel', () => ({ statusLabel: String }));
 vi.mock('../i18n/LocaleProvider', () => ({
   useLocale: () => ({ t: (key: string) => key }),
@@ -68,7 +68,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-beforeEach(() => { mocks.listPromos.mockReset(); });
+beforeEach(() => { mocks.listPromos.mockReset(); mocks.navigate.mockReset(); mocks.cart = null; });
 afterEach(cleanup);
 
 describe('OffersScreen request ordering', () => {
@@ -124,5 +124,26 @@ describe('OffersScreen request ordering', () => {
     await act(async () => { retry.resolve([{ code: 'ACTIVE' }, { code: 'DISABLED', enabled: false }]); });
     expect(ui.getByText('ACTIVE')).toBeTruthy();
     expect(ui.queryByText('DISABLED')).toBeNull();
+  });
+});
+
+describe('OffersScreen action guidance', () => {
+  it('guides an empty cart to shopping rather than claiming the offer is applied', async () => {
+    mocks.listPromos.mockResolvedValueOnce([{ code: 'SAVE' }]);
+    const ui = render(<OffersScreen />);
+    await ui.findByText('SAVE');
+    expect(ui.getByText('offers.emptyCartHint')).toBeTruthy();
+    fireEvent.click(ui.getByRole('button', { name: 'offers.shopLabel' }));
+    expect(mocks.navigate).toHaveBeenCalledWith('home');
+  });
+
+  it('prefills checkout when the cart has items', async () => {
+    mocks.cart = { items: [{}] };
+    mocks.listPromos.mockResolvedValueOnce([{ code: 'SAVE' }]);
+    const ui = render(<OffersScreen />);
+    await ui.findByText('SAVE');
+    expect(ui.queryByText('offers.emptyCartHint')).toBeNull();
+    fireEvent.click(ui.getByRole('button', { name: 'offers.applyLabel' }));
+    expect(mocks.navigate).toHaveBeenCalledWith('cart', { screen: 'checkout', params: { promoCode: 'SAVE' } });
   });
 });
