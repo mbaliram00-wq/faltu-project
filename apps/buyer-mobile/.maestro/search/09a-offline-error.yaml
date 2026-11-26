@@ -4,7 +4,7 @@ tags:
   - search-network
 ---
 # Phase 2 of bin/backend-break.sh destroy: backend unreachable (sockets reset).
-# The typed query must surface the offline empty-state + status line — never
+# The typed query must surface the localized recovery message and retry action — never
 # "Nothing matched" (a lie), never a stuck spinner. No launchApp.
 - extendedWaitUntil:
     visible:
@@ -15,10 +15,12 @@ tags:
     id: "search-input"
 - inputText: "amul"
 - extendedWaitUntil:
-    visible: "You're offline"
+    visible:
+      id: "search-status"
     timeout: 20000
-- assertVisible: "Check your connection and try again. We saved your cart."
-- assertVisible: "Retry"
+- assertVisible: "Couldn't load search results. Try again."
+- assertVisible:
+    id: "search-retry"
 - assertVisible:
     id: "search-status"
 # failure ≠ empty result, failure ≠ endless loading
