@@ -11,6 +11,7 @@ export interface FavoritesContextValue {
   favorites: Set<string>;
   loading: boolean;
   toggleFavorite: (storeId: string, productId: string) => Promise<void>;
+  removeFavorite: (productId: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -33,7 +34,8 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
   }, [session]);
 
   const value = useMemo(() => ({
-    favorites, loading, toggleFavorite: session.toggleFavorite, refresh: session.refresh,
+    favorites, loading, toggleFavorite: session.toggleFavorite,
+    removeFavorite: session.removeFavorite, refresh: session.refresh,
   }), [favorites, loading, session]);
 
   return <FavoritesCtx.Provider value={value}>{children}</FavoritesCtx.Provider>;
