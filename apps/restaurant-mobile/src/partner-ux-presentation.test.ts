@@ -35,4 +35,17 @@ describe('restaurant partner presentation', () => {
     expect(cards).toContain('onPress={() => confirmAccept(o)}');
     expect(cards).toContain('onPress={() => void issueHandover(id)}');
   });
+  it('isolates history reads and distinguishes loading, failure and confirmed empty history', () => {
+    const body = source.slice(source.indexOf('const loadTimeline ='), source.indexOf('const liveOrders ='));
+    expect(body).toContain('generation !== authGenerationRef.current');
+    expect(body).toContain('request === timelineRequestId.current');
+    expect(body).toContain("setTimelineLoadState('loading')");
+    expect(body).toContain("setTimelineLoadState('ready')");
+    expect(body).toContain("setTimelineLoadState('error')");
+    expect(source).toContain('timelineRequestId.current += 1;');
+    expect(cards).toContain('clearTimeline();');
+    expect(cards).toContain("timelineLoadState === 'ready' && timeline.length === 0");
+    expect(cards).toContain("t(lang, 'card.timelineFailed')");
+    expect(cards).toContain('onPress={() => void loadTimeline(id)}');
+  });
 });
