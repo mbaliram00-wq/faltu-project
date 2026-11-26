@@ -1352,10 +1352,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     say('Support case prefilled — review and submit');
   };
 
+  const notificationReadId = useRef(0);
   const openNotifications = useCallback(async () => {
     const generation = loadGeneration;
-    const isCurrentSession = () => generation === authGenerationRef.current;
-    if (!isCurrentSession()) return;
+    if (generation !== authGenerationRef.current) return;
+    const requestId = ++notificationReadId.current;
+    const isCurrentSession = () => generation === authGenerationRef.current && requestId === notificationReadId.current;
     setNotifOpen(true);
     setNotifBusy(true);
     setNotifError('');
@@ -1367,7 +1369,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       if (isCurrentSession() && unread) setUnreadCount(unread.unread);
     } catch (e) {
       if (!isCurrentSession()) return;
-      setNotifications([]);
       setNotifError(friendlyError(e));
     } finally {
       if (isCurrentSession()) setNotifBusy(false);
