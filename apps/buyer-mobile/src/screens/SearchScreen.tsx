@@ -25,7 +25,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
-import { type } from '../theme/type';
+import { MIN_TAP_TARGET, type } from '../theme/type';
 import { useCart } from '../state/CartProvider';
 import { useCartConflict } from '../hooks/useCartConflict';
 import { useSearch } from '../state/SearchContext';
@@ -218,7 +218,7 @@ export function SearchScreen() {
     [products],
   );
   const activeFilterCount =
-    (filters.inStockOnly ? 1 : 0) +
+    (filters.sort !== 'relevance' ? 1 : 0) + (filters.inStockOnly ? 1 : 0) +
     (filters.maxPricePaisa != null ? 1 : 0) + filters.brands.length;
   // Server already scoped store hits to q (cap 8); only guard the noise floor.
   const qMatch = (intent?.text || query).trim().toLowerCase();
@@ -238,10 +238,10 @@ export function SearchScreen() {
   );
 
   const statusText = status;
-  const showError = Boolean(statusText) && products.length === 0 && !loading;
+  const showError = Boolean(statusText) && !loading && !refreshing && !loadingMore;
   const noResults = Boolean(
     (query.trim().length >= 2 || category) &&
-      !loading &&
+      !loading && !refreshing &&
       !showError &&
       products.length === 0 &&
       shownStores.length === 0,
@@ -274,7 +274,7 @@ export function SearchScreen() {
       <Text style={styles.title}>{t('search.title')}</Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <TextInput
-          style={[styles.input, { minHeight: 44, flex: 1 }]}
+          style={[styles.input, { minHeight: MIN_TAP_TARGET, flex: 1 }]}
           value={query}
           onChangeText={(text: string) => setQuery(text)}
           placeholder={config.searchPlaceholder}
@@ -292,7 +292,7 @@ export function SearchScreen() {
           }}
         />
         {query ? (
-          <TouchableOpacity onPress={() => clearQuery()} testID="search-clear" accessibilityLabel={t('search.clear')} style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' }}>
+          <TouchableOpacity onPress={() => clearQuery()} testID="search-clear" accessibilityRole="button" accessibilityLabel={t('search.clear')} style={{ minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, justifyContent: 'center', alignItems: 'center' }}>
             <Feather name="x" size={20} color={colors.textMuted} />
           </TouchableOpacity>
         ) : null}
@@ -309,7 +309,7 @@ export function SearchScreen() {
           onPress={() => setFiltersOpen(true)}
           testID="search-filter"
           accessibilityRole="button"
-          accessibilityLabel={`${t('search.sortAndFilter')}${activeFilterCount ? `, ${activeFilterCount} active` : ''}`}
+          accessibilityLabel={`${t('search.sortAndFilter')}${activeFilterCount ? ', ' + t('search.activeOptions').replace('{count}', String(activeFilterCount)) : ''}`}
           style={[styles.filterBtn, { borderColor: activeFilterCount ? colors.accent : colors.border, backgroundColor: activeFilterCount ? colors.accentPale : colors.surface }]}
         >
           <Feather name="sliders" size={18} color={activeFilterCount ? colors.accentDeep : colors.textSecondary} />
@@ -509,7 +509,7 @@ export function SearchScreen() {
                 testID="search-recent-item"
                 style={[styles.termChip, { backgroundColor: colors.surface, borderColor: colors.border }]}
                 accessibilityRole="button"
-                accessibilityLabel={`Search for ${term}`}
+                accessibilityLabel={t('search.forTerm').replace('{term}', term)}
               >
                 <Text style={[type.caption, { color: colors.text }]}>{term}</Text>
               </TouchableOpacity>
@@ -520,7 +520,7 @@ export function SearchScreen() {
                 testID="search-clear-recents"
                 accessibilityRole="button"
                 accessibilityLabel={t('search.clearRecent')}
-                style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 }}
+                style={{ minHeight: MIN_TAP_TARGET, justifyContent: 'center', paddingHorizontal: 4 }}
               >
                 <Text style={[type.caption, { color: colors.textMuted, textDecorationLine: 'underline' }]}>{t('search.clear')}</Text>
               </TouchableOpacity>
@@ -566,21 +566,17 @@ export function SearchScreen() {
           <SkeletonView blocks={SEARCH_SKELETON_BLOCKS} />
         </View>
       ) : null}
-      {intent && (intent.budgetPaisa || intent.diets.length || intent.mealTime) ? (
-        <Text style={[type.caption, styles.status, { color: colors.statusInfo }]} accessibilityLiveRegion="polite">{intentSummary(intent)}</Text>
-      ) : statusText ? (
-        <Text
-          testID="search-status"
-          style={[type.caption, styles.status, { color: showError ? colors.statusError : colors.statusInfo }]}
-          accessibilityLiveRegion="polite"
-        >
-          {statusText}
+      {showError ? (
+        <Text testID="search-status" style={[type.body, styles.status, { color: colors.statusError }]} accessibilityLiveRegion="polite">
+          {t('search.refreshFailed')}
         </Text>
+      ) : intent && (intent.budgetPaisa || intent.diets.length || intent.mealTime) ? (
+        <Text style={[type.caption, styles.status, { color: colors.statusInfo }]} accessibilityLiveRegion="polite">{intentSummary(intent)}</Text>
       ) : null}
       {showError ? (
         <TouchableOpacity
           onPress={() => void refresh()}
-          style={{ alignSelf: 'center', marginTop: 8, minHeight: 40, justifyContent: 'center' }}
+          style={{ alignSelf: 'center', marginTop: 8, minHeight: MIN_TAP_TARGET, justifyContent: 'center' }}
           accessibilityRole="button"
           accessibilityLabel={t('search.retry')}
           testID="search-retry"
@@ -624,7 +620,7 @@ export function SearchScreen() {
               onPress={() => setQuery(it.text)}
               style={[styles.termChip, { backgroundColor: colors.accentPale, borderColor: colors.accent }]}
               accessibilityRole="button"
-              accessibilityLabel={`Search ${it.text}`}
+              accessibilityLabel={t('search.forTerm').replace('{term}', it.text)}
             >
               <Text style={[type.caption, { color: colors.accentDeep }]}>
                 {it.text}{it.qty != null ? ` ${it.qty}${it.unit ?? ''}` : ''}
@@ -664,7 +660,7 @@ export function SearchScreen() {
           accessibilityLabel={t('search.retryDeliveryCheck')}
           style={{
             alignSelf: 'flex-start',
-            minHeight: 40,
+            minHeight: MIN_TAP_TARGET,
             marginTop: space.xs,
             paddingHorizontal: space.sm,
             flexDirection: 'row',
@@ -700,9 +696,7 @@ export function SearchScreen() {
         ListHeaderComponent={header}
         ListFooterComponent={loadingMore ? <ActivityIndicator style={{ paddingVertical: 8 }} color={colors.accent} /> : null}
         ListEmptyComponent={
-          showError ? (
-            <EmptyStateView kind="offline" ctaLabel={t('search.retry')} onCTA={() => { void refresh(); }} />
-          ) : loading ? null : noResults ? (
+          showError || loading || refreshing ? null : noResults ? (
             <View>
               {aiSummary ? (
                 <Text testID="search-ai-summary" style={[type.caption, styles.status, { color: colors.textSecondary, textAlign: 'center' }]}>
@@ -725,7 +719,7 @@ export function SearchScreen() {
                     onPress={() => setQuery(term)}
                     style={[styles.termChip, { backgroundColor: colors.surface, borderColor: colors.border }]}
                     accessibilityRole="button"
-                    accessibilityLabel={`Search for ${term}`}
+                    accessibilityLabel={t('search.forTerm').replace('{term}', term)}
                   >
                     <Text style={[type.caption, { color: colors.text }]}>{term}</Text>
                   </TouchableOpacity>
@@ -797,20 +791,20 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     section: { ...type.section, marginTop: 16, color: colors.text },
     termChip: {
       paddingHorizontal: 12,
-      minHeight: 44,
+      minHeight: MIN_TAP_TARGET,
       justifyContent: 'center',
       borderRadius: 22,
       borderWidth: StyleSheet.hairlineWidth,
     },
     catChip: {
       paddingHorizontal: 12,
-      minHeight: 44,
+      minHeight: MIN_TAP_TARGET,
       justifyContent: 'center',
       borderRadius: 22,
       borderWidth: StyleSheet.hairlineWidth,
     },
     empty: { alignItems: 'center', justifyContent: 'center', paddingVertical: 32, gap: 8 },
-    filterBtn: { width: 44, height: 44, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+    filterBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
     filterBadge: { position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
     filterBadgeText: { color: colors.textOnAccentPrimary, fontSize: 10, fontWeight: '700' },
     voicePanel: {
@@ -829,7 +823,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      minHeight: 36,
+      minHeight: MIN_TAP_TARGET,
       paddingHorizontal: 12,
       borderRadius: 18,
       backgroundColor: colors.accent,
@@ -837,7 +831,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     },
     voiceBtnText: { color: colors.textOnAccentPrimary, fontSize: 13, fontWeight: '600' },
     voiceBtnGhost: {
-      minHeight: 36,
+      minHeight: MIN_TAP_TARGET,
       paddingHorizontal: 12,
       borderRadius: 18,
       borderWidth: StyleSheet.hairlineWidth,
