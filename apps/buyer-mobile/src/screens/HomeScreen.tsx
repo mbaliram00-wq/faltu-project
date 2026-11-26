@@ -136,9 +136,11 @@ export function HomeScreen() {
   const searchChips = recentSearches.length > 0 ? recentSearches : TRENDING[serviceMode];
   // Coupon chips under search — a promo is a code the shopper applies at
   // checkout, so the chip names the code + condition, never a bare benefit.
-  const promoChips = promos
-    .filter((p) => p.enabled !== false && p.code)
-    .map((p) => ({ code: p.code, title: promoChipTitle(p) }))
+  const promoChips = useMemo(
+    () => promos.filter((p) => p.enabled !== false && p.code)
+      .map((p) => ({ code: p.code, title: promoChipTitle(p) })),
+    [promos],
+  );
   // Reorder replaces the cart — the same confirm CartScreen asks for.
   const [reorderOpen, setReorderOpen] = useState(false);
   const [reorderTargetOrderId, setReorderTargetOrderId] = useState<string | null>(null);
@@ -159,11 +161,11 @@ export function HomeScreen() {
     ? t('home.setLocationBody')
     : undefined;
   // Value shelf only when it narrows the catalog (see utils/groceryHome).
-  const under300 = serviceMode === 'grocery' ? valueShelf(products) : [];
+  const under300 = useMemo(() => serviceMode === 'grocery' ? valueShelf(products) : [], [serviceMode, products]);
   // Repeat-buy rail: prior orders whose lines still exist in the live catalog.
-  const buyAgain = serviceMode === 'grocery' ? buyAgainProducts(products, recentOrders) : [];
+  const buyAgain = useMemo(() => serviceMode === 'grocery' ? buyAgainProducts(products, recentOrders) : [], [serviceMode, products, recentOrders]);
   // Store popularity (units sold server-side), minus anything Buy Again shows.
-  const popular = serviceMode === 'grocery' ? popularShelf(products, popularIds, buyAgain) : [];
+  const popular = useMemo(() => serviceMode === 'grocery' ? popularShelf(products, popularIds, buyAgain) : [], [serviceMode, products, popularIds, buyAgain]);
   // Restaurant directory becomes delivery-aware when outlet-level geodata is
   // available. City fallback intentionally keeps the historical directory:
   // a city anchor is not proof that every restaurant in that city can deliver.
