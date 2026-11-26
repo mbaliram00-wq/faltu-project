@@ -944,7 +944,8 @@ describe('E2E journeys (optional, live server)', () => {
     expect(upload.body.error?.details?.code).toBe('PROOF_TYPE_DISABLED');
     expect(upload.body.id).toBeUndefined();
 
-    // A guessed or stale ID cannot bypass the same server-side policy.
+    // COD requires OTP before evidence policy is evaluated; a guessed or stale
+    // photo ID cannot bypass that stronger recipient-verification requirement.
     const photoSubmit = await call('POST', `/orders/${order.id}/delivery-proof`, {
       token: deliveryToken,
       body: { type: 'PHOTO', photoId: '00000000-0000-4000-8000-000000000000' },

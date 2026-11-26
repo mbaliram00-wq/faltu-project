@@ -70,3 +70,21 @@ Sampled exact blob matches with #347 at the reviewed heads: #341 admin-web manif
 ## 6. Prevention
 
 Repair test harness compatibility without skipping affected scenarios. Never infer patch equivalence from changed-file overlap or a subset of identical blobs. Keep prior local results pinned to their actual tested revision and separate them from current source readback. No release acceptance without a complete exact-head gate.
+
+## 7. Follow-up reconciliation (2026-11-25)
+
+The provisional integration candidate is #347, not #350. This file preserves the earlier report from #350 at `d90d45815ac47642698742e6916a64d0aa25ffad` as historical evidence; its corrective commit references describe changes on that branch only.
+
+Compared both heads relative to common ancestor `8d0409ed95e1f443d516791f081dbad1c8b87265`. The following six changed paths now have identical Git blobs on both branches:
+
+- `apps/backend/ws-gateway/src/entitlements.integration.test.ts`
+- `apps/buyer-mobile/src/components/NetworkBanner.test.tsx`
+- `apps/buyer-mobile/src/domain/checkout-youpi.test.ts`
+- `apps/supplier-web/src/session-recovery.test.ts`
+- `docs/TEST_CATALOG.md`
+- `scripts/setup-integration.ts`
+
+The remaining source differences include #347's stricter frozen Docker builds on Node 24, CI diagnostics and more accurate COD proof comment. #350's Docker ignore file avoids duplicated patterns; both versions contain the same non-comment patterns after deduplication (pending local Docker verification). The corrected report and lesson from #350 are preserved here. This is targeted reconciliation, not a merge of branch histories or a passing runtime gate.
+
+Separately, #337's three architecture-audit changes were incorporated into #339 at `6e6b63ac3ab0abab37b5afaf28c3d28efa4771d1`; agent permissions unchanged. #338 and #340 remain independent candidates. Keep all PRs draft/open until exact-head tests and complete semantic equivalence are demonstrated. No live payment approval or production release.
+

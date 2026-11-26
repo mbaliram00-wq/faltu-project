@@ -55,3 +55,12 @@ qa/
 /*.jpeg
 /*.webp
 /*.gif
+
+# Keep local build products, verification worktrees and developer tooling out of backend images.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+.worktrees/
+e2e-artifacts/
+.venv/
+.code-review-graph/
