@@ -2236,7 +2236,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     }}
                   >
                     <Text style={{ color: colors.statusInfo, fontSize: 12, fontWeight: '600' }}>
-                      {o.noCutlery ? '♻ Don\u2019t send cutlery' : 'Cooking: '}{typeof o.cookingInstructions === 'string' ? o.cookingInstructions : ''}
+                      {[o.noCutlery ? t(lang, 'card.noCutlery') : '', typeof o.cookingInstructions === 'string' && o.cookingInstructions ? t(lang, 'card.cooking') + ': ' + o.cookingInstructions : ''].filter(Boolean).join(' · ')}
                     </Text>
                   </View>
                 ) : null}
@@ -2272,7 +2272,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 accessibilityHint="Choose a refusal reason; item-unavailable also hides the dish"
               />
             ) : null}
-            {b === 'READY' ? <Pill label="Ready for pickup" tone="success" /> : null}
+            {b === 'READY' ? <Pill label={t(lang, 'card.readyPickup')} tone="success" /> : null}
           </View>
         </View>
         {acceptFor === id ? (
@@ -2285,7 +2285,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               gap: space.xs,
             }}
           >
-            <Text style={{ color: colors.text, fontWeight: '600' }}>Prep time (minutes)</Text>
+            <Text style={{ color: colors.text, fontWeight: '600' }}>{t(lang, 'card.prepTime')}</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {[10, 15, 20, 30].map((m) => {
                 const on = prepDraft === String(m);
@@ -2295,10 +2295,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     onPress={() => setPrepDraft(String(m))}
                     accessibilityRole="button"
                     accessibilityState={{ selected: on }}
-                    accessibilityLabel={`${m} minute prep time`}
+                    accessibilityLabel={t(lang, 'card.prepPreset', { n: m })}
                     style={{
                       paddingHorizontal: 12,
                       paddingVertical: 8,
+                      minHeight: 48,
+                      minWidth: 48,
+                      justifyContent: 'center',
+                      alignItems: 'center',
                       borderRadius: radius.full,
                       backgroundColor: on ? colors.accent : colors.surfaceHigh,
                       borderWidth: 1,
@@ -2316,10 +2320,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               style={[styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
               value={prepDraft}
               onChangeText={setPrepDraft}
-              placeholder="1–180 (optional)"
+              placeholder={t(lang, 'card.prepOptional')}
               keyboardType="number-pad"
               placeholderTextColor={colors.textMuted}
-              accessibilityLabel="Prep minutes"
+              accessibilityLabel={t(lang, 'card.prepTime')}
             />
             <View style={{ flexDirection: 'row', gap: space.xs }}>
               <Btn
@@ -2333,7 +2337,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 title={t(lang, 'common.close')}
                 variant="ghost"
                 onPress={() => setAcceptFor('')}
-                accessibilityLabel="Close prep time prompt"
+                accessibilityLabel={t(lang, 'card.prepClose')}
               />
             </View>
           </View>
@@ -2874,7 +2878,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 style={{
                   paddingHorizontal: 12,
                   paddingVertical: 6,
-                  minHeight: 44,
+                  minHeight: 48,
                   justifyContent: 'center',
                   alignItems: 'center',
                   borderRadius: 999,
@@ -3400,7 +3404,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             placeholder={t(lang, 'orders.search')}
             placeholderTextColor={colors.textMuted}
             autoCapitalize="none"
-            accessibilityLabel="Search orders"
+            accessibilityLabel={t(lang, 'orders.searchLabel')}
+            autoCorrect={false}
           />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: space.xs }}>
             {FILTERS.map((f) => {
@@ -3414,7 +3419,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   style={{
                     paddingHorizontal: 10,
                     paddingVertical: 6,
-                    minHeight: 44,
+                    minHeight: 48,
                     justifyContent: 'center',
                     alignItems: 'center',
                     borderRadius: radius.full,
@@ -3439,18 +3444,29 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: buckets.NEW > 0 && orderFilter !== 'action' ? 64 : space.xl }}
           renderItem={({ item }) => renderOrderCard(item)}
           ListEmptyComponent={
-            loading && orders.length === 0 ? (
+            loading || refreshing ? (
               <SkeletonList rows={4} />
+            ) : syncIssue ? (
+              <View style={{ gap: space.xs }}>
+                <Empty icon="alert-circle" title={t(lang, 'orders.syncUnknown')} sub={t(lang, 'orders.syncUnknownSub')} />
+                <Btn title={t(lang, 'common.retry')} variant="soft" onPress={onRefresh} />
+              </View>
+            ) : search.trim() || orderFilter !== 'all' ? (
+              <View style={{ gap: space.xs }}>
+                <Empty icon="clipboard" title={t(lang, 'orders.noMatch')} sub={t(lang, 'orders.noMatchSub')} />
+                <Btn title={t(lang, 'orders.clearFilters')} variant="soft" onPress={() => { setSearch(''); setOrderFilter('all'); }} />
+              </View>
             ) : (
-              <Empty icon="clipboard" title={t(lang, 'orders.noMatch')} sub={t(lang, 'orders.noMatchSub')} />
+              <Empty icon="clipboard" title={t(lang, 'orders.noOrders')} sub={t(lang, 'orders.noOrdersSub')} />
             )
           }
         />
         {buckets.NEW > 0 && orderFilter !== 'action' ? (
           <Press
-            onPress={() => setOrderFilter('action')}
-            accessibilityLabel={`Show ${buckets.NEW} new order${buckets.NEW === 1 ? '' : 's'}`}
-            accessibilityHint="Filters the list to orders needing action"
+            onPress={() => { setSearch(''); setOrderFilter('action'); }}
+            accessibilityRole="button"
+            accessibilityLabel={t(lang, 'orders.review', { n: buckets.NEW })}
+            accessibilityHint={t(lang, 'orders.reviewHint')}
             style={[styles.newTray, { backgroundColor: colors.statusWarningSurface, borderColor: colors.statusWarning }]}
           >
             <Feather name="bell" size={14} color={colors.statusWarning} />
@@ -3501,7 +3517,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 style={{
                   paddingHorizontal: 14,
                   paddingVertical: 7,
-                  minHeight: 44,
+                  minHeight: 48,
                   justifyContent: 'center',
                   alignItems: 'center',
                   borderRadius: 999,
@@ -3553,9 +3569,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
             value={search}
             onChangeText={setSearch}
-            placeholder="Search for items"
+            placeholder={t(lang, 'menu.searchLabel')}
             placeholderTextColor={colors.textMuted}
-            accessibilityLabel="Search menu"
+            accessibilityLabel={t(lang, 'menu.searchLabel')}
+            autoCorrect={false}
           />
           <Btn title={showAddDish ? 'Cancel' : 'Add'} compact variant={showAddDish ? 'ghost' : 'primary'} onPress={() => setShowAddDish((v) => !v)} />
         </View>
@@ -3610,6 +3627,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               style={{
                 paddingHorizontal: 10,
                 paddingVertical: 6,
+                minHeight: 48,
+                minWidth: 48,
+                justifyContent: 'center',
+                alignItems: 'center',
                 borderRadius: radius.full,
                 backgroundColor: catFilter === c ? colors.accent : colors.surfaceHigh,
                 borderWidth: 1,
@@ -3945,14 +3966,19 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           );
         }}
         ListEmptyComponent={
-          loading && products.length === 0 ? (
+          loading || refreshing ? (
             <SkeletonList rows={4} />
           ) : syncIssue ? (
-            <Empty icon="alert-circle" title="Menu could not be loaded" sub="Retry sync before treating this as an empty menu." />
-          ) : storeId ? (
-            <Empty icon="book" title="No dishes yet" sub="Add the first dish to start your menu." />
+            <Empty icon="alert-circle" title={t(lang, 'menu.syncUnknown')} sub={t(lang, 'menu.syncUnknownSub')} />
+          ) : !storeId ? (
+            <Empty icon="book" title={t(lang, 'menu.outletMissing')} sub={t(lang, 'menu.outletMissingSub')} />
+          ) : search.trim() || catFilter ? (
+            <View style={{ gap: space.xs }}>
+              <Empty icon="book" title={t(lang, 'menu.noMatch')} sub={t(lang, 'menu.noMatchSub')} />
+              <Btn title={t(lang, 'orders.clearFilters')} variant="soft" onPress={() => { setSearch(''); setCatFilter(''); }} />
+            </View>
           ) : (
-            <Empty icon="book" title="No outlet selected" sub="Pick one in More → Outlets" />
+            <Empty icon="book" title={t(lang, 'menu.empty')} sub={t(lang, 'menu.emptySub')} />
           )
         }
       />
@@ -3983,7 +4009,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               </Card>
             )}
             ListEmptyComponent={
-              <Empty icon="tag" title="No add-ons yet" sub="Add-ons are set per dish in the editor" />
+              loading || refreshing ? <SkeletonList rows={3} /> : syncIssue ? (
+                <Empty icon="alert-circle" title={t(lang, 'menu.syncUnknown')} sub={t(lang, 'menu.syncUnknownSub')} />
+              ) : <Empty icon="tag" title={t(lang, 'menu.addonsEmpty')} sub={t(lang, 'menu.addonsEmptySub')} />
             }
           />
         )}
@@ -5195,7 +5223,7 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   kpiGrid: { flexDirection: 'row', gap: 8 },
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, gap: 8 },
-  input: { borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8, minHeight: 44, fontSize: 12 },
+  input: { borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8, minHeight: 48, fontSize: 12 },
   tabBar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, height: 64, flexShrink: 0 },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, gap: 2, minHeight: 48 },
   badge: {
