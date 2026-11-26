@@ -1,11 +1,11 @@
 /**
  * FavoritesContext — buyer favorites state + API sync.
- * AD-07: extracted from SearchScreen.
- * G8: fixed stale closure — use ref to track current set for API decision.
+ * Account scope is local UI isolation only; the server authorizes requests.
  */
-import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import { useBuyerApi } from '../hooks/useBuyerApi';
 import { useAuth } from '../hooks/useAuth';
+import { createFavoritesSession } from './favoritesSession';
 
 export interface FavoritesContextValue {
   favorites: Set<string>;
@@ -19,68 +19,24 @@ const FavoritesCtx = createContext<FavoritesContextValue | null>(null);
 export function FavoritesProvider({ children }: { children: React.ReactNode }) {
   const { token } = useAuth();
   const api = useBuyerApi();
-
-  const [favorites, setFavorites] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(false);
-
-  // G8: ref always holds the latest favorites set for API decisions
-  const favoritesRef = useRef(favorites);
-  favoritesRef.current = favorites;
-
-  const load = useCallback(async () => {
-    // Signed out: drop the previous account's hearts — an early return here
-    // would keep showing them on every surface while logged out.
-    if (!token) {
-      setFavorites(new Set());
-      return;
-    }
-    setLoading(true);
-    try {
-      const result = await api.listFavorites();
-      setFavorites(new Set(result.items.map((i: any) => String(i.productId))));
-    } finally {
-      setLoading(false);
-    }
-  }, [api, token]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  // G8: use ref to avoid stale closure in API decision
-  const toggleFavorite = useCallback(
-    async (storeId: string, productId: string) => {
-      const id = String(productId);
-      const wasFavorited = favoritesRef.current.has(id);
-      // Optimistic update
-      setFavorites((prev) => {
-        const next = new Set(prev);
-        if (wasFavorited) next.delete(id); else next.add(id);
-        return next;
-      });
-      try {
-        if (wasFavorited) {
-          await api.removeFavorite(id);
-        } else {
-          await api.addFavorite(storeId, id);
-        }
-      } catch {
-        // Rollback
-        setFavorites((prev) => {
-          const next = new Set(prev);
-          if (wasFavorited) next.add(id); else next.delete(id);
-          return next;
-        });
-      }
-    },
-    [api],
+  // Token rotation deliberately discards the previous in-memory UI snapshot.
+  // Unlike keying the provider, this does not remount the navigation subtree.
+  const session = useMemo(() => createFavoritesSession(api, Boolean(token)), [api, token]);
+  const { favorites, loading } = useSyncExternalStore(
+    session.subscribe, session.getSnapshot, session.getSnapshot,
   );
 
-  return (
-    <FavoritesCtx.Provider value={{ favorites, loading, toggleFavorite, refresh: load }}>
-      {children}
-    </FavoritesCtx.Provider>
-  );
+  useLayoutEffect(() => {
+    session.activate();
+    void session.refresh();
+    return session.deactivate;
+  }, [session]);
+
+  const value = useMemo(() => ({
+    favorites, loading, toggleFavorite: session.toggleFavorite, refresh: session.refresh,
+  }), [favorites, loading, session]);
+
+  return <FavoritesCtx.Provider value={value}>{children}</FavoritesCtx.Provider>;
 }
 
 export function useFavorites(): FavoritesContextValue {
