@@ -177,6 +177,7 @@ If CI exposes no job steps or logs, report the cause as unknown. If no local env
 
 ## Canonical agent-team references
 
+- [`.agents/skills/faltu-engineering-workflow/SKILL.md`](.agents/skills/faltu-engineering-workflow/SKILL.md) — opt-in, evidence-first workflow for specialist delegation, REA research, implementation and verification; does not override agent permissions.
 - [`docs/research/REA_HARNESS.md`](docs/research/REA_HARNESS.md) — version-pinned, default-off REA launcher, explicit per-client authorization, Swiggy evidence workflow and verification limits.
 - [`.opencode/agent-directory.md`](.opencode/agent-directory.md) — role directory and ownership map.
 - [`docs/standards/OPENCODE_AGENT_TEAM.md`](docs/standards/OPENCODE_AGENT_TEAM.md) — detailed role contracts, permission boundaries, delegation and ownership seams.
