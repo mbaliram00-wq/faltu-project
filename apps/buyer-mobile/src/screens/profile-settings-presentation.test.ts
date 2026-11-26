@@ -41,14 +41,21 @@ describe('buyer profile and settings presentation', () => {
     expect(notifications).toContain("t('notificationSettings.permissionUnknown')");
     expect(notifications).toContain("!prefs ? t('profile.unavailable')");
     expect(notifications).toContain('onPress={() => void recheckPermission()}');
+    expect(notifications).toContain('key={scope.revision} signedIn={Boolean(token)}');
+    expect(notifications).toContain('if (!signedIn) {');
+    expect(notifications).toContain('request === scope.readSequence');
+    expect(notifications).toContain('request === scope.permissionSequence');
+    expect(notifications).toContain('scope.generation += 1;');
+    expect(notifications).toContain('.then((result) => { if (current()) setPrefs(result); })');
+    expect(notifications.match(/if \(!current\(\)\) return;\s*setPrefs\(saved\);/g)).toHaveLength(2);
   });
 
   it('presents pending preference saves and disables other visible preference controls', () => {
     expect(notifications).toContain('disabled={Boolean(busyChannel) || savingQuiet}');
     // Both mutation paths acquire the same synchronous lock before awaiting the API.
     expect(notifications).toContain('const preferenceWritePending = useRef(false)');
-    expect(notifications.match(/if \(!prefs \|\| loading \|\| preferenceWritePending\.current\) return;\s*preferenceWritePending\.current = true;/g)).toHaveLength(2);
-    expect(notifications.match(/finally \{\s*preferenceWritePending\.current = false;/g)).toHaveLength(2);
+    expect(notifications.match(/if \(!signedIn \|\| !scope\.active \|\| !prefs \|\| loading \|\| preferenceWritePending\.current\) return;\s*preferenceWritePending\.current = true;/g)).toHaveLength(2);
+    expect(notifications.match(/finally \{\s*if \(current\(\)\) \{\s*preferenceWritePending\.current = false;/g)).toHaveLength(2);
     expect(notifications).toContain('disabled={!prefs || loading || savingQuiet || Boolean(busyChannel)}');
     expect(notifications).toContain('loading={savingQuiet}');
     expect(notifications).toContain('onPress: () => applyQuiet(p.start, p.end)');
