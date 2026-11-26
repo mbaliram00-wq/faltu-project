@@ -506,6 +506,7 @@ export function CartScreen() {
         subtotalPaisa={subtotalPaisa}
         savingsPaisa={savingsPaisa}
         deliveryPaisa={deliveryPaisa}
+        unknownTotalLabel={t('checkout.waitingTotal')}
         discountPaisa={promo.discountPaisa}
         discountLabel={promoCode.trim() ? t('cart.promoLabel').replace('{code}', promoCode.trim()) : undefined}
         deliveryHint={
