@@ -659,8 +659,8 @@ export async function promoteLines(
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
-          where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity } },
-          data: { quantity: { decrement: quantity }, reservedUntil: null },
+          where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity }, reservedUntil: { gt: new Date() } },
+          data: { quantity: { decrement: quantity } },
         });
         if (dec.count !== 1) throw new Error('No soft hold');
         await tx.stockSlot.upsert({
@@ -703,7 +703,7 @@ export async function releaseSoftLines(
       for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
           where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity } },
-          data: { quantity: { decrement: quantity }, reservedUntil: null },
+          data: { quantity: { decrement: quantity } },
         });
         if (dec.count !== 1) throw new Error('No soft hold');
         await tx.stockSlot.upsert({

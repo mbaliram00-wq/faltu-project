@@ -692,15 +692,15 @@ describe('promoteLines (service)', () => {
     vi.clearAllMocks();
   });
 
-  it('moves SOFT to HARD and clears the hold', async () => {
+  it('moves live SOFT to HARD without clearing the remaining expiry', async () => {
     vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
 
     expect(await promoteLines(storeId, [{ productId: p1, quantity: 2 }])).toBe(true);
     expect(prisma.stockSlot.updateMany).toHaveBeenCalledWith({
-      where: { storeId, productId: p1, status: 'SOFT', holderKey: '', quantity: { gte: 2 } },
-      data: { quantity: { decrement: 2 }, reservedUntil: null },
+      where: { storeId, productId: p1, status: 'SOFT', holderKey: '', quantity: { gte: 2 }, reservedUntil: { gt: expect.any(Date) } },
+      data: { quantity: { decrement: 2 } },
     });
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
       where: { storeId_productId_status_holderKey: { storeId, productId: p1, status: 'HARD', holderKey: '' } },
@@ -724,14 +724,14 @@ describe('releaseSoftLines (service)', () => {
     vi.clearAllMocks();
   });
 
-  it('moves SOFT back to AVAILABLE', async () => {
+  it('moves SOFT back to AVAILABLE without clearing the remaining expiry', async () => {
     vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 1 } as never);
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
 
     expect(await releaseSoftLines(storeId, [{ productId: p1, quantity: 2 }])).toBe(true);
     expect(prisma.stockSlot.updateMany).toHaveBeenCalledWith({
       where: { storeId, productId: p1, status: 'SOFT', holderKey: '', quantity: { gte: 2 } },
-      data: { quantity: { decrement: 2 }, reservedUntil: null },
+      data: { quantity: { decrement: 2 } },
     });
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
       where: { storeId_productId_status_holderKey: { storeId, productId: p1, status: 'AVAILABLE', holderKey: '' } },
