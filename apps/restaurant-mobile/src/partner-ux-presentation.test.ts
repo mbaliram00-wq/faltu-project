@@ -77,4 +77,21 @@ describe('restaurant partner presentation', () => {
     expect(picker).toContain('setLoading(true);');
     expect(source).toContain('if (currentBusiness()) setBusiness(result);');
   });
+  it('shares range and per-resource request ownership across full and shortcut refreshes', () => {
+    const load = source.slice(source.indexOf('const load = useCallback('), source.indexOf('loadRef.current = load;'));
+    expect(load).toContain('rangeVersion === reportRangeVersion.current');
+    expect(load).toContain('const days = reportDaysRef.current;');
+    expect(load).toContain('api.getStoreReport(sid, days)');
+    expect(load).toContain('api.getStoreMetrics(sid, days)');
+    expect(load).toContain('if (current()) setBusiness(result);');
+    expect(load).toContain('if (current()) setReport(result);');
+    expect(load).toContain('if (current()) setMetrics(result);');
+    const shortcut = source.slice(source.indexOf('const pickReportDays ='), source.indexOf('const restockAll ='));
+    expect(shortcut).toContain('++reportRangeVersion.current');
+    expect(shortcut).toContain('storeRequest === reportRequestIds.current.store');
+    expect(shortcut).toContain('metricsRequest === reportRequestIds.current.metrics');
+    expect(shortcut).toContain('if (currentStore()) setReportRangeLoading(false);');
+    expect(source).toContain('onPress={() => pickReportDays(reportDays)}');
+    expect(source).toContain("'hub.reportUnavailable'");
+  });
 });
