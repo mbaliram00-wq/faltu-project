@@ -6,7 +6,13 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import React from 'react';
+
+// This file needs happy-dom for rendering, so import.meta.url is not a file:
+// URL. The TSX gate runs with the app package as cwd.
+const cartSource = readFileSync(resolve(process.cwd(), 'src/screens/CartScreen.tsx'), 'utf8');
+const checkoutSource = readFileSync(resolve(process.cwd(), 'src/screens/CheckoutScreen.tsx'), 'utf8');
 
 // Same RN-surface mock as a11y-labels.test.tsx: react-native's Flow source
 // cannot be parsed by vite/rolldown, so host components become no-op nodes.
@@ -161,13 +167,11 @@ describe('BillSummary', () => {
     const pending = renderBill({ subtotalPaisa: 20_000 });
     expect(pending[pending.indexOf('To pay') + 1]).toBe('Total not ready');
     // Wiring contracts complement the component render assertions, not full-screen UAT.
-    const cart = readFileSync(new URL('../screens/CartScreen.tsx', import.meta.url), 'utf8');
-    const checkout = readFileSync(new URL('../screens/CheckoutScreen.tsx', import.meta.url), 'utf8');
-    expect(cart).toContain('deliveryPaisa === null');
-    expect(cart).toContain("unknownTotalLabel={t('checkout.waitingTotal')}");
-    expect(cart).toContain('{toPayLabel}');
-    expect(checkout).toContain('quotedTotalPaisa={checkoutQuote?.pricing.totalPaisa ?? null}');
-    expect(checkout).toContain("unknownTotalLabel={t('checkout.waitingTotal')}");
+    expect(cartSource).toContain('deliveryPaisa === null');
+    expect(cartSource).toContain("unknownTotalLabel={t('checkout.waitingTotal')}");
+    expect(cartSource).toContain('{toPayLabel}');
+    expect(checkoutSource).toContain('quotedTotalPaisa={checkoutQuote?.pricing.totalPaisa ?? null}');
+    expect(checkoutSource).toContain("unknownTotalLabel={t('checkout.waitingTotal')}");
   });
 
   it('frees delivery at 0, shows the hint once, savings exactly once', () => {
