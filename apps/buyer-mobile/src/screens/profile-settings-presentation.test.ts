@@ -36,6 +36,10 @@ describe('buyer profile and settings presentation', () => {
 
   it('presents pending preference saves and disables other visible preference controls', () => {
     expect(notifications).toContain('disabled={Boolean(busyChannel) || savingQuiet}');
+    // Both mutation paths acquire the same synchronous lock before awaiting the API.
+    expect(notifications).toContain('const preferenceWritePending = useRef(false)');
+    expect(notifications.match(/if \(!prefs \|\| loading \|\| preferenceWritePending\.current\) return;\s*preferenceWritePending\.current = true;/g)).toHaveLength(2);
+    expect(notifications.match(/finally \{\s*preferenceWritePending\.current = false;/g)).toHaveLength(2);
     expect(notifications).toContain('disabled={!prefs || loading || savingQuiet || Boolean(busyChannel)}');
     expect(notifications).toContain('loading={savingQuiet}');
     expect(notifications).toContain('onPress: () => applyQuiet(p.start, p.end)');
