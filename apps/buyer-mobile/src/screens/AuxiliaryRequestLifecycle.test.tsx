@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => {
   const listFavorites = vi.fn();
   const loadInbox = vi.fn();
   const toggleFavorite = vi.fn();
-  return { listFavorites, loadInbox, toggleFavorite, auth: { token: 'tok-1' }, api: { listFavorites, loadInbox } };
+  return { listFavorites, loadInbox, toggleFavorite, navigate: vi.fn(), auth: { token: 'tok-1' }, api: { listFavorites, loadInbox } };
 });
 
 vi.mock('react-native', async () => {
@@ -37,7 +37,7 @@ vi.mock('@react-navigation/native', async () => {
   const { useEffect } = await import('react');
   return {
     useFocusEffect: (effect: () => void | (() => void)) => useEffect(effect, [effect]),
-    useNavigation: () => ({ goBack: vi.fn(), navigate: vi.fn() }),
+    useNavigation: () => ({ goBack: vi.fn(), navigate: mocks.navigate }),
   };
 });
 vi.mock('@expo/vector-icons', () => ({ Feather: () => null }));
@@ -89,6 +89,7 @@ beforeEach(() => {
   mocks.listFavorites.mockReset();
   mocks.loadInbox.mockReset();
   mocks.toggleFavorite.mockReset();
+  mocks.navigate.mockReset();
 });
 afterEach(cleanup);
 
@@ -189,5 +190,27 @@ describe('NotificationsScreen', () => {
     await act(async () => { b.resolve([]); });
     expect(ui.getByText('notifications')).toBeTruthy();
     expect(ui.getByRole('button', { name: 'refresh' }).getAttribute('aria-busy')).toBe('false');
+  });
+});
+
+describe('NotificationsScreen action semantics', () => {
+  it('does not expose informational messages as buttons', async () => {
+    mocks.loadInbox.mockResolvedValueOnce([{ ...notice('Information'), body: 'Read this complete message.' }]);
+    const ui = render(<NotificationsScreen />);
+    await ui.findByText('Information');
+    expect(ui.getByText('Read this complete message.')).toBeTruthy();
+    expect(ui.queryByRole('button', { name: /Information/ })).toBeNull();
+  });
+
+  it('keeps actionable notifications navigable', async () => {
+    mocks.loadInbox.mockResolvedValueOnce([
+      { ...notice('Order update'), data: { orderId: 'order-1' } },
+      { ...notice('New offer'), type: 'promo' },
+    ]);
+    const ui = render(<NotificationsScreen />);
+    fireEvent.click(await ui.findByRole('button', { name: /Order update/ }));
+    expect(mocks.navigate).toHaveBeenCalledWith('orders', { screen: 'orderTracking', params: { orderId: 'order-1' } });
+    fireEvent.click(ui.getByRole('button', { name: /New offer/ }));
+    expect(mocks.navigate).toHaveBeenCalledWith('offers');
   });
 });
