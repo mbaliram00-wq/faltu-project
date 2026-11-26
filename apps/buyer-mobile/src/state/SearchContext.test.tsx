@@ -369,7 +369,7 @@ describe('SearchContext query replacement', () => {
       return new Promise((resolve) => pending.set(q, resolve));
     });
 
-    render(
+    const { rerender } = render(
       <SearchProvider>
         <Probe />
       </SearchProvider>,
@@ -381,6 +381,20 @@ describe('SearchContext query replacement', () => {
     });
     await waitFor(() => expect(ctx.products.map((p) => p.id)).toEqual(['milk']));
     expect(ctx.stores.map((s) => s.id)).toEqual(['store-milk']);
+    expect(ctx.deliveryByStore).toEqual({ 'store-milk': 'unknown' });
+
+    // Change the API identity once, without an unbounded mock/render loop.
+    // An unchanged no-pin status must preserve the published object identity.
+    const previousAvailability = ctx.deliveryByStore;
+    const previousApi = mocks.api;
+    try {
+      mocks.api = { ...previousApi };
+      rerender(<SearchProvider><Probe /></SearchProvider>);
+      expect(ctx.deliveryByStore).toBe(previousAvailability);
+      expect(mocks.api.raw.checkServiceability).not.toHaveBeenCalled();
+    } finally {
+      mocks.api = previousApi;
+    }
 
     act(() => ctx.setQuery('bread'));
     expect(ctx.products).toEqual([]);

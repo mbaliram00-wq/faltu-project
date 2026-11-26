@@ -9,12 +9,6 @@
  */
 import type { CityConfig } from '@faltu/api-client';
 
-/**
- * Server default city when the device has no slug yet — mirrors
- * cartDeps.defaultCitySlug in apps/backend/monolith/src/server.ts.
- */
-export const DEFAULT_CITY_SLUG = 'gurgaon';
-
 export interface CityFee {
   deliveryFeePaisa: number;
   freeDeliveryAbovePaisa: number;

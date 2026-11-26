@@ -90,3 +90,21 @@ test('does not classify incomplete or malformed GitHub Jobs responses as healthy
   });
   await assert.rejects(diagnoseRun({ repo: 'a/b', runId: '123', token: 'x', fetcher }), /Unexpected jobs response/);
 });
+
+test('absent runner metadata is not affirmative evidence of pre-runner failure', () => {
+  const report = classifyJobs([{ name: 'gate', conclusion: 'failure', steps: [] }]);
+  assert.equal(report.classification, 'FAILED_BEFORE_STEPS_UNKNOWN_RUNNER');
+  assert.equal(report.unallocatedFailedJobs, 0);
+});
+
+test('absent step metadata is not affirmative evidence of zero-step failure', () => {
+  const report = classifyJobs([{ name: 'gate', conclusion: 'failure', runner_id: 0, runner_name: '' }]);
+  assert.equal(report.classification, 'FAILED_BEFORE_STEPS_UNKNOWN_RUNNER');
+  assert.equal(report.unallocatedFailedJobs, 0);
+});
+
+test('explicit zero runner and empty steps establish pre-runner failure', () => {
+  const report = classifyJobs([{ name: 'gate', conclusion: 'failure', runner_id: 0, runner_name: '', steps: [] }]);
+  assert.equal(report.classification, 'PRE_RUNNER_FAILURE');
+  assert.equal(report.unallocatedFailedJobs, 1);
+});
