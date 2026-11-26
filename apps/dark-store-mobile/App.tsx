@@ -421,7 +421,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       say('Paste a partner JWT first', 'warning');
       return;
     }
-    if (t !== token) liveScope.current += 1;
+    if (t !== token) {
+      liveScope.current += 1;
+      loadRequestId.current += 1;
+    }
     setToken(t);
     setTokenDraft(t);
     await SecureStore.setItemAsync(TOKEN_KEY, t);
@@ -827,10 +830,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   /* ── Live updates: ws-gateway + reconciliation poll + foreground wake ── */
 
+  const liveGeneration = liveScope.current;
   useEffect(() => {
     if (!token) return;
     if (MOCK) { setLive(true); return; } // ponytail: mock has no ws-gateway; pretend connected
-    const scope = liveScope.current;
+    const scope = liveGeneration;
     let stopped = false;
     let inFlight = false;
     let queued = false;
@@ -853,7 +857,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     };
     const sock = connectOpsSocket({
       url: WS_URL,
-      getToken: () => token || null,
+      getToken: () => isCurrent() ? token : null,
       onEvent: (event, data) => {
         if (!isCurrent()) return;
         const d = (data ?? {}) as { orderId?: string; to?: string };
@@ -887,7 +891,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       liveRef.current = false;
       setLive(false);
     };
-  }, [MOCK, token, load]);
+  }, [MOCK, token, load, liveGeneration]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
