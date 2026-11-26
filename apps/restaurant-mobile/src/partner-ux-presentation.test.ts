@@ -48,4 +48,20 @@ describe('restaurant partner presentation', () => {
     expect(cards).toContain("t(lang, 'card.timelineFailed')");
     expect(cards).toContain('onPress={() => void loadTimeline(id)}');
   });
+  it('scopes dish add-on reads and editor mutation effects to the current editor', () => {
+    const body = source.slice(source.indexOf('const fetchAddons ='), source.indexOf('const addAddon ='));
+    expect(body).toContain('owner.pid !== pid');
+    expect(body).toContain('owner.storeId !== storeId');
+    expect(body).toContain('dishEditorRef.current === owner');
+    expect(body).toContain('request === addonReadId.current');
+    expect(body).toContain("setAddonsLoadState('loading')");
+    expect(body).toContain("setAddonsLoadState('ready')");
+    expect(body).toContain("setAddonsLoadState('error')");
+    expect(source).toContain('addonReadId.current += 1;');
+    expect(source).toContain('productsScopeRef.current = productsScope;\n          closeDishEditor();');
+    expect(menu).toContain('dishEditorRef.current = { generation: loadGeneration, storeId, pid: String(p.id) }');
+    expect(menu).toContain("addonsLoadState === 'ready' && productAddons.length === 0");
+    expect(menu).toContain("t(lang, 'menu.dishAddonsFailed')");
+    expect(source).toContain('owner.generation === authGenerationRef.current) closeDishEditor();');
+  });
 });
