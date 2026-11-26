@@ -3,7 +3,7 @@ name: faltu-rea-observation
 description: Use only for an authorized Faltu competitive research task about observable Swiggy search, checkout, tracking, picker, restaurant, rider or support flows; demand dated evidence, REA runtime gates and measured adapt/test/ignore decisions.
 ---
 
-# Authorized marketplace observation
+# Faltu authorized marketplace observation
 
 The REA researcher owns observation; Product Architect chooses adaptations. This skill does not authorize REA installation, tool invocation or private-system analysis. Read AGENTS.md and docs/research/REA_HARNESS.md before starting.
 

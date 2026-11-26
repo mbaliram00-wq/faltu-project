@@ -31,14 +31,23 @@ export function validateSkillContent(id, source) {
   const match = source.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
   if (!match) return [...errors, id + ': missing YAML frontmatter'];
 
-  const name = match[1].match(/^name:\s*(.+)$/m)?.[1]?.trim();
-  const description = match[1].match(/^description:\s*(.+)$/m)?.[1]?.trim();
+  // Validate our plain, single-line metadata convention without claiming to
+  // parse arbitrary YAML or prove runtime skill discovery.
+  const names = [...match[1].matchAll(/^name:[ \t]*(.*)$/gm)];
+  const descriptions = [...match[1].matchAll(/^description:[ \t]*(.*)$/gm)];
+  const name = names[0]?.[1]?.trim();
+  const description = descriptions[0]?.[1]?.trim();
+  if (names.length !== 1) errors.push(id + ': expected exactly one name');
   if (name !== id) errors.push(id + ': name must match folder and skill ID');
+  if (descriptions.length !== 1) errors.push(id + ': expected exactly one description');
   if (!description || description.length < 40 || description.length > 400) {
     errors.push(id + ': description must be 40-400 chars, single-line and task-specific');
   }
-  if (!source.includes('# Faltu')) errors.push(id + ': missing Faltu title');
-  if (!source.includes('AGENTS.md')) errors.push(id + ': missing root instruction authority');
+  const body = source.slice(match[0].length).trimStart();
+  if (!/^# Faltu(?:[ \t]+[^\r\n]+)?$/.test(body.split(/\r?\n/, 1)[0])) {
+    errors.push(id + ': missing Faltu title');
+  }
+  if (!body.includes('AGENTS.md')) errors.push(id + ': missing root instruction authority');
   if (source.length < 600 || source.length > 8000) {
     errors.push(id + ': expected a focused on-demand skill (600-8000 chars)');
   }

@@ -54,10 +54,13 @@ afterEach(() => {
 
 describe('Faltu OpenCode skill policy', () => {
   it('accepts a correctly formatted task-specific skill', () => {
-    expect(validateSkillContent('faltu-commerce-integrity', validSkill('faltu-commerce-integrity'))).toEqual([]);
+    const id = 'faltu-commerce-integrity';
+    const valid = validSkill(id);
+    expect(validateSkillContent(id, valid)).toEqual([]);
+    expect(validateSkillContent(id, valid.replaceAll('\n', '\r\n'))).toEqual([]);
   });
 
-  it('rejects missing frontmatter, wrong IDs and missing load descriptions', () => {
+  it('rejects malformed frontmatter, ambiguous metadata and misleading skill bodies', () => {
     expect(validateSkillContent('faltu-commerce-integrity', '# Faltu\nRead AGENTS.md')).toContain(
       'faltu-commerce-integrity: missing YAML frontmatter',
     );
@@ -69,10 +72,18 @@ describe('Faltu OpenCode skill policy', () => {
       /^description:.*$/m,
       'description: short',
     )).join(' ')).toContain('40-400 chars');
+    const id = 'faltu-commerce-integrity';
+    const valid = validSkill(id);
+    expect(validateSkillContent(id, valid.replace('name: ' + id, 'name: ' + id + '\nname: wrong'))).toContain(id + ': expected exactly one name');
+    expect(validateSkillContent(id, valid.replace('description: Use', 'description: A second valid-looking description for the same skill.\ndescription: Use'))).toContain(id + ': expected exactly one description');
+    expect(validateSkillContent(id, valid.replace('# Faltu ' + id, '# Unrelated title\n## Faltu subheading'))).toContain(id + ': missing Faltu title');
+    expect(validateSkillContent(id, valid.replace('# Faltu ' + id, '<!-- # Faltu title -->'))).toContain(id + ': missing Faltu title');
+    expect(validateSkillContent(id, valid.replaceAll('AGENTS.md', 'root guide').replace('description: Use', 'description: AGENTS.md Use'))).toContain(id + ': missing root instruction authority');
   });
 
   it('accepts the complete five-skill routing contract', () => {
     expect(validateEngineeringSkills(fixture())).toEqual([]);
+    expect(validateEngineeringSkills()).toEqual([]);
   });
 
   it('rejects a compatibility-source duplicate and a missing docs reference', () => {
