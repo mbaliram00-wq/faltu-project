@@ -3684,7 +3684,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.statusError }} />
                       </View>
                     )}
-                    <Text style={{ color: colors.text, fontWeight: '600', flex: 1 }} numberOfLines={1}>
+                    <Text style={{ color: colors.text, fontWeight: '600', flex: 1, minWidth: 0 }}>
                       {p.name}
                     </Text>
                   </View>
@@ -3890,7 +3890,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         .filter((v) => String(v.variantGroupId ?? '') === String(p.id))
                         .map((v) => (
                           <View key={String(v.id)} style={styles.rowBetween}>
-                            <Text style={{ color: colors.text, flexShrink: 1 }} numberOfLines={1}>{v.name}</Text>
+                            <Text style={{ color: colors.text, flexShrink: 1 }}>{v.name}</Text>
                             <Text style={{ color: colors.textMuted }}>{paisa(v.pricePaisa)}</Text>
                             <Text style={{ color: colors.textMuted, fontSize: 11 }}>{String(v.variantLabel ?? '')}</Text>
                           </View>
@@ -3932,7 +3932,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     ) : (
                       productAddons.map((a) => (
                         <View key={a.id} style={[styles.rowBetween, { gap: space.xs }]}>
-                          <Text style={{ color: colors.text, flexShrink: 1 }} numberOfLines={1}>{a.name}</Text>
+                          <Text style={{ color: colors.text, flexShrink: 1 }}>{a.name}</Text>
                           <Text style={{ color: colors.textMuted }}>{paisa(a.pricePaisa)}</Text>
                           <Btn title="Delete" compact variant="ghost" loading={busy === `addon-del:${a.id}`} onPress={() => void deleteProductAddon(a)} accessibilityLabel={`Delete add-on ${a.name}`} />
                         </View>
