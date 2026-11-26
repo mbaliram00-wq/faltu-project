@@ -90,4 +90,17 @@ describe('dark-store recovery presentation', () => {
     expect(source).toContain('if (!token || detailGeneration !== detailScopeRef.current) return;');
     expect(source).toContain('loading={switchingStore === s.id}');
   });
+  it('isolates profile and notification preferences from account and outlet changes', () => {
+    const settings = source.slice(source.indexOf('const loadNotifPrefs ='), source.indexOf('/* ── Auth gate'));
+    expect(settings).toContain('request === notifReadId.current');
+    expect(settings).toContain('detailGeneration !== detailScopeRef.current');
+    expect(settings).toContain('settingsWriteRef.current === flight');
+    expect(settings).toContain('profileRevision.current += 1;');
+    expect(settings).toContain('notifReadId.current += 1;');
+    expect(settings).toContain('if (current()) setNotifError(true);');
+    expect(source).toContain('resetAccountSettings();');
+    expect(source).toContain('!profileWriteInProgress && profileRevision.current === profileRead');
+    expect(source).toContain('onPress={() => void loadNotifPrefs()}');
+    expect(source).toContain("t(locale, 'notifPrefsFailed')");
+  });
 });
