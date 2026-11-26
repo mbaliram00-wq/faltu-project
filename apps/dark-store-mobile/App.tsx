@@ -269,6 +269,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [timelineError, setTimelineError] = useState('');
   const timelineRequestId = useRef(0);
   const detailScopeRef = useRef(0);
+  const detailGeneration = detailScopeRef.current;
+  const storeSwitchPendingRef = useRef<object | null>(null);
+  const [switchingStore, setSwitchingStore] = useState('');
   const detailOrderRef = useRef('');
   const candidateRequestId = useRef(0);
   const [candidateVersion, setCandidateVersion] = useState(0);
@@ -350,6 +353,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setSupplyOrders([]);
     setStatements([]);
     detailScopeRef.current += 1;
+    storeSwitchPendingRef.current = null;
+    setSwitchingStore('');
     mutationPendingRef.current = null;
     setBusy('');
     substitutionPendingRef.current = null;
@@ -371,13 +376,13 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         baseUrl: API_BASE,
         getToken: () => token || null,
         onUnauthorized: () => {
-          if (!token) return;
+          if (!token || detailGeneration !== detailScopeRef.current) return;
           clearSession();
           say('Session expired — sign in again', 'error');
         },
       });
     },
-    [MOCK, mockScenario, token, clearSession, say],
+    [MOCK, mockScenario, token, clearSession, say, detailGeneration],
   );
 
   useEffect(() => {
@@ -461,6 +466,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       liveScope.current += 1;
       loadRequestId.current += 1;
       detailScopeRef.current += 1;
+      storeSwitchPendingRef.current = null;
+      setSwitchingStore('');
       mutationPendingRef.current = null;
       setBusy('');
       substitutionPendingRef.current = null;
@@ -498,7 +505,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   /* ── Data loading ────────────────────────────────────────────────────── */
 
   const load = useCallback(
-    async (opts: { quiet?: boolean; api?: FaltuApiClient } = {}) => {
+    async (opts: { quiet?: boolean; api?: FaltuApiClient; scopeGeneration?: number } = {}) => {
+      const generation = opts.scopeGeneration ?? detailGeneration;
+      if (generation !== detailScopeRef.current || (storeSwitchPendingRef.current && !opts.api)) return;
       const activeApi = opts.api ?? api;
       const requestId = ++loadRequestId.current;
       const inventoryRequest = ++inventoryReadId.current;
@@ -653,7 +662,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         if (requestId === loadRequestId.current) setLoading(false);
       }
     },
-    [api, say],
+    [api, say, detailGeneration],
   );
 
   const loadMoreOrders = useCallback(async () => {
@@ -693,97 +702,119 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const switchToStore = useCallback(
     async (sid: string) => {
-      const r = await api.switchStore(sid);
-      // Only invalidate the old snapshot after the server confirms the switch.
-      // This prevents a failed switch request from leaving the old screen stuck
-      // in a permanent loading state.
-      loadRequestId.current += 1;
-      scanRequestId.current += 1;
-      productSearchRequestId.current += 1;
-      catalogSearchRequestId.current += 1;
-      setLoading(true);
-      setDegraded(true);
-      setStoreId('');
-      setStore(null);
-      setOrders([]);
-      setOrdersCapped(false);
-      setOrdersNextCursor(null);
-      setOrdersLoadingMore(false);
-      ordersLoadMoreInFlight.current = false;
-      setProducts([]);
-      setInventory([]);
-      setOrdersReadAvailability('unknown');
-      setInventoryReadAvailability('unknown');
-      setInventoryReadError('');
-      setInventoryLastSyncAt(null);
-      setReportReadAvailability('unknown');
-      setReportReadError('');
-      setTodayOpsSummary(null);
-      setReportLastSyncAt(null);
-      setDispatchQueue([]);
-      setRiderLoads([]);
-      setOpsReadAvailability({ store: 'unknown', dispatchQueue: 'unknown', riderLoads: 'unknown' });
-      setNotifications([]);
-      setSupplyOrders([]);
-      setStatements([]);
-      setSupplyAvailable(null);
-      setStatementsAvailable(null);
-      detailScopeRef.current += 1;
-      mutationPendingRef.current = null;
-      setBusy('');
-      substitutionPendingRef.current = null;
-      setSubstitutionBusy('');
-      closeOrderDetail();
-      setPicklist(null);
-      setPicklistLoading(false);
-      setPicklistError('');
-      setLastSyncAt(null);
-      setPickupHandoverCodes({});
-      setCountDraft({});
-      setCountMode(false);
-      setAdjustTarget(null);
-      setAdjustQty('');
-      setScanBarcode('');
-      setScanResult('');
-      setScanHit(null);
-      setScanCount('');
-      setCameraOn(false);
-      setProductQuery('');
-      setStockFilter('all');
-      setCatalogProducts([]);
-      setCatalogSelected(null);
-      setCatalogQuery('');
-      setCatalogCategory('');
-      setStatusFilter('');
-      setOrderView('');
-      setSearch('');
-      // Bearer clients get the same token back; cookie clients keep their
-      // HttpOnly cookie. The active store scope is always re-read from /me.
-      let nextApi = api;
-      if (r.token) {
-        const nextToken = r.token;
-        if (nextToken !== token) liveScope.current += 1;
-        setToken(nextToken);
-        setTokenDraft(nextToken);
-        // The current callback still closes over the previous token. Hydrate the
-        // new outlet with a client bound to the server-issued token immediately;
-        // do not wait for React to render a new api/load closure.
-        nextApi = createApiClient({
-          baseUrl: API_BASE,
-          getToken: () => nextToken,
-          onUnauthorized: () => {
-            clearSession();
-            say('Session expired — sign in again', 'error');
-          },
-        });
-        await SecureStore.setItemAsync(TOKEN_KEY, nextToken).catch(() => {
-          say('Store changed, but the session could not be saved securely on this device', 'warning');
-        });
+      if (!sid || sid === storeId || detailGeneration !== detailScopeRef.current || storeSwitchPendingRef.current) return;
+      if (mutationPendingRef.current || substitutionPendingRef.current) {
+        say('Another operation is in progress — retry when it finishes', 'warning');
+        return;
       }
-      await load({ quiet: true, api: nextApi });
-      say(`Switched to ${r.storeName}`, 'success');
+      const flight = {};
+      storeSwitchPendingRef.current = flight;
+      let generation = detailGeneration;
+      const current = () => generation === detailScopeRef.current && storeSwitchPendingRef.current === flight;
+      setSwitchingStore(sid);
+      try {
+        const r = await api.switchStore(sid);
+        if (!current()) return;
+        // Only invalidate the old snapshot after the server confirms the switch.
+        // This prevents a failed switch request from leaving the old screen stuck
+        // in a permanent loading state.
+        loadRequestId.current += 1;
+        scanRequestId.current += 1;
+        productSearchRequestId.current += 1;
+        catalogSearchRequestId.current += 1;
+        setLoading(true);
+        setDegraded(true);
+        setStoreId('');
+        setStore(null);
+        setOrders([]);
+        setOrdersCapped(false);
+        setOrdersNextCursor(null);
+        setOrdersLoadingMore(false);
+        ordersLoadMoreInFlight.current = false;
+        setProducts([]);
+        setInventory([]);
+        setOrdersReadAvailability('unknown');
+        setInventoryReadAvailability('unknown');
+        setInventoryReadError('');
+        setInventoryLastSyncAt(null);
+        setReportReadAvailability('unknown');
+        setReportReadError('');
+        setTodayOpsSummary(null);
+        setReportLastSyncAt(null);
+        setDispatchQueue([]);
+        setRiderLoads([]);
+        setOpsReadAvailability({ store: 'unknown', dispatchQueue: 'unknown', riderLoads: 'unknown' });
+        setNotifications([]);
+        setSupplyOrders([]);
+        setStatements([]);
+        setSupplyAvailable(null);
+        setStatementsAvailable(null);
+        generation = ++detailScopeRef.current;
+        liveScope.current += 1;
+        mutationPendingRef.current = null;
+        setBusy('');
+        substitutionPendingRef.current = null;
+        setSubstitutionBusy('');
+        closeOrderDetail();
+        setPicklist(null);
+        setPicklistLoading(false);
+        setPicklistError('');
+        setLastSyncAt(null);
+        setPickupHandoverCodes({});
+        setCountDraft({});
+        setCountMode(false);
+        setAdjustTarget(null);
+        setAdjustQty('');
+        setScanBarcode('');
+        setScanResult('');
+        setScanHit(null);
+        setScanCount('');
+        setCameraOn(false);
+        setProductQuery('');
+        setStockFilter('all');
+        setCatalogProducts([]);
+        setCatalogSelected(null);
+        setCatalogQuery('');
+        setCatalogCategory('');
+        setStatusFilter('');
+        setOrderView('');
+        setSearch('');
+        // Bearer clients get the same token back; cookie clients keep their
+        // HttpOnly cookie. The active store scope is always re-read from /me.
+        let nextApi = api;
+        if (r.token) {
+          const nextToken = r.token;
+          setToken(nextToken);
+          setTokenDraft(nextToken);
+          // The current callback still closes over the previous token. Hydrate the
+          // new outlet with a client bound to the server-issued token immediately;
+          // do not wait for React to render a new api/load closure.
+          nextApi = createApiClient({
+            baseUrl: API_BASE,
+            getToken: () => nextToken,
+            onUnauthorized: () => {
+              if (generation !== detailScopeRef.current) return;
+              clearSession();
+              say('Session expired — sign in again', 'error');
+            },
+          });
+          await SecureStore.setItemAsync(TOKEN_KEY, nextToken).catch(() => {
+            if (current()) say('Store changed, but the session could not be saved securely on this device', 'warning');
+          });
+        }
+        if (!current()) return;
+        await load({ quiet: true, api: nextApi, scopeGeneration: generation });
+        if (current()) say(`Switched to ${r.storeName}`, 'success');
+      } catch (e) {
+        if (current()) say(friendlyError(e), 'error');
+      } finally {
+        if (storeSwitchPendingRef.current === flight) {
+          storeSwitchPendingRef.current = null;
+          setSwitchingStore('');
+        }
+      }
     },
-    [api, load, say, clearSession, token, closeOrderDetail],
+    [api, load, say, clearSession, storeId, detailGeneration, closeOrderDetail],
   );
 
   useEffect(() => {
@@ -951,11 +982,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   /* ── Actions ─────────────────────────────────────────────────────────── */
 
-  const detailGeneration = detailScopeRef.current;
   const run = useCallback(
     async (key: string, fn: (current: () => boolean) => Promise<string>, scope: MutationReadScope = 'orders') => {
       if (detailGeneration !== detailScopeRef.current) return;
-      if (mutationPendingRef.current || substitutionPendingRef.current) {
+      if (storeSwitchPendingRef.current || mutationPendingRef.current || substitutionPendingRef.current) {
         say('Another operation is in progress — retry when it finishes', 'warning');
         return;
       }
@@ -1138,7 +1168,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const applySub = async (orderId: string, productId: string, substituteProductId: string, request: number) => {
     const owner = candidateOwnerRef.current;
     if (detailGeneration !== detailScopeRef.current || detailOrderRef.current !== orderId ||
-        mutationPendingRef.current || substitutionPendingRef.current || !owner || owner.request !== request ||
+        storeSwitchPendingRef.current || mutationPendingRef.current || substitutionPendingRef.current || !owner || owner.request !== request ||
         owner.detail !== timelineRequestId.current || owner.orderId !== orderId ||
         owner.productId !== productId || !owner.ids.has(substituteProductId)) return;
     if (degraded || ordersReadAvailability !== 'available') {
@@ -3165,6 +3195,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   title={s.name + (s.id === storeId ? ' · current' : '')}
                   variant={s.id === storeId ? 'primary' : 'ghost'}
                   compact
+                  disabled={s.id === storeId || Boolean(switchingStore) || busy !== '' || Boolean(substitutionBusy)}
+                  loading={switchingStore === s.id}
                   onPress={() => void switchToStore(s.id)}
                   accessibilityLabel={`Switch to ${s.name}`}
                 />
