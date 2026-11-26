@@ -239,6 +239,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const productSearchRequestId = useRef(0);
   const catalogSearchRequestId = useRef(0);
   const loadRequestId = useRef(0);
+  const inventoryReadId = useRef(0);
   const liveScope = useRef(0);
   const scanRequestId = useRef(0);
   const [lastSyncAt, setLastSyncAt] = useState<Date | null>(null);
@@ -495,6 +496,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     async (opts: { quiet?: boolean; api?: FaltuApiClient } = {}) => {
       const activeApi = opts.api ?? api;
       const requestId = ++loadRequestId.current;
+      const inventoryRequest = ++inventoryReadId.current;
+      const currentInventory = () => requestId === loadRequestId.current && inventoryRequest === inventoryReadId.current;
       if (!opts.quiet) setLoading(true);
       setOrdersReadAvailability('loading');
       setOrdersLoadingMore(false);
@@ -566,14 +569,16 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           say(`Orders unavailable — ${friendlyError(ordersResult.error)}`, 'warning');
         }
 
-        if (inventoryResult.status === 'available') {
-          setInventory(inventoryResult.data);
-          setInventoryReadAvailability('available');
-          setInventoryReadError('');
-          setInventoryLastSyncAt(new Date());
-        } else {
-          setInventoryReadAvailability('unavailable');
-          setInventoryReadError(friendlyError(inventoryResult.error));
+        if (currentInventory()) {
+          if (inventoryResult.status === 'available') {
+            setInventory(inventoryResult.data);
+            setInventoryReadAvailability('available');
+            setInventoryReadError('');
+            setInventoryLastSyncAt(new Date());
+          } else {
+            setInventoryReadAvailability('unavailable');
+            setInventoryReadError(friendlyError(inventoryResult.error));
+          }
         }
 
         if (reportResult.status === 'available' && reportResult.data.todayOps) {
@@ -630,8 +635,10 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         if (requestId === loadRequestId.current) {
           setDegraded(true);
           setOrdersReadAvailability('unavailable');
-          setInventoryReadAvailability('unavailable');
-          setInventoryReadError(friendlyError(e));
+          if (currentInventory()) {
+            setInventoryReadAvailability('unavailable');
+            setInventoryReadError(friendlyError(e));
+          }
           setReportReadAvailability('unavailable');
           setReportReadError(friendlyError(e));
           setTodayOpsSummary(null);
@@ -1168,31 +1175,35 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   const restock = (productId: string, qty: number) => {
     const sid = storeId;
-    const requestGeneration = loadRequestId.current;
+    const scopeGeneration = detailGeneration;
+    const currentScope = () => scopeGeneration === detailScopeRef.current;
+    if (!currentScope()) return;
     if (!sid) { say('Select a store before restocking', 'warning'); return; }
     if (inventoryReadAvailability !== 'available') { say('Stock levels are not confirmed — refresh inventory before restocking', 'warning'); return; }
     return run(`restock:${productId}:${qty}`, async () => {
-      if (requestGeneration !== loadRequestId.current) return 'Store changed — reopen inventory before restocking';
+      if (!currentScope()) return 'Store changed — reopen inventory before restocking';
       const scope = JSON.stringify(['restock', sid, productId, qty]);
       const result = await runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
         api.restockInventory(sid, productId, qty, { idempotencyKey }),
       );
       if (!result) return 'This stock update is already being submitted';
-      if (requestGeneration !== loadRequestId.current) {
-        return 'Restock saved for the previous store · refresh the current store before continuing';
-      }
+      if (!currentScope()) return 'Restock saved for the previous store · refresh the current store before continuing';
+      const inventoryRequest = ++inventoryReadId.current;
+      const currentRead = () => currentScope() && inventoryRequest === inventoryReadId.current;
+      setInventoryReadAvailability('loading');
+      setInventoryReadError('');
       try {
         const nextInventory = await api.listStoreInventory(sid);
-        if (requestGeneration !== loadRequestId.current) {
-          return 'Restock saved for the previous store · refresh the current store before continuing';
+        if (currentRead()) {
+          setInventory(nextInventory);
+          setInventoryReadAvailability('available');
+          setInventoryReadError('');
+          setInventoryLastSyncAt(new Date());
+          return `Restocked +${qty} · ${short(productId)}`;
         }
-        setInventory(nextInventory);
-        setInventoryReadAvailability('available');
-        setInventoryReadError('');
-        setInventoryLastSyncAt(new Date());
-        return `Restocked +${qty} · ${short(productId)}`;
+        return `Restock saved · stock refresh superseded ${short(productId)}`;
       } catch {
-        if (requestGeneration === loadRequestId.current) {
+        if (currentRead()) {
           setInventoryReadAvailability('unavailable');
           setInventoryReadError('Stock changed, but the latest quantity could not be refreshed.');
           void load({ quiet: true });
@@ -2483,6 +2494,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             onPress={() => {
               const sid = storeId;
               const requestGeneration = loadRequestId.current;
+              const stockScopeGeneration = detailGeneration;
               const allLines = Object.entries(countDraft)
                 .filter(([, v]) => v !== '')
                 .map(([productId, v]) => ({ productId, countedQty: Number(v) }))
@@ -2499,15 +2511,15 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 {
                   text: 'Post',
                   onPress: () => void run('count-post', async () => {
-                    if (requestGeneration !== loadRequestId.current) {
-                      return 'Store changed — reopen stock count before posting';
+                    if (stockScopeGeneration !== detailScopeRef.current || requestGeneration !== loadRequestId.current) {
+                      return 'Store or stock snapshot changed — reopen stock count before posting';
                     }
                     const scope = JSON.stringify(['count', sid, lines]);
                     const r = await runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
                       api.postInventoryCount(sid, lines, { idempotencyKey }),
                     );
                     if (!r) return 'This stock count is already being submitted';
-                    if (requestGeneration !== loadRequestId.current) {
+                    if (stockScopeGeneration !== detailScopeRef.current) {
                       return 'Stock count saved for the previous store · refresh the current store before continuing';
                     }
                     const postedIds = new Set(lines.map((line) => line.productId));
@@ -2717,7 +2729,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                         const nextQty = adjustMode === 'add' ? cur + qty : adjustMode === 'remove' ? Math.max(0, cur - qty) : qty;
                         void run('adjust-stock', async () => {
                           const sid = storeId;
-                          const requestGeneration = loadRequestId.current;
+                          const stockScopeGeneration = detailGeneration;
+                          if (stockScopeGeneration !== detailScopeRef.current) return 'Store changed — reopen inventory before adjusting';
                           const lines = [{ productId: String(adjustTarget.id), countedQty: nextQty + reserved }];
                           const scope = JSON.stringify(['count', sid, lines]);
                           // countLines treats countedQty as physical on-hand and subtracts reserved.
@@ -2725,7 +2738,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                             api.postInventoryCount(sid, lines, { idempotencyKey }),
                           );
                           if (!result) return 'This stock count is already being submitted';
-                          if (requestGeneration !== loadRequestId.current) {
+                          if (stockScopeGeneration !== detailScopeRef.current) {
                             return 'Stock update saved for the previous store · refresh the current store before continuing';
                           }
                           setAdjustTarget(null);
