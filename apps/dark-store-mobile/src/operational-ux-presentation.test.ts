@@ -1,0 +1,27 @@
+// @vitest-environment node
+// Source contracts, not native interaction tests.
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+const source = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+const orders = source.slice(source.indexOf('const renderOrders ='), source.indexOf('const renderOrderDetail ='));
+const inventory = source.slice(source.indexOf('const renderInventory ='));
+describe('dark-store recovery presentation', () => {
+  it('exposes retry and clears all order filters from empty results', () => {
+    expect(orders).toContain('loading || refreshing ?');
+    expect(orders).toContain("ordersReadAvailability === 'unavailable'");
+    expect(orders).toContain("t(locale, 'retry')");
+    expect(orders).toContain("setSearch(''); setOrderView(''); setStatusFilter('');");
+  });
+  it('keeps manual barcode entry available even without a scan', () => {
+    expect(inventory).not.toContain('{scanBarcode || scanResult || scanHit ? (');
+    expect(inventory).toContain('testID="inv-barcode"');
+    expect(inventory).toContain('disabled={!scanBarcode.trim()}');
+    expect(inventory).toContain("if (permission.granted) setCameraOn(true);");
+    expect(inventory).toContain("t(locale, 'cameraFailed')");
+  });
+  it('preserves confirmed-stock gating and allows filter reset', () => {
+    expect(inventory).toContain("disabled={inventoryReadAvailability !== 'available'}");
+    expect(inventory).toContain("setProductQuery(''); setStockFilter('all');");
+    expect(inventory).toContain('minHeight: 48');
+  });
+});
