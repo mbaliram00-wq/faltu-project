@@ -10,6 +10,7 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   AppState,
+  ActivityIndicator,
   RefreshControl,
   ScrollView,
   SectionList,
@@ -31,6 +32,7 @@ import { useFavorites } from '../state/FavoritesContext';
 import { useCartConflict } from '../hooks/useCartConflict';
 import { ProductTile } from '../components/ProductTile';
 import { EmptyStateView } from '../components/EmptyStateView';
+import { ScreenHeader } from '../components/ScreenHeader';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { formatPaisa } from '../components/PriceText';
@@ -85,6 +87,7 @@ export function StoreDetailScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [storeError, setStoreError] = useState('');
   const [menuError, setMenuError] = useState('');
+  const [menuRefreshing, setMenuRefreshing] = useState(false);
   const menuRequestIdRef = useRef(0);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [railVisible, setRailVisible] = useState(false);
@@ -120,6 +123,7 @@ export function StoreDetailScreen() {
     // A slower earlier query or previous store must never overwrite the latest
     // buyer intent. Restaurant Detail already uses the same request fence.
     const requestId = ++menuRequestIdRef.current;
+    setMenuRefreshing(true);
     try {
       const r = await api.searchCatalog(storeId, { q: q?.trim() || undefined });
       if (requestId !== menuRequestIdRef.current) return;
@@ -128,8 +132,12 @@ export function StoreDetailScreen() {
       setMenuError('');
     } catch (e) {
       if (requestId === menuRequestIdRef.current) setMenuError(errorMessage(e));
+    } finally {
+      if (requestId === menuRequestIdRef.current) setMenuRefreshing(false);
     }
   }, [api, storeId]);
+
+  const retryMenu = useCallback(() => { void loadMenu(query.trim() || undefined); }, [loadMenu, query]);
 
   const loadPromos = useCallback(async () => {
     try {
@@ -245,7 +253,7 @@ export function StoreDetailScreen() {
   const onShare = useCallback(async () => {
     try {
       await Share.share({
-        message: `${store?.name ?? 'Store'} on Faltu — https://faltu.com/store/${storeId}`,
+        message: `${store?.name ?? t('detail.storeTitle')} on Faltu — https://faltu.com/store/${storeId}`,
       });
     } catch {
       // share sheet dismissed / unavailable — silent
@@ -257,6 +265,7 @@ export function StoreDetailScreen() {
   if (loading && !store) {
     return (
       <View style={styles.root}>
+        <ScreenHeader title={t('detail.storeTitle')} onBack={() => navigation.goBack()} />
         <SkeletonView blocks={STORE_SKELETON} />
       </View>
     );
@@ -265,7 +274,8 @@ export function StoreDetailScreen() {
   if (storeError && !store) {
     return (
       <View style={styles.root}>
-        <EmptyStateView kind="offline" onCTA={() => void load()} />
+        <ScreenHeader title={t('detail.storeTitle')} onBack={() => navigation.goBack()} />
+        <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void load()} />
       </View>
     );
   }
@@ -273,6 +283,7 @@ export function StoreDetailScreen() {
   if (storeServiceable === false) {
     return (
       <View style={styles.root}>
+        <ScreenHeader title={t('detail.storeTitle')} onBack={() => navigation.goBack()} />
         <EmptyStateView
           kind="serviceable"
           onCTA={() => (navigation as any).navigate('addressPicker')}
@@ -319,7 +330,7 @@ export function StoreDetailScreen() {
           {store?.name ?? 'Store'}
         </Text>
         {store?.location ? (
-          <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]} numberOfLines={1}>
+          <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]}>
             {store.location}
           </Text>
         ) : null}
@@ -413,6 +424,19 @@ export function StoreDetailScreen() {
           </TouchableOpacity>
         ) : null}
       </View>
+      {menuRefreshing ? (
+        <View style={styles.menuNotice} testID="store-menu-refreshing">
+          <ActivityIndicator size="small" color={colors.accent} />
+          <Text style={[type.caption, { color: colors.textSecondary, flex: 1 }]} accessibilityLiveRegion="polite">{t('detail.updatingStore')}</Text>
+        </View>
+      ) : menuError && products.length > 0 ? (
+        <View style={[styles.menuNotice, { backgroundColor: colors.statusWarningSurface }]} testID="store-menu-stale-warning">
+          <Text style={[type.body, { color: colors.statusWarning, flex: 1 }]} accessibilityLiveRegion="polite">{t('detail.staleStore')}</Text>
+          <TouchableOpacity onPress={retryMenu} style={styles.retryAction} accessibilityRole="button" testID="store-menu-retry">
+            <Text style={[type.label, { color: colors.statusWarning }]}>{t('detail.retryMenu')}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
     </>
   );
 
@@ -553,10 +577,14 @@ export function StoreDetailScreen() {
         ListEmptyComponent={
           // First load: store came from route params so no skeleton shows —
           // don't claim "Nothing matched" while searchCatalog is still in flight.
-          loading ? null : menuError ? (
-            <EmptyStateView kind="offline" onCTA={() => void loadMenu()} />
+          loading || menuRefreshing || refreshing ? (
+            <SkeletonView blocks={STORE_SKELETON} />
+          ) : menuError ? (
+            <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} ctaLabel={t('detail.retryMenu')} onCTA={retryMenu} />
+          ) : query.trim() ? (
+            <EmptyStateView kind="search" ctaLabel={t('detail.clearSearch')} onCTA={() => { setQuery(''); void loadMenu(''); }} />
           ) : (
-            <EmptyStateView kind="search" onCTA={() => { setQuery(''); void loadMenu(''); }} />
+            <EmptyStateView kind="catalog" onCTA={retryMenu} />
           )
         }
       />
@@ -591,8 +619,10 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       paddingVertical: 6,
       maxWidth: 260,
     },
-    searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, padding: 8, marginBottom: 8, minHeight: 44 },
+    searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, padding: 8, marginBottom: 8, minHeight: MIN_TAP_TARGET },
     searchInput: { flex: 1, fontSize: 15 },
+    menuNotice: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8, marginBottom: 8, borderRadius: 8 },
+    retryAction: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, justifyContent: 'center', paddingHorizontal: 8 },
     clearBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', marginRight: -8 },
     railWrap: {
       position: 'absolute',
@@ -604,7 +634,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       paddingVertical: 8,
     },
     catContent: { alignItems: 'center' },
-    catTab: { paddingHorizontal: 12, paddingVertical: 8, minHeight: 44, justifyContent: 'center', borderRadius: 22, borderWidth: StyleSheet.hairlineWidth },
+    catTab: { paddingHorizontal: 12, paddingVertical: 8, minHeight: MIN_TAP_TARGET, justifyContent: 'center', borderRadius: 22, borderWidth: StyleSheet.hairlineWidth },
     sectionHeader: { paddingVertical: 8, paddingHorizontal: 2 },
     aboutWrap: { marginTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12 },
     aboutRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: MIN_TAP_TARGET },
