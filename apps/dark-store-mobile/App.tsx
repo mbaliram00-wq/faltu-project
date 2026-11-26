@@ -301,6 +301,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const [picklistRetry, setPicklistRetry] = useState(0);
   const picklistRequestId = useRef(0);
   const [busy, setBusy] = useState('');
+  const mutationPendingRef = useRef<object | null>(null);
   const [degraded, setDegraded] = useState(false);
   const [notifPrefs, setNotifPrefs] = useState<{ push: boolean; sms: boolean; email: boolean } | null>(null);
   const [notifSaving, setNotifSaving] = useState(false);
@@ -349,6 +350,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setSupplyOrders([]);
     setStatements([]);
     detailScopeRef.current += 1;
+    mutationPendingRef.current = null;
+    setBusy('');
     substitutionPendingRef.current = null;
     setSubstitutionBusy('');
     closeOrderDetail();
@@ -458,6 +461,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       liveScope.current += 1;
       loadRequestId.current += 1;
       detailScopeRef.current += 1;
+      mutationPendingRef.current = null;
+      setBusy('');
       substitutionPendingRef.current = null;
       setSubstitutionBusy('');
       closeOrderDetail();
@@ -724,6 +729,8 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       setSupplyAvailable(null);
       setStatementsAvailable(null);
       detailScopeRef.current += 1;
+      mutationPendingRef.current = null;
+      setBusy('');
       substitutionPendingRef.current = null;
       setSubstitutionBusy('');
       closeOrderDetail();
@@ -944,8 +951,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
 
   /* ── Actions ─────────────────────────────────────────────────────────── */
 
+  const detailGeneration = detailScopeRef.current;
   const run = useCallback(
-    async (key: string, fn: () => Promise<string>, scope: MutationReadScope = 'orders') => {
+    async (key: string, fn: (current: () => boolean) => Promise<string>, scope: MutationReadScope = 'orders') => {
+      if (detailGeneration !== detailScopeRef.current) return;
+      if (mutationPendingRef.current || substitutionPendingRef.current) {
+        say('Another operation is in progress — retry when it finishes', 'warning');
+        return;
+      }
       if (degraded) {
         say('Session data is unavailable — refresh or sign in again before changing operations', 'warning');
         return;
@@ -967,16 +980,23 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
           : `${label} are not confirmed — refresh before continuing`, 'warning');
         return;
       }
+      const flight = {};
+      mutationPendingRef.current = flight;
+      const current = () => detailGeneration === detailScopeRef.current && mutationPendingRef.current === flight;
       setBusy(key);
       try {
-        say(await fn(), 'success');
+        const message = await fn(current);
+        if (current() && message) say(message, 'success');
       } catch (e) {
-        say(friendlyError(e), 'error');
+        if (current()) say(friendlyError(e), 'error');
       } finally {
-        setBusy('');
+        if (mutationPendingRef.current === flight) {
+          mutationPendingRef.current = null;
+          setBusy('');
+        }
       }
     },
-    [say, degraded, ordersReadAvailability, inventoryReadAvailability, opsReadAvailability],
+    [say, degraded, ordersReadAvailability, inventoryReadAvailability, opsReadAvailability, detailGeneration],
   );
 
   const accept = (id: string) => {
@@ -984,30 +1004,34 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       say('This role cannot accept grocery orders', 'warning');
       return;
     }
-    return run(`accept:${id}`, async () => {
+    return run(`accept:${id}`, async (current) => {
       await api.transitionOrderStatus(id, 'STORE_ACCEPTED');
+      if (!current()) return '';
       await load({ quiet: true });
       return `Accepted ${short(id)}`;
     });
   };
 
   const decline = (id: string) =>
-    run(`decline:${id}`, async () => {
+    run(`decline:${id}`, async (current) => {
+      const detail = timelineRequestId.current;
       await api.cancelOrder(id, { reason: 'Declined by store' });
+      if (!current()) return '';
       await load({ quiet: true });
-      closeOrderDetail();
+      if (current() && detailOrderRef.current === id && timelineRequestId.current === detail) closeOrderDetail();
       return `Declined ${short(id)}`;
     });
 
   const completeReturn = (id: string) =>
-    run(`return:${id}`, async () => {
+    run(`return:${id}`, async (current) => {
+      const detail = timelineRequestId.current;
       const o = await api.completeOrderReturn(id);
+      if (!current()) return '';
       await load({ quiet: true });
-      closeOrderDetail();
+      if (current() && detailOrderRef.current === id && timelineRequestId.current === detail) closeOrderDetail();
       return `Return complete ${short(id)} · ${o.status}`;
     });
 
-  const detailGeneration = detailScopeRef.current;
   const openTimeline = async (o: Order) => {
     if (detailGeneration !== detailScopeRef.current) return;
     if (degraded || ordersReadAvailability !== 'available') {
@@ -1033,22 +1057,24 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   };
 
   const dispatchOrder = (id: string) =>
-    run(`dispatch:${id}`, async () => {
+    run(`dispatch:${id}`, async (current) => {
       const a = await api.assignDispatch(id);
+      if (!current()) return '';
       await load({ quiet: true });
       return `Dispatched ${short(id)} · rider ${short(String(a.riderId ?? '—'))}`;
     }, 'dispatch');
 
   const offerOrder = (id: string) =>
-    run(`offer:${id}`, async () => {
+    run(`offer:${id}`, async (current) => {
       const r = await api.createDispatchOffers(id);
+      if (!current()) return '';
       await load({ quiet: true });
       return `Offered ${short(id)} to ${r.count} rider(s)`;
     }, 'dispatch');
 
   /** Issue a single-use, ten-minute pickup code for an assigned grocery order. */
   const issuePickupHandover = (id: string) =>
-    run(`handover:${id}`, async () => {
+    run(`handover:${id}`, async (current) => {
       const assigned = orders.some((order) => String(order.id) === id && String(order.status) === 'ASSIGNED');
       if (!pickupHandoverEnabled || !canIssuePickupHandover(me?.role) || !assigned) {
         throw new Error('Pickup handover is not available for this assigned order');
@@ -1057,6 +1083,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       // Re-check the authoritative rollout before every issuance. A stale open
       // screen must not keep issuing codes after an admin disables the flag.
       const flag = await api.getFlag('pickup_handover_verification');
+      if (!current()) return '';
       const enabled = pickupHandoverFlagEnabled(flag);
       setPickupHandoverEnabled(enabled);
       if (!enabled) {
@@ -1069,6 +1096,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       }
 
       const result = await api.issuePickupHandover(id);
+      if (!current()) return '';
       if (String(result.orderId) !== id || !/^[A-Z0-9]{6}$/.test(String(result.handoverCode))) {
         throw new Error('Server returned an invalid pickup handover code');
       }
@@ -1110,7 +1138,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const applySub = async (orderId: string, productId: string, substituteProductId: string, request: number) => {
     const owner = candidateOwnerRef.current;
     if (detailGeneration !== detailScopeRef.current || detailOrderRef.current !== orderId ||
-        substitutionPendingRef.current || !owner || owner.request !== request ||
+        mutationPendingRef.current || substitutionPendingRef.current || !owner || owner.request !== request ||
         owner.detail !== timelineRequestId.current || owner.orderId !== orderId ||
         owner.productId !== productId || !owner.ids.has(substituteProductId)) return;
     if (degraded || ordersReadAvailability !== 'available') {
@@ -1144,8 +1172,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   };
 
   const autoAssign = () =>
-    run('auto-assign', async () => {
+    run('auto-assign', async (current) => {
       const r = await api.autoAssignDispatch();
+      if (!current()) return '';
       await load({ quiet: true });
       return `Auto-assigned ${r.count} order(s)`;
     }, 'dispatch');
@@ -1214,15 +1243,17 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   };
 
   const markRead = (id: string) =>
-    run(`read:${id}`, async () => {
+    run(`read:${id}`, async (current) => {
       await api.markNotificationRead(id);
+      if (!current()) return '';
       setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
       return 'Marked read';
     }, 'none');
 
   const markAllRead = () =>
-    run('read:all', async () => {
+    run('read:all', async (current) => {
       const r = await api.markAllNotificationsRead();
+      if (!current()) return '';
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
       return `Marked ${r.updated} read`;
     }, 'none');
@@ -1660,7 +1691,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                 variant={storeStatus === 'Open' ? 'ghost' : 'soft'}
                 compact
                 disabled={degraded || opsReadAvailability.store !== 'available'}
-                onPress={storeStatus === 'Busy' || storeStatus === 'Paused' ? () => void run('store-pause', async () => { const u = await api.setStoreIntake(storeId, 'OPEN'); setStore(u); return 'Intake open'; }, 'store') : confirmStoreOpen}
+                onPress={storeStatus === 'Busy' || storeStatus === 'Paused' ? () => void run('store-pause', async (current) => { const u = await api.setStoreIntake(storeId, 'OPEN'); if (!current()) return ''; setStore(u); return 'Intake open'; }, 'store') : confirmStoreOpen}
               />
               <Btn
                 title="Manage intake"
@@ -2145,7 +2176,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                     variant="ghost"
                     compact
                     loading={replacingId === String(it.productId) && candidateLoading}
-                    disabled={Boolean(substitutionBusy)}
+                    disabled={Boolean(substitutionBusy) || busy !== ''}
                     onPress={() => void loadSubs(String(o.id), String(it.productId))}
                   />
                 ) : null}
@@ -2189,7 +2220,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                         variant="soft"
                         compact
                         loading={substitutionBusy === `sub:${it.productId}:${c.productId}`}
-                        disabled={Boolean(substitutionBusy)}
+                        disabled={Boolean(substitutionBusy) || busy !== ''}
                         onPress={() =>
                           Alert.alert(t(locale, 'replaceTitle'), `${c.name ?? short(c.productId)} · ${paisa(c.pricePaisa)}`, [
                             { text: 'Cancel', style: 'cancel' },
@@ -2512,7 +2543,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                   text: 'Post',
                   onPress: () => void run('count-post', async () => {
                     if (stockScopeGeneration !== detailScopeRef.current || requestGeneration !== loadRequestId.current) {
-                      return 'Store or stock snapshot changed — reopen stock count before posting';
+                      throw new Error('Store or stock snapshot changed — reopen stock count before posting');
                     }
                     const scope = JSON.stringify(['count', sid, lines]);
                     const r = await runIdempotentMutation(stockMutationAttempts, scope, (idempotencyKey) =>
@@ -3565,8 +3596,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     if (!storeId || degraded || opsReadAvailability.store !== 'available') return;
     const pick = (mode: 'OPEN' | 'BUSY' | 'PAUSED', label: string) => ({
       text: label,
-      onPress: () => void run('store-pause', async () => {
+      onPress: () => void run('store-pause', async (current) => {
         const updated = await api.setStoreIntake(storeId, mode);
+        if (!current()) return '';
         setStore(updated);
         return `Intake ${mode.toLowerCase()}`;
       }, 'store'),
@@ -3576,8 +3608,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       pick('OPEN', 'Open'),
       pick('BUSY', 'Busy'),
       pick('PAUSED', 'Paused'),
-      { text: 'Schedule pause 30 min', onPress: () => void run('store-pause', async () => {
+      { text: 'Schedule pause 30 min', onPress: () => void run('store-pause', async (current) => {
         const updated = await api.setStoreIntake(storeId, 'SCHEDULED', new Date(Date.now() + 30 * 60_000).toISOString());
+        if (!current()) return '';
         setStore(updated);
         return 'Intake scheduled';
       }, 'store') },
@@ -3594,8 +3627,9 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         {
           text: next ? t(locale, 'reopenStore') : t(locale, 'closeStore'),
           style: next ? 'default' : 'destructive',
-          onPress: () => void run('store-open', async () => {
+          onPress: () => void run('store-open', async (current) => {
             const updated = await api.setStoreOpen(storeId, next);
+            if (!current()) return '';
             setStore(updated);
             return next ? 'Store open' : 'Store closed';
           }, 'store'),
