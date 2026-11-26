@@ -268,6 +268,16 @@ export function useRiderData(): RiderData {
   const [socketStatus, setSocketStatus] = useState<SocketStatus>('closed');
   const [locale, setLocaleState] = useState<Locale>('en');
   const [supportCases, setSupportCases] = useState<SupportCase[]>([]);
+  const supportEpoch = useRef(0);
+  const supportReadId = useRef(0);
+  const supportWritePending = useRef(false);
+  const resetSupportScope = useCallback(() => {
+    supportEpoch.current += 1;
+    supportReadId.current += 1;
+    supportWritePending.current = false;
+    setSupportCases([]);
+    setPendingAction((cur) => cur === 'support:create' || cur === 'support:reply' ? null : cur);
+  }, []);
   /** Rider display name + contact from /me (best-effort; principal always answers). */
   const [profileName, setProfileName] = useState<string | null>(null);
   const [profilePhone, setProfilePhone] = useState<string | null>(null);
@@ -516,6 +526,7 @@ export function useRiderData(): RiderData {
         const storedVehicle = await loadVehicle(me.sub);
         vehicleRef.current = storedVehicle;
         setVehicleState(storedVehicle);
+        if (tokenRef.current !== next) resetSupportScope();
         tokenRef.current = next;
         setToken(next);
         void saveToken(next, me.sub);
@@ -528,7 +539,7 @@ export function useRiderData(): RiderData {
         setBooting(false);
       }
     },
-    [reload],
+    [reload, resetSupportScope],
   );
 
   /** Local dev shortcut: mint a seed-rider JWT, then reuse the normal sign-in. */
@@ -550,6 +561,7 @@ export function useRiderData(): RiderData {
     void serverLogout(tokenRef.current);
     tokenRef.current = '';
     reloadRequestId.current += 1;
+    resetSupportScope();
     vehicleRef.current = undefined;
     setVehicleState(undefined);
     setToken('');
@@ -585,7 +597,7 @@ export function useRiderData(): RiderData {
     setHistory([]);
     chooseOrder(null);
     setStatus({ copy: null });
-  }, [queue, chooseOrder]);
+  }, [queue, chooseOrder, resetSupportScope]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -1485,27 +1497,41 @@ export function useRiderData(): RiderData {
   );
 
   const refreshSupportCases = useCallback(async () => {
+    const session = tokenRef.current;
+    if (!session) return;
+    const epoch = supportEpoch.current;
+    const request = ++supportReadId.current;
+    const current = () => tokenRef.current === session && supportEpoch.current === epoch && supportReadId.current === request;
     try {
       const cases = await client.listSupportCases();
-      setSupportCases(cases);
+      if (current()) setSupportCases(cases);
     } catch (e) {
-      fail(e);
+      if (current()) fail(e);
     }
   }, [client, fail]);
 
   const createSupportCase = useCallback(
     async (input: { subject: string; message: string; orderId?: string }): Promise<boolean> => {
+      const session = tokenRef.current;
+      if (!session || supportWritePending.current) return false;
+      const epoch = supportEpoch.current;
+      const current = () => tokenRef.current === session && supportEpoch.current === epoch;
+      supportWritePending.current = true;
       setPendingAction('support:create');
       try {
         await client.createSupportCase(input);
-        await refreshSupportCases();
+        if (!current()) return false;
         setStatus({ copy: null });
-        return true;
+        await refreshSupportCases();
+        return current();
       } catch (e) {
-        fail(e);
+        if (current()) fail(e);
         return false;
       } finally {
-        setPendingAction(null);
+        if (current()) {
+          supportWritePending.current = false;
+          setPendingAction((cur) => cur === 'support:create' ? null : cur);
+        }
       }
     },
     [client, refreshSupportCases, fail],
@@ -1513,17 +1539,26 @@ export function useRiderData(): RiderData {
 
   const replySupportCase = useCallback(
     async (caseId: string, body: string): Promise<boolean> => {
+      const session = tokenRef.current;
+      if (!session || supportWritePending.current) return false;
+      const epoch = supportEpoch.current;
+      const current = () => tokenRef.current === session && supportEpoch.current === epoch;
+      supportWritePending.current = true;
       setPendingAction('support:reply');
       try {
         await client.replySupportCase(caseId, { body });
-        await refreshSupportCases();
+        if (!current()) return false;
         setStatus({ copy: null });
-        return true;
+        await refreshSupportCases();
+        return current();
       } catch (e) {
-        fail(e);
+        if (current()) fail(e);
         return false;
       } finally {
-        setPendingAction(null);
+        if (current()) {
+          supportWritePending.current = false;
+          setPendingAction((cur) => cur === 'support:reply' ? null : cur);
+        }
       }
     },
     [client, refreshSupportCases, fail],
