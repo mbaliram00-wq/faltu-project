@@ -696,7 +696,7 @@ export function OffersScreen({ data }: { data: RiderData }) {
                 </Body>
               </View>
               {hasMetrics ? (
-                <View style={{ gap: 8, padding: 10, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.035)' }}>
+                <View style={{ gap: 8, padding: 10, borderRadius: 14, backgroundColor: t.colors.surfaceHigh }}>
                   <Row>
                     {f.etaStore !== undefined ? (
                       <StatTile label={i18n('offers.toStore')} value={i18n('common.minutes', { count: Math.round(f.etaStore) })} icon="shopping-bag" />
