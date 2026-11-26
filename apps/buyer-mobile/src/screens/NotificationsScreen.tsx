@@ -10,6 +10,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { useAuth } from '../hooks/useAuth';
+import { normalizeError } from '../errors/normalizeError';
 import { SkeletonView } from '../components/SkeletonView';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -66,7 +67,13 @@ function NotificationsContent({ signedIn }: { signedIn: boolean }) {
     } catch (e) {
       if (id !== requestId.current) return;
       setError(errorMessage(e));
-      setItems([]);
+      // Only transient failures may keep last-confirmed rows in this scope.
+      // HTTP authorization/other permanent failures must clear private data.
+      const status = typeof e === 'object' && e !== null && 'status' in e && typeof e.status === 'number'
+        ? e.status : undefined;
+      const retryable = status === undefined ? normalizeError(e).retryable
+        : status === 408 || status === 429 || (status >= 500 && status < 600);
+      if (!retryable) setItems([]);
     } finally {
       if (id === requestId.current) {
         setLoading(false);
@@ -131,6 +138,15 @@ function NotificationsContent({ signedIn }: { signedIn: boolean }) {
   return (
     <View style={styles.root}>
       {header}
+      {error && items.length > 0 ? (
+        <View style={{ padding: space.sm, marginBottom: space.xs, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.surface }}>
+          <Text style={[type.label, { color: colors.text }]} accessibilityRole="alert" accessibilityLiveRegion="polite">{t('aux.loadFailed')}</Text>
+          <Text style={[type.body, { color: colors.textMuted }]}>{t('aux.loadFailedBody')}</Text>
+          <TouchableOpacity onPress={onRefresh} accessibilityRole="button" accessibilityLabel={t('notifications.retry')} style={{ minHeight: MIN_TAP_TARGET, justifyContent: 'center' }}>
+            <Text style={[type.label, { color: colors.text }]}>{t('notifications.retry')}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
       <FlatList
         style={{ flex: 1 }}
         data={items}

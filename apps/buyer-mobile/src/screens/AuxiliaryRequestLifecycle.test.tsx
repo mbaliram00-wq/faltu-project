@@ -178,6 +178,31 @@ describe('NotificationsScreen', () => {
     expect(ui.queryByText('offline')).toBeNull();
   });
 
+  it('retains confirmed notices after a transient refresh failure and recovers on retry', async () => {
+    mocks.loadInbox.mockResolvedValueOnce([notice('Confirmed notice')])
+      .mockRejectedValueOnce(new Error('network unavailable'))
+      .mockResolvedValueOnce([notice('Recovered notice')]);
+    const ui = render(<NotificationsScreen />);
+    await ui.findByText('Confirmed notice');
+    fireEvent.click(ui.getByRole('button', { name: 'refresh' }));
+    await ui.findByText('aux.loadFailed');
+    expect(ui.getByText('Confirmed notice')).toBeTruthy();
+    fireEvent.click(ui.getByRole('button', { name: 'notifications.retry' }));
+    await ui.findByText('Recovered notice');
+    expect(ui.queryByText('Confirmed notice')).toBeNull();
+    expect(ui.queryByText('aux.loadFailed')).toBeNull();
+  });
+
+  it.each([401, 403])('clears confirmed notices after HTTP %s authorization failure', async (status) => {
+    mocks.loadInbox.mockResolvedValueOnce([notice('Private notice')])
+      .mockRejectedValueOnce(Object.assign(new Error('network-looking error'), { status }));
+    const ui = render(<NotificationsScreen />);
+    await ui.findByText('Private notice');
+    fireEvent.click(ui.getByRole('button', { name: 'refresh' }));
+    await ui.findByText('offline');
+    expect(ui.queryByText('Private notice')).toBeNull();
+  });
+
   it('shows pending feedback when retrying an empty failed inbox', async () => {
     const a = deferred<ReturnType<typeof notice>[]>();
     const b = deferred<ReturnType<typeof notice>[]>();
