@@ -458,6 +458,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Phase 3 dish detail drafts for the open editor (kcal/protein/carbs/fat/gst/serving/spice/meat). */
   const [detailFields, setDetailFields] = useState<Record<string, string>>({});
   const [productAddons, setProductAddons] = useState<Addon[]>([]);
+  const [addonsLoadState, setAddonsLoadState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const dishEditorRef = useRef<{ generation: number; storeId: string; pid: string } | null>(null);
+  const addonReadId = useRef(0);
+  const closeDishEditor = useCallback(() => {
+    dishEditorRef.current = null;
+    addonReadId.current += 1;
+    setEditPriceFor('');
+    setProductAddons([]);
+    setAddonsLoadState('idle');
+  }, []);
   /** Owner's Hub store mgmt: staff, leaves, support inbox, category configs. */
   const [storeStaff, setStoreStaff] = useState<Staff[]>([]);
   const [storeLeaves, setStoreLeaves] = useState<LeaveSchedule[]>([]);
@@ -562,11 +572,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setShowAddDish(false);
     setNewDishName('');
     setNewDishPrice('');
-    setEditPriceFor('');
+    closeDishEditor();
     setEditPriceValue('');
     setEditDescriptionValue('');
     setDetailFields({});
-    setProductAddons([]);
     setStoreStaff([]);
     setStoreLeaves([]);
     setStoreCases([]);
@@ -591,7 +600,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setLoading(false);
     setRefreshing(false);
     setLive(false);
-  }, [clearTimeline]);
+  }, [clearTimeline, closeDishEditor]);
 
   const api = useMemo(
     () =>
@@ -804,6 +813,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (productsScopeRef.current !== productsScope) {
           // Never display a prior account/outlet catalog while a new scope loads.
           productsScopeRef.current = productsScope;
+          closeDishEditor();
           setProducts([]);
         }
         setStoreId(sid);
@@ -1078,7 +1088,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
       }
     },
-    [api, say, loadGeneration],
+    [api, say, loadGeneration, closeDishEditor],
   );
   loadRef.current = load;
 
@@ -1569,6 +1579,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const updateDish = (p: StoreProduct) =>
     run(`edit:${String(p.id)}`, async () => {
+      const owner = dishEditorRef.current;
+      if (!owner || owner.pid !== String(p.id) || owner.storeId !== storeId ||
+          owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) return 'Editor changed';
       const paisaVal = parsePaisaInput(editPriceValue);
       if (paisaVal == null) return 'Enter whole rupees (≥ ₹1)';
       const description = editDescriptionValue.trim();
@@ -1601,45 +1614,66 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         veg: detailFields.veg === 'veg' ? true : detailFields.veg === 'nonveg' ? false : null,
       });
       await reloadProducts();
-      setEditPriceFor('');
+      if (dishEditorRef.current === owner && owner.generation === authGenerationRef.current) closeDishEditor();
       return `Saved · ${p.name}`;
     });
 
   /** Load the open dish's add-on list (Phase 3 Zomato add-ons). */
   const fetchAddons = async (pid: string) => {
-    if (!storeId) return;
+    const owner = dishEditorRef.current;
+    if (!owner || !storeId || owner.pid !== pid || owner.storeId !== storeId ||
+        owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) return;
+    const request = ++addonReadId.current;
+    const current = () => dishEditorRef.current === owner &&
+      owner.generation === authGenerationRef.current && request === addonReadId.current;
+    setProductAddons([]);
+    setAddonsLoadState('loading');
     try {
-      setProductAddons(await api.listProductAddons(storeId, pid));
+      const rows = await api.listProductAddons(storeId, pid);
+      if (!current()) return;
+      setProductAddons(rows);
+      setAddonsLoadState('ready');
     } catch {
+      if (!current()) return;
       setProductAddons([]);
+      setAddonsLoadState('error');
     }
   };
 
   const addAddon = (p: StoreProduct) =>
     run(`addon-add:${String(p.id)}`, async () => {
-      if (!storeId) return 'No store';
+      const owner = dishEditorRef.current;
+      if (!owner || !storeId || owner.pid !== String(p.id) || owner.storeId !== storeId ||
+          owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) return 'Editor changed';
       const name = (detailFields['addon-name'] ?? '').trim();
       if (!name) return 'Add-on name required';
       const priceRaw = (detailFields['addon-price'] ?? '').trim();
       const rupees = Number(priceRaw);
       if (!priceRaw || !Number.isFinite(rupees) || rupees < 0) return 'Add-on price in ₹ required';
       await api.createProductAddon(storeId, String(p.id), { name, pricePaisa: Math.round(rupees * 100) });
-      setDetailFields((v) => ({ ...v, 'addon-name': '', 'addon-price': '' }));
-      await fetchAddons(String(p.id));
+      if (dishEditorRef.current === owner && owner.generation === authGenerationRef.current) {
+        setDetailFields((v) => ({ ...v, 'addon-name': '', 'addon-price': '' }));
+        await fetchAddons(String(p.id));
+      }
       return `Add-on · ${name}`;
     });
 
   const deleteProductAddon = (a: Addon) =>
     run(`addon-del:${a.id}`, async () => {
+      const owner = dishEditorRef.current;
+      if (!owner || owner.pid !== a.productId || owner.storeId !== storeId ||
+          owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) return 'Editor changed';
       await api.deleteAddon(a.id);
-      await fetchAddons(a.productId);
+      if (dishEditorRef.current === owner && owner.generation === authGenerationRef.current) await fetchAddons(a.productId);
       return 'Add-on deleted';
     });
 
   /** Zomato variants: sibling price line grouped under this dish (variantGroupId). */
   const addVariant = (p: StoreProduct) =>
     run(`variant-add:${String(p.id)}`, async () => {
-      if (!storeId) return 'No store';
+      const owner = dishEditorRef.current;
+      if (!owner || !storeId || owner.pid !== String(p.id) || owner.storeId !== storeId ||
+          owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) return 'Editor changed';
       const name = (detailFields['v-name'] ?? '').trim();
       if (!name) return 'Variant name required';
       const priceRaw = (detailFields['v-price'] ?? '').trim();
@@ -1650,7 +1684,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         pricePaisa: Math.round(rupees * 100),
         variantLabel: (detailFields['v-label'] ?? '').trim() || undefined,
       });
-      setDetailFields((v) => ({ ...v, 'v-name': '', 'v-label': '', 'v-price': '' }));
+      if (dishEditorRef.current === owner && owner.generation === authGenerationRef.current) {
+        setDetailFields((v) => ({ ...v, 'v-name': '', 'v-label': '', 'v-price': '' }));
+      }
       return `Variant · ${name}`;
     });
 
@@ -3725,7 +3761,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     compact
                     variant="ghost"
                     onPress={() => {
-                      setEditPriceFor(isEditing ? '' : String(p.id));
+                      if (loadGeneration !== authGenerationRef.current || !storeId) return;
+                      closeDishEditor();
+                      if (isEditing) return;
+                      dishEditorRef.current = { generation: loadGeneration, storeId, pid: String(p.id) };
+                      setEditPriceFor(String(p.id));
                       setEditPriceValue(String(Math.round((p.pricePaisa ?? 0) / 100)));
                       setEditDescriptionValue(p.description ?? '');
                       setEditImageUrlValue(p.imageUrl ?? '');
@@ -3743,8 +3783,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         meat: p.meatType ?? '',
                         veg: p.veg === true ? 'veg' : p.veg === false ? 'nonveg' : '',
                       });
-                      setProductAddons([]);
-                      if (!isEditing) void fetchAddons(String(p.id));
+                      void fetchAddons(String(p.id));
                     }}
                     accessibilityLabel={`Edit ${p.name}`}
                   />
@@ -3947,8 +3986,15 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   </View>
                   <View style={{ gap: space.xs, marginTop: space.xs }}>
                     <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Add-ons</Text>
-                    {productAddons.length === 0 ? (
-                      <Text style={{ color: colors.textMuted, fontSize: 12 }}>None yet — buyers see these as checkboxes.</Text>
+                    {addonsLoadState === 'loading' ? (
+                      <Text accessibilityLiveRegion="polite" style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'common.loading')}</Text>
+                    ) : addonsLoadState === 'error' ? (
+                      <View accessibilityRole="alert" style={{ gap: space.xs }}>
+                        <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'menu.dishAddonsFailed')}</Text>
+                        <Btn title={t(lang, 'common.retry')} compact variant="soft" onPress={() => void fetchAddons(String(p.id))} />
+                      </View>
+                    ) : addonsLoadState === 'ready' && productAddons.length === 0 ? (
+                      <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'menu.addonsEmpty')}</Text>
                     ) : (
                       productAddons.map((a) => (
                         <View key={a.id} style={[styles.rowBetween, { gap: space.xs }]}>
