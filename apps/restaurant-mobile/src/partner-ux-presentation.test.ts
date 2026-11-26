@@ -1,0 +1,38 @@
+// @vitest-environment node
+// Source contracts; kitchen interaction and device layout need native acceptance.
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+const source = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+const orders = source.slice(source.indexOf('const renderOrders ='), source.indexOf('const renderMenu ='));
+const menu = source.slice(source.indexOf('const renderMenu ='), source.indexOf('const renderMore ='));
+const cards = source.slice(source.indexOf('const renderOrderCard ='), source.indexOf('const renderHome ='));
+
+describe('restaurant partner presentation', () => {
+  it('distinguishes order loading, failed sync, filtered and empty boards', () => {
+    expect(orders).toContain('loading || refreshing ?');
+    expect(orders).toContain("t(lang, 'orders.syncUnknown')");
+    expect(orders).toContain("search.trim() || orderFilter !== 'all'");
+    expect(orders).toContain("t(lang, 'orders.noOrders')");
+    expect(orders).toContain("onPress={() => { setSearch(''); setOrderFilter('all'); }}");
+  });
+  it('clears search when reviewing new orders', () => {
+    expect(orders).toContain("onPress={() => { setSearch(''); setOrderFilter('action'); }}");
+    expect(orders).toContain("t(lang, 'orders.reviewHint')");
+  });
+  it('distinguishes filtered menu items, empty menu and unavailable sync', () => {
+    expect(menu).toContain("t(lang, 'menu.syncUnknown')");
+    expect(menu).toContain("t(lang, 'menu.outletMissing')");
+    expect(menu).toContain('search.trim() || catFilter');
+    expect(menu).toContain("t(lang, 'menu.noMatch')");
+    expect(menu).toContain("onPress={() => { setSearch(''); setCatFilter(''); }}");
+    expect(menu).toContain("t(lang, 'menu.addonsEmpty')");
+  });
+  it('preserves prep actions and exposes both cooking and no-cutlery instructions', () => {
+    expect(cards).toContain("t(lang, 'card.noCutlery')");
+    expect(cards).toContain("t(lang, 'card.cooking')");
+    expect(cards).toContain("t(lang, 'card.prepPreset', { n: m })");
+    expect(cards).toContain('minHeight: 48');
+    expect(cards).toContain('onPress={() => confirmAccept(o)}');
+    expect(cards).toContain('onPress={() => void issueHandover(id)}');
+  });
+});
