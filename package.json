@@ -41,7 +41,7 @@
     "db:deploy": "node scripts/db-deploy.mjs",
     "db:dev": "node scripts/db-guard-dev.mjs",
     "db:dev:new": "node scripts/db-dev-new.mjs",
-    "check:agents": "node docs/scripts/check-agents.mjs",
+    "check:agents": "node docs/scripts/check-agents.mjs && node docs/scripts/check-engineering-skills.mjs",
     "check:agent-instructions": "node docs/scripts/check-agent-instructions.mjs"
   },
   "lint-staged": {

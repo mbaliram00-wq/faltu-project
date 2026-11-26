@@ -1,6 +1,6 @@
 # Runbook
 
-**Last Updated:** 2026-08-14
+**Last Updated:** 2026-11-23
 **Status: Partial**
 
 > When production breaks, start here — not a Slack thread.
@@ -47,35 +47,26 @@
 
 > **Auth for protected curls:** `-H "Authorization: Bearer $TOKEN"`. Issue local tokens via `signToken` from `@faltu/utils/auth`. Live paths only: [API.md](./API.md).
 
-### INC-1: Payment Not Confirmed (Stage 1)
+### INC-1: Payment Unresolved / Awaiting Reconciliation
 
-**Symptoms:** Order remains `CREATED` / `PENDING_PAYMENT`. Payment row stuck at `PENDING`.
+**Symptoms:** An order remains `CREATED` / `PENDING_PAYMENT` or a Payment row stays `PENDING`, while the buyer reports an external success.
 
-**Stage 1 note:** There is **no public Razorpay webhook route** on the monolith. Confirmation is
-`POST /payments/:id/confirm` with `{ "gatewayTxId": "..." }` (idempotent on `gatewayTxId`).
+**Current safety boundary:** New production checkout is COD-only. Client confirmation is **disabled (403)** and the legacy payment webhook is **disabled (404)**. Isolated YouPI sandbox notifications are advisory, not bank-settlement evidence. New rider-reported UPI at delivery is blocked (`DELIVERY_UPI_UNAVAILABLE`); recover only an exact historical receipt and escalate ambiguous transfers without asking for duplicate payment.
 
-**Diagnosis:**
+**Read-only diagnosis:**
 
 ```bash
-curl -sS http://localhost:3000/health
+curl -fsS http://localhost:3000/health
 curl -sS "http://localhost:3000/payments/<paymentId>" -H "Authorization: Bearer $TOKEN"
 curl -sS "http://localhost:3000/orders/<orderId>" -H "Authorization: Bearer $TOKEN"
 ```
 
-**Resolution:**
+- Inspect authoritative order total (integer paisa), ownership, order event history, payment/session correlation and refund ledger.
+- Check sandbox-only `youpiPaymentId` and authenticated advisory delivery without exposing secrets or customer data.
+- Escalate unresolved UTR, late capture and historical Razorpay refunds for independent original-provider/bank evidence and Finance/Security approval.
+- **Never** call `/payments/:id/confirm`, invent a gateway transaction ID, mark a refund processed, or advance order/stock state solely because a callback or browser reports success.
 
-- Monolith down → `make dev` / restart process
-- After PSP success, confirm:
-
-```bash
-curl -sS -X POST "http://localhost:3000/payments/<paymentId>/confirm" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"gatewayTxId":"<psp-txn-id>"}'
-```
-
-- Advance order with a legal next status via `PATCH /orders/<orderId>/status` ([ORDER_STATE_MACHINE.md](./ORDER_STATE_MACHINE.md))
-- Re-confirm with the same `gatewayTxId` is safe
+Refer to [PAYMENT_ARCHITECTURE.md](./PAYMENT_ARCHITECTURE.md) and [YOUPI_SANDBOX_TESTING.md](./YOUPI_SANDBOX_TESTING.md).
 
 ### INC-2: Orders Stuck in State
 

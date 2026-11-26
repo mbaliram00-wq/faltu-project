@@ -16,6 +16,18 @@ Faltu is a Bihar-first product for grocery/quick commerce and restaurant deliver
 - Resolve conflicts using the stricter safety interpretation, then reconcile the source files. Never loosen a profile solely to make a task proceed.
 - Add/remove/rename a profile together with the root guide, directory index and team standard. Run `pnpm check:agent-instructions`; `pnpm check:docs`, `pnpm check:monorepo` and `pnpm verify` include it through the docs gate.
 
+## Task-loaded engineering skills
+
+Load a task-specific `.opencode/skills/<id>/SKILL.md` through the OpenCode skill tool only when relevant. The profiles remain the executable permission authority; a skill cannot grant edit, shell, subagent, production or MCP access. The five Faltu skills are:
+
+- `faltu-engineering-delivery` — repository truth, bounded owner handoff, integration and exact-head reporting.
+- `faltu-commerce-integrity` — money/order/inventory/checkout/dispatch integrity, including YouPI advisory callbacks versus bank evidence.
+- `faltu-ux-acceptance` — actual buyer, rider, partner and picker/dark-store app journeys and low-end Android conditions.
+- `faltu-verification-evidence` — independent QA/security/CI classification and executed versus blocked checks.
+- `faltu-rea-observation` — explicitly authorized, dated product research; REA remains disabled until its separate runtime/authorization gates pass.
+
+Skills are installed in project `.opencode/skills/`, not the generic training `.agents/skills/`. Verify current OpenCode client loading via a supported skill-tool invocation before claiming the skill has run. Run `pnpm check:agents` for static inventory and routing consistency, then the locally configured client probes for discovery and permission behavior.
+
 ## Entry points
 
 - Read root `AGENTS.md` before work.
