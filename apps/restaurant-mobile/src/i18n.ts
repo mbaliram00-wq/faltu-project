@@ -118,6 +118,7 @@ const EN = {
   'action.resume': 'Resume',
   'action.activate': 'Activate',
   'hub.title.today': "Owner's Hub · today",
+  'hub.reportUnavailable': 'Report unavailable. Retry to confirm this period.',
   'hub.title.last': "Owner's Hub · last {n} days",
 
   'tile.ratings': 'Customer\nRatings',
@@ -369,6 +370,7 @@ const HI: Record<MessageKey, string> = {
   'action.resume': 'रिज़्यूम',
   'action.activate': 'एक्टिवेट',
   'hub.title.today': "Owner's Hub · आज",
+  'hub.reportUnavailable': 'रिपोर्ट उपलब्ध नहीं है। इस अवधि की पुष्टि के लिए फिर कोशिश करें।',
   'hub.title.last': "Owner's Hub · आखिरी {n} दिन",
 
   'tile.ratings': 'कस्टमर\nरेटिंग',
