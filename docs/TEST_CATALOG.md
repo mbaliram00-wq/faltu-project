@@ -294,6 +294,7 @@
 | `packages/api-client/src/api-client.test.ts` | api-client | 30 tests |
 | `packages/api-client/src/checkout-recovery.test.ts` | api-client | 3 tests |
 | `packages/api-client/src/payment-methods.test.ts` | api-client | 2 tests |
+| `packages/api-client/src/session-retry.test.ts` | api-client | 4 tests |
 | `packages/db/prisma/seed-guard.test.ts` | db | 8 tests |
 | `packages/modules/ads/src/ads.test.ts` | ads | 8 tests |
 | `packages/modules/ads/src/routes.test.ts` | ads | 9 tests |

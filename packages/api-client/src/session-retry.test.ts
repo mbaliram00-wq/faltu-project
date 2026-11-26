@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { it } from 'vitest';
+import { it, expect } from 'vitest';
 import { createApiClient } from './index.js';
 
 function deferred<T>() {
@@ -53,11 +52,11 @@ it('permits a bounded retry after successful same-session credential rotation', 
   await h.started;
   h.unauthorized();
   await pending;
-  assert.deepEqual(h.calls, [
+  expect(h.calls).toEqual([
     { method: 'DELETE', authorization: 'Bearer account-a-old' },
     { method: 'DELETE', authorization: 'Bearer account-a-new' },
   ]);
-  assert.equal(h.refreshCalls(), 1);
+  expect(h.refreshCalls()).toBe(1);
 });
 
 async function assertNoReplay(initial: string | null, next: string | null) {
@@ -69,9 +68,9 @@ async function assertNoReplay(initial: string | null, next: string | null) {
   h.setToken(next);
   h.unauthorized();
   const rejected = await pending;
-  assert.deepEqual(h.calls, [{ method: 'DELETE', authorization: initial ? `Bearer ${initial}` : null }]);
-  assert.equal(h.refreshCalls(), 0, 'an obsolete request must not refresh the current session');
-  assert.equal(rejected, true, 'an obsolete mutation must not report success');
+  expect(h.calls).toEqual([{ method: 'DELETE', authorization: initial ? `Bearer ${initial}` : null }]);
+  expect(h.refreshCalls()).toBe(0);
+  expect(rejected).toBe(true);
 }
 
 it('rejects a delayed mutation from A after the active account changes to B', async () => {
