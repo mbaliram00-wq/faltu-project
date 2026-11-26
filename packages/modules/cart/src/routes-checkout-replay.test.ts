@@ -28,6 +28,7 @@ const kv: {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSec?: number): Promise<void>;
   del(key: string): Promise<void>;
+  compareAndDelete(key: string, expectedValue: string): Promise<boolean>;
   setNx(key: string, value: string, ttlSec?: number): Promise<boolean>;
 } = {
   data: new Map(),
@@ -40,6 +41,11 @@ const kv: {
   async get(key) { return this.data.get(key) ?? null; },
   async set(key, value) { this.data.set(key, value); },
   async del(key) { this.data.delete(key); },
+  async compareAndDelete(key, expectedValue) {
+    if (this.data.get(key) !== expectedValue) return false;
+    this.data.delete(key);
+    return true;
+  },
 };
 
 function mountApp() {
@@ -80,7 +86,7 @@ const checkoutResult = () => ({
   cart: { items: [] },
   pricing: {},
 });
-const postCheckout = (body: unknown, sub = RUNNING_SUBS.sub) =>
+const postCheckout = (body: unknown) =>
   fetch(`${base}/cart/checkout`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -134,9 +140,8 @@ describe('checkout quote-use replay markers', () => {
     vi.mocked(service.checkout).mockResolvedValueOnce(checkoutResult() as never);
     await postCheckout(quoteBody());
 
-    const res = postCheckout(quoteBody(), 'u2');
     RUNNING_SUBS.sub = 'u2';
-    const reply = await res;
+    const reply = await postCheckout(quoteBody());
     expect(reply.status).toBe(403);
     expect(await reply.json()).toMatchObject({
       error: { code: 'FORBIDDEN', message: 'Checkout quote does not belong to this buyer' },

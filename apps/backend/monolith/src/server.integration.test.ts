@@ -162,6 +162,12 @@ describe('server integration', () => {
     });
   });
 
+  it('advertises COD only when YouPI is disabled in the integration runtime', async () => {
+    const { status, body } = await fetchJson('/payments/methods');
+    expect(status).toBe(200);
+    expect(body).toEqual({ cod: true, upi: { available: false, provider: 'youpi', mode: 'sandbox' } });
+  });
+
   describe('POST /payments/checkout (gateway)', () => {
     const userId = '11111111-1111-4111-8111-111111111111';
 
@@ -202,63 +208,47 @@ describe('server integration', () => {
       expect(status).toBe(400);
     });
 
-    it('returns 404 for an unknown order', async () => {
+    it('fails closed before order lookup when online checkout is disabled', async () => {
       const token = await devToken();
-      const { status } = await fetchJson('/payments/checkout', {
+      const { status, body } = await fetchJson('/payments/checkout', {
         method: 'POST',
         headers: { authorization: `Bearer ${token}` },
         body: JSON.stringify({ orderId: '00000000-0000-4000-8000-000000000000' }),
       });
-      expect(status).toBe(404);
+      expect(status).toBe(409);
+      expect(body).toMatchObject({ error: { details: { code: 'ONLINE_PAYMENT_UNAVAILABLE' } } });
     });
   });
 
-  describe('POST /payments/webhook (gateway)', () => {
-    // Dev default from .env.example / ENV.md — production boot refuses it.
-    const SECRET = 'dev-webhook-secret-change-me';
+  describe('payment callbacks in the default COD-only monolith', () => {
     const validBody = JSON.stringify({
       paymentId: '00000000-0000-4000-8000-000000000000',
       gatewayTxId: 'mock_tx_unknown',
     });
 
-    it('rejects a malformed body before auth', async () => {
+    it('rejects malformed JSON before route processing', async () => {
       const { status } = await fetchJson('/payments/webhook', {
-        method: 'POST',
-        body: '{not json',
+        method: 'POST', body: '{not json',
       });
       expect(status).toBe(400);
     });
 
-    it('authenticates before validating body contents (auth-first webhook)', async () => {
+    it.each([
+      ['missing', {}],
+      ['wrong', { 'x-webhook-secret': 'wrong-secret' }],
+      ['legacy dev secret', { 'x-webhook-secret': 'dev-webhook-secret-change-me' }],
+    ] as const)('rejects retired legacy callback with %s credentials', async (_label, headers) => {
       const { status } = await fetchJson('/payments/webhook', {
         method: 'POST',
-        body: JSON.stringify({}),
-      });
-      expect(status).toBe(401);
-    });
-
-    it('rejects a missing secret', async () => {
-      const { status } = await fetchJson('/payments/webhook', {
-        method: 'POST',
+        headers,
         body: validBody,
       });
-      expect(status).toBe(401);
+      expect(status).toBe(404);
     });
 
-    it('rejects a wrong secret', async () => {
-      const { status } = await fetchJson('/payments/webhook', {
-        method: 'POST',
-        headers: { 'x-webhook-secret': 'wrong-secret' },
-        body: validBody,
-      });
-      expect(status).toBe(401);
-    });
-
-    it('returns 404 for an unknown payment with a valid secret', async () => {
-      const { status } = await fetchJson('/payments/webhook', {
-        method: 'POST',
-        headers: { 'x-webhook-secret': SECRET },
-        body: validBody,
+    it('does not expose YouPI callbacks when its sandbox is disabled', async () => {
+      const { status } = await fetchJson('/payments/youpi/webhook', {
+        method: 'POST', body: '{}',
       });
       expect(status).toBe(404);
     });

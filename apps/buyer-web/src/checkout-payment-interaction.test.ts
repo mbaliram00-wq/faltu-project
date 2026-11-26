@@ -28,6 +28,7 @@ function makeFetchStub(failQuote = false) {
     requests.push({ url, method, body: parsed });
 
     if (url.includes('/health')) return jsonResponse({ ok: true });
+    if (url.includes('/payments/methods')) return jsonResponse({ cod: true, upi: { available: true, provider: 'youpi', mode: 'sandbox' } });
     // A saved primary pin is required before checkout can quote; the app boot
     // loads it, so every flow test starts from the same valid-address state.
     const savedAddress = { id: 'addr-1', lat: 25.61, lng: 85.14, citySlug: 'patna', label: 'Home — Buddha Marg' };
@@ -164,5 +165,59 @@ describe('buyer-web checkout tender interaction', () => {
     await Promise.all([p1, p2]);
     const quotes = requests.filter((r) => r.url.includes('/cart/quote') && r.method === 'POST');
     expect(quotes.length).toBe(1);
+  });
+});
+
+
+describe('YouPI hosted checkout session binding', () => {
+  it('accepts only a correlated pending UPI session', async () => {
+    const { boundYoupiCheckoutUrl } = await import('./main');
+    const order = { id: 'o-1', totalPaisa: 1000 };
+    const payment = { id: 'p-1', orderId: 'o-1', amountPaisa: 1000, provider: 'youpi',
+      status: 'PENDING', youpiPaymentId: 'session-1',
+      youpi: { paymentId: 'session-1', checkoutUrl: 'https://checkout.invalid/session-1' } };
+    expect(boundYoupiCheckoutUrl(payment, order)).toBe(payment.youpi.checkoutUrl);
+    for (const bad of [
+      { ...payment, orderId: 'other' },
+      { ...payment, amountPaisa: 1001 },
+      { ...payment, status: 'CONFIRMED' },
+      { ...payment, provider: 'razorpay' },
+      { ...payment, youpiPaymentId: 'other' },
+      { ...payment, youpi: { ...payment.youpi, checkoutUrl: 'javascript:alert(1)' } },
+    ]) expect(() => boundYoupiCheckoutUrl(bad, order)).toThrow();
+  });
+});
+
+
+import { readFileSync } from 'node:fs';
+function readProjectFile(relativePath: string): string {
+  for (const candidate of [relativePath, `apps/buyer-web/${relativePath}`]) {
+    try { return readFileSync(candidate, 'utf8'); } catch {}
+  }
+  return '';
+}
+
+const paymentSource = readProjectFile('src/main.ts');
+const paymentCss = readProjectFile('src/style.css');
+
+describe('payment tender UI safety', () => {
+  it('blocks payment changes while submitting and invalidates the previous quote', () => {
+    const start = paymentSource.indexOf('function selectCheckoutPaymentMethod(');
+    const end = paymentSource.indexOf('function isValidSavedDeliveryPin(', start);
+    const selection = paymentSource.slice(start, end);
+    expect(selection).toContain('if (checkoutInFlight');
+    expect(selection).toContain('!youpiUpiAvailable || paymentMethodsChecking');
+    expect(selection).toContain('import.meta.env.PROD');
+    const startCheckout = paymentSource.slice(
+      paymentSource.indexOf('startCheckout: () => {'),
+      paymentSource.indexOf('selectStore: async', paymentSource.indexOf('startCheckout: () => {')),
+    );
+    expect(startCheckout).toContain("checkoutPaymentMethod = 'cod'");
+    expect(startCheckout).toContain('activeCheckoutQuote = null');
+    expect(startCheckout).toContain('invalidateCartTotalsCache()');
+    expect(selection).toContain('activeCheckoutQuote = null');
+    expect(selection).toContain('invalidateCartTotalsCache()');
+    expect(paymentCss).toContain('.checkout-payment-option input { display: block;');
+    expect(paymentCss).toContain('.checkout-payment-option:focus-within');
   });
 });

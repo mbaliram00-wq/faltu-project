@@ -579,6 +579,9 @@ async function main() {
     const base = {
       name: r.name,
       location: r.location,
+      // All RESTAURANTS fixtures are in Gurgaon Sector 29. Non-default
+      // outlets need an explicit durable city for checkout/serviceability.
+      citySlug: 'gurgaon',
       cuisine: r.cuisine,
       imageUrl: `/images/${r.id}`,
       lat: r.lat,

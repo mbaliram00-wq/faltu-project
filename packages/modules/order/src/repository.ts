@@ -664,7 +664,7 @@ export async function createOrder(
   items: { productId: string; quantity: number; unitPricePaisa: number }[],
   totalPaisa: number,
   appliedDeliveryFeePaisa: number,
-  idempotency?: { key: string; payloadHash: string },
+  idempotency?: { key: string; payloadHash: string; claimId: string },
 ): Promise<Order> {
   const method = input.paymentMethod === 'COD' ? 'COD' : 'PREPAID';
   const data = {
@@ -699,6 +699,7 @@ export async function createOrder(
             buyerId: input.buyerId,
             key: idempotency.key,
             payloadHash: idempotency.payloadHash,
+            id: idempotency.claimId,
             orderId: null,
           },
           data: { orderId: created.id },
@@ -1943,9 +1944,27 @@ export async function commitOrderCreationIdempotency(
 export async function releaseOrderCreationIdempotency(
   buyerId: string,
   key: string,
+  claimId: string,
 ): Promise<void> {
-  await prisma.orderCreationIdempotency.deleteMany({
-    where: { buyerId, key, orderId: null },
+  // A reclaimed owner may encounter an expired quote or pricing failure
+  // after the previous owner committed stock. Do not erase that intent.
+  // Acquire the same claim lock as reserveCheckoutLines before reading the
+  // journal, so release cannot race a new reservation on the current owner.
+  const baseKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({ buyerId, key })).digest('hex');
+  await prisma.$transaction(async (tx) => {
+    const where = { buyerId, key, id: claimId, orderId: null };
+    const owned = await tx.orderCreationIdempotency.updateMany({
+      where,
+      data: { updatedAt: new Date() },
+    });
+    if (owned.count !== 1) return;
+    const effect = await tx.stockOperation.findFirst({
+      where: { operationKey: { in: [baseKey, baseKey + ':promote', baseKey + ':reserve'] } },
+      select: { id: true },
+    });
+    // Even an invalid/incomplete journal is evidence requiring investigation.
+    if (effect) return;
+    await tx.orderCreationIdempotency.deleteMany({ where });
   });
 }
 
@@ -1953,12 +1972,17 @@ export async function reclaimStaleOrderCreationIdempotency(
   buyerId: string,
   key: string,
   olderThanMs: number,
-): Promise<boolean> {
+  payloadHash: string,
+): Promise<string | null> {
   const cutoff = new Date(Date.now() - olderThanMs);
-  const res = await prisma.orderCreationIdempotency.deleteMany({
-    where: { buyerId, key, orderId: null, createdAt: { lt: cutoff } },
+  // Rotate ownership in place: the unique buyer/key and immutable intent
+  // remain present throughout takeover. No delete/create admission gap.
+  const generation = randomBytes(16).toString('hex');
+  const res = await prisma.orderCreationIdempotency.updateMany({
+    where: { buyerId, key, payloadHash, orderId: null, createdAt: { lt: cutoff } },
+    data: { id: generation, createdAt: new Date() },
   });
-  return (res.count ?? 0) > 0;
+  return res.count === 1 ? generation : null;
 }
 
 

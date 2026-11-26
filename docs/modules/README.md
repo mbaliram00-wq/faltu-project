@@ -66,7 +66,7 @@ The active portfolio contains **14 non-backend workspaces**: seven web clients, 
 - Facility manager: `manager-web`.
 - Administration: `admin-web`.
 - Support: `support-web`.
-- Supplier: no standalone client currently; the backend supplier module remains for controlled internal receiving and future B2B workflows.
+- Supplier: `supplier-web` remains the replenishment and receiving console, backed by the supplier module; preserve role isolation and receipt idempotency. Runtime acceptance remains pending.
 
 The portfolio intentionally does not create separate customer apps for grocery and food, separate food and grocery rider apps, or web twins for handheld picking. Manager, admin and support remain distinct permissions and workflows even when delivered through browser consoles.
 

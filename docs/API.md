@@ -510,7 +510,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/orders/:id/delivery-proof` | buyer owner/assigned rider/ops | Proof status/attempts for own order or authorized assignment; OTP hash and challenge nonce are never returned |
 | `GET` | `/orders/:id/cod` | rider/ops | COD status: due / collected / outstanding |
 | `GET` | `/orders/:id/cod/collections/:key` | rider/ops | Exact keyed receipt for timeout/app-restart recovery; 404 means not recorded |
-| `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; default CASH; CASH/UPI is rider-reported, not PSP-verified. **Required `Idempotency-Key`**: replay requires same amount+tender; otherwise 409 `IDEMPOTENCY_CONFLICT` |
+| `POST` | `/orders/:id/cod/collect` | rider/ops | Record `{ amountPaisa, method? }`; omitted tender remains unknown. New UPI collections are gated (`409 DELIVERY_UPI_UNAVAILABLE`); exact historical UPI receipts remain recoverable. **Required `Idempotency-Key`**: replay requires same amount+tender; otherwise 409 `IDEMPOTENCY_CONFLICT` |
 | `POST` | `/orders/:id/cod/fail` | rider/ops | Flag collection failed → RECONCILIATION path |
 | `GET` | `/orders/:id/substitute-candidates` | picker | Ranked same-category candidates for an out-of-stock item (`?productId=` required) |
 | `POST` | `/orders/cx` | owner/ops | B.5 autonomous CX agent reply `{ orderId, query }` (rules-first + optional LLM) |
@@ -521,6 +521,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `POST` | `/orders/:id/settle` | admin/support/manager | RETURNED/REFUNDED → SETTLED |
 | `GET` | `/orders` | Yes | List; optional `?status=` / admin `?buyerId=` |
 | `GET` | `/payments` | admin/support | Payments; filters · Stage 159 providerPrefix · Stage 172 statusPrefix |
+| `GET` | `/payments/methods` | No | Read-only COD and YouPI sandbox UPI availability; no-store; never settlement evidence |
 | `POST` | `/payments/checkout` | Yes | Create payment checkout (idempotent with optional `Idempotency-Key` header) |
 | `GET` | `/payments/:id` | Yes | Get payment by id |
 | `POST` | `/payments/:id/confirm` | Yes | Disabled in deployed monolith (403), even with no online provider configured. Only explicit non-production mock payments may be directly confirmed in isolated unit tests. |
