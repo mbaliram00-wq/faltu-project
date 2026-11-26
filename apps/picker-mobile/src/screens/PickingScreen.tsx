@@ -326,7 +326,7 @@ export function PickingScreen({
                   : t('progressIncomplete')}
             </Text>
             {progressReady || state.orderErrors[id] ? (
-              <TouchableOpacity onPress={() => void actions.loadPicklist(id)} accessibilityRole="button" accessibilityLabel={t('retry')}>
+              <TouchableOpacity onPress={() => void actions.loadPicklist(id)} style={styles.retryTarget} accessibilityRole="button" accessibilityLabel={t('retry')}>
                 <Text style={[styles.retry, { color: theme.colors.statusWarning }]}>{t('retry')}</Text>
               </TouchableOpacity>
             ) : null}
@@ -395,9 +395,7 @@ export function PickingScreen({
               onPress={loadEvents}
               accessibilityRole="button"
               accessibilityLabel={t('retry')}
-              // Inline in a dense error row, so the hit area is grown with
-              // hitSlop rather than a minHeight that would stretch the row.
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              style={styles.retryTarget}
             >
               <Text style={[styles.retry, { color: theme.colors.statusError }]}>{t('retry')}</Text>
             </TouchableOpacity>
@@ -556,7 +554,7 @@ export function PickingScreen({
 const styles = StyleSheet.create({
   wrap: { flex: 1 },
   content: { paddingBottom: 28 },
-  back: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, marginBottom: 8 },
+  back: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, marginBottom: 8 },
   backText: { fontSize: 15, fontWeight: '700' },
   header: { borderWidth: 1, padding: 12, gap: 6 },
   ref: { fontSize: 24, fontWeight: '800', letterSpacing: 1, fontVariant: ['tabular-nums'] },
@@ -577,6 +575,7 @@ const styles = StyleSheet.create({
   blockedBody: { fontSize: 12, marginTop: 2, lineHeight: 17 },
   errorBox: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 8, marginBottom: 8 },
   errorText: { flex: 1, fontSize: 12, fontWeight: '600' },
+  retryTarget: { minHeight: 48, minWidth: 48, justifyContent: 'center' },
   retry: { fontSize: 12, fontWeight: '800', textDecorationLine: 'underline' },
   event: { flexDirection: 'row', gap: 10, marginBottom: 10 },
   dot: { width: 8, height: 8, borderRadius: 4, marginTop: 6 },
