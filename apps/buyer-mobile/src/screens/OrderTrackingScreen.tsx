@@ -3,7 +3,7 @@ import { Alert, Image, Linking, Platform, RefreshControl, ScrollView, StyleSheet
 import { Feather } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
-import { type } from '../theme/type';
+import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { apiBaseUrl } from '../config/apiBaseUrl';
@@ -211,26 +211,30 @@ export function OrderTrackingScreen() {
   // Live countdown (Blinkit-style). Only phases where the estimate is a real
   // arrival promise — awaiting payment would tick against an unpaid order.
   const countdownLive = active && eta != null && (phase === 'preparing' || phase === 'out_for_delivery');
+  // A range is not overdue at its lower bound. Keep the existing local anchor
+  // behavior, but count against the server's upper bound when a range exists.
+  const countdownMinutes = etaRange ? (liveEtaMin != null && liveEtaMax != null ? liveEtaMax : tl?.etaMax ?? eta) : eta;
+  const showArrivalEstimate = countdownLive && !error;
   const [anchor, setAnchor] = useState<CountdownAnchor | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
-    if (!countdownLive || eta == null) {
+    if (!countdownLive || countdownMinutes == null) {
       setAnchor(null);
       return;
     }
-    setAnchor((prev) => anchorCountdown(prev, `${status}:${eta}`, eta, Date.now()));
-  }, [countdownLive, eta, status]);
+    setAnchor((prev) => anchorCountdown(prev, `${orderId}:${status}:${countdownMinutes}`, countdownMinutes, Date.now()));
+  }, [countdownLive, countdownMinutes, status, orderId]);
   useEffect(() => {
     if (!anchor) return;
     const t = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(t);
   }, [anchor]);
   const cdSeconds = anchor ? remainingSeconds(anchor.targetMs, nowMs) : null;
-  const overdue = countdownLive && cdSeconds === 0;
+  const overdue = showArrivalEstimate && cdSeconds === 0;
   const stepTimes = useMemo(() => stepTimesFromEvents(tl?.events), [tl]);
   const timeline = useMemo(
-    () => trackingTimeline(status, etaRange ?? (eta != null ? `~${eta} min` : t('tracking.unknown')) , t),
-    [status, eta, t],
+    () => trackingTimeline(status, showArrivalEstimate && !overdue ? etaRange ?? (eta != null ? `~${eta} ${t('tracking.minutes')}` : t('tracking.unknown')) : t('tracking.etaNotAvailable'), t),
+    [status, eta, etaRange, showArrivalEstimate, overdue, t],
   );
   const itemCount = order?.items?.length ?? 0;
   const storeName = String(order?.store?.name ?? 'Store');
@@ -265,8 +269,8 @@ export function OrderTrackingScreen() {
   const riderMode = riderCardMode(status, Boolean(tl), assigned, Boolean(riderPos));
   const openMaps = useCallback(() => {
     if (!riderPos) return;
-    void Linking.openURL(riderMapsUrl(riderPos.lat, riderPos.lng, Platform.OS));
-  }, [riderPos]);
+    void Linking.openURL(riderMapsUrl(riderPos.lat, riderPos.lng, Platform.OS)).catch(() => toast('error', t('tracking.mapUnavailable')));
+  }, [riderPos, t]);
 
   return (
     <ScrollView
@@ -297,7 +301,7 @@ export function OrderTrackingScreen() {
         />
       ) : null}
 
-      {error && !tl ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : null}
+      {error && !tl ? <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} ctaLabel={t('tracking.retry')} onCTA={() => void load()} /> : null}
       {error && tl ? (
         <View style={styles.refreshWarning} testID="tracking-stale-error" accessibilityRole="alert">
           <Feather name="alert-circle" size={16} color={colors.statusWarning} />
@@ -323,10 +327,12 @@ export function OrderTrackingScreen() {
                 {t('tracking.updated').replace('{time}', relTime(tl.updatedAt, t, locale))}
               </Text>
             </View>
-            <Text style={styles.headline}>{headlineFor(status, phase, eta, etaRange, overdue, t)}</Text>
-            {active && eta != null && !overdue ? (
+            <Text style={styles.headline} accessibilityRole="header">{error ? t('tracking.lastKnownStatus').replace('{status}', localizedStatusLabel(status, t)) : headlineFor(status, phase, eta, etaRange, overdue, t)}</Text>
+            {showArrivalEstimate && !overdue ? (
               <View style={styles.etaRow}>
-                {cdSeconds != null ? (
+                {etaRange ? (
+                  <Text style={styles.etaNum}>{etaRange}</Text>
+                ) : cdSeconds != null ? (
                   <Text style={styles.etaNum} testID="eta-countdown">
                     {formatCountdown(cdSeconds)}
                   </Text>
@@ -341,6 +347,8 @@ export function OrderTrackingScreen() {
                 </Text>
               </View>
             ) : null}
+            {showArrivalEstimate && !overdue ? <Text style={[type.caption, { color: colors.textSecondary }]}>{t('tracking.estimateOnly')}</Text> : null}
+            {phase === 'awaiting_payment' ? <Text testID="tracking-payment-pending" style={[type.body, { color: colors.textSecondary }]}>{t('tracking.paymentPendingNote')}</Text> : null}
             {tl.deliveryNote ? (
               <View style={styles.row}>
                 <Feather name="message-square" size={13} color={colors.textSecondary} />
@@ -354,7 +362,7 @@ export function OrderTrackingScreen() {
           {/* Live rider map (web no-ops — RiderMap handles the split). Never
               render it for a terminal order, even if a stale riderFix slipped
               through the poller (which stops at terminal states). */}
-          {riderMode === 'map' ? <RiderMap lat={riderPos!.lat} lng={riderPos!.lng} /> : null}
+          {!error && riderMode === 'map' ? <RiderMap lat={riderPos!.lat} lng={riderPos!.lng} /> : null}
 
           {/* Progress stepper with real event timestamps */}
           <View style={styles.card}>
@@ -363,7 +371,7 @@ export function OrderTrackingScreen() {
           </View>
 
           {/* Rider / delivery partner */}
-          {riderMode === 'map' ? (
+          {!error && riderMode === 'map' ? (
             <TouchableOpacity
               style={[styles.card, styles.row]}
               onPress={openMaps}
@@ -385,7 +393,7 @@ export function OrderTrackingScreen() {
               </View>
               <Text style={[type.label, { color: colors.accent }]}>{t('tracking.openMaps')}</Text>
             </TouchableOpacity>
-          ) : riderMode === 'locating' ? (
+          ) : !error && riderMode === 'locating' ? (
             <View style={[styles.card, styles.row]}>
               <View style={styles.avatar}>
                 <Feather name="truck" size={18} color={colors.text} />
@@ -402,7 +410,7 @@ export function OrderTrackingScreen() {
               <Text style={styles.cardLabel}>{t('tracking.deliveringTo')}</Text>
               <View style={styles.row}>
                 <Feather name="map-pin" size={15} color={colors.textMuted} />
-                <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={3}>
+                <Text style={[type.body, { color: colors.text, flex: 1 }]}>
                   {address}
                 </Text>
               </View>
@@ -420,9 +428,9 @@ export function OrderTrackingScreen() {
             <View style={[styles.row, { justifyContent: 'space-between' }]}>
               <View style={[styles.row, { flex: 1, gap: 8 }]}>
                 <Feather name="shopping-bag" size={15} color={colors.textMuted} />
-                <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={1}>
+                <Text style={[type.body, { color: colors.text, flex: 1 }]}>
                   {storeName}
-                  {itemCount > 0 ? ` · ${itemCount} item${itemCount === 1 ? '' : 's'}` : ''}
+                  {itemCount > 0 ? ' · ' + t('tracking.itemCount').replace('{count}', String(itemCount)) : ''}
                 </Text>
               </View>
               <Text style={[type.bodyStrong, { color: colors.text }]}>
@@ -433,7 +441,7 @@ export function OrderTrackingScreen() {
               <View style={[styles.row, { marginTop: 8 }]}>
                 <Feather name="credit-card" size={14} color={colors.statusWarning} />
                 <Text style={[type.caption, { color: colors.statusWarning }]}>
-                  COD due {formatPaisa(cod.outstandingPaisa)}
+                  {t('tracking.codDue').replace('{amount}', formatPaisa(cod.outstandingPaisa))}
                 </Text>
               </View>
             ) : null}
@@ -441,7 +449,7 @@ export function OrderTrackingScreen() {
               <View style={[styles.row, { marginTop: 8 }]}>
                 <Feather name="star" size={14} color={colors.accent} />
                 <Text style={[type.caption, { color: colors.accent }]}>
-                  Delivered — tap to rate
+                  {t('tracking.rateDelivered')}
                 </Text>
               </View>
             ) : null}
@@ -454,7 +462,7 @@ export function OrderTrackingScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={[type.body, { color: colors.text }]}>{t('tracking.deliveredProof')}</Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
-                  {localizedStatusLabel(proof.status, t)} · attempt {proof.attempts}
+                  {localizedStatusLabel(proof.status, t)} · {t('tracking.proofAttempt').replace('{count}', String(proof.attempts))}
                 </Text>
               </View>
               {proof.photoUrl ? (
@@ -477,13 +485,20 @@ export function OrderTrackingScreen() {
             </View>
           ) : null}
 
+          {/* Existing Help screen lets the buyer select the relevant order. */}
+          <View style={styles.card}>
+            <Text style={[type.body, { color: colors.textSecondary }]}>{t('tracking.helpNote')}</Text>
+            <TouchableOpacity style={styles.refreshWarningAction} onPress={() => (navigation as any).navigate('profile', { screen: 'help' })} accessibilityRole="button" testID="tracking-help">
+              <Text style={[type.label, { color: colors.accent }]}>{t('tracking.help')}</Text>
+            </TouchableOpacity>
+          </View>
           {/* Actions */}
           <View style={styles.actions}>
             {tl.actions.canCancel ? (
-              <AppButton title="Cancel order" variant="danger" onPress={confirmCancel} testID="tracking-cancel" />
+              <AppButton title={t('tracking.cancelAction')} variant="danger" onPress={confirmCancel} testID="tracking-cancel" />
             ) : null}
             <AppButton
-              title="Order details"
+              title={t('tracking.details')}
               variant="ghost"
               onPress={() => (navigation as any).navigate('orderDetail', { orderId })}
             />
@@ -517,10 +532,10 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       backgroundColor: colors.statusWarningSurface,
     },
     refreshWarningText: { flex: 1, fontSize: 12, color: colors.text },
-    refreshWarningAction: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
-    heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+    refreshWarningAction: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, justifyContent: 'center', paddingHorizontal: 4 },
+    heroTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
     headline: { fontSize: 22, fontWeight: '800', color: colors.text, letterSpacing: -0.3 },
-    etaRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+    etaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 6 },
     etaNum: { fontSize: 34, fontWeight: '800', color: colors.text },
     etaUnit: { fontSize: 15, fontWeight: '700', color: colors.text },
     card: {
