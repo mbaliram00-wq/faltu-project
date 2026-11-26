@@ -63,7 +63,7 @@ export function createFavoritesSession(api: FavoritesApi, enabled: boolean) {
     return tail.then(() => isCurrent(owner) ? refresh() : undefined);
   };
 
-  const toggleFavorite = (storeId: string, productId: string): Promise<void> => {
+  const mutate = (storeId: string, productId: string, removeOnly: boolean): Promise<void> => {
     if (!enabled || !active) return Promise.resolve();
     const id = String(productId);
     const existing = pending.get(id);
@@ -76,7 +76,7 @@ export function createFavoritesSession(api: FavoritesApi, enabled: boolean) {
       if (readInFlight || !loaded) await read();
       if (!isCurrent(owner) || !loaded) return;
       const before = snapshot.favorites;
-      const wasFavorited = before.has(id);
+      const wasFavorited = removeOnly || before.has(id);
       const optimistic = new Set(before);
       if (wasFavorited) optimistic.delete(id); else optimistic.add(id);
       publish(optimistic, false);
@@ -99,6 +99,9 @@ export function createFavoritesSession(api: FavoritesApi, enabled: boolean) {
     return task;
   };
 
+  const toggleFavorite = (storeId: string, productId: string) => mutate(storeId, productId, false);
+  const removeFavorite = (productId: string) => mutate('', productId, true);
+
   const activate = () => { active = true; };
   const deactivate = () => {
     active = false;
@@ -110,5 +113,5 @@ export function createFavoritesSession(api: FavoritesApi, enabled: boolean) {
     snapshot = { favorites: new Set<string>(), loading: enabled };
   };
 
-  return { subscribe, getSnapshot, refresh, toggleFavorite, activate, deactivate };
+  return { subscribe, getSnapshot, refresh, toggleFavorite, removeFavorite, activate, deactivate };
 }
