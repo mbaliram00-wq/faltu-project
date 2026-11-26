@@ -239,6 +239,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   const productSearchRequestId = useRef(0);
   const catalogSearchRequestId = useRef(0);
   const loadRequestId = useRef(0);
+  const liveScope = useRef(0);
   const scanRequestId = useRef(0);
   const [lastSyncAt, setLastSyncAt] = useState<Date | null>(null);
   const [scanBarcode, setScanBarcode] = useState('');
@@ -293,6 +294,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     setLoading(false);
     setStoreId('');
     loadRequestId.current += 1;
+    liveScope.current += 1;
     scanRequestId.current += 1;
     stockMutationAttempts.clear();
     setOrders([]);
@@ -419,10 +421,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       say('Paste a partner JWT first', 'warning');
       return;
     }
+    if (t !== token) liveScope.current += 1;
     setToken(t);
     setTokenDraft(t);
     await SecureStore.setItemAsync(TOKEN_KEY, t);
-  }, [say]);
+  }, [say, token]);
 
   const devSignIn = useCallback(async () => {
     try {
@@ -705,6 +708,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       let nextApi = api;
       if (r.token) {
         const nextToken = r.token;
+        if (nextToken !== token) liveScope.current += 1;
         setToken(nextToken);
         setTokenDraft(nextToken);
         // The current callback still closes over the previous token. Hydrate the
@@ -725,7 +729,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
       await load({ quiet: true, api: nextApi });
       say(`Switched to ${r.storeName}`, 'success');
     },
-    [api, load, say, clearSession],
+    [api, load, say, clearSession, token],
   );
 
   useEffect(() => {
@@ -826,10 +830,32 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
   useEffect(() => {
     if (!token) return;
     if (MOCK) { setLive(true); return; } // ponytail: mock has no ws-gateway; pretend connected
+    const scope = liveScope.current;
+    let stopped = false;
+    let inFlight = false;
+    let queued = false;
+    const isCurrent = () => !stopped && scope === liveScope.current;
+    // One background refresh at a time, with one trailing refresh when
+    // events arrive during the read. Explicit operator refreshes stay direct.
+    const refreshLive = async () => {
+      if (!isCurrent()) return;
+      if (inFlight) { queued = true; return; }
+      inFlight = true;
+      try {
+        await load({ quiet: true });
+      } finally {
+        inFlight = false;
+        if (queued && isCurrent()) {
+          queued = false;
+          void refreshLive();
+        }
+      }
+    };
     const sock = connectOpsSocket({
       url: WS_URL,
       getToken: () => token || null,
       onEvent: (event, data) => {
+        if (!isCurrent()) return;
         const d = (data ?? {}) as { orderId?: string; to?: string };
         // Announce genuinely-new orders only (id unknown or not yet paid).
         if (event === 'order.status' && d.to === 'PAYMENT_CONFIRMED') {
@@ -838,20 +864,23 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
             AccessibilityInfo.announceForAccessibility('New order received');
           }
         }
-        void load({ quiet: true });
+        void refreshLive();
       },
       onStatus: (s) => {
+        if (!isCurrent()) return;
         const open = s === 'open';
         if (open && !liveRef.current) AccessibilityInfo.announceForAccessibility('Live updates connected');
         liveRef.current = open;
         setLive(open);
       },
     });
-    const poll = setInterval(() => void load({ quiet: true }), 60_000);
+    const poll = setInterval(() => void refreshLive(), 60_000);
     const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') void load({ quiet: true });
+      if (s === 'active') void refreshLive();
     });
     return () => {
+      stopped = true;
+      queued = false;
       sock.close();
       clearInterval(poll);
       sub.remove();
