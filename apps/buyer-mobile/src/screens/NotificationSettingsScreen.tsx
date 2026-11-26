@@ -6,7 +6,7 @@
  * 2. Device permission (OS) — whether the OS lets the app show anything.
  * A channel can be on while the OS blocks everything; both must be legible.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, Linking } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { useNavigation } from '@react-navigation/native';
@@ -76,6 +76,8 @@ export function NotificationSettingsScreen() {
   const [quietOpen, setQuietOpen] = useState(false);
   const [busyChannel, setBusyChannel] = useState<Channel | null>(null);
   const [savingQuiet, setSavingQuiet] = useState(false);
+  // State disables controls after rendering; the ref serializes same-tick writes.
+  const preferenceWritePending = useRef(false);
   const [permissionFailed, setPermissionFailed] = useState(false);
   const recheckPermission = useCallback(async () => {
     setPermissionFailed(false);
@@ -98,7 +100,8 @@ export function NotificationSettingsScreen() {
 
   const toggle = useCallback(
     async (channel: Channel) => {
-      if (!prefs || busyChannel) return;
+      if (!prefs || loading || preferenceWritePending.current) return;
+      preferenceWritePending.current = true;
       const next = !prefs[channel];
       const previous = prefs;
       setPrefs({ ...prefs, [channel]: next });
@@ -112,14 +115,17 @@ export function NotificationSettingsScreen() {
         setError(errorMessage(e));
         toast('error', t('notificationSettings.saveFailed'));
       } finally {
+        preferenceWritePending.current = false;
         setBusyChannel(null);
       }
     },
-    [prefs, busyChannel, t],
+    [prefs, loading, t],
   );
 
   const applyQuiet = useCallback(
     async (start: string | null, end: string | null) => {
+      if (!prefs || loading || preferenceWritePending.current) return;
+      preferenceWritePending.current = true;
       setSavingQuiet(true);
       const previous = prefs;
       setPrefs((p) => (p ? { ...p, quietStart: start, quietEnd: end } : p));
@@ -133,10 +139,11 @@ export function NotificationSettingsScreen() {
         setError(errorMessage(e));
         toast('error', t('notificationSettings.quietSaveFailed'));
       } finally {
+        preferenceWritePending.current = false;
         setSavingQuiet(false);
       }
     },
-    [prefs, t],
+    [prefs, loading, t],
   );
 
   const deviceGranted = !permissionFailed && (deviceStatus ?? permissionStatus) === Notifications.PermissionStatus.GRANTED;
