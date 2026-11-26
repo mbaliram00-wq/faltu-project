@@ -19,12 +19,18 @@ import { DEFAULT_FILTERS } from '../utils/applyFilters';
 import { render, waitFor, act } from '@testing-library/react';
 
 // Provider behavior mocks — global search (no store resolution).
-const mocks = vi.hoisted(() => ({
-  searchGlobal: vi.fn(),
-  mode: 'grocery' as string,
-}));
+// The API object must be referentially stable: SearchProvider's delivery
+// effect depends on `api`, and a fresh object per render loops state updates.
+const mocks = vi.hoisted(() => {
+  const searchGlobal = vi.fn();
+  return {
+    searchGlobal,
+    api: { searchGlobal, raw: { checkServiceability: vi.fn() } },
+    mode: 'grocery' as string,
+  };
+});
 vi.mock('../hooks/useBuyerApi', () => ({
-  useBuyerApi: () => ({ searchGlobal: mocks.searchGlobal, raw: { checkServiceability: vi.fn() } }),
+  useBuyerApi: () => mocks.api,
   errorMessage: (e: unknown) => (e as Error)?.message ?? String(e),
 }));
 vi.mock('./ServiceContext', () => ({
@@ -363,7 +369,7 @@ describe('SearchContext query replacement', () => {
       return new Promise((resolve) => pending.set(q, resolve));
     });
 
-    render(
+    const { rerender } = render(
       <SearchProvider>
         <Probe />
       </SearchProvider>,
@@ -375,9 +381,20 @@ describe('SearchContext query replacement', () => {
     });
     await waitFor(() => expect(ctx.products.map((p) => p.id)).toEqual(['milk']));
     expect(ctx.stores.map((s) => s.id)).toEqual(['store-milk']);
-    // The API mock returns a fresh object on each render. Unknown no-pin
-    // availability must settle rather than triggering an effect/render loop.
     expect(ctx.deliveryByStore).toEqual({ 'store-milk': 'unknown' });
+
+    // Change the API identity once, without an unbounded mock/render loop.
+    // An unchanged no-pin status must preserve the published object identity.
+    const previousAvailability = ctx.deliveryByStore;
+    const previousApi = mocks.api;
+    try {
+      mocks.api = { ...previousApi };
+      rerender(<SearchProvider><Probe /></SearchProvider>);
+      expect(ctx.deliveryByStore).toBe(previousAvailability);
+      expect(mocks.api.raw.checkServiceability).not.toHaveBeenCalled();
+    } finally {
+      mocks.api = previousApi;
+    }
 
     act(() => ctx.setQuery('bread'));
     expect(ctx.products).toEqual([]);
