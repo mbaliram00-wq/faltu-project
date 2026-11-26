@@ -350,13 +350,14 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     debounceRef.current = null;
     setRefreshing(true);
     setDeliveryRetry((current) => current + 1);
-    resetPagination();
+    // Retain the last confirmed page offset until a replacement succeeds.
+    // A failed refresh must not append page zero to retained results.
     if (query.trim()) {
       void runSearch(query, category, filters, false);
     } else {
       setRefreshing(false);
     }
-  }, [query, category, filters, runSearch, resetPagination]);
+  }, [query, category, filters, runSearch]);
 
   // A failed exact-pin lookup can be retried independently from catalog search.
   // The delivery effect rechecks only unknown outlets for the current pin.
@@ -391,7 +392,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     // Never race the primary search: runSearch bumps reqId, so a concurrent
     // page fetch steals setQuery's error/success handling (failed search then
     // renders as "Nothing matched that" with no status and no loading).
-    if (loading || refreshing || debounceRef.current) return;
+    if (loading || refreshing || status || debounceRef.current) return;
     // Idle Discover has no query. VirtualizedList fires onEndReached once when
     // the content is shorter than the viewport, which used to page in the whole
     // catalog before the user typed anything.
@@ -402,7 +403,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
       loadMoreRef.current = false;
       setLoadingMore(false);
     });
-  }, [hasMore, query, category, filters, loading, refreshing, runSearch]);
+  }, [hasMore, query, category, filters, loading, refreshing, status, runSearch]);
 
   const clearQuery = useCallback(() => {
     setQueryState('');
