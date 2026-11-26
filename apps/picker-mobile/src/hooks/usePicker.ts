@@ -538,10 +538,11 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     });
   }, [token]);
 
+  const liveGeneration = sessionGeneration.current;
   useEffect(() => {
     if (!token) return;
     void refresh({ silent: true });
-  }, [token, refresh]);
+  }, [token, refresh, liveGeneration]);
 
   // Keep the 500ms socket debounce and 20s reconciliation poll, but share
   // a background read slot. A burst during a read queues one follow-up.
@@ -550,7 +551,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
       setSocketOpen(false);
       return;
     }
-    const generation = sessionGeneration.current;
+    const generation = liveGeneration;
     let stopped = false;
     let inFlight = false;
     let queued = false;
@@ -597,7 +598,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
       socket?.close();
       setSocketOpen(false);
     };
-  }, [token, refresh]);
+  }, [token, refresh, liveGeneration]);
 
   const markTouched = useCallback((_orderId: string) => {
     /* kept for symmetry with the other consoles; no local order flag needed */
