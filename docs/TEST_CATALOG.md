@@ -282,7 +282,7 @@
 | `docs/scripts/check-engineering-skills.test.mjs` | repo-checks | 5 tests |
 | `docs/scripts/check-lockfile-importers.test.mjs` | repo-checks | 8 tests |
 | `docs/scripts/check-module-boundaries.test.mjs` | repo-checks | 5 tests |
-| `docs/scripts/check-repo-hygiene.test.mjs` | repo-checks | 4 tests |
+| `docs/scripts/check-repo-hygiene.test.mjs` | repo-checks | 5 tests |
 | `docs/scripts/eslint-worktree-isolation.test.mjs` | repo-checks | 2 tests |
 | `docs/scripts/rea-harness-policy.test.mjs` | repo-checks | 3 tests |
 | `packages/ai-gateway/src/degraded.test.ts` | ai-gateway | 1 tests |
@@ -423,9 +423,13 @@
 | `packages/utils/src/validate.test.ts` | utils | 1 tests |
 | `packages/utils/src/window-kv.test.ts` | utils | 9 tests |
 | `packages/utils/src/ws.test.ts` | utils | 8 tests |
+| `scripts/backup-postgres.test.mjs` | repo-tooling | 6 tests |
 | `scripts/check-migration-chains.test.ts` | repo-tooling | 10 tests |
 | `scripts/db-deploy.test.ts` | repo-tooling | 65 tests |
+| `scripts/diagnose-actions-run.test.mjs` | repo-tooling | 11 tests |
 | `scripts/eco-cli.test.ts` | repo-tooling | 3 tests |
+| `scripts/eco.test.mjs` | repo-tooling | 4 tests |
+| `scripts/guard-local-maintenance.test.mjs` | repo-tooling | 5 tests |
 | `scripts/local-test-target-guard.test.ts` | repo-tooling | 7 tests |
 | `scripts/setup-integration.test.ts` | repo-tooling | 6 tests |
 | `scripts/sync-test-catalog.test.ts` | repo-tooling | 5 tests |
