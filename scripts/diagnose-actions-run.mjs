@@ -17,8 +17,9 @@ export function classifyJobs(jobs) {
   const noStepFailures = failures.filter((job) => !hasRecordedSteps(job));
   const jobsWithSteps = jobs.filter(hasRecordedSteps).length;
   const unallocatedFailures = noStepFailures.filter((job) =>
-    (job.runner_id === 0 || job.runner_id === null || job.runner_id === undefined) &&
-    !job.runner_name,
+    Array.isArray(job.steps) && job.steps.length === 0 &&
+    (job.runner_id === 0 || job.runner_id === null) &&
+    (job.runner_name === '' || job.runner_name === null),
   );
   let classification = 'NO_RECORDED_FAILURE';
   if (jobs.length === 0) classification = 'NO_JOB_DATA';
