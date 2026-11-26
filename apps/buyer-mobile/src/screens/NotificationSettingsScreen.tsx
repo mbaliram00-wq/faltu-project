@@ -6,13 +6,14 @@
  * 2. Device permission (OS) — whether the OS lets the app show anything.
  * A channel can be on while the OS blocks everything; both must be legible.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, Linking } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type } from '../theme/type';
 import { errorMessage } from '../hooks/useBuyerApi';
+import { useAuth } from '../hooks/useAuth';
 import { getApiClient } from '../infrastructure/apiClient';
 import { useNotifications } from '../state/NotificationProvider';
 import { SettingsRow, SettingsGroup } from '../components/SettingsRow';
@@ -65,6 +66,16 @@ const QUIET_PRESETS: { key: string; start: string | null; end: string | null }[]
 ];
 
 export function NotificationSettingsScreen() {
+  const { token } = useAuth();
+  const [scope, setScope] = useState({ token, revision: 0 });
+  if (scope.token !== token) {
+    setScope({ token, revision: scope.revision + 1 });
+    return null;
+  }
+  return <NotificationSettingsContent key={scope.revision} signedIn={Boolean(token)} />;
+}
+
+function NotificationSettingsContent({ signedIn }: { signedIn: boolean }) {
   const { colors } = useTheme();
   const { t } = useLocale();
   const navigation = useNavigation();
@@ -79,71 +90,116 @@ export function NotificationSettingsScreen() {
   // State disables controls after rendering; the ref serializes same-tick writes.
   const preferenceWritePending = useRef(false);
   const [permissionFailed, setPermissionFailed] = useState(false);
+  const lifecycle = useRef({ active: false, generation: 0, readSequence: 0, permissionSequence: 0 });
+  useLayoutEffect(() => {
+    const scope = lifecycle.current;
+    scope.active = true;
+    return () => {
+      scope.active = false;
+      scope.generation += 1;
+      preferenceWritePending.current = false;
+    };
+  }, []);
   const recheckPermission = useCallback(async () => {
+    const scope = lifecycle.current;
+    if (!scope.active) return;
+    const owner = scope.generation;
+    const request = ++scope.permissionSequence;
+    const current = () => scope.active && owner === scope.generation && request === scope.permissionSequence;
     setPermissionFailed(false);
-    try { setDeviceStatus(await readDevicePermissionStatus()); }
-    catch { setPermissionFailed(true); setDeviceStatus(null); }
+    try {
+      const status = await readDevicePermissionStatus();
+      if (current()) setDeviceStatus(status);
+    } catch {
+      if (current()) { setPermissionFailed(true); setDeviceStatus(null); }
+    }
   }, []);
 
   const load = useCallback(() => {
-    setLoading(true);
+    const scope = lifecycle.current;
+    if (!scope.active || preferenceWritePending.current) return;
+    const owner = scope.generation;
+    const request = ++scope.readSequence;
+    const current = () => scope.active && owner === scope.generation && request === scope.readSequence;
+    void recheckPermission();
     setError('');
+    if (!signedIn) {
+      setPrefs(null);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     getApiClient()
       .getNotificationPreferences()
-      .then(setPrefs)
-      .catch((e) => setError(errorMessage(e)))
-      .finally(() => setLoading(false));
-    void recheckPermission();
-  }, [recheckPermission]);
+      .then((result) => { if (current()) setPrefs(result); })
+      .catch((e) => { if (current()) setError(errorMessage(e)); })
+      .finally(() => { if (current()) setLoading(false); });
+  }, [recheckPermission, signedIn]);
 
   useEffect(() => { void load(); }, [load]);
 
   const toggle = useCallback(
     async (channel: Channel) => {
-      if (!prefs || loading || preferenceWritePending.current) return;
+      const scope = lifecycle.current;
+      if (!signedIn || !scope.active || !prefs || loading || preferenceWritePending.current) return;
       preferenceWritePending.current = true;
+      const owner = scope.generation;
+      const current = () => scope.active && owner === scope.generation;
+      setError('');
       const next = !prefs[channel];
       const previous = prefs;
       setPrefs({ ...prefs, [channel]: next });
       setBusyChannel(channel);
       try {
         const saved = await getApiClient().updateNotificationPreferences({ channels: { [channel]: next } });
+        if (!current()) return;
         setPrefs(saved);
         toast('success', t('notificationSettings.channelSaved').replace('{channel}', t(`notificationSettings.${channel}`)).replace('{state}', t(next ? 'notificationSettings.on' : 'notificationSettings.off')));
       } catch (e) {
+        if (!current()) return;
         setPrefs(previous); // revert — never show a state the server rejected
         setError(errorMessage(e));
         toast('error', t('notificationSettings.saveFailed'));
       } finally {
-        preferenceWritePending.current = false;
-        setBusyChannel(null);
+        if (current()) {
+          preferenceWritePending.current = false;
+          setBusyChannel(null);
+        }
       }
     },
-    [prefs, loading, t],
+    [prefs, loading, signedIn, t],
   );
 
   const applyQuiet = useCallback(
     async (start: string | null, end: string | null) => {
-      if (!prefs || loading || preferenceWritePending.current) return;
+      const scope = lifecycle.current;
+      if (!signedIn || !scope.active || !prefs || loading || preferenceWritePending.current) return;
       preferenceWritePending.current = true;
+      const owner = scope.generation;
+      const current = () => scope.active && owner === scope.generation;
+      setError('');
       setSavingQuiet(true);
       const previous = prefs;
       setPrefs((p) => (p ? { ...p, quietStart: start, quietEnd: end } : p));
       try {
         const saved = await getApiClient().updateNotificationPreferences({ quietStart: start, quietEnd: end });
+        if (!current()) return;
         setPrefs(saved);
         setQuietOpen(false);
         toast('success', start ? t('notificationSettings.quietSaved') : t('notificationSettings.quietDisabled'));
       } catch (e) {
+        if (!current()) return;
         setPrefs(previous);
         setError(errorMessage(e));
         toast('error', t('notificationSettings.quietSaveFailed'));
       } finally {
-        preferenceWritePending.current = false;
-        setSavingQuiet(false);
+        if (current()) {
+          preferenceWritePending.current = false;
+          setSavingQuiet(false);
+        }
       }
     },
-    [prefs, loading, t],
+    [prefs, loading, signedIn, t],
   );
 
   const deviceGranted = !permissionFailed && (deviceStatus ?? permissionStatus) === Notifications.PermissionStatus.GRANTED;
@@ -183,7 +239,20 @@ export function NotificationSettingsScreen() {
               void Linking.openSettings().catch(() => toast('error', t('notificationSettings.permissionFailed')));
               return;
             }
-            void requestPermission().then((status) => { setDeviceStatus(status); setPermissionFailed(false); }).catch(() => { setPermissionFailed(true); toast('error', t('notificationSettings.permissionFailed')); });
+            const scope = lifecycle.current;
+            if (!scope.active) return;
+            const owner = scope.generation;
+            const request = ++scope.permissionSequence;
+            const current = () => scope.active && owner === scope.generation && request === scope.permissionSequence;
+            void requestPermission().then((status) => {
+              if (!current()) return;
+              setDeviceStatus(status);
+              setPermissionFailed(false);
+            }).catch(() => {
+              if (!current()) return;
+              setPermissionFailed(true);
+              toast('error', t('notificationSettings.permissionFailed'));
+            });
           }}
           hint={t('notificationSettings.permissionHint')}
         />
