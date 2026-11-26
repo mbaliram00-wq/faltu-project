@@ -1,6 +1,6 @@
 # Engineer onboarding
 
-**Last Updated:** 2026-11-14  
+**Last Updated:** 2026-11-26  
 **Status: Partial** — covers the current local backend path; mobile, app-role and production acceptance remain separate workflows.
 
 > **Audience:** backend and full-stack engineers.  
@@ -22,17 +22,17 @@ There are 24 module package directories and 22 imported package namespaces; 19 p
 
 ## 2. Prerequisites
 
-- Node.js `>=24.3.0`
-- pnpm `10.33.0` through Corepack
+- Node.js `26.13.1` local pin (candidate; Node 24 CI/container baseline retained)
+- pnpm `10.33.0`; see [SETUP.md](./SETUP.md) for installation
 - Docker Engine/Desktop with Compose v2
 - Git
 - A local `.env` with a generated `OTP_HMAC_SECRET`
 
-Prepare the environment:
+After selecting the Node version and installing the pinned pnpm as described in [SETUP.md](./SETUP.md), prepare the environment:
 
 ```bash
-corepack enable
-corepack prepare pnpm@10.33.0 --activate
+node --version
+pnpm --version
 cp .env.example .env
 openssl rand -hex 32
 # Copy the generated value into .env as OTP_HMAC_SECRET=<generated-value>.

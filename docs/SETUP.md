@@ -1,6 +1,6 @@
 # Local development setup
 
-**Last Updated:** 2026-11-21  
+**Last Updated:** 2026-11-26  
 **Status: Implemented** — describes the current monorepo setup flow; optional integrations and production deployment are outside this guide.
 
 > Short path: [ONBOARDING.md](./ONBOARDING.md) · Environment reference: [ENV.md](./ENV.md) · Troubleshooting: [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) · Current implementation: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
@@ -9,21 +9,24 @@
 
 | Tool | Required version | Verify |
 | --- | --- | --- |
-| Node.js | `>=24.3.0` (CI uses 24) | `node --version` |
+| Node.js | `26.13.1` local pin (compatibility acceptance pending); CI/containers remain on 24 | `node --version` |
 | pnpm | `10.33.0` | `pnpm --version` |
-| Corepack | Bundled with supported Node distributions | `corepack --version` |
+| Corepack | Optional on Node 24; not bundled from Node 25 onward | `command -v corepack` |
 | Docker Engine or Docker Desktop | Compose v2 | `docker compose version` |
 | Git | Installed and configured | `git --version` |
 
-The repository's `package.json` pins `pnpm@10.33.0`. Enable Corepack and activate that version before installing dependencies:
+The repository's `package.json` pins `pnpm@10.33.0`. With an existing user-owned nvm installation, select the exact local version and install the pinned package manager (no sudo):
 
 ```bash
-corepack enable
-corepack prepare pnpm@10.33.0 --activate
+nvm install 26.13.1
+nvm use 26.13.1
+npm install --global pnpm@10.33.0
 node --version
 pnpm --version
 docker compose version
 ```
+
+Corepack is no longer bundled starting with Node 25 ([Node.js documentation](https://nodejs.org/download/release/v25.8.0/docs/api/corepack.html)). On the retained Node 24 baseline, the existing `corepack enable && corepack prepare pnpm@10.33.0 --activate` route is still supported. `make setup` selects Corepack when installed, otherwise uses npm, and rejects a mismatched pnpm version. Use a user-owned Node installation, not sudo or a forced overwrite of Corepack shims. The Node 26 pin is a candidate for local compatibility verification; do not infer production or native-build readiness until exact-head acceptance succeeds.
 
 On Windows, use WSL2 with Docker Desktop integration for the Bash-based Makefile and shell scripts. Android Studio is needed for Android emulator/device builds; Xcode is needed for iOS builds on macOS. These are not required to run the backend.
 
