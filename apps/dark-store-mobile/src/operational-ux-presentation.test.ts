@@ -24,4 +24,17 @@ describe('dark-store recovery presentation', () => {
     expect(inventory).toContain("setProductQuery(''); setStockFilter('all');");
     expect(inventory).toContain('minHeight: 48');
   });
+  it('isolates order timeline reads from order detail and store changes', () => {
+    const detail = source.slice(source.indexOf('const openTimeline ='), source.indexOf('const dispatchOrder ='));
+    expect(detail).toContain('detailGeneration !== detailScopeRef.current');
+    expect(detail).toContain('request === timelineRequestId.current');
+    expect(detail).toContain('if (current()) setTimeline(result);');
+    expect(detail).toContain('if (current()) setTimelineLoading(false);');
+    expect(source).toContain('detailScopeRef.current += 1;');
+    expect(source).toContain('timelineRequestId.current += 1;');
+    expect(source).toContain('onPress={closeOrderDetail}');
+    expect(source).toContain("t(locale, 'timelineFailed')");
+    expect(source).toContain("t(locale, 'timelineEmpty')");
+    expect(source).toContain('onPress={() => void openTimeline(o)}');
+  });
 });
