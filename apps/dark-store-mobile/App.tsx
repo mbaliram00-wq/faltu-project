@@ -2472,14 +2472,14 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
               }}
             >
               <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14 }} numberOfLines={2}>
+                <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14 }}>
                   {item.name}
                 </Text>
-                <Text style={{ color: colors.textMuted, fontSize: 12 }} numberOfLines={1}>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>
                   {[item.brand, item.packSize].filter(Boolean).join(' · ')}
                 </Text>
                 {item.location || item.barcode ? (
-                  <Text style={{ color: colors.textMuted, fontSize: 11 }} numberOfLines={1}>
+                  <Text style={{ color: colors.textMuted, fontSize: 11 }}>
                     {[item.location ? `Shelf ${item.location}` : '', item.barcode ? `Barcode ${item.barcode}` : ''].filter(Boolean).join(' · ')}
                   </Text>
                 ) : null}
