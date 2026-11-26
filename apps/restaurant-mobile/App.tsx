@@ -440,6 +440,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Board scope (Swiggy "All Outlets"): the outlets whose orders are shown. Empty = all. */
   const [outletSelection, setOutletSelection] = useState<string[]>([]);
   const outletSelectionRef = useRef<string[]>([]);
+  const boardVersionRef = useRef(0);
   /** Add-outlet form (Swiggy owner app: register another restaurant). */
   const [addOutletOpen, setAddOutletOpen] = useState(false);
   const [addOutletName, setAddOutletName] = useState('');
@@ -560,6 +561,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     coldStartRef.current = false;
     setOutletSelection([]);
     outletSelectionRef.current = [];
+    boardVersionRef.current += 1;
     setOutletPicker(false);
     setAddOutletOpen(false);
     setAddOutletName('');
@@ -796,7 +798,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const load = useCallback(
     async (opts: { quiet?: boolean } = {}) => {
       const generation = loadGeneration;
-      const isCurrentSession = () => generation === authGenerationRef.current;
+      const boardVersion = boardVersionRef.current;
+      const isCurrentSession = () => generation === authGenerationRef.current && boardVersion === boardVersionRef.current;
       if (!isCurrentSession()) return;
       if (loadInFlight.current) {
         pendingLoadRef.current = true;
@@ -1515,15 +1518,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     reportDaysRef.current = d;
     setReportDays(d);
     // Business card follows the same range (one window for the scope).
+    const boardVersion = boardVersionRef.current;
+    const currentBusiness = () => generation === authGenerationRef.current && boardVersion === boardVersionRef.current && reportDaysRef.current === d;
     const scope = scopedOutletIds(myStores, outletSelectionRef.current);
     if (me?.role === 'partner' && scope.length > 0) {
       void api
         .getBusinessReport({ days: d, storeIds: scope })
         .then((result) => {
-          if (generation === authGenerationRef.current) setBusiness(result);
+          if (currentBusiness()) setBusiness(result);
         })
         .catch(() => {
-          if (generation === authGenerationRef.current) setBusiness(null);
+          if (currentBusiness()) setBusiness(null);
         });
     }
     if (!storeId) return;
@@ -5154,15 +5159,23 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 <View key={o.id} style={styles.detailRow}>
                   <Press
                     onPress={() => {
-                      const next = picked
-                        ? scoped.filter((id) => id !== o.id)
-                        : [...scoped, o.id];
+                      if (loadGeneration !== authGenerationRef.current) return;
+                      const currentScope = scopedOutletIds(myStores, outletSelectionRef.current);
+                      const next = currentScope.includes(o.id)
+                        ? currentScope.filter((id) => id !== o.id)
+                        : [...currentScope, o.id];
                       const all = next.length === myStores.length;
-                      setOutletSelection(all ? [] : next);
+                      boardVersionRef.current += 1;
                       outletSelectionRef.current = all ? [] : next;
+                      setOutletSelection(outletSelectionRef.current);
+                      setOrders([]);
+                      setBusiness(null);
+                      setRealCounts(null);
+                      setRiderInfo({});
                       setExpanded(null);
                       clearTimeline();
                       setHandoverCode({});
+                      setLoading(true);
                       void load();
                     }}
                     accessibilityRole="button"
