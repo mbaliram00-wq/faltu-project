@@ -709,6 +709,34 @@ describe('promoteLines (service)', () => {
     });
   });
 
+  it('propagates an uncertain promotion result rather than authorizing fallback', async () => {
+    const error = new Error('database connection lost');
+    const operationKey = 'promotion:' + crypto.randomUUID();
+    vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.stockOperation.findUnique).mockResolvedValue(null as never);
+    vi.mocked(prisma.stockSlot.updateMany).mockRejectedValueOnce(error);
+    await expect(promoteLines(storeId, [{ productId: p1, quantity: 2 }], 'buyer-a', operationKey)).rejects.toBe(error);
+    expect(prisma.stockOperation.findUnique).toHaveBeenCalledTimes(2);
+    expect(prisma.stockSlot.upsert).not.toHaveBeenCalled();
+  });
+
+  it('replays a committed promotion journal after an uncertain result', async () => {
+    const holderKey = 'buyer-a';
+    const operationKey = 'promotion:' + crypto.randomUUID();
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[p1, 2]], holderKey })).digest('hex');
+    vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.stockOperation.findUnique)
+      .mockResolvedValueOnce(null as never)
+      .mockResolvedValueOnce({
+        status: 'committed', kind: 'promote', requestHash, response: { ok: true },
+      } as never);
+    vi.mocked(prisma.stockSlot.updateMany).mockRejectedValueOnce(new Error('commit acknowledgement lost'));
+    expect(await promoteLines(storeId, [{ productId: p1, quantity: 2 }], holderKey, operationKey)).toBe(true);
+    expect(prisma.stockOperation.findUnique).toHaveBeenCalledTimes(2);
+    expect(prisma.stockSlot.upsert).not.toHaveBeenCalled();
+  });
+
   it('fails when no SOFT hold exists', async () => {
     vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.stockSlot.updateMany).mockResolvedValue({ count: 0 } as never);
