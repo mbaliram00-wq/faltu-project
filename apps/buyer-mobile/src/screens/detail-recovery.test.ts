@@ -1,0 +1,54 @@
+// @vitest-environment node
+// Source-contract coverage; native behavior is verified separately on Android.
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+
+const read = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8');
+const restaurant = read('./RestaurantDetailScreen.tsx');
+const store = read('./StoreDetailScreen.tsx');
+const product = read('./ProductDetailScreen.tsx');
+
+describe('buyer detail screen recovery wiring', () => {
+  it('keeps back navigation available on outlet loading, failure and non-delivery screens', () => {
+    for (const [source, key] of [[restaurant, 'restaurantTitle'], [store, 'storeTitle']]) {
+      const header = "<ScreenHeader title={t('detail." + key + "')} onBack={() => navigation.goBack()} />";
+      expect(source.split(header).length - 1).toBe(3);
+    }
+  });
+
+  it('distinguishes pending, failed, filtered and genuinely empty menu states', () => {
+    for (const source of [restaurant, store]) {
+      const empty = source.slice(source.indexOf('ListEmptyComponent={'));
+      expect(empty).toContain('loading || menuRefreshing || refreshing');
+      expect(empty).toContain("title={t('aux.loadFailed')}");
+      expect(empty).toContain("kind=\"catalog\"");
+      expect(empty).toContain('onCTA={retryMenu}');
+    }
+    expect(restaurant).toContain("query.trim() || vegOnly");
+    expect(restaurant).toContain("t('detail.noDishesTitle')");
+  });
+
+  it('lets the latest grocery menu request own refresh feedback and retry the active query', () => {
+    expect(store).toContain('setMenuRefreshing(true)');
+    expect(store).toContain('if (requestId === menuRequestIdRef.current) setMenuRefreshing(false);');
+    expect(store).toContain("testID=\"store-menu-stale-warning\"");
+    expect(store).toContain('void loadMenu(query.trim() || undefined)');
+  });
+
+  it('provides exact-outlet retry and address navigation without relaxing the existing purchase gate', () => {
+    expect(product).toContain('testID="product-retry-delivery"');
+    expect(product).toContain('setDeliveryRetry((n) => n + 1)');
+    expect(product).toContain('outletProbeKey, deliveryRetry]');
+    expect(product).toContain("navigate('addressPicker')");
+    expect(product).toContain('const canAdd = cta.enabled && outletCanAdd;');
+    expect(product).toContain('canAdd={outletCanAdd}');
+  });
+
+  it('exposes product recovery and stock labels with localized prices and minimum touch targets', () => {
+    expect(product).toContain('testID="product-refresh-retry"');
+    expect(product).toContain('onPress={() => void refresh()}');
+    expect(product).toContain("s.available === 0 ? <Text");
+    expect(product).toContain("'product.priceWithExtras' : 'product.priceLabel'");
+    expect(product).toContain('minHeight: MIN_TAP_TARGET');
+  });
+});
