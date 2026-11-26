@@ -6,7 +6,7 @@
  * reported as a mismatch and writes nothing. Typed GTIN is the fallback for a
  * torn label or a denied camera, and it runs the same check.
  */
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -59,8 +59,22 @@ export function ScanSheet({
   const [typed, setTyped] = useState('');
   const [useCamera, setUseCamera] = useState(false);
   const processingRef = useRef(false);
+  const scopeRef = useRef({ active: false, generation: 0 });
+
+  useLayoutEffect(() => {
+    const scope = scopeRef.current;
+    scope.active = visible && target != null;
+    return () => {
+      scope.active = false;
+      scope.generation += 1;
+      processingRef.current = false;
+    };
+  }, [visible, storeId, target?.productId]);
 
   const close = useCallback(() => {
+    if (processingRef.current) return;
+    scopeRef.current.active = false;
+    scopeRef.current.generation += 1;
     setFeedback({ kind: 'idle' });
     setTyped('');
     setUseCamera(false);
@@ -70,7 +84,10 @@ export function ScanSheet({
   /** Resolve the code, then let the caller decide what the verdict means. */
   const check = useCallback(
     async (code: string) => {
-      if (!target || processingRef.current) return;
+      const scope = scopeRef.current;
+      if (!visible || !target || !scope.active || processingRef.current) return;
+      const owner = scope.generation;
+      const current = () => scope.active && scope.generation === owner;
       processingRef.current = true;
       try {
         setFeedback({ kind: 'busy' });
@@ -78,9 +95,10 @@ export function ScanSheet({
         try {
           resolved = await onResolve(code);
         } catch (e) {
-          setFeedback({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+          if (current()) setFeedback({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
           return;
         }
+        if (!current()) return;
         const verdict = scanVerdict(code, target, resolved?.id ?? null);
         if (verdict === 'MATCH') {
           // One scan verifies one unit. The operator must scan each physical
@@ -92,6 +110,7 @@ export function ScanSheet({
           }
           setFeedback({ kind: 'saving' });
           const saved = await onConfirm(nextPickedQty);
+          if (!current()) return;
           if (saved) {
             setFeedback({
               kind: 'match',
@@ -110,12 +129,12 @@ export function ScanSheet({
           setFeedback({ kind: 'unknown' });
         }
       } catch (e) {
-        setFeedback({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+        if (current()) setFeedback({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
       } finally {
-        processingRef.current = false;
+        if (current()) processingRef.current = false;
       }
     },
-    [target, onResolve, onConfirm],
+    [visible, target, onResolve, onConfirm],
   );
 
   if (!target) return null;
