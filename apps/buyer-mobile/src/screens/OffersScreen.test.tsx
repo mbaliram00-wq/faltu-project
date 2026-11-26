@@ -68,7 +68,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-beforeEach(() => mocks.listPromos.mockReset());
+beforeEach(() => { mocks.listPromos.mockReset(); });
 afterEach(cleanup);
 
 describe('OffersScreen request ordering', () => {
