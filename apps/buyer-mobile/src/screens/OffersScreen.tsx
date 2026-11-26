@@ -78,7 +78,7 @@ export function OffersScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
         contentContainerStyle={{ flexGrow: 1 }}
         ListEmptyComponent={
-          error ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : loading ? (
+          error ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : loading || refreshing ? (
             <SkeletonView
               count={3}
               blocks={[
