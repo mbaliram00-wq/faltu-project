@@ -16,7 +16,8 @@ describe('rider read lifecycle wiring', () => {
     for (const setter of ['setPayout', 'setHistory', 'setUnreadFromServer']) {
       expect(body).toContain('if (isCurrent()) ' + setter);
     }
-    expect(body).toContain('const a = await client.getRiderAvailability();\n      if (!isCurrent()) return;');
+    expect(body).toContain('const a = await client.getRiderAvailability();\n        if (!isCurrent()) return;');
+    expect(body).toContain('availabilityVersion.current === availabilityRequest');
     expect(body).toContain('profileRequest !== null && profileReadId.current === profileRequest');
     expect(body).toContain('isCurrent() && preferenceReadId.current === preferenceRequest');
     expect(body).toContain('if (preferenceCurrent()) setNotificationPrefs(result);');
@@ -61,5 +62,21 @@ describe('rider read lifecycle wiring', () => {
     expect(body).toContain('profileReadId.current === request');
     expect(body.match(/if \(!current\(\)\) return false;/g)).toHaveLength(2);
     expect(body.match(/if \(current\(\)\) \{\s*settingsWritePending\.current = null;/g)).toHaveLength(2);
+  });
+  it('fences availability responses and coalesces manual and heartbeat requests', () => {
+    expect(source).toContain('if (tokenRef.current !== next) resetAvailabilityScope();');
+    expect(source).toContain('resetSettingsScope();\n    resetAvailabilityScope();');
+    const toggle = source.slice(source.indexOf('const toggleAvailability ='), source.indexOf('const acceptOffer ='));
+    expect(toggle).toContain('if (!session || availabilityTogglePending.current) return;');
+    expect(toggle).toContain('tokenRef.current === session && availabilityEpoch.current === epoch');
+    expect(toggle).toContain('const sessionClient = createClient(() => session);');
+    expect(toggle).toContain('availabilityVersion.current += 1;');
+    expect(toggle).toContain('await checkLocationReadiness();\n          if (!current()) return;');
+    expect(toggle).toContain('await sessionClient.setRiderAvailability(true);\n          if (!current()) return;');
+    expect(toggle).toContain('await sessionClient.setRiderAvailability(false);\n        if (!current()) return;');
+    const heartbeat = source.slice(source.indexOf('// Availability heartbeat:'), source.indexOf('// Dispatch can only see'));
+    expect(heartbeat).toContain('availabilityTogglePending.current || availabilityHeartbeatPending.current');
+    expect(heartbeat).toContain('availabilityVersion.current === version');
+    expect(heartbeat).toContain('if (availabilityEpoch.current === epoch) availabilityHeartbeatPending.current = false;');
   });
 });
