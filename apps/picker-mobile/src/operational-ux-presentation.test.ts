@@ -27,5 +27,13 @@ describe('picker recovery presentation', () => {
     expect(scan).toContain('editable={!busy}');
     expect(scan).toContain('accessibilityState={{ disabled: busy, busy }}');
     expect(scan).toContain('const saved = await onConfirm(nextPickedQty)');
+    expect(scan).toContain('if (processingRef.current) return;');
+    expect(scan).toContain('if (!visible || !target || !scope.active || processingRef.current) return;');
+    expect(scan).toContain('scope.generation += 1;');
+    expect(scan).toContain('if (!current()) return;\n        const verdict');
+    expect(scan).toContain('const saved = await onConfirm(nextPickedQty);\n          if (!current()) return;');
+    expect(scan).toContain('if (current()) processingRef.current = false;');
+    expect(picking).toContain('key={JSON.stringify([id, state.storeId, scanFor])}');
+    expect(picking).toContain('visible={canPick && scanFor != null}');
   });
 });
