@@ -166,3 +166,28 @@ Pinned master `91915c24b612a931f9127d9c24deb5f77dcaf201`. The six open draft PRs
 Acceptance order: restore supported Node/pnpm and CI (#54); verify #357 and #358 separately with their app-aware tests, complete aggregate and disposable database gates, and physical Android session-switch/offline/background UAT; reconcile #339 against current master and verify documentation/agent gates before superseding #337/#340. #154 remains an owner governance gate. No live payment activation, direct master modification or unverified merge.
 
 Evidence boundary: GitHub source and metadata checks only for this reconciliation. No new full build, documentation gate, CI pass, database test, Android test or independent reviewer claimed. Null/missing job metadata is not proof of pre-runner failure.
+
+
+## Subsequent execution snapshot — 2026-11-26
+
+Master pinned at `91915c24b612a931f9127d9c24deb5f77dcaf201`. Seven open draft PRs were retrieved and compared against master. All reported mergeable at inspection; this does not establish review or runtime acceptance.
+
+| PR | Head at inspection | Behind master | Disposition |
+| --- | --- | ---: | --- |
+| #357 | `a5615620d8259ba24997047ed170ad1462a45f71` | 0 | Buyer session isolation; React, native and full acceptance pending |
+| #358 | `8855b2c71f039d575a5dbaa6af8fb59a41d64dfc` | 0 | Operational mobile read lifecycle; independent review and device checks pending |
+| #359 | `b70f26aa94447ccae39631723a2a5d03574515d9` | 0 | Consolidation candidate for agent/docs policy plus hygiene guard |
+| #339 | `98cfa241a6e75d17adc3003dcf63111933bf684d` | 0 | Candidate superseded by #359, not yet accepted |
+| #337 | `c05d3ec36103e1f708c9230c36ece1c61ff63032` | 226 | Candidate superseded, retain until equivalence and acceptance |
+| #340 | `54d6426aed83361877128989e89dfa990b549faa` | 226 | Candidate superseded, retain until equivalence and acceptance |
+| #354 | `4567812319bd6d088c954514707dc32da71bb577` | 0 | Historical audit; this append updates its inventory |
+
+Changed-path reconciliation: #359 includes all 38 paths from current #339, all 3 from #337 and all 14 from #340. #357 and #358 share zero changed paths. These are filename comparisons, not proof of identical content or absence of behavioral interactions.
+
+**Fresh isolated CLI evidence for #359:** copied `docs/scripts/check-repo-hygiene.mjs` into a disposable Git repository; `git hash-object` matched `651f7c9406f2046e3c3df1473382848ab02d11db`. Under Node 22.16.0, `node docs/scripts/check-repo-hygiene.mjs` returned 0 with untracked diagnostics, 1 after staging the two synthetic diagnostic paths, then 0 after unstaging. Both local files remained present; the shell assertion of all four expected outcomes exited 0. This exercises the real tracked-file CLI but not a full checkout or Vitest suite.
+
+**New P1 catalog drift:** #359's generated `docs/TEST_CATALOG.md` now includes the five-case engineering skills checker but lists four cases for `docs/scripts/check-repo-hygiene.test.mjs`, which contains five literal `it(...)` declarations. Regenerate using the repository generator in a full checkout, do not manually change the generated table. The earlier reported full verify on #359 was on a different head.
+
+Runtime preflight: Node 22.16.0 and Git available; pnpm, Docker, ADB, OpenCode and a local repository checkout unavailable; host lookup returned no addresses for GitHub, npm registry or Node.js. No full docs gate, React tests, database tests, native tests, independent specialist review or production acceptance is claimed by this append.
+
+Revised order: resolve #54 and supported runtime; verify #357 and #358 separately, including account switching, operational background recovery and device tests; regenerate the catalog and verify #359 before considering supersession of #337/#339/#340; verify #354's documentation gate. #154 remains an owner-controlled governance issue. No live payment operations, master update, merge or closure authorized by this snapshot.
