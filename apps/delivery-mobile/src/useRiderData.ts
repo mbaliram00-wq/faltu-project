@@ -291,6 +291,22 @@ export function useRiderData(): RiderData {
     quietStart: string | null;
     quietEnd: string | null;
   } | null>(null);
+  const settingsEpoch = useRef(0);
+  const profileReadId = useRef(0);
+  const preferenceReadId = useRef(0);
+  const settingsWritePending = useRef<'profile:edit' | 'notifications' | null>(null);
+  const resetSettingsScope = useCallback(() => {
+    settingsEpoch.current += 1;
+    profileReadId.current += 1;
+    preferenceReadId.current += 1;
+    settingsWritePending.current = null;
+    setProfileName(null);
+    setProfilePhone(null);
+    setProfileEmail(null);
+    setProfileError(null);
+    setNotificationPrefs(null);
+    setPendingAction((cur) => cur === 'profile:edit' || cur === 'notifications' ? null : cur);
+  }, []);
   /** OS-level notification permission — distinct from app preferences. */
   const [osNotificationPermission, setOsNotificationPermission] =
     useState<'granted' | 'denied' | 'undetermined'>('undetermined');
@@ -395,6 +411,7 @@ export function useRiderData(): RiderData {
     const session = tokenRef.current;
     if (!session) return;
     const requestId = ++reloadRequestId.current;
+    const profileRequest = settingsWritePending.current === 'profile:edit' ? null : ++profileReadId.current;
     const isCurrent = () => tokenRef.current === session && requestId === reloadRequestId.current;
     const [me, list, mine, offs, notifs] = await Promise.all([
       client.me(),
@@ -405,9 +422,12 @@ export function useRiderData(): RiderData {
     ]);
     if (!isCurrent()) return;
     setRiderId(me.sub);
-    setProfileName(me.name ?? null);
-    setProfilePhone(me.phone ?? null);
-    setProfileEmail(me.email ?? null);
+    if (profileRequest !== null && profileReadId.current === profileRequest) {
+      setProfileName(me.name ?? null);
+      setProfilePhone(me.phone ?? null);
+      setProfileEmail(me.email ?? null);
+      setProfileError(null);
+    }
     setOrders(list);
     setMyJobs(mine);
     setOffers(offs);
@@ -427,11 +447,15 @@ export function useRiderData(): RiderData {
       if (isCurrent()) setHistory([]);
     }
     if (!isCurrent()) return;
-    try {
-      const result = await client.getNotificationPreferences();
-      if (isCurrent()) setNotificationPrefs(result);
-    } catch {
-      if (isCurrent()) setNotificationPrefs(null);
+    if (settingsWritePending.current !== 'notifications') {
+      const preferenceRequest = ++preferenceReadId.current;
+      const preferenceCurrent = () => isCurrent() && preferenceReadId.current === preferenceRequest;
+      try {
+        const result = await client.getNotificationPreferences();
+        if (preferenceCurrent()) setNotificationPrefs(result);
+      } catch {
+        if (preferenceCurrent()) setNotificationPrefs(null);
+      }
     }
     if (!isCurrent()) return;
     try {
@@ -527,6 +551,7 @@ export function useRiderData(): RiderData {
         vehicleRef.current = storedVehicle;
         setVehicleState(storedVehicle);
         if (tokenRef.current !== next) resetSupportScope();
+        if (tokenRef.current !== next) resetSettingsScope();
         tokenRef.current = next;
         setToken(next);
         void saveToken(next, me.sub);
@@ -539,7 +564,7 @@ export function useRiderData(): RiderData {
         setBooting(false);
       }
     },
-    [reload, resetSupportScope],
+    [reload, resetSupportScope, resetSettingsScope],
   );
 
   /** Local dev shortcut: mint a seed-rider JWT, then reuse the normal sign-in. */
@@ -562,6 +587,7 @@ export function useRiderData(): RiderData {
     tokenRef.current = '';
     reloadRequestId.current += 1;
     resetSupportScope();
+    resetSettingsScope();
     vehicleRef.current = undefined;
     setVehicleState(undefined);
     setToken('');
@@ -583,11 +609,6 @@ export function useRiderData(): RiderData {
     setLastFix(null);
     setAuthed(false);
     setRiderId('');
-    setProfileName(null);
-    setProfilePhone(null);
-    setProfileEmail(null);
-    setProfileError(null);
-    setNotificationPrefs(null);
     setOsNotificationPermission('undetermined');
     setOrders([]);
     setMyJobs([]);
@@ -597,7 +618,7 @@ export function useRiderData(): RiderData {
     setHistory([]);
     chooseOrder(null);
     setStatus({ copy: null });
-  }, [queue, chooseOrder, resetSupportScope]);
+  }, [queue, chooseOrder, resetSupportScope, resetSettingsScope]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -1129,17 +1150,27 @@ export function useRiderData(): RiderData {
       quietStart?: string | null;
       quietEnd?: string | null;
     }): Promise<boolean> => {
+      const session = tokenRef.current;
+      if (!session || settingsWritePending.current) return false;
+      const epoch = settingsEpoch.current;
+      const current = () => tokenRef.current === session && settingsEpoch.current === epoch;
+      settingsWritePending.current = 'notifications';
+      preferenceReadId.current += 1;
       setPendingAction('notifications');
       try {
         const next = await client.updateNotificationPreferences(prefs);
+        if (!current()) return false;
         setNotificationPrefs(next);
         setStatus({ copy: null });
         return true;
       } catch (e) {
-        fail(e);
+        if (current()) fail(e);
         return false;
       } finally {
-        setPendingAction(null);
+        if (current()) {
+          settingsWritePending.current = null;
+          setPendingAction((cur) => cur === 'notifications' ? null : cur);
+        }
       }
     },
     [client, fail],
@@ -1147,9 +1178,16 @@ export function useRiderData(): RiderData {
 
   const editProfile = useCallback(
     async (input: { name?: string | null; email?: string | null }): Promise<boolean> => {
+      const session = tokenRef.current;
+      if (!session || settingsWritePending.current) return false;
+      const epoch = settingsEpoch.current;
+      const current = () => tokenRef.current === session && settingsEpoch.current === epoch;
+      settingsWritePending.current = 'profile:edit';
+      profileReadId.current += 1;
       setPendingAction('profile:edit');
       try {
         const me = await client.updateMe(input);
+        if (!current()) return false;
         setProfileName(me.name ?? null);
         setProfilePhone(me.phone ?? null);
         setProfileEmail(me.email ?? null);
@@ -1157,24 +1195,33 @@ export function useRiderData(): RiderData {
         setStatus({ copy: null });
         return true;
       } catch (e) {
-        fail(e);
+        if (current()) fail(e);
         return false;
       } finally {
-        setPendingAction(null);
+        if (current()) {
+          settingsWritePending.current = null;
+          setPendingAction((cur) => cur === 'profile:edit' ? null : cur);
+        }
       }
     },
     [client, fail],
   );
 
   const refreshProfile = useCallback(async () => {
+    const session = tokenRef.current;
+    if (!session || settingsWritePending.current === 'profile:edit') return;
+    const epoch = settingsEpoch.current;
+    const request = ++profileReadId.current;
+    const current = () => tokenRef.current === session && settingsEpoch.current === epoch && profileReadId.current === request;
     try {
       const me = await client.me();
+      if (!current()) return;
       setProfileName(me.name ?? null);
       setProfilePhone(me.phone ?? null);
       setProfileEmail(me.email ?? null);
       setProfileError(null);
     } catch {
-      setProfileError(translate(locale, 'profile.loadFailed'));
+      if (current()) setProfileError(translate(locale, 'profile.loadFailed'));
     }
   }, [client, locale]);
 
