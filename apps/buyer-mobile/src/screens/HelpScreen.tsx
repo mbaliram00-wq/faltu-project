@@ -426,6 +426,7 @@ export function HelpScreen() {
             onPress={() => void refreshSupport()}
             disabled={supportLoading}
             accessibilityRole="button"
+            accessibilityState={{ disabled: supportLoading, busy: supportLoading }}
             accessibilityLabel={t('help.caseRefresh')}
             style={styles.refreshButton}
           >
@@ -434,8 +435,8 @@ export function HelpScreen() {
         </View>
         {supportError ? (
           <View style={[styles.card, { borderColor: colors.border, backgroundColor: colors.surface, borderRadius: radius.md }]}>
-            <Text style={[type.body, { color: colors.textSecondary }]}>{supportError}</Text>
-            <TouchableOpacity onPress={() => void loadSupportCases()} accessibilityRole="button" style={{ marginTop: 8 }}>
+            <Text style={[type.body, { color: colors.textSecondary }]} accessibilityRole="alert" accessibilityLiveRegion="polite">{supportError}</Text>
+            <TouchableOpacity onPress={() => void loadSupportCases()} accessibilityRole="button" style={[styles.link, { marginTop: 8 }]}>
               <Text style={[type.label, { color: colors.accent }]}>{t('settings.retry')}</Text>
             </TouchableOpacity>
           </View>
@@ -457,7 +458,7 @@ export function HelpScreen() {
               accessibilityLabel={item.subject + ', ' + t(caseStatusKey(item.status))}
             >
               <View style={{ flex: 1, gap: 3 }}>
-                <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1}>{item.subject}</Text>
+                <Text style={[type.bodyStrong, { color: colors.text }]}>{item.subject}</Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
                   {item.orderId ? t('help.caseOrder') + ' #' + item.orderId.slice(0, 8) : t('help.caseNoOrder')}
                   {' · '}{formatTimelineTime(item.updatedAt)}
@@ -478,8 +479,8 @@ export function HelpScreen() {
             </View>
           ) : caseError ? (
             <>
-              <Text style={[type.body, { color: colors.textSecondary }]}>{caseError}</Text>
-              <TouchableOpacity onPress={() => setCaseRefreshKey((value) => value + 1)} accessibilityRole="button" style={{ marginTop: 8 }}>
+              <Text style={[type.body, { color: colors.textSecondary }]} accessibilityRole="alert" accessibilityLiveRegion="polite">{caseError}</Text>
+              <TouchableOpacity onPress={() => setCaseRefreshKey((value) => value + 1)} accessibilityRole="button" style={[styles.link, { marginTop: 8 }]}>
                 <Text style={[type.label, { color: colors.accent }]}>{t('settings.retry')}</Text>
               </TouchableOpacity>
             </>
@@ -595,7 +596,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     qRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     link: { minHeight: MIN_TAP_TARGET, justifyContent: 'center' },
     card: { padding: 12, borderWidth: 1, marginTop: 8 },
-    chip: { minHeight: 36, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1 },
+    chip: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderWidth: 1, marginTop: 8, minHeight: MIN_TAP_TARGET },
     sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     refreshButton: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center' },
