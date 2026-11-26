@@ -457,6 +457,9 @@ export function CheckoutScreen() {
   const pinTitle = pinSplit > 0 ? pinRaw.slice(0, pinSplit) : pinRaw;
   const pinLine = pinSplit > 0 ? pinRaw.slice(pinSplit + 3) : '';
 
+  // Share the visible action label with TalkBack; do not alter the pay gate.
+  const payActionText = placing ? t('checkout.placing') : payStarting ? t('checkout.authenticating') : quoteLoading ? t('checkout.calculating') : checkoutQuote ? checkoutActionLabel : quoteError ? t('checkout.totalUnavailable') : !pinsLoaded || pinsChecking ? t('checkout.checkingAddress') : !pin ? t('checkout.chooseAddress') : serviceable === false ? t('checkout.notServiceable') : t('checkout.waitingTotal');
+
   if (lines.length === 0) {
     return (
       <View style={styles.root}>
@@ -477,7 +480,7 @@ export function CheckoutScreen() {
           testID="checkout-address"
           onPress={() => (navigation as any).navigate('addressPicker')}
           accessibilityRole="button"
-          accessibilityLabel={t('checkout.changeAddress')}
+          accessibilityLabel={pinTitle ? t('checkout.selectedAddress').replace('{address}', [pinTitle, pinLine].filter(Boolean).join(', ')) : t('checkout.changeAddress')}
         >
           <Feather name="map-pin" size={16} color={colors.accent} />
           <View style={{ flex: 1 }}>
@@ -532,10 +535,10 @@ export function CheckoutScreen() {
           const quoted = checkoutQuote?.pricing.lines.find((line) => line.productId === String(it.productId));
           return (
             <View key={String(it.productId)} style={styles.row}>
-              <Text style={[type.body, { color: colors.text, flex: 1, flexShrink: 1 }]} numberOfLines={2}>
-                {String(it.name ?? it.productId).slice(0, 40)} × {it.quantity}
+              <Text style={[type.body, { color: colors.text, flex: 1, flexShrink: 1 }]}>
+                {String(it.name ?? it.productId)} × {it.quantity}
               </Text>
-              <Text style={[type.caption, { color: colors.textSecondary }]}>{quoted ? formatPaisa(quoted.lineTotalPaisa) : 'Updating price…'}</Text>
+              <Text style={[type.caption, { color: colors.textSecondary }]}>{quoted ? formatPaisa(quoted.lineTotalPaisa) : t('checkout.priceUpdating')}</Text>
             </View>
           );
         })}
@@ -550,7 +553,13 @@ export function CheckoutScreen() {
             placeholderTextColor={colors.textMuted}
             accessibilityLabel={t('checkout.promoCode')}
             testID="checkout-coupon"
+            autoCorrect={false}
           />
+          {promoCode.length > 0 ? (
+            <TouchableOpacity onPress={() => setPromoCode('')} style={styles.clearPromo} accessibilityRole="button" accessibilityLabel={t('cart.clearPromo')} testID="checkout-promo-clear">
+              <Feather name="x" size={18} color={colors.textMuted} />
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity
             onPress={() => (navigation as any).navigate('offers')}
             style={[styles.linkBtn, { borderColor: colors.border, borderRadius: radius.sm }]}
@@ -579,7 +588,7 @@ export function CheckoutScreen() {
                 ]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
-                accessibilityLabel={`${instruction}${on ? ', selected' : ''}`}
+                accessibilityLabel={instruction}
               >
                 <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>{instruction}</Text>
               </TouchableOpacity>
@@ -630,9 +639,9 @@ export function CheckoutScreen() {
                 ]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
-                accessibilityLabel={`${t('checkout.tipPreset').replace('{amount}', amount)}${on ? ', selected' : ''}`}
+                accessibilityLabel={amount === '0' ? t('checkout.noTip') : t('checkout.tipPreset').replace('{amount}', amount)}
               >
-                <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>₹{amount}</Text>
+                <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>{amount === '0' ? t('checkout.noTip') : `₹${amount}`}</Text>
               </TouchableOpacity>
             );
           })}
@@ -705,22 +714,23 @@ export function CheckoutScreen() {
               type.caption,
               {
                 marginTop: 4,
-                color: promo.error ? colors.statusError : promo.checking ? colors.textMuted : colors.priceSavings,
+                color: promo.error ? colors.statusError : colors.textMuted,
               },
             ]}
             testID="checkout-promo-status"
             accessibilityLiveRegion="polite"
           >
             {promo.checking
-              ? 'Checking code…'
+              ? t('cart.promoChecking')
               : promo.error
                 ? promo.error
                 : promo.missingPaisa > 0
-                  ? `Add ${formatPaisa(promo.missingPaisa)} more for this promo`
-                  : `Promo ${promo.preview?.code ?? promoCode.trim().toUpperCase()} applies at checkout`}
+                  ? t('cart.promoMissing').replace('{amount}', formatPaisa(promo.missingPaisa))
+                  : t('checkout.promoFinal')}
           </Text>
         ) : null}
 
+        {checkoutQuote && !quoteLoading ? (
         <BillSummary
           subtotalPaisa={checkoutQuote?.pricing.subtotalPaisa ?? 0}
           savingsPaisa={0}
@@ -729,21 +739,26 @@ export function CheckoutScreen() {
           unknownTotalLabel={t('checkout.waitingTotal')}
           discountPaisa={checkoutQuote?.pricing.discountPaisa ?? 0}
           tipPaisa={checkoutQuote?.pricing.tipPaisa ?? 0}
-          discountLabel={promoCode.trim() ? `Promo (${promoCode.trim()})` : undefined}
+          discountLabel={promoCode.trim() ? t('cart.promoLabel').replace('{code}', promoCode.trim()) : undefined}
           deliveryHint={
             checkoutQuote?.pricing.surgeFeePaisa
-              ? `Includes ${formatPaisa(checkoutQuote.pricing.surgeFeePaisa)} peak-demand fee`
+              ? t('checkout.peakFee').replace('{amount}', formatPaisa(checkoutQuote.pricing.surgeFeePaisa))
               : checkoutQuote && !checkoutQuote.pricing.freeDeliveryApplied && checkoutQuote.pricing.freeDeliveryAbovePaisa > checkoutQuote.pricing.subtotalPaisa
-                ? `Add ${formatPaisa(checkoutQuote.pricing.freeDeliveryAbovePaisa - checkoutQuote.pricing.subtotalPaisa)} more for free delivery`
+                ? t('cart.freeDelivery').replace('{amount}', formatPaisa(checkoutQuote.pricing.freeDeliveryAbovePaisa - checkoutQuote.pricing.subtotalPaisa))
                 : null
           }
         />
-        {needMore > 0 ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>Add {formatPaisa(needMore)} more to meet minimum.</Text> : null}
+        ) : (
+          <View testID="checkout-bill-pending" style={{ marginTop: 8, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface }}>
+            <Text style={[type.body, { color: colors.textSecondary }]} accessibilityLiveRegion="polite">{t('checkout.billPending')}</Text>
+          </View>
+        )}
+        {needMore > 0 ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>{t('cart.minimum').replace('{amount}', formatPaisa(needMore))}</Text> : null}
         {quoteLoading ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 8 }]} accessibilityLiveRegion="polite">{t('checkout.calculating')}</Text> : null}
         {quoteError ? (
           <View style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <Text style={[type.caption, { color: colors.statusError, flex: 1 }]} testID="checkout-quote-error" accessibilityRole="alert">{quoteError}</Text>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('checkout.refreshTotal')} onPress={() => void refreshQuote()} disabled={quoteLoading}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('checkout.refreshTotal')} onPress={() => void refreshQuote()} disabled={quoteLoading} accessibilityState={{ disabled: quoteLoading, busy: quoteLoading }} style={styles.clearPromo} testID="checkout-quote-retry">
               <Text style={[type.label, { color: colors.accent }]}>{t('checkout.refreshTotal')}</Text>
             </TouchableOpacity>
           </View>
@@ -758,7 +773,7 @@ export function CheckoutScreen() {
       <View style={[styles.bar, { backgroundColor: colors.surface, borderTopColor: colors.border, paddingBottom: 16 + Math.max(insets.bottom, 0) }, elevation(colors.shadow, 'sticky')]}>
         <View style={{ flex: 1 }}>
           <Text style={[type.caption, { color: colors.textMuted }]}>{t('checkout.toPay')}</Text>
-          <Text style={[type.section, { color: colors.price }]}>{checkoutQuote ? formatPaisa(toPayPaisa) : quoteLoading ? t('checkout.calculating') : '—'}</Text>
+          <Text style={[type.section, { color: colors.price }]}>{quoteLoading ? t('checkout.calculating') : checkoutQuote ? formatPaisa(toPayPaisa) : '—'}</Text>
         </View>
         <TouchableOpacity
           style={[styles.payBtn, { backgroundColor: colors.accent, opacity: blocked ? DISABLED_OPACITY : 1, borderRadius: radius.sm }]}
@@ -767,9 +782,9 @@ export function CheckoutScreen() {
           onPress={() => void pay()}
           accessibilityRole="button"
           accessibilityState={{ disabled: blocked, busy: submitting }}
-          accessibilityLabel={checkoutQuote ? checkoutActionLabel : t('checkout.waitingTotal')}
+          accessibilityLabel={payActionText}
         >
-          <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{placing ? t('checkout.placing') : payStarting ? t('checkout.authenticating') : quoteLoading ? t('checkout.calculating') : checkoutQuote ? checkoutActionLabel : quoteError ? t('checkout.totalUnavailable') : !pinsLoaded || pinsChecking ? t('checkout.checkingAddress') : !pin ? t('checkout.chooseAddress') : serviceable === false ? t('checkout.notServiceable') : t('checkout.waitingTotal')}</Text>
+          <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{payActionText}</Text>
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>
@@ -783,13 +798,14 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     muted: { color: colors.textMuted, fontSize: 13 },
     card: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
     row: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
-    input: { borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8, minHeight: 44, marginTop: 8, backgroundColor: colors.surface, color: colors.text, fontSize: 14, flex: 1 },
-    chip: { minHeight: 40, paddingHorizontal: 14, justifyContent: 'center', borderWidth: 1 },
+    input: { borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8, minHeight: MIN_TAP_TARGET, marginTop: 8, backgroundColor: colors.surface, color: colors.text, fontSize: 14, flex: 1 },
+    chip: { minHeight: MIN_TAP_TARGET, paddingHorizontal: 14, justifyContent: 'center', borderWidth: 1 },
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
     paymentOptions: { gap: 8, marginBottom: 8 },
     paymentOption: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, padding: 12, borderWidth: 1 },
     paymentCopy: { flex: 1, gap: 4 },
-    linkBtn: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, marginTop: 8 },
+    clearPromo: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+    linkBtn: { minHeight: MIN_TAP_TARGET, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, marginTop: 8 },
     bar: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderTopWidth: 1, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
     payBtn: { minHeight: MIN_TAP_TARGET + 4, paddingHorizontal: 22, justifyContent: 'center' },
   });
