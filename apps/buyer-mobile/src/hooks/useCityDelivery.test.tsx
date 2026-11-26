@@ -3,7 +3,7 @@
  * pricing. Order/checkout totals are always server-authoritative.
  */
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCityDelivery } from './useCityDelivery';
 
 const mocks = vi.hoisted(() => ({
@@ -11,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   serviceable: null as boolean | null,
   token: 'buyer-token',
   getCity: vi.fn(),
+}));
+
+vi.mock('react-native', () => ({
+  AppState: { currentState: 'active', addEventListener: () => ({ remove: () => undefined }) },
 }));
 
 vi.mock('../state/LocationContext', () => ({
@@ -43,6 +47,8 @@ beforeEach(() => {
   mocks.token = 'buyer-token';
   mocks.getCity.mockReset();
 });
+
+afterEach(() => { vi.useRealTimers(); });
 
 describe('useCityDelivery — verified location only', () => {
   it('does not request Gurgaon or display a free fee without a selected city', () => {
@@ -152,6 +158,33 @@ describe('useCityDelivery — verified location only', () => {
     rerender();
     expect(result.current.city).toBeNull();
     expect(mocks.getCity).toHaveBeenCalledTimes(1);
+  });
+
+  it('expires the cached preview and revalidates before publishing the changed fee', async () => {
+    vi.useFakeTimers();
+    const slug = 'patna-fee-hook-expiry';
+    mocks.citySlug = slug;
+    mocks.serviceable = true;
+    const pending = deferred<ReturnType<typeof feeCity>>();
+    mocks.getCity.mockResolvedValueOnce(feeCity(slug, 2900)).mockImplementationOnce(() => pending.promise);
+    const { result, unmount } = renderHook(() => useCityDelivery());
+    await act(async () => {});
+    expect(result.current.city?.deliveryFeePaisa).toBe(2900);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
+    expect(result.current.city).toBeNull();
+    expect(mocks.getCity).toHaveBeenCalledTimes(2);
+    await act(async () => pending.resolve(feeCity(slug, 3500)));
+    expect(result.current.city?.deliveryFeePaisa).toBe(3500);
+    unmount();
+  });
+
+  it('rejects a successful response carrying a different city identity', async () => {
+    mocks.citySlug = 'patna-fee-hook-mismatch';
+    mocks.serviceable = true;
+    mocks.getCity.mockResolvedValueOnce(feeCity('other-city', 0));
+    const { result } = renderHook(() => useCityDelivery());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.city).toBeNull();
   });
 
   it('retries an unavailable city on login without treating the failure as free', async () => {
