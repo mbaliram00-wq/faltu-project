@@ -137,7 +137,8 @@ function FavoritesContent({ signedIn }: { signedIn: boolean }) {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
           contentContainerStyle={{ flexGrow: 1 }}
           ListEmptyComponent={
-            error ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : loading || refreshing ? (
+            !signedIn ? <EmptyStateView kind="favorites" title={t('aux.signInTitle')} body={t('aux.signInBody')} ctaLabel={t('favorites.browse')} onCTA={() => (navigation as any).navigate('home')} /> :
+            error ? <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void load()} /> : loading || refreshing ? (
               <SkeletonView
                 count={4}
                 blocks={[
