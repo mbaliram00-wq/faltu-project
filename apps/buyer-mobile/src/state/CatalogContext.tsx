@@ -42,6 +42,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   }, [scope]);
 
   const loadProducts = useCallback(async (sid: string, q: string, cat: string) => {
+    if (activeScope.current !== scope) throw new Error('Catalog read superseded');
     const requestId = ++productRequest.current;
     const key = JSON.stringify([sid, q.trim(), cat]);
     if (activeScope.current === scope && queryKey.current !== key) {
@@ -64,6 +65,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   }, [api, scope]);
 
   const loadStores = useCallback(async () => {
+    if (activeScope.current !== scope) throw new Error('Directory read superseded');
     const requestId = ++storeRequest.current;
     const stores = await api.listStores();
     if (activeScope.current === scope && requestId === storeRequest.current) setDirectory({ scope, stores });
