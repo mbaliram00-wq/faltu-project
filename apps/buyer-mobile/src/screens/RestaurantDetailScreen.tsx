@@ -65,11 +65,15 @@ const RAIL_AFTER_Y = 140;
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 5 };
 
 export function RestaurantDetailScreen() {
+  const route = useRoute<any>();
+  const storeId = String(route.params?.storeId ?? '');
+  return <RestaurantDetailContent key={storeId} storeId={storeId} />;
+}
+
+function RestaurantDetailContent({ storeId }: { storeId: string }) {
   const { colors, radius, space, isDark } = useTheme();
   const { t } = useLocale();
   const navigation = useNavigation();
-  const route = useRoute<any>();
-  const storeId: string = route.params?.storeId ?? '';
   const api = useBuyerApi();
   const { cart, setQty, adjustQty } = useCart();
   const { favorites, toggleFavorite } = useFavorites();
@@ -263,9 +267,11 @@ export function RestaurantDetailScreen() {
 
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
+    if (String(cart?.storeId ?? '') === storeId) {
+      for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
+    }
     return map;
-  }, [cart]);
+  }, [cart, storeId]);
 
   const { sections, originalCount } = useMemo(
     () => buildMenuSections(vegOnly ? products.filter(isVegItem) : products, categories, query),

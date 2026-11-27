@@ -48,6 +48,12 @@ import { useLocale } from '../i18n/LocaleProvider';
 import { resolveSearchOutletAvailability, type SearchOutletAvailability } from '../utils/searchOutletAvailability';
 
 export function ProductDetailScreen() {
+  const route = useRoute<any>();
+  const productId = String(route.params?.productId ?? '');
+  return <ProductDetailContent key={productId} productId={productId} />;
+}
+
+function ProductDetailContent({ productId }: { productId: string }) {
   const { colors, radius, space, isDark } = useTheme();
   const { t } = useLocale();
   const navigation = useNavigation();
@@ -55,7 +61,6 @@ export function ProductDetailScreen() {
   const insets = useSafeAreaInsets();
   const network = useNetworkStatus();
 
-  const productId = String(route.params?.productId ?? '');
   const routeProduct = (route.params?.product ?? null) as StoreProduct | null;
   const routeStoreId = String(route.params?.storeId ?? '');
 
@@ -68,7 +73,7 @@ export function ProductDetailScreen() {
   const { serviceable, delivery, lat, lng } = useLocation();
   const hasDeliveryPin = lat != null && lng != null;
 
-  const [product, setProduct] = useState<StoreProduct | null>(routeProduct);
+  const [product, setProduct] = useState<StoreProduct | null>(routeProduct && String(routeProduct.id) === productId ? routeProduct : null);
   const [fetching, setFetching] = useState(true);
   const [fetchFailed, setFetchFailed] = useState(false);
   const [siblings, setSiblings] = useState<StoreProduct[]>([]);
@@ -170,7 +175,7 @@ export function ProductDetailScreen() {
     getApiClient()
       .listStoreProducts(storeId, { variantGroupId, limit: 20 })
       .then((rows) => {
-        if (!cancelled) setSiblings(rows);
+        if (!cancelled) setSiblings(rows.filter((row) => String(row.storeId) === storeId && row.variantGroupId === variantGroupId));
       })
       .catch(() => {
         /* chips degrade to single-pack display */
@@ -224,7 +229,7 @@ export function ProductDetailScreen() {
     getApiClient()
       .listStoreRecommendations(storeId, { productId: currentId, limit: 8 })
       .then((rows) => {
-        if (!cancelled) setRelated(rows.filter((r) => String(r.id) !== currentId));
+        if (!cancelled) setRelated(rows.filter((r) => String(r.storeId) === storeId && String(r.id) !== currentId));
       })
       .catch(() => {
         /* best-effort rail */
@@ -280,9 +285,11 @@ export function ProductDetailScreen() {
 
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
+    if (String(cart?.storeId ?? '') === storeId) {
+      for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
+    }
     return map;
-  }, [cart]);
+  }, [cart, storeId]);
 
   const cartQty = currentId ? cartItems[currentId] ?? 0 : 0;
   const serviceableForOutlet = outletDeliveryState === 'available'

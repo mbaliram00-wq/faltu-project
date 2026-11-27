@@ -21,16 +21,18 @@ vi.mock('react-native', async () => {
     }, children),
     Text: ({ children }: { children?: React.ReactNode }) =>
       createElement('span', null, children),
-    TouchableOpacity: ({ children, onPress, testID, accessibilityRole, accessibilityLabel }: {
+    TouchableOpacity: ({ children, onPress, testID, accessibilityRole, accessibilityLabel, style }: {
       children?: React.ReactNode;
       onPress?: () => void;
       testID?: string;
+      style?: React.CSSProperties;
       accessibilityRole?: string;
       accessibilityLabel?: string;
     }) => createElement('button', {
       type: 'button',
       onClick: onPress,
       'data-testid': testID,
+      style,
       role: accessibilityRole,
       'aria-label': accessibilityLabel,
     }, children),
@@ -58,6 +60,7 @@ vi.mock('@expo/vector-icons', () => ({
 }));
 
 import { NetworkBanner } from './NetworkBanner';
+import { MIN_TAP_TARGET } from '../theme/type';
 
 afterEach(cleanup);
 
@@ -84,6 +87,13 @@ describe('NetworkBanner', () => {
     expect(getByText('network.slow')).toBeTruthy();
     expect(queryByText('network.unreachable')).toBeNull();
     expect(getByRole('alert', { name: 'network.slow' }).getAttribute('aria-live')).toBe('polite');
+  });
+
+  it.each(['slow', 'api_unreachable'] as const)('provides a full-size retry touch target when %s', (state) => {
+    const { getByRole } = render(<NetworkBanner state={state} onRetry={vi.fn()} />);
+    const retry = getByRole('button', { name: 'network.retry' });
+    expect(Number.parseFloat(retry.style.minHeight)).toBeGreaterThanOrEqual(MIN_TAP_TARGET);
+    expect(Number.parseFloat(retry.style.minWidth)).toBeGreaterThanOrEqual(MIN_TAP_TARGET);
   });
 
   it('does not offer a retry when no retry handler was supplied', () => {

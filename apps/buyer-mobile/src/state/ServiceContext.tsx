@@ -91,22 +91,39 @@ export function ServiceProvider({ children }: { children: React.ReactNode }) {
   // overwrite Grocery (just pinned) back to the previous Food preference —
   // search then ran the food catalog and returned nothing.
   const userChose = useRef(false);
+  const modeRef = useRef<ServiceMode>('grocery');
+  const writeTail = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
+    let active = true;
     void AsyncStorage.getItem(SERVICE_PREF_KEY).then((stored) => {
-      if (userChose.current) return;
-      if (stored === 'food' || stored === 'grocery') setModeState(stored);
+      if (!active || userChose.current) return;
+      if (stored === 'food' || stored === 'grocery') {
+        modeRef.current = stored;
+        setModeState(stored);
+      }
+    }).catch(() => {
+      if (active) logEvent('service.mode_restore_failed');
     });
+    return () => { active = false; };
   }, []);
 
   const setMode = useCallback((m: ServiceMode) => {
+    const firstChoice = !userChose.current;
     userChose.current = true;
-    setModeState((prev) => {
-      if (prev === m) return prev;
+    const changed = modeRef.current !== m;
+    if (changed) {
+      modeRef.current = m;
+      setModeState(m);
       logEvent('service.mode', { mode: m });
-      void AsyncStorage.setItem(SERVICE_PREF_KEY, m);
-      return m;
-    });
+    }
+    // Persist even an explicit first choice matching the default: a late
+    // stored preference may otherwise return on the next app launch.
+    if (!changed && !firstChoice) return;
+    // Keep storage writes ordered and failures non-fatal to the current UI.
+    writeTail.current = writeTail.current.then(async () => {
+      await AsyncStorage.setItem(SERVICE_PREF_KEY, m);
+    }).catch(() => { logEvent('service.mode_persist_failed'); });
   }, []);
 
   const resolved = resolveConfig(CONFIGS[mode], isDark);

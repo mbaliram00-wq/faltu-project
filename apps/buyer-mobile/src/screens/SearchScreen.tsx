@@ -169,44 +169,44 @@ export function SearchScreen() {
     async (productId: string, next: number) => {
       try {
         await setQty(productId, next);
-        if (next === 0) toast('info', 'Removed from cart');
+        if (next === 0) toast('info', t('cart.removed'));
       } catch {
-        toast('error', 'Failed to update quantity');
+        toast('error', t('cart.qtyUpdateFailed'));
       }
     },
-    [setQty],
+    [setQty, t],
   );
   const handleAdjustQty = useCallback(
     async (productId: string, delta: number) => {
       try {
         await adjustQty(productId, delta);
       } catch {
-        toast('error', 'Failed to update quantity');
+        toast('error', t('cart.qtyUpdateFailed'));
       }
     },
-    [adjustQty],
+    [adjustQty, t],
   );
 
   const handleRemoveFromCart = useCallback(
     async (productId: string) => {
       try {
         await removeFromCart(productId);
-        toast('info', 'Removed from cart');
+        toast('info', t('cart.removed'));
       } catch {
-        toast('error', 'Failed to remove from cart');
+        toast('error', t('cart.removeFailed'));
       }
     },
-    [removeFromCart],
+    [removeFromCart, t],
   );
 
   const handleToggleFavorite = useCallback(
     async (productId: string, itemStoreId: string) => {
       if (!itemStoreId) return;
-      const was = favorites.has(productId);
+      // The favorites session can roll back or skip a mutation without rejecting.
+      // Let its authoritative state drive the heart instead of claiming success.
       await toggleFavorite(itemStoreId, productId);
-      toast(was ? 'info' : 'success', was ? 'Removed from favorites' : 'Saved');
     },
-    [favorites, toggleFavorite],
+    [toggleFavorite],
   );
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
