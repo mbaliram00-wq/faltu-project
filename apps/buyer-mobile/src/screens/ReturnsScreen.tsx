@@ -169,7 +169,7 @@ function ReturnsContent({ orderId }: { orderId: string }) {
           </TouchableOpacity>
         ))}
       </View>
-      {linesError ? <EmptyStateView kind="offline" onCTA={() => setLinesRetry((n) => n + 1)} /> : !linesReady ? <Text accessibilityLiveRegion="polite" style={[type.caption, { color: colors.textMuted }]}>{t('help.caseLoading')}</Text> : null}
+      {linesError ? <EmptyStateView kind="offline" onCTA={() => setLinesRetry((n) => n + 1)} /> : !linesReady ? <Text accessibilityLiveRegion="polite" style={[type.caption, { color: colors.textMuted }]}>{t('profile.loading')}</Text> : null}
       {linesReady ? (
         <View style={{ marginTop: 12, gap: 4 }} accessibilityRole="list" accessibilityLabel={t('returns.itemsLabel')}>
           <Text style={[type.caption, { color: colors.textMuted }]}>{t('returns.items')}</Text>
