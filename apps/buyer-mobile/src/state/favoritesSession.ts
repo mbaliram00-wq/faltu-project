@@ -42,8 +42,9 @@ export function createFavoritesSession(api: FavoritesApi, enabled: boolean, onMu
       try {
         const result = await api.listFavorites();
         if (!isCurrent(owner)) return;
+        const confirmed = new Set(result.items.map((item) => String(item.productId)));
         loaded = true;
-        publish(new Set(result.items.map((item) => String(item.productId))), false);
+        publish(confirmed, false);
       } catch {
         // A transport failure is not an empty server list.
         if (isCurrent(owner)) publish(snapshot.favorites, false);
@@ -93,10 +94,15 @@ export function createFavoritesSession(api: FavoritesApi, enabled: boolean, onMu
           publish(new Set(result.items.map((item) => String(item.productId))), false);
         }
       } catch {
-        if (isCurrent(owner)) {
-          publish(before, false);
-          onMutationFailure();
-        }
+        if (!isCurrent(owner)) return;
+        // The write may have committed even though its response was lost.
+        // Never repeat the mutation. Reconcile with one authoritative read;
+        // block later toggles until the server snapshot is known again.
+        loaded = false;
+        publish(before, false);
+        await read();
+        if (!isCurrent(owner)) return;
+        if (!loaded || snapshot.favorites.has(id) !== !wasFavorited) onMutationFailure();
       }
     }).finally(() => {
       if (isCurrent(owner) && pending.get(id) === task) pending.delete(id);
