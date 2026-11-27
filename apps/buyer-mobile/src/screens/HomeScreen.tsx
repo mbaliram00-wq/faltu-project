@@ -441,6 +441,7 @@ export function HomeScreen() {
   // I buy", not carry a banner (food keeps it above its rails, unchanged).
   const hero = showEmpty || notServiceable ? null : (
     <HeroBanner
+      key={serviceMode}
       slides={heroSlides}
       onPress={(slide) => {
         if (slide.id === 'promo-savings') {
