@@ -2,7 +2,7 @@
  * OrderDetail — full order view with timeline, items, payment, actions.
  * orderId passed via nav params.
  */
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   Alert,
   RefreshControl,
@@ -51,11 +51,15 @@ const RETURN_REASON_KEYS: Record<(typeof RETURN_CODES)[number], string> = {
 };
 
 export function OrderDetailScreen() {
+  const route = useRoute<any>();
+  const orderId = String(route.params?.orderId ?? '');
+  return <OrderDetailContent key={orderId} orderId={orderId} />;
+}
+
+function OrderDetailContent({ orderId }: { orderId: string }) {
   const { colors } = useTheme();
   const { t } = useLocale();
   const navigation = useNavigation();
-  const route = useRoute<any>();
-  const orderId: string = route.params?.orderId ?? '';
   const api = useBuyerApi();
 
   const [order, setOrder] = useState<Order | null>(null);
@@ -70,38 +74,54 @@ export function OrderDetailScreen() {
   const [rated, setRated] = useState(false);
   const [tipGiven, setTipGiven] = useState(false);
   const [error, setError] = useState('');
+  const readRequestId = useRef(0);
 
   const load = useCallback(async () => {
-    if (!orderId) return;
+    if (!orderId) { setLoading(false); return; }
+    const requestId = ++readRequestId.current;
     setPayment(null);
+    setTimeline(null);
     try {
       const o = await api.getOrderById(orderId);
+      if (requestId !== readRequestId.current) return;
+      if (String(o.id) !== orderId) throw new Error('Order response mismatch');
       setOrder(o);
       setError('');
       if (o.paymentMethod !== 'COD') {
         try {
           const p = await api.getPaymentByOrder(orderId);
-          if (p.orderId === o.id) setPayment(p);
+          if (requestId !== readRequestId.current) return;
+          if (String(p.orderId) === orderId) setPayment(p);
         } catch { /* Unknown payment state is not proof of payment. */ }
       }
     } catch (e) {
+      if (requestId !== readRequestId.current) return;
       setOrder(null);
       setError(errorMessage(e));
+      setLoading(false);
+      setRefreshing(false);
+      return;
     }
+    if (requestId !== readRequestId.current) return;
     try {
       const tl = await api.track(orderId);
-      const currentStatus = tl.events?.[tl.events.length - 1]?.toStatus ?? 'CREATED';
+      if (requestId !== readRequestId.current) return;
+      const currentStatus = String(tl.status);
       setTimeline({ events: tl.events, currentStatus });
     } catch { /* timeline is optional detail */ }
-  }, [api, orderId, t]);
+    finally {
+      if (requestId === readRequestId.current) { setLoading(false); setRefreshing(false); }
+    }
+  }, [api, orderId]);
 
   useEffect(() => {
-    void load().finally(() => setLoading(false));
+    void load();
+    return () => { readRequestId.current += 1; };
   }, [load]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    void load().finally(() => setRefreshing(false));
+    void load();
   }, [load]);
 
   const confirmCancel = useCallback(async () => {
@@ -181,7 +201,7 @@ export function OrderDetailScreen() {
       <View style={styles.root}>
         <ScreenHeader title="Order" onBack={() => navigation.goBack()} />
         {error ? (
-          <EmptyStateView kind="offline" onCTA={() => { setLoading(true); void load().finally(() => setLoading(false)); }} />
+          <EmptyStateView kind="offline" onCTA={() => { setLoading(true); void load(); }} />
         ) : (
           <EmptyStateView kind="orders" onCTA={() => (navigation as any).navigate('ordersMain')} />
         )}
@@ -218,7 +238,7 @@ export function OrderDetailScreen() {
       {/* Timeline */}
       {timeline ? (
         <View style={styles.timelineWrap}>
-          <TrackingTimelineView timeline={trackingTimeline(timeline.currentStatus, '~30 min', t)} />
+          <TrackingTimelineView timeline={trackingTimeline(timeline.currentStatus, t('tracking.etaNotAvailable'), t)} />
         </View>
       ) : null}
 
