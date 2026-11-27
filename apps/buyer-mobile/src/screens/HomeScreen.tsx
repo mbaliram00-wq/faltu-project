@@ -80,12 +80,6 @@ const FOOD_SKELETON_BLOCKS: SkeletonBlock[] = [
   { kind: 'text', widthRatio: 0.7, heightPx: 16 },
 ];
 
-/**
- * Scroll offset (dp) past which the inline Food/Grocery switcher has fully
- * left the viewport and the floating compact twin may take over. 28dp stacked
- * both switchers. 168 clears location + ETA + the labeled inline row.
- */
-const COMPACT_SWITCH_OFFSET = 168;
 
 /**
  * Trending queries per mode — shown only when the shopper has no recent
@@ -181,12 +175,24 @@ export function HomeScreen() {
   // Status is a transient action report ("Category Dairy"); leaving it across a
   // Food/Grocery switch shows a message about a shelf the new mode doesn't render.
   const scrollRef = useRef<{ scrollTo: (opts: { y: number; animated?: boolean }) => void } | null>(null);
+  const inlineSwitcherBottom = useRef<number | null>(null);
+  const scrollOffset = useRef(0);
+  const compactVisible = useRef(false);
+  const updateCompactSwitch = (offset: number) => {
+    const boundary = inlineSwitcherBottom.current;
+    const next = boundary != null && offset >= boundary;
+    if (compactVisible.current === next) return;
+    compactVisible.current = next;
+    setCompactSwitch(next);
+  };
   const [restaurantsExpanded, setRestaurantsExpanded] = useState(false);
   const [groceryStoresExpanded, setGroceryStoresExpanded] = useState(false);
   useEffect(() => {
     setStatus('');
     setRestaurantsExpanded(false);
     setGroceryStoresExpanded(false);
+    scrollOffset.current = 0;
+    compactVisible.current = false;
     setCompactSwitch(false);
     setReorderOpen(false);
     setReorderTargetOrderId(null);
@@ -477,8 +483,8 @@ export function HomeScreen() {
         contentContainerStyle={{ paddingBottom: bottomPad }}
         scrollEventThrottle={16}
         onScroll={(e: { nativeEvent: { contentOffset: { y: number } } }) => {
-          const next = e.nativeEvent.contentOffset.y > COMPACT_SWITCH_OFFSET;
-          setCompactSwitch((prev) => (prev === next ? prev : next));
+          scrollOffset.current = e.nativeEvent.contentOffset.y;
+          updateCompactSwitch(scrollOffset.current);
         }}
       >
         <View style={styles.headerRow}>
@@ -507,7 +513,13 @@ export function HomeScreen() {
         ) : null}
 
         {/* Service is the primary browsing context: choose Food/Grocery before search and its suggestions. */}
-        <ServiceSwitcher available={switcherAvailable} loading={locLoading} />
+        <View onLayout={(e) => {
+          const { y, height } = e.nativeEvent.layout;
+          inlineSwitcherBottom.current = y + height;
+          updateCompactSwitch(scrollOffset.current);
+        }}>
+          <ServiceSwitcher available={switcherAvailable} loading={locLoading} />
+        </View>
 
         <View style={[styles.searchRow, { borderColor: colors.border, backgroundColor: colors.surfaceLow }]}>
           <TouchableOpacity
@@ -1127,7 +1139,7 @@ export function HomeScreen() {
               onPress={() => openSearch(undefined, 'home_compact_search')}
               testID="home-search-recover"
               accessibilityRole="button"
-              accessibilityLabel="Search"
+              accessibilityLabel={searchLabel}
               style={styles.floatSearch}
             >
               <Feather name="search" size={18} color={config.tint} accessible={false} />
