@@ -6,6 +6,7 @@
 import React from 'react';
 import { ActivityIndicator, Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { elevation } from '../theme/elevation';
@@ -54,6 +55,7 @@ export function ServiceSwitcher({ compact = false, available, loading = false, b
         const isActive = opt.key === mode;
         const label = t(opt.key === 'food' ? 'service.food' : 'service.grocery');
         const enabled = !available || available.includes(opt.key);
+        const disabled = !enabled || loading;
         const optionTint = isDark ? opt.tintDark : opt.tint;
         const optionOnTint = isDark ? opt.onTintDark : opt.onTint;
         const iconColor = isActive ? optionOnTint : optionTint;
@@ -67,13 +69,13 @@ export function ServiceSwitcher({ compact = false, available, loading = false, b
             style={[
               styles.pill,
               compact ? styles.pillCompact : styles.pillFull,
-              { backgroundColor: pillBg, opacity: enabled ? 1 : 0.38 },
+              { backgroundColor: pillBg, opacity: disabled ? DISABLED_OPACITY : 1 },
             ]}
             activeOpacity={0.85}
-            disabled={!enabled || loading}
+            disabled={disabled}
             onPress={() => setMode(opt.key)}
             accessibilityRole="tab"
-            accessibilityState={{ selected: isActive, disabled: !enabled }}
+            accessibilityState={{ selected: isActive, disabled, busy: loading }}
             accessibilityLabel={enabled ? `Switch to ${label}` : `${label} unavailable here`}
             accessibilityHint={isActive ? `${label} is currently active` : `Activates ${label} browsing`}
           >
