@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -80,8 +80,10 @@ export function HelpScreen() {
   const [open, setOpen] = useState<number | null>(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
-  const [payment, setPayment] = useState<Payment | null | undefined>(undefined);
-  const [paymentLoading, setPaymentLoading] = useState(false);
+  const [paymentResult, setPaymentResult] = useState<{ orderId: string; value: Payment } | null>(null);
+  const [paymentPendingId, setPaymentPendingId] = useState<string | null>(null);
+  const paymentRequestId = useRef(0);
+  const supportRequestId = useRef(0);
 
   // Support cases are buyer-owned by the API; the mobile client never supplies
   // a buyer ID or accepts a case ID from an untrusted deep link.
@@ -89,8 +91,9 @@ export function HelpScreen() {
   const [supportLoading, setSupportLoading] = useState(false);
   const [supportError, setSupportError] = useState('');
   const [activeCaseId, setActiveCaseId] = useState<string | null>(null);
-  const [activeCase, setActiveCase] = useState<SupportCase | null>(null);
-  const [caseTimeline, setCaseTimeline] = useState<SupportTimelineEntry[]>([]);
+  const [caseResult, setCaseResult] = useState<{ caseId: string; value: SupportCase; timeline: SupportTimelineEntry[] } | null>(null);
+  const activeCase = caseResult?.caseId === activeCaseId ? caseResult.value : null;
+  const caseTimeline = caseResult?.caseId === activeCaseId ? caseResult.timeline : [];
   const [caseLoading, setCaseLoading] = useState(false);
   const [caseError, setCaseError] = useState('');
   const [caseRefreshKey, setCaseRefreshKey] = useState(0);
@@ -107,25 +110,34 @@ export function HelpScreen() {
   );
   const selected: Order | null =
     orders.find((o) => String(o.id) === selectedId) ?? active ?? orders[0] ?? null;
+  const selectedOrderId = selected ? String(selected.id) : null;
+  const payment = paymentResult?.orderId === selectedOrderId ? paymentResult.value : undefined;
+  const paymentLoading = paymentPendingId !== null && paymentPendingId === selectedOrderId;
   const actions = selected
     ? helpActions(String(selected.status), selected.returnWindowMsRemaining)
     : [];
 
   const selectOrder = useCallback((id: string) => {
+    paymentRequestId.current += 1;
     setSelectedId(id);
-    setPayment(undefined);
+    setPaymentResult(null);
+    setPaymentPendingId(null);
+    setComposerOpen(false);
+    setCaseDraft('');
+    setCancelOpen(false);
   }, []);
 
   const loadSupportCases = useCallback(async () => {
+    const requestId = ++supportRequestId.current;
     setSupportLoading(true);
     setSupportError('');
     try {
       const rows = await api.raw.listSupportCases({ limit: 50 });
-      setSupportCases(Array.isArray(rows) ? rows : []);
+      if (requestId === supportRequestId.current) setSupportCases(Array.isArray(rows) ? rows : []);
     } catch (e) {
-      setSupportError(errorMessage(e));
+      if (requestId === supportRequestId.current) setSupportError(errorMessage(e));
     } finally {
-      setSupportLoading(false);
+      if (requestId === supportRequestId.current) setSupportLoading(false);
     }
   }, [api]);
 
@@ -137,14 +149,13 @@ export function HelpScreen() {
   useFocusEffect(
     useCallback(() => {
       void loadSupportCases();
-      return undefined;
+      return () => { supportRequestId.current += 1; };
     }, [loadSupportCases]),
   );
 
   useEffect(() => {
     if (!activeCaseId) {
-      setActiveCase(null);
-      setCaseTimeline([]);
+      setCaseResult(null);
       setCaseError('');
       return undefined;
     }
@@ -157,8 +168,8 @@ export function HelpScreen() {
     ])
       .then(([caseRow, timeline]) => {
         if (cancelled) return;
-        setActiveCase(caseRow);
-        setCaseTimeline(Array.isArray(timeline.entries) ? timeline.entries : []);
+        if (String(caseRow.id) !== activeCaseId) { setCaseResult(null); setCaseError(t('aux.loadFailed')); return; }
+        setCaseResult({ caseId: activeCaseId, value: caseRow, timeline: Array.isArray(timeline.entries) ? timeline.entries : [] });
       })
       .catch((e) => {
         if (!cancelled) setCaseError(errorMessage(e));
@@ -169,21 +180,27 @@ export function HelpScreen() {
     return () => {
       cancelled = true;
     };
-  }, [api, activeCaseId, caseRefreshKey]);
+  }, [api, activeCaseId, caseRefreshKey, t]);
+
+  useEffect(() => () => { paymentRequestId.current += 1; }, [api]);
 
   const openRefundStatus = useCallback(async () => {
-    if (!selected || paymentLoading) return;
-    setPaymentLoading(true);
+    if (!selectedOrderId || paymentLoading) return;
+    const requestedOrderId = selectedOrderId;
+    const requestId = ++paymentRequestId.current;
+    setPaymentResult(null);
+    setPaymentPendingId(requestedOrderId);
     try {
-      const p = await api.getPaymentByOrder(String(selected.id));
-      setPayment(p);
+      const p = await api.getPaymentByOrder(requestedOrderId);
+      if (requestId !== paymentRequestId.current) return;
+      if (String(p.orderId) === requestedOrderId) setPaymentResult({ orderId: requestedOrderId, value: p });
+      else toast('error', t('aux.loadFailed'));
     } catch (e) {
-      setPayment(null);
-      toast('error', errorMessage(e));
+      if (requestId === paymentRequestId.current) toast('error', errorMessage(e));
     } finally {
-      setPaymentLoading(false);
+      if (requestId === paymentRequestId.current) setPaymentPendingId(null);
     }
-  }, [api, paymentLoading, selected]);
+  }, [api, paymentLoading, selectedOrderId, t]);
 
   const confirmCancel = useCallback(async () => {
     if (!selected) return;
@@ -191,7 +208,9 @@ export function HelpScreen() {
     try {
       const o = await api.raw.cancelOrder(String(selected.id), { code: 'CHANGED_MIND' });
       toast('success', o.refund?.paymentStatus === 'REFUNDED' ? 'Cancelled — refund initiated' : 'Order cancelled');
-      setPayment(undefined);
+      paymentRequestId.current += 1;
+      setPaymentResult(null);
+      setPaymentPendingId(null);
       refresh();
     } catch (e) {
       toast('error', errorMessage(e));
@@ -233,7 +252,7 @@ export function HelpScreen() {
 
   const sendReply = useCallback(async () => {
     const body = replyDraft.trim();
-    if (!activeCaseId || !activeCase || activeCase.status !== 'OPEN' || sendingReply) return;
+    if (!activeCaseId || !activeCase || String(activeCase.id) !== activeCaseId || activeCase.status !== 'OPEN' || sendingReply) return;
     if (body.length < 3) {
       toast('info', t('help.caseMinReply'));
       return;
@@ -451,7 +470,7 @@ export function HelpScreen() {
           return (
             <TouchableOpacity
               key={item.id}
-              onPress={() => setActiveCaseId(item.id)}
+              onPress={() => { setReplyDraft(''); setActiveCaseId(item.id); }}
               style={[styles.caseRow, { borderColor: isActive ? colors.accent : colors.border, backgroundColor: isActive ? colors.accentPale : colors.surface, borderRadius: radius.md }]}
               accessibilityRole="button"
               accessibilityState={{ selected: isActive }}

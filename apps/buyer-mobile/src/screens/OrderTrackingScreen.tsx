@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, Linking, Platform, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Alert, AppState, Image, Linking, Platform, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
@@ -98,10 +98,23 @@ function relTime(iso: string | null | undefined, t: (key: string) => string, loc
 }
 
 export function OrderTrackingScreen() {
+  const orderId = String(useRoute<any>().params?.orderId ?? '');
+  const { token } = useSecureAuth();
+  // Opaque credentials cannot safely be decoded into a buyer identity. Use
+  // an in-memory epoch, never the bearer token itself as a React key.
+  const [session, setSession] = useState({ token, generation: 0 });
+  if (session.token !== token) {
+    setSession({ token, generation: session.generation + 1 });
+    return null;
+  }
+  if (!token || !orderId) return null;
+  return <OrderTrackingContent key={JSON.stringify([session.generation, orderId])} orderId={orderId} />;
+}
+
+function OrderTrackingContent({ orderId }: { orderId: string }) {
   const { colors } = useTheme();
   const { t, locale } = useLocale();
   const navigation = useNavigation();
-  const orderId = String(useRoute<any>().params?.orderId ?? '');
   const api = useBuyerApi();
   const { token } = useSecureAuth();
 
@@ -115,9 +128,28 @@ export function OrderTrackingScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const loadInFlight = useRef(false);
+  const activeRef = useRef(true);
+  const generationRef = useRef(0);
+  const focused = useIsFocused();
+  const [foreground, setForeground] = useState(AppState.currentState === 'active' || AppState.currentState == null);
+  const visible = focused && foreground;
+  useLayoutEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+      generationRef.current += 1;
+      loadInFlight.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => setForeground(state === 'active'));
+    return () => subscription.remove();
+  }, []);
 
   const load = useCallback(async () => {
-    if (!orderId || loadInFlight.current) return;
+    if (!orderId || !token || !activeRef.current || loadInFlight.current) return;
+    const generation = generationRef.current;
+    const isCurrent = () => activeRef.current && generationRef.current === generation;
     loadInFlight.current = true;
     try {
       // The timeline is the authority for terminal state. If it is unavailable,
@@ -126,15 +158,20 @@ export function OrderTrackingScreen() {
       let t: OrderTimeline;
       try {
         t = await api.track(orderId);
+        if (!isCurrent()) return;
         setTl(t);
         setError('');
       } catch (e) {
+        if (!isCurrent()) return;
         setError(errorMessage(e));
         return;
       }
       try {
-        setOrder(await api.getOrderById(orderId));
+        const detail = await api.getOrderById(orderId);
+        if (!isCurrent()) return;
+        if (String(detail.id) === orderId) setOrder(detail);
       } catch { /* detail is progressive enhancement */ }
+      if (!isCurrent()) return;
       const newStatus = String(t?.status ?? 'CREATED');
       // Terminal orders (DELIVERED/CANCELLED/REFUNDED/...) must never show a
       // live rider card: the assignment row persists in the DB, so a naive
@@ -148,40 +185,50 @@ export function OrderTrackingScreen() {
       } else {
         try {
           const a = await api.getDispatchAssignment(orderId);
+          if (!isCurrent()) return;
           setAssigned(Boolean(a?.riderId));
           if (a?.riderId) {
-            setRiderLoc(await api.getDispatchLocation(a.riderId));
+            const location = await api.getDispatchLocation(a.riderId);
+            if (!isCurrent()) return;
+            setRiderLoc(location);
           } else {
             setRiderLoc(null);
           }
         } catch {
+          if (!isCurrent()) return;
           setAssigned(false);
           setRiderLoc(null);
         }
       }
+      if (!isCurrent()) return;
       try {
         const c = await api.raw.getOrderCod(orderId);
-        setCod(c && c.outstandingPaisa ? c : null);
-      } catch { setCod(null); }
+        if (isCurrent()) setCod(c && c.outstandingPaisa ? c : null);
+      } catch { if (isCurrent()) setCod(null); }
+      if (!isCurrent()) return;
       try {
-        setProof(await api.raw.getDeliveryProof(orderId));
-      } catch { setProof(null); }
+        const result = await api.raw.getDeliveryProof(orderId);
+        if (isCurrent()) setProof(result);
+      } catch { if (isCurrent()) setProof(null); }
     } finally {
-      loadInFlight.current = false;
+      if (isCurrent()) {
+        loadInFlight.current = false;
+        setLoading(false);
+      }
     }
-  }, [api, orderId]);
+  }, [api, orderId, token]);
 
   useEffect(() => {
-    void load().finally(() => setLoading(false));
-  }, [load]);
+    if (visible) void load();
+  }, [load, visible]);
 
   // Live polling while the order is still moving — stops itself at terminal states.
   const status = String(tl?.status ?? 'CREATED');
   useEffect(() => {
-    if (!tl || TERMINAL.has(status)) return;
+    if (!visible || !tl || TERMINAL.has(status)) return;
     const h = setInterval(() => void load(), POLL_MS);
     return () => clearInterval(h);
-  }, [tl, status, load]);
+  }, [tl, status, load, visible]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const phase = tl?.phase ?? 'unknown';
@@ -225,10 +272,11 @@ export function OrderTrackingScreen() {
     setAnchor((prev) => anchorCountdown(prev, `${orderId}:${status}:${countdownMinutes}`, countdownMinutes, Date.now()));
   }, [countdownLive, countdownMinutes, status, orderId]);
   useEffect(() => {
-    if (!anchor) return;
+    if (!visible || !anchor) return;
+    setNowMs(Date.now());
     const t = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(t);
-  }, [anchor]);
+  }, [anchor, visible]);
   const cdSeconds = anchor ? remainingSeconds(anchor.targetMs, nowMs) : null;
   const overdue = showArrivalEstimate && cdSeconds === 0;
   const stepTimes = useMemo(() => stepTimesFromEvents(tl?.events), [tl]);
