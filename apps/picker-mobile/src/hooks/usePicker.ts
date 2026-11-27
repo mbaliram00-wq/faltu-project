@@ -31,7 +31,7 @@ import { pickLineMutationKey, progressFromPicklist, stageOf, type ProgressMap } 
 import { shapeCandidates, type RawCandidate, type SubstituteCandidate } from '../lib/substitution';
 import { wsUrlFromApi } from '../lib/ws-url';
 import { KEYS, loadSetting, saveSetting } from '../lib/storage';
-import { isLatestRequest } from '../lib/latest-request';
+import { isLatestRequest, runLatestRead } from '../lib/latest-request';
 import type { ActionOutcome, ConfirmTarget } from '../components/ConfirmSheet';
 
 const API_BASE =
@@ -210,6 +210,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
 
   const inFlight = useRef(false);
   const refreshRequestId = useRef(0);
+  const inboxReadId = useRef(0);
   const sessionGeneration = useRef(0);
   const picklistReadIds = useRef(new Map<string, number>());
   const candidateRequestId = useRef(0);
@@ -421,7 +422,19 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         await Promise.all([
           runOptional('stock', () => api.listStoreProducts(sid), setProducts),
           loadInventory(),
-          runOptional('alerts', () => api.listNotifications({ limit: 30 }), setNotifications),
+          runLatestRead(inboxReadId, isCurrent, () => api.listNotifications({ limit: 30 }),
+            (notes) => {
+              setNotifications(notes);
+              setErrors((prev) => ({ ...prev, alerts: null }));
+            },
+            (error) => {
+              if (isUnauthorized(error)) {
+                disconnect();
+                throw error;
+              }
+              anyReadFailed = true;
+              setErrors((prev) => ({ ...prev, alerts: messageOf(error) }));
+            }),
           runOptional('profile', () => api.getStore(sid), setStore),
         ]).catch(() => {
           // Unauthorized errors already triggered disconnect().
@@ -928,12 +941,18 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   const markAlertsRead = async (id?: string): Promise<void> => {
     const isCurrent = () => !!token && liveGeneration === sessionGeneration.current;
     if (!isCurrent()) return;
+    // Retire reads started before this mutation, even if the server responds late.
+    inboxReadId.current += 1;
     try {
       if (id) await api.markNotificationRead(id);
       else await api.markAllNotificationsRead();
       if (!isCurrent()) return;
-      const notes = await api.listNotifications({ limit: 30 });
-      if (isCurrent()) setNotifications(notes);
+      await runLatestRead(inboxReadId, isCurrent, () => api.listNotifications({ limit: 30 }),
+        (notes) => {
+          setNotifications(notes);
+          setErrors((prev) => ({ ...prev, alerts: null }));
+        },
+        (error) => { throw error; });
     } catch (e) {
       if (isCurrent()) throw e;
     }
