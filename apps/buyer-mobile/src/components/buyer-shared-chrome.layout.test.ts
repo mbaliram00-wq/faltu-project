@@ -5,6 +5,7 @@ const read = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf
 const hero = read('./HeroBanner.tsx');
 const cart = read('./StickyCartBar.tsx');
 const home = read('../screens/HomeScreen.tsx');
+const section = read('./SectionHeader.tsx');
 
 describe('buyer shared chrome', () => {
   it('resets carousel position when slide identity or viewport changes', () => {
@@ -23,5 +24,22 @@ describe('buyer shared chrome', () => {
     expect(cart).toContain('minHeight: MIN_TAP_TARGET');
     expect(cart).toContain('Number.isFinite(progress)');
     expect(cart).toContain('showProgress');
+  });
+});
+
+describe('responsive section and Home navigation chrome', () => {
+  it('stacks the section action when space or font scale requires it', () => {
+    expect(section).toContain('width <= 360 || fontScale >= 1.3');
+    expect(section).toContain("flexDirection: compact ? 'column' : 'row'");
+    expect(section).toContain('minHeight: MIN_TAP_TARGET');
+    expect(section).toContain('minWidth: MIN_TAP_TARGET');
+    expect(section).not.toContain('maxFontSizeMultiplier');
+  });
+  it('uses the measured inline switcher boundary instead of a fixed offset', () => {
+    expect(home).toContain('const inlineSwitcherBottom = useRef<number | null>(null)');
+    expect(home).toContain('inlineSwitcherBottom.current = y + height');
+    expect(home).toContain('offset >= boundary');
+    expect(home).not.toContain('COMPACT_SWITCH_OFFSET');
+    expect(home).toContain('accessibilityLabel={searchLabel}');
   });
 });
