@@ -389,6 +389,35 @@ describe('load() status tail', () => {
 });
 
 describe('address → catalog reload', () => {
+  it('does not choose Gurgaon or the first returned city when no location is selected', async () => {
+    mocks.api.listCities.mockResolvedValue([
+      { slug: 'gurgaon', defaultStoreId: 'demo-store' },
+      { slug: 'motihari', defaultStoreId: 'bihar-store' },
+    ] as never);
+    render(tree());
+    await waitFor(() => expect(mocks.loadStores).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    expect(ctx.citySlug).toBe('');
+    expect(ctx.storeId).toBe('');
+    expect(mocks.loadProducts).not.toHaveBeenCalled();
+  });
+
+  it('uses the confirmed Bihar city without substituting another returned city', async () => {
+    mocks.citySlug = 'motihari';
+    mocks.lat = 26.65;
+    mocks.lng = 84.92;
+    mocks.serviceable = true;
+    mocks.serviceableStoreIds = ['bihar-store'];
+    mocks.api.listCities.mockResolvedValue([
+      { slug: 'gurgaon', defaultStoreId: 'demo-store' },
+      { slug: 'motihari', defaultStoreId: 'bihar-store' },
+    ] as never);
+    render(tree());
+    await waitFor(() => expect(ctx.storeId).toBe('bihar-store'));
+    expect(mocks.loadProducts).toHaveBeenCalledWith('bihar-store', '', '');
+    expect(mocks.loadProducts).not.toHaveBeenCalledWith('demo-store', '', '');
+  });
+
   it('does not fall back to another city or a prior outlet for a confirmed pin', async () => {
     mocks.citySlug = 'motihari';
     mocks.lat = 26.65;
