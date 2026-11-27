@@ -121,14 +121,54 @@ vi.mock('@faltu/db', () => {
       stockOperation,
       $transaction: vi.fn(async (fn: (tx: never) => Promise<void>) => {
         const inventoryAdjustment = { create: vi.fn().mockResolvedValue({}) };
-        return fn({ stockSlot, stockOperation, inventoryAdjustment } as never);
+        return fn({ stockSlot, stockOperation, inventoryAdjustment, $queryRaw: vi.fn().mockResolvedValue([{ locked: 1 }]) } as never);
       }),
     },
   };
 });
 
 import { prisma } from '@faltu/db';
-import { getLevel, listStoreLevels, reserve, reserveLines, releaseLines, consumeLines, restock, countLines, softReserveLines, promoteLines, releaseSoftLines, expireSoftReservations } from './service.js';
+import { getLevel, listStoreLevels, reserve, reserveLines, reserveOrderLines, releaseLines, consumeLines, restock, countLines, softReserveLines, promoteLines, releaseSoftLines, expireSoftReservations } from './service.js';
+
+describe('reserveOrderLines (recovery after confirmed shortage)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('retries under the fence when another expiry sweep has already freed stock', async () => {
+    const key = 'order-1:ADD_ITEMS:request-1';
+    const lines = [{ productId, quantity: 2 }];
+    // First live-hold read, scoped expiry scan (already empty), retry read.
+    vi.mocked(prisma.stockSlot.findMany).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    vi.mocked(prisma.stockOperation.findMany).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 });
+    await expect(reserveOrderLines(storeId, lines, 'buyer-a', key)).resolves.toBe(true);
+    expect(prisma.stockSlot.findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      where: expect.objectContaining({ storeId, status: 'SOFT', productId: { in: [productId] } }),
+    }));
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(prisma.stockOperation.create).toHaveBeenCalledTimes(1);
+    expect(prisma.stockOperation.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ operationKey: key + ':reserve', kind: 'reserve' }),
+    }));
+  });
+
+  it('replays a same-intent reservation committed during the zero-row expiry sweep', async () => {
+    const key = 'order-1:SUBSTITUTE:old-sku';
+    const lines = [{ productId, quantity: 2 }];
+    const requestHash = createHash('sha256').update(JSON.stringify({ storeId, lines: [[productId, 2]] })).digest('hex');
+    vi.mocked(prisma.stockSlot.findMany).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    vi.mocked(prisma.stockOperation.findMany).mockResolvedValueOnce([]).mockResolvedValueOnce([{
+      operationKey: key + ':reserve', storeId, kind: 'reserve', status: 'committed', requestHash, response: { ok: true },
+    }] as never);
+    vi.mocked(prisma.stockSlot.updateMany).mockResolvedValueOnce({ count: 0 });
+    await expect(reserveOrderLines(storeId, lines, 'buyer-a', key)).resolves.toBe(true);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(prisma.stockSlot.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.stockSlot.upsert).not.toHaveBeenCalled();
+    expect(prisma.stockOperation.create).not.toHaveBeenCalled();
+  });
+});
 
 describe('getLevel (service)', () => {
   beforeEach(() => {

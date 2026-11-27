@@ -359,8 +359,10 @@ export async function reserveOrderLines(
   // Reclaim only requested SKUs, outside the reservation transaction, then
   // retry once under the same durable intent fence. Never sweep on replay
   // or turn an ambiguous transaction failure into a fresh reservation.
-  const released = await expireSoftReservations(new Date(), { storeId, productIds: [...merged.keys()] });
-  return released > 0 ? attempt() : false;
+  await expireSoftReservations(new Date(), { storeId, productIds: [...merged.keys()] });
+  // Another worker may already have reclaimed the hold or committed this
+  // same intent. Zero rows reclaimed by us is not proof of either shortage.
+  return attempt();
 }
 
 export async function reserve(productId: string, storeId: string, quantity: number, operationKey?: string): Promise<boolean> {
