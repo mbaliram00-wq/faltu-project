@@ -2,7 +2,7 @@
  * AddressPicker — list, add, remove delivery addresses.
  * Used in ProfileScreen and checkout flow.
  */
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -43,11 +43,21 @@ const ADDR_SKELETON: SkeletonBlock[] = [
 ];
 
 export function AddressPickerScreen() {
+  const { token, loading: authLoading } = useSecureAuth();
+  const [session, setSession] = useState({ token, revision: 0 });
+  if (session.token !== token) {
+    setSession({ token, revision: session.revision + 1 });
+    return null;
+  }
+  if (authLoading) return null;
+  return <AddressPickerContent key={session.revision} signedIn={Boolean(token)} />;
+}
+
+function AddressPickerContent({ signedIn }: { signedIn: boolean }) {
   const { colors } = useTheme();
   const { t } = useLocale();
   const navigation = useNavigation();
   const api = useBuyerApi();
-  const { token } = useSecureAuth();
   const { lat, lng, requestLocation, setLocation } = useLocation();
 
   const [addresses, setAddresses] = useState<any[]>([]);
@@ -68,32 +78,57 @@ export function AddressPickerScreen() {
   const [selectingAddressId, setSelectingAddressId] = useState<string | null>(null);
   const line1Ref = React.useRef<any>(null);
 
-  const load = useCallback(async () => {
+  const active = useRef(false);
+  const requestId = useRef(0);
+  const actionLock = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      requestId.current += 1;
+    };
+  }, []);
+
+  const load = useCallback(async (refresh = false) => {
+    if (!active.current) return;
+    const id = ++requestId.current;
+    if (!signedIn) {
+      setAddresses([]);
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+    setRefreshing(refresh);
+    setLoading(!refresh);
     try {
       const r = await api.listDeliveryPins();
+      if (!active.current || id !== requestId.current) return;
       setAddresses(r.items ?? []);
       setError('');
     } catch (e) {
+      if (!active.current || id !== requestId.current) return;
       setError(errorMessage(e));
+    } finally {
+      if (active.current && id === requestId.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [api]);
+  }, [api, signedIn]);
 
-  useEffect(() => {
-    void load().finally(() => setLoading(false));
-  }, [load]);
-
-  const onRefresh = useCallback(() => {
-    setRefreshing(true);
-    void load().finally(() => setRefreshing(false));
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
+  const onRefresh = useCallback(() => { void load(true); }, [load]);
 
   const captureAddressPin = useCallback(async () => {
+    if (!active.current || !signedIn || actionLock.current) return;
+    actionLock.current = true;
     setPinningDraft(true);
     setEditingDraftPin(false);
     try {
       // Always acquire a fresh fix for a new address. Reusing the last cached
       // buyer location silently attached typed address text to stale coords.
       const fix = await requestLocation({ apply: false, allowLastKnown: false });
+      if (!active.current) return;
       if (!fix) {
         toast('error', t('addr.locationUnavailable'));
         return;
@@ -101,19 +136,22 @@ export function AddressPickerScreen() {
       setDraftPin({ lat: fix.lat, lng: fix.lng });
       toast('success', t('addr.pinCaptured'));
     } catch (e) {
-      toast('error', errorMessage(e));
+      if (active.current) toast('error', errorMessage(e));
     } finally {
-      setPinningDraft(false);
+      actionLock.current = false;
+      if (active.current) setPinningDraft(false);
     }
-  }, [requestLocation, t]);
+  }, [requestLocation, t, signedIn]);
 
   const addAddress = useCallback(async () => {
+    if (!active.current || !signedIn || actionLock.current) return;
     if (!line1.trim()) { toast('info', t('addr.enterAddress')); return; }
     if (!draftPin) { toast('info', t('addr.pinRequired')); return; }
     if (pincode.trim() && !/^\d{6}$/.test(pincode.trim())) {
       toast('info', t('addr.invalidPincode'));
       return;
     }
+    actionLock.current = true;
     setAdding(true);
     try {
       const book = await api.addDeliveryPin(
@@ -121,6 +159,7 @@ export function AddressPickerScreen() {
         draftPin.lng,
         composePinLabel(label, line1, { locality, landmark, block: blockName, district, pincode }),
       );
+      if (!active.current) return;
       const saved = book.items?.[0];
       if (!saved?.id) throw new Error('Address was saved, but its delivery pin could not be confirmed');
       // Clear the draft as soon as the address book write succeeds, so a later
@@ -135,32 +174,40 @@ export function AddressPickerScreen() {
       setDraftPin(null);
       setEditingDraftPin(false);
       await load();
+      if (!active.current) return;
       // Keep the primary server-side /cart/pin in sync with the new saved address.
       // Checkout already uses the explicitly selected coordinates; this keeps
       // other server-default consumers and future sessions consistent too.
       try {
         const activated = await api.useDeliveryPin(saved.id);
+        if (!active.current) return;
         await setLocation(activated.pin.lat, activated.pin.lng, activated.pin.label ?? undefined);
-        toast('success', t('addr.addedSelected'));
+        if (active.current) toast('success', t('addr.addedSelected'));
       } catch (e) {
-        toast('error', t('addr.selectionFailed').replace('{error}', errorMessage(e)));
+        if (active.current) toast('error', t('addr.selectionFailed').replace('{error}', errorMessage(e)));
       }
     } catch (e) {
-      toast('error', errorMessage(e));
+      if (active.current) toast('error', errorMessage(e));
     } finally {
-      setAdding(false);
+      actionLock.current = false;
+      if (active.current) setAdding(false);
     }
-  }, [api, line1, label, locality, landmark, blockName, district, pincode, draftPin, load, setLocation, t]);
+  }, [api, line1, label, locality, landmark, blockName, district, pincode, draftPin, load, setLocation, t, signedIn]);
 
   const removeAddress = useCallback(async (id: string) => {
+    if (!active.current || !signedIn || actionLock.current) return;
+    actionLock.current = true;
     try {
       await api.removeDeliveryPin(id);
+      if (!active.current) return;
       await load();
-      toast('info', t('addr.removed'));
+      if (active.current) toast('info', t('addr.removed'));
     } catch (e) {
-      toast('error', errorMessage(e));
+      if (active.current) toast('error', errorMessage(e));
+    } finally {
+      actionLock.current = false;
     }
-  }, [api, load, t]);
+  }, [api, load, t, signedIn]);
 
   const confirmRemove = useCallback((id: string, name: string) => {
     Alert.alert(t('addr.removeTitle'), t('addr.removeBody').replace('{name}', name), [
@@ -186,21 +233,26 @@ export function AddressPickerScreen() {
         testID="address-use-gps"
         onPress={() => {
           void (async () => {
+            if (!active.current || actionLock.current) return;
+            actionLock.current = true;
+            try {
             const fix = await requestLocation();
+            if (!active.current) return;
             if (!fix) {
               toast('error', t('addr.locationUnavailable'));
               return;
             }
             // Current location remains usable locally if account sync is offline;
             // a signed-in buyer also updates the server-side primary pin.
-            if (token) {
+            if (signedIn) {
               try {
                 await api.setDeliveryPin(fix.lat, fix.lng);
               } catch (e) {
-                toast('error', `Location selected on this device, but account sync failed: ${errorMessage(e)}`);
+                if (active.current) toast('error', t('addr.selectionFailed').replace('{error}', errorMessage(e)));
               }
             }
-            navigation.goBack();
+            if (active.current) navigation.goBack();
+            } finally { actionLock.current = false; }
           })();
         }}
         accessibilityRole="button"
@@ -211,7 +263,9 @@ export function AddressPickerScreen() {
       </TouchableOpacity>
 
       {/* List */}
-      {loading ? (
+      {!signedIn ? (
+        <EmptyStateView kind="address" title={t('aux.signInTitle')} body={t('aux.signInBody')} />
+      ) : loading ? (
         <SkeletonView blocks={ADDR_SKELETON} />
       ) : error ? (
         <EmptyStateView kind="offline" onCTA={() => void load()} />
@@ -232,19 +286,22 @@ export function AddressPickerScreen() {
               toast('info', t('addr.noGps'));
               return;
             }
-            if (selectingAddressId !== null) return;
+            if (!active.current || actionLock.current) return;
+            actionLock.current = true;
             setSelectingAddressId(a.id);
             try {
               // The server owns the active delivery pin. Do not navigate away
               // until its selection succeeds and the client context is aligned.
               await api.useDeliveryPin(a.id);
+              if (!active.current) return;
               await setLocation(Number(a.lat), Number(a.lng), a.label ?? undefined);
-              navigation.goBack();
+              if (active.current) navigation.goBack();
             } catch (e) {
-              toast('error', errorMessage(e));
+              if (active.current) toast('error', errorMessage(e));
               // Stay on the picker so the buyer can retry or choose another pin.
             } finally {
-              setSelectingAddressId(null);
+              actionLock.current = false;
+              if (active.current) setSelectingAddressId(null);
             }
           };
           return (
@@ -281,7 +338,7 @@ export function AddressPickerScreen() {
       )}
 
       {/* Add form */}
-      <View testID="address-add-form" style={styles.form}>
+      {signedIn ? <View testID="address-add-form" style={styles.form}>
         <Text style={[type.bodyStrong, { color: colors.text }]} accessibilityRole="header">{t('addr.addAddress')}</Text>
         <TextInput
           ref={line1Ref}
@@ -402,7 +459,7 @@ export function AddressPickerScreen() {
             <Text style={styles.addBtnText}>{t('addr.add')}</Text>
           )}
         </TouchableOpacity>
-      </View>
+      </View> : null}
 
     </ScrollView>
     </KeyboardAvoidingView>
