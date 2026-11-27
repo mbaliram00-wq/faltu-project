@@ -7,6 +7,7 @@ const read = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf
 const restaurant = read('./RestaurantDetailScreen.tsx');
 const store = read('./StoreDetailScreen.tsx');
 const product = read('./ProductDetailScreen.tsx');
+const stacks = read('../nav/stacks.tsx');
 
 describe('buyer detail screen recovery wiring', () => {
   it('keeps back navigation available on outlet loading, failure and non-delivery screens', () => {
@@ -66,6 +67,11 @@ describe('buyer detail screen recovery wiring', () => {
     expect(product).toContain("navigate('addressPicker')");
     expect(product).toContain('const canAdd = cta.enabled && outletCanAdd;');
     expect(product).toContain('canAdd={outletCanAdd}');
+  });
+
+  it('registers address recovery in the stack used by search detail screens', () => {
+    const searchStack = stacks.slice(stacks.indexOf('export function SearchStack'), stacks.indexOf('export function CartStack'));
+    expect(searchStack).toContain('name="addressPicker" component={AddressPickerScreen}');
   });
 
   it('exposes product recovery and stock labels with localized prices and minimum touch targets', () => {
