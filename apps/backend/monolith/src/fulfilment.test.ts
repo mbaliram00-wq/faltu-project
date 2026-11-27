@@ -54,7 +54,10 @@ describe('reserveWithFallback (durable operation identity)', () => {
     expect(reserve).toHaveBeenCalledWith('grocery', LINES, undefined, 'order-1:reserve:reserve');
   });
 
-  it('does not reserve a previously committed logical intent again when a new SOFT hold appears', async () => {
+  it.each([
+    'order-1:ADD_ITEMS:request-1',
+    'order-1:SUBSTITUTE:old-sku',
+  ])('%s: does not reserve a committed logical intent again when a new SOFT hold appears', async (operationKey) => {
     // Model the existing per-operation journal: each suffix is individually
     // replay-safe, but different suffixes can both move stock.
     const journal = new Set<string>();
@@ -73,12 +76,12 @@ describe('reserveWithFallback (durable operation identity)', () => {
     const promote = move('soft');
     const reserve = move('available');
     const retry = () => reserveWithFallback(
-      promote, reserve, 'grocery', LINES, 'buyer-1', 'order-1:ADD_ITEMS:request-1',
+      promote, reserve, 'grocery', LINES, 'buyer-1', operationKey,
     );
 
     expect(await retry()).toBe(true);
     // Another cart operation creates a new hold between the initial commit
-    // and a retry of the same add-items reservation.
+    // and a retry of the same add-items or substitution reservation.
     stock.available -= 2;
     stock.soft += 2;
     expect(await retry()).toBe(true);
