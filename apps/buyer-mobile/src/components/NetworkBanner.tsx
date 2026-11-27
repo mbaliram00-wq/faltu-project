@@ -15,20 +15,34 @@ export type { NetworkState } from '../infrastructure/networkProbe';
 
 export function useNetworkStatus(retryToken = 0): NetworkState {
   const [state, setState] = useState<NetworkState>('online');
-  const inFlightRef = useRef(false);
+  const inFlightRef = useRef<Promise<NetworkState> | null>(null);
 
   useEffect(() => {
     let mounted = true;
+    let checking = false;
 
     const check = async () => {
-      if (!mounted || AppState.currentState !== 'active' || inFlightRef.current) return;
-
-      inFlightRef.current = true;
+      if (!mounted || AppState.currentState !== 'active' || checking) return;
+      checking = true;
       try {
-        const next = await probeApiHealth();
-        if (mounted) setState(next);
+        // A retry invalidates the prior effect but does not start a second
+        // concurrent probe. Wait for it, then execute the newest retry.
+        const previous = inFlightRef.current;
+        if (previous) {
+          await previous;
+          if (inFlightRef.current === previous) inFlightRef.current = null;
+        }
+        if (!mounted || AppState.currentState !== 'active') return;
+        const request = probeApiHealth();
+        inFlightRef.current = request;
+        try {
+          const next = await request;
+          if (mounted && AppState.currentState === 'active') setState(next);
+        } finally {
+          if (inFlightRef.current === request) inFlightRef.current = null;
+        }
       } finally {
-        inFlightRef.current = false;
+        checking = false;
       }
     };
 

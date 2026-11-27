@@ -63,6 +63,17 @@ const PROFILE_SKELETON_BLOCKS: SkeletonBlock[] = [
 interface DeliveryPin { label?: string }
 
 export function ProfileScreen() {
+  const { token, loading: authLoading } = useSecureAuth();
+  const [session, setSession] = useState({ token, generation: 0 });
+  if (session.token !== token) {
+    setSession({ token, generation: session.generation + 1 });
+    return null;
+  }
+  if (!token || authLoading) return null;
+  return <ProfileContent key={session.generation} />;
+}
+
+function ProfileContent() {
   const { colors, radius, space, appearance } = useTheme();
   const { t, locale } = useLocale();
   const { unreadCount } = useInbox();
@@ -122,7 +133,11 @@ export function ProfileScreen() {
       void loadProfile();
       // ponytail: profile shows latest order status; only fetch when Orders screen hasn't yet.
       if (orders.length === 0 && !ordersError) void loadOrders();
-    }, [loadProfile, orders.length, loadOrders]),
+      return () => {
+        profileRequestRef.current += 1;
+        addressRequestRef.current += 1;
+      };
+    }, [loadProfile, orders.length, loadOrders, ordersError]),
   );
 
   const onRefresh = useCallback(() => {

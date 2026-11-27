@@ -55,6 +55,7 @@ export {
   resolveOutletScope,
   listOrderEvents,
   transitionOrder,
+  substituteOrderItem,
   reconcileCommittedStockEffects,
   advanceToPaymentConfirmed,
   advanceToRefunded,

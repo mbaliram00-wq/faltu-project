@@ -65,7 +65,7 @@ export function QueueScreen({
     for (const o of lane.orders) rows.push({ kind: 'order', key: String(o.id), order: o });
   }
 
-  const firstLoad = state.connected && state.lastLoadedAt == null && state.freshness !== 'OFFLINE';
+  const firstLoad = state.connected && state.lastLoadedAt == null && !state.errors.queue && state.freshness !== 'OFFLINE';
   if (firstLoad) {
     return (
       <View style={styles.wrap}>
@@ -74,11 +74,11 @@ export function QueueScreen({
     );
   }
 
-  if (state.freshness === 'OFFLINE' && state.orders.length === 0) {
+  if ((state.errors.queue || state.freshness === 'OFFLINE') && state.orders.length === 0) {
     return (
       <ErrorState
-        title={t('offline')}
-        body="The app could not reach the store API, so the work queue is unavailable."
+        title="Work queue unavailable"
+        body={state.errors.queue ?? "The app could not reach the store API, so the work queue is unavailable."}
         recovery="Check the store network and retry. Any progress already confirmed by the server is safe."
         theme={theme}
         onRetry={actions.refresh}
@@ -131,6 +131,9 @@ export function QueueScreen({
       accessibilityLabel={`Work queue, ${actionable.length} orders`}
       ListHeaderComponent={
         <View>
+          {state.errors.queue || state.freshness === 'STALE' || state.freshness === 'OFFLINE' ? (
+            <ErrorState title="Showing last loaded work" body="The current queue could not be confirmed." recovery="Refresh before assuming the queue is clear." theme={theme} onRetry={actions.refresh} />
+          ) : null}
           {/* Work at a glance — four facts, no charts. */}
           <View style={[styles.stats, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md }]}>
             {job === 'picker' ? (
@@ -168,7 +171,9 @@ export function QueueScreen({
         </View>
       }
       ListEmptyComponent={
-        <EmptyState icon="check-circle" title={t('emptyQueue')} body={t('emptyQueueSub')} theme={theme} />
+        state.refreshing ? <SkeletonList theme={theme} count={2} /> : state.errors.queue || state.freshness === 'STALE' || state.freshness === 'OFFLINE' ? (
+          <EmptyState icon="alert-triangle" title="Queue not confirmed" body="Refresh to check whether more work has arrived." theme={theme} actionLabel={t('retry')} onAction={actions.refresh} />
+        ) : <EmptyState icon="check-circle" title={t('emptyQueue')} body={t('emptyQueueSub')} theme={theme} />
       }
       renderItem={({ item }: { item: Row }) => {
         if (item.kind === 'lane') {

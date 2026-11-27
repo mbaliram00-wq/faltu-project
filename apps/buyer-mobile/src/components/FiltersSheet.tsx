@@ -4,8 +4,9 @@
  * listings apply them client-side over the loaded page.
  */
 import React, { useMemo, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
 import { useLocale } from '../i18n/LocaleProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
@@ -31,6 +32,9 @@ interface FiltersSheetProps {
 export function FiltersSheet({ visible, filters, brands, onApply, onClose }: FiltersSheetProps) {
   const { colors, radius, space } = useTheme();
   const { t } = useLocale();
+  const { width, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const compact = width <= 360 || fontScale >= 1.3;
   const [draft, setDraft] = useState<Filters>(filters);
 
   // Re-sync draft whenever the sheet opens.
@@ -49,6 +53,9 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
     })),
     [t],
   );
+
+  // A server-filtered page can omit the currently selected brand.
+  const visibleBrands = useMemo(() => [...new Set([...draft.brands, ...brands])].slice(0, 12), [draft.brands, brands]);
 
   const chip = (label: string, active: boolean, onPress: () => void) => (
     <TouchableOpacity
@@ -73,26 +80,26 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={[styles.overlay, { backgroundColor: colors.scrim }]} accessibilityViewIsModal>
-        <View style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.border, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl }]}>
+        <View style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.border, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, paddingBottom: Math.max(insets.bottom, 16) }]}>
           <View style={styles.header}>
-            <Text style={[type.section, { color: colors.text }]}>{t('search.sortAndFilter')}</Text>
+            <Text style={[type.section, { color: colors.text, flex: 1 }]} accessibilityRole="header">{t('search.sortAndFilter')}</Text>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('category.closeFilters')}>
               <Feather name="x" size={18} color={colors.textMuted} />
             </TouchableOpacity>
           </View>
 
-          <ScrollView contentContainerStyle={{ gap: space.md, paddingBottom: space.md }}>
+          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: space.md, paddingBottom: space.md }} keyboardShouldPersistTaps="handled">
             <View>
               <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>{t('filters.sortBy')}</Text>
               <View style={styles.wrap}>
-                {SORTS.map((s) => chip(t(s.labelKey), draft.sort === s.key, () => setDraft({ ...draft, sort: s.key })))}
+                {SORTS.map((s) => chip(t(s.labelKey), draft.sort === s.key, () => setDraft((prev) => ({ ...prev, sort: s.key }))))}
               </View>
             </View>
 
             <View>
               <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>{t('filters.preferences')}</Text>
               <View style={styles.wrap}>
-                {chip(t('filters.inStock'), draft.inStockOnly, () => setDraft({ ...draft, inStockOnly: !draft.inStockOnly }))}
+                {chip(t('filters.inStock'), draft.inStockOnly, () => setDraft((prev) => ({ ...prev, inStockOnly: !prev.inStockOnly })))}
               </View>
             </View>
 
@@ -101,23 +108,23 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
               <View style={styles.wrap}>
                 {pricePresets.map((p) =>
                   chip(p.label, draft.maxPricePaisa === p.value, () =>
-                    setDraft({ ...draft, maxPricePaisa: draft.maxPricePaisa === p.value ? null : p.value }),
+                    setDraft((prev) => ({ ...prev, maxPricePaisa: prev.maxPricePaisa === p.value ? null : p.value })),
                   ),
                 )}
               </View>
             </View>
 
-            {brands.length > 0 ? (
+            {visibleBrands.length > 0 ? (
               <View>
                 <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>{t('filters.brand')}</Text>
                 <View style={styles.wrap}>
-                  {brands.slice(0, 12).map((b) =>
+                  {visibleBrands.map((b) =>
                     chip(b, draft.brands.includes(b), () =>
-                      setDraft({
-                        ...draft,
+                      setDraft((prev) => ({
+                        ...prev,
                         // Radio: one brand at a time (server filter is single-valued).
-                        brands: draft.brands.includes(b) ? [] : [b],
-                      }),
+                        brands: prev.brands.includes(b) ? [] : [b],
+                      })),
                     ),
                   )}
                 </View>
@@ -125,22 +132,22 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
             ) : null}
           </ScrollView>
 
-          <View style={[styles.footer, { borderTopColor: colors.border, gap: space.sm }]}>
+          <View style={[styles.footer, compact && styles.footerStack, { borderTopColor: colors.border, gap: space.sm }]}>
             <TouchableOpacity
               onPress={() => setDraft(DEFAULT_FILTERS)}
-              style={[styles.resetBtn, { borderColor: colors.border, borderRadius: radius.sm }]}
+              style={[styles.resetBtn, compact && styles.stackedAction, { borderColor: colors.border, borderRadius: radius.sm }]}
               accessibilityRole="button"
               accessibilityLabel={t('category.resetFilters')}
             >
-              <Text style={[type.label, { color: colors.textSecondary }]}>{t('category.resetFilters')}</Text>
+              <Text style={[type.label, { color: colors.textSecondary, textAlign: 'center' }]}>{t('category.resetFilters')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => { onApply(draft); onClose(); }}
-              style={[styles.applyBtn, { backgroundColor: colors.accent, borderRadius: radius.sm }]}
+              style={[styles.applyBtn, compact && styles.stackedAction, { backgroundColor: colors.accent, borderRadius: radius.sm }]}
               accessibilityRole="button"
               accessibilityLabel={t('category.applyFilters')}
             >
-              <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{t('filters.apply')}</Text>
+              <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary, textAlign: 'center' }]}>{t('filters.apply')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -155,8 +162,10 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   closeBtn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', marginRight: -12 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 14, borderWidth: 1 },
+  chip: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 6, borderWidth: 1, maxWidth: '100%' },
   footer: { flexDirection: 'row', paddingTop: 12, borderTopWidth: 1, marginTop: 8 },
-  resetBtn: { flex: 1, minHeight: MIN_TAP_TARGET + 4, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
-  applyBtn: { flex: 2, minHeight: MIN_TAP_TARGET + 4, alignItems: 'center', justifyContent: 'center' },
+  footerStack: { flexDirection: 'column' },
+  stackedAction: { flex: 0, width: '100%' },
+  resetBtn: { flex: 1, padding: 8, minHeight: MIN_TAP_TARGET + 4, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
+  applyBtn: { flex: 2, padding: 8, minHeight: MIN_TAP_TARGET + 4, alignItems: 'center', justifyContent: 'center' },
 });

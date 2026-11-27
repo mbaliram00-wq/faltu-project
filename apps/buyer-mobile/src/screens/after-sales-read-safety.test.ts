@@ -29,3 +29,17 @@ describe('after-sales read safety', () => {
     expect(help).toContain('String(caseRow.id) !== activeCaseId');
   });
 });
+
+describe('support session ownership', () => {
+  it('isolates help data and suppresses unauthenticated support reads', () => {
+    expect(help).toContain('<HelpContent key={session.revision}');
+    expect(help).toContain('session.token !== token');
+    expect(help).toContain('if (!activeSession.current || !signedIn) return;');
+    expect(help).toContain('activeSession.current = false');
+  });
+  it('does not publish late support mutation responses', () => {
+    expect(help).toContain('if (!activeSession.current) return;\n      setComposerOpen(false);');
+    expect(help).toContain('await api.raw.replySupportCase(activeCaseId, { body });\n      if (!activeSession.current) return;');
+    expect(help).toContain('await loadSupportCases();\n      if (!activeSession.current) return;');
+  });
+});

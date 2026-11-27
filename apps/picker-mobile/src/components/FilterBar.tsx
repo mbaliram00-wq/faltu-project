@@ -77,9 +77,9 @@ export function FilterBar({
 const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
   label: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase' },
-  clear: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32, paddingHorizontal: 6 },
+  clear: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48, minWidth: 48, paddingHorizontal: 6 },
   clearText: { fontSize: 11, fontWeight: '700' },
   chips: { gap: 6, paddingRight: 12, paddingBottom: 2 },
-  chip: { minHeight: 38, paddingHorizontal: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  chip: { minHeight: 48, minWidth: 48, paddingHorizontal: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   chipText: { fontSize: 12, fontWeight: '700' },
 });

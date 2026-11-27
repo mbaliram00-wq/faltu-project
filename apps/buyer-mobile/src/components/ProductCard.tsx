@@ -4,7 +4,7 @@
  * compact add-to-cart stepper.
  */
 import React from 'react';
-import { Image } from 'expo-image';
+import { CatalogPhoto } from './CatalogPhoto';
 import { Text, View, StyleSheet, TouchableOpacity } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
@@ -66,6 +66,17 @@ export const ProductCard = React.memo(function ProductCard({
   // Placeholder URLs have no photo behind them — fall through to the monogram
   // tile (see mediaTint.ts) instead of a grey-letterboxed SVG.
   const showImg = !isPlaceholderImage(product.imageUrl);
+  const photoFallback = (
+    <View
+            style={[
+              styles.image,
+              variant === 'menu' && styles.imageMenu,
+              { backgroundColor: mediaTint(product.name, isDark), borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+            ]}
+          >
+            <Text style={[type.title, { color: colors.textMuted }]}>{product.name.slice(0, 1)}</Text>
+          </View>
+  );
   // packSize is the catalogued field; weight is the legacy alias some feeds use.
   const pack = product.packSize ?? product.weight ?? null;
   const unit = perUnitPrice(product.pricePaisa, pack, 1);
@@ -112,27 +123,17 @@ export const ProductCard = React.memo(function ProductCard({
       {/* Image */}
       <View>
         {showImg ? (
-          <Image
-            source={{ uri: apiBaseUrl() + product.imageUrl }}
+          <CatalogPhoto
+            uri={apiBaseUrl() + product.imageUrl}
             style={[
               styles.image,
               variant === 'menu' && styles.imageMenu,
               { backgroundColor: colors.skeletonBase, borderRadius: radius.md },
             ]}
-            contentFit="cover"
+            fallback={photoFallback}
             transition={200}
           />
-        ) : (
-          <View
-            style={[
-              styles.image,
-              variant === 'menu' && styles.imageMenu,
-              { backgroundColor: mediaTint(product.name, isDark), borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
-            ]}
-          >
-            <Text style={[type.title, { color: colors.textMuted }]}>{product.name.slice(0, 1)}</Text>
-          </View>
-        )}
+        ) : photoFallback}
         {offerPct > 0 ? (
           <View style={[styles.offerBadge, { backgroundColor: colors.offer, borderBottomRightRadius: radius.sm }]}>
             <Text style={[styles.offerText, { color: colors.textOnOffer }]}>{offerPct}% OFF</Text>

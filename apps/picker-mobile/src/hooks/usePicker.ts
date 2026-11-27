@@ -25,13 +25,13 @@ import {
 } from '@faltu/api-client';
 import { connectOpsSocket, type OpsSocket } from '@faltu/utils/ws';
 import { createIdempotencyKeyStore, runIdempotentMutation } from '@faltu/utils/idempotency';
-import { actionImpact, type ActionImpact, type PickerActionKind } from '../lib/action-safety';
+import { actionImpact, substitutionRefreshMessage, type ActionImpact, type PickerActionKind } from '../lib/action-safety';
 import { deriveFreshness, type Freshness } from '../lib/freshness';
 import { pickLineMutationKey, progressFromPicklist, stageOf, type ProgressMap } from '../lib/picking';
 import { shapeCandidates, type RawCandidate, type SubstituteCandidate } from '../lib/substitution';
 import { wsUrlFromApi } from '../lib/ws-url';
 import { KEYS, loadSetting, saveSetting } from '../lib/storage';
-import { isLatestRequest } from '../lib/latest-request';
+import { isLatestRequest, runLatestRead, runInboxMutation } from '../lib/latest-request';
 import type { ActionOutcome, ConfirmTarget } from '../components/ConfirmSheet';
 
 const API_BASE =
@@ -209,8 +209,9 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   );
 
   const inFlight = useRef(false);
-  const wsDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshRequestId = useRef(0);
+  const inboxReadId = useRef(0);
+  const inboxPending = useRef(0);
   const sessionGeneration = useRef(0);
   const picklistReadIds = useRef(new Map<string, number>());
   const candidateRequestId = useRef(0);
@@ -284,6 +285,12 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   /** Clear all cached operational data after auth is revoked or the user signs out. */
   const disconnect = useCallback(() => {
     sessionGeneration.current += 1;
+    inFlight.current = false;
+    setConfirmation(null);
+    setConfirmOutcome(null);
+    setConfirmBusy(false);
+    inboxPending.current = 0;
+    inboxReadId.current += 1;
     refreshRequestId.current += 1;
     pendingOrderLocks.current.clear();
     picklistReadIds.current.clear();
@@ -422,7 +429,19 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         await Promise.all([
           runOptional('stock', () => api.listStoreProducts(sid), setProducts),
           loadInventory(),
-          runOptional('alerts', () => api.listNotifications({ limit: 30 }), setNotifications),
+          runLatestRead(inboxReadId, () => isCurrent() && inboxPending.current === 0, () => api.listNotifications({ limit: 30 }),
+            (notes) => {
+              setNotifications(notes);
+              setErrors((prev) => ({ ...prev, alerts: null }));
+            },
+            (error) => {
+              if (isUnauthorized(error)) {
+                disconnect();
+                throw error;
+              }
+              anyReadFailed = true;
+              setErrors((prev) => ({ ...prev, alerts: messageOf(error) }));
+            }),
           runOptional('profile', () => api.getStore(sid), setStore),
         ]).catch(() => {
           // Unauthorized errors already triggered disconnect().
@@ -486,6 +505,12 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   const connect = useCallback((jwt: string) => {
     const trimmed = jwt.trim();
     sessionGeneration.current += 1;
+    inFlight.current = false;
+    setConfirmation(null);
+    setConfirmOutcome(null);
+    setConfirmBusy(false);
+    inboxPending.current = 0;
+    inboxReadId.current += 1;
     refreshRequestId.current += 1;
     pendingOrderLocks.current.clear();
     picklistReadIds.current.clear();
@@ -539,45 +564,67 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
     });
   }, [token]);
 
+  const liveGeneration = sessionGeneration.current;
   useEffect(() => {
     if (!token) return;
     void refresh({ silent: true });
-  }, [token, refresh]);
+  }, [token, refresh, liveGeneration]);
 
-  // Realtime: refresh on gateway events, debounced. State is keyed by entity id,
-  // so the diff lands in the affected row and the list does not flash.
+  // Keep the 500ms socket debounce and 20s reconciliation poll, but share
+  // a background read slot. A burst during a read queues one follow-up.
   useEffect(() => {
     if (!token) {
       setSocketOpen(false);
       return;
     }
+    const generation = liveGeneration;
+    let stopped = false;
+    let inFlight = false;
+    let queued = false;
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const isCurrent = () => !stopped && generation === sessionGeneration.current;
+    const refreshLive = async () => {
+      if (!isCurrent()) return;
+      if (inFlight) { queued = true; return; }
+      inFlight = true;
+      try {
+        await refresh({ silent: true });
+      } finally {
+        inFlight = false;
+        if (queued && isCurrent()) {
+          queued = false;
+          void refreshLive();
+        }
+      }
+    };
     let socket: OpsSocket | null = null;
     try {
       socket = connectOpsSocket({
         url: WS_URL,
-        getToken: () => token || null,
-        onStatus: (s) => setSocketOpen(s === 'open'),
+        getToken: () => isCurrent() ? token : null,
+        onStatus: (s) => { if (isCurrent()) setSocketOpen(s === 'open'); },
         onEvent: () => {
-          if (wsDebounce.current) clearTimeout(wsDebounce.current);
-          wsDebounce.current = setTimeout(() => void refresh({ silent: true }), WS_DEBOUNCE_MS);
+          if (!isCurrent()) return;
+          if (debounce) clearTimeout(debounce);
+          debounce = setTimeout(() => {
+            debounce = null;
+            void refreshLive();
+          }, WS_DEBOUNCE_MS);
         },
       });
     } catch {
       setSocketOpen(false);
     }
+    const poll = setInterval(() => void refreshLive(), POLL_MS);
     return () => {
-      if (wsDebounce.current) clearTimeout(wsDebounce.current);
+      stopped = true;
+      queued = false;
+      if (debounce) clearTimeout(debounce);
+      clearInterval(poll);
       socket?.close();
       setSocketOpen(false);
     };
-  }, [token, refresh]);
-
-  // Reconciliation poll.
-  useEffect(() => {
-    if (!token) return;
-    const id = setInterval(() => void refresh({ silent: true }), POLL_MS);
-    return () => clearInterval(id);
-  }, [token, refresh]);
+  }, [token, refresh, liveGeneration]);
 
   const markTouched = useCallback((_orderId: string) => {
     /* kept for symmetry with the other consoles; no local order flag needed */
@@ -614,15 +661,12 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         };
       },
       applySubstitute: async (orderId, productId, substituteProductId, substituteName) => {
-        const res = await api.substituteOrderItem(orderId, { productId, substituteProductId });
-        const delta = (res as { substitutionDeltaPaisa?: number }).substitutionDeltaPaisa;
+        // Retire candidate reads even when the write fails or its acknowledgement is lost.
         candidateRequestId.current += 1;
         setCandidates(null);
+        await api.substituteOrderItem(orderId, { productId, substituteProductId });
         return {
-          message:
-            delta == null
-              ? `Substituted with ${substituteName}.`
-              : `Substituted with ${substituteName}. Order total changed by ₹${(delta / 100).toFixed(2)}.`,
+          message: `Substituted with ${substituteName}. Customer order total unchanged.`,
           reference: `order ${orderId.slice(0, 6).toUpperCase()}`,
         };
       },
@@ -757,14 +801,21 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
 
   const confirm = useCallback(async () => {
     if (!confirmation || inFlight.current) return;
+    const generation = sessionGeneration.current;
+    const current = () => generation === sessionGeneration.current;
     inFlight.current = true;
     setConfirmBusy(true);
     setConfirmOutcome(null);
     try {
       const result = await confirmation.exec();
+      if (!current()) return;
       setConfirmOutcome({ kind: 'success', message: result.message, reference: result.reference ?? null });
     } catch (e) {
-      if (isUnknownOutcome(e)) {
+      if (!current()) return;
+      const recovery = confirmation.kind === 'APPLY_SUBSTITUTE' ? substitutionRefreshMessage(e) : null;
+      if (recovery) {
+        setConfirmOutcome({ kind: 'unknown', message: recovery, reference: null });
+      } else if (isUnknownOutcome(e)) {
         setConfirmOutcome({
           kind: 'unknown',
           message: 'Request timed out. Current state is being verified.',
@@ -774,11 +825,13 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         setConfirmOutcome({ kind: 'error', message: messageOf(e), reference: null });
       }
     } finally {
-      inFlight.current = false;
-      setConfirmBusy(false);
-      setLastMutationAt(Date.now());
-      // Re-read after every outcome — show server truth, never an assumption.
-      void refresh({ silent: true });
+      if (current()) {
+        inFlight.current = false;
+        setConfirmBusy(false);
+        setLastMutationAt(Date.now());
+        // Re-read after every outcome — show server truth, never an assumption.
+        void refresh({ silent: true });
+      }
     }
   }, [confirmation, refresh]);
 
@@ -905,10 +958,18 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   };
 
   const markAlertsRead = async (id?: string): Promise<void> => {
-    if (id) await api.markNotificationRead(id);
-    else await api.markAllNotificationsRead();
-    const notes = await api.listNotifications({ limit: 30 });
-    setNotifications(notes);
+    const isCurrent = () => !!token && liveGeneration === sessionGeneration.current;
+    if (!isCurrent()) return;
+    await runInboxMutation(inboxPending, inboxReadId, isCurrent,
+      () => id ? api.markNotificationRead(id) : api.markAllNotificationsRead(),
+      () => runLatestRead(inboxReadId, () => isCurrent() && inboxPending.current === 0,
+        () => api.listNotifications({ limit: 30 }),
+        (notes) => {
+          setNotifications(notes);
+          setErrors((prev) => ({ ...prev, alerts: null }));
+        },
+        (error) => { throw error; }),
+    );
   };
 
   const actions: PickerActions = {

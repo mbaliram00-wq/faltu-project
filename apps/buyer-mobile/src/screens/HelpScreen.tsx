@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -17,6 +17,7 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { DialogModal } from '../components/DialogModal';
 import { maxContentWidth } from '../theme/adaptive';
 import { useOrders } from '../state/OrdersContext';
+import { useSecureAuth } from '../state/SecureAuthProvider';
 import { useLocale } from '../i18n/LocaleProvider';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { toast } from '../components/ToastContainer';
@@ -72,6 +73,17 @@ function formatTimelineTime(value: string): string {
 }
 
 export function HelpScreen() {
+  const { token, loading: authLoading } = useSecureAuth();
+  const [session, setSession] = useState({ token, revision: 0 });
+  if (session.token !== token) {
+    setSession({ token, revision: session.revision + 1 });
+    return null;
+  }
+  if (authLoading) return null;
+  return <HelpContent key={session.revision} signedIn={Boolean(token)} />;
+}
+
+function HelpContent({ signedIn }: { signedIn: boolean }) {
   const { colors, radius } = useTheme();
   const { t } = useLocale();
   const navigation = useNavigation();
@@ -84,6 +96,15 @@ export function HelpScreen() {
   const [paymentPendingId, setPaymentPendingId] = useState<string | null>(null);
   const paymentRequestId = useRef(0);
   const supportRequestId = useRef(0);
+  const activeSession = useRef(false);
+  useLayoutEffect(() => {
+    activeSession.current = true;
+    return () => {
+      activeSession.current = false;
+      supportRequestId.current += 1;
+      paymentRequestId.current += 1;
+    };
+  }, []);
 
   // Support cases are buyer-owned by the API; the mobile client never supplies
   // a buyer ID or accepts a case ID from an untrusted deep link.
@@ -128,6 +149,7 @@ export function HelpScreen() {
   }, []);
 
   const loadSupportCases = useCallback(async () => {
+    if (!activeSession.current || !signedIn) return;
     const requestId = ++supportRequestId.current;
     setSupportLoading(true);
     setSupportError('');
@@ -139,7 +161,7 @@ export function HelpScreen() {
     } finally {
       if (requestId === supportRequestId.current) setSupportLoading(false);
     }
-  }, [api]);
+  }, [api, signedIn]);
 
   const refreshSupport = useCallback(async () => {
     setCaseRefreshKey((value) => value + 1);
@@ -154,7 +176,7 @@ export function HelpScreen() {
   );
 
   useEffect(() => {
-    if (!activeCaseId) {
+    if (!signedIn || !activeCaseId) {
       setCaseResult(null);
       setCaseError('');
       return undefined;
@@ -167,7 +189,7 @@ export function HelpScreen() {
       api.raw.getSupportCaseTimeline(activeCaseId),
     ])
       .then(([caseRow, timeline]) => {
-        if (cancelled) return;
+        if (cancelled || !activeSession.current) return;
         if (String(caseRow.id) !== activeCaseId) { setCaseResult(null); setCaseError(t('aux.loadFailed')); return; }
         setCaseResult({ caseId: activeCaseId, value: caseRow, timeline: Array.isArray(timeline.entries) ? timeline.entries : [] });
       })
@@ -180,12 +202,12 @@ export function HelpScreen() {
     return () => {
       cancelled = true;
     };
-  }, [api, activeCaseId, caseRefreshKey, t]);
+  }, [api, activeCaseId, caseRefreshKey, t, signedIn]);
 
   useEffect(() => () => { paymentRequestId.current += 1; }, [api]);
 
   const openRefundStatus = useCallback(async () => {
-    if (!selectedOrderId || paymentLoading) return;
+    if (!activeSession.current || !signedIn || !selectedOrderId || paymentLoading) return;
     const requestedOrderId = selectedOrderId;
     const requestId = ++paymentRequestId.current;
     setPaymentResult(null);
@@ -200,22 +222,23 @@ export function HelpScreen() {
     } finally {
       if (requestId === paymentRequestId.current) setPaymentPendingId(null);
     }
-  }, [api, paymentLoading, selectedOrderId, t]);
+  }, [api, paymentLoading, selectedOrderId, t, signedIn]);
 
   const confirmCancel = useCallback(async () => {
-    if (!selected) return;
+    if (!activeSession.current || !signedIn || !selected) return;
     setCancelOpen(false);
     try {
       const o = await api.raw.cancelOrder(String(selected.id), { code: 'CHANGED_MIND' });
+      if (!activeSession.current) return;
       toast('success', o.refund?.paymentStatus === 'REFUNDED' ? 'Cancelled — refund initiated' : 'Order cancelled');
       paymentRequestId.current += 1;
       setPaymentResult(null);
       setPaymentPendingId(null);
       refresh();
     } catch (e) {
-      toast('error', errorMessage(e));
+      if (activeSession.current) toast('error', errorMessage(e));
     }
-  }, [api, refresh, selected]);
+  }, [api, refresh, selected, signedIn]);
 
   const openCaseComposer = useCallback(() => {
     if (!selected) return;
@@ -225,7 +248,7 @@ export function HelpScreen() {
 
   const createSupportCase = useCallback(async () => {
     const message = caseDraft.trim();
-    if (!selected || creatingCase) return;
+    if (!activeSession.current || !signedIn || !selected || creatingCase) return;
     if (message.length < 3) {
       toast('info', t('help.caseMinDescription'));
       return;
@@ -237,22 +260,24 @@ export function HelpScreen() {
         message,
         orderId: String(selected.id),
       });
+      if (!activeSession.current) return;
       setComposerOpen(false);
       setCaseDraft('');
       setActiveCaseId(created.id);
       setCaseRefreshKey((value) => value + 1);
       await loadSupportCases();
+      if (!activeSession.current) return;
       toast('success', t('help.caseCreated') + ' · #' + created.id.slice(0, 8));
     } catch (e) {
-      toast('error', errorMessage(e));
+      if (activeSession.current) toast('error', errorMessage(e));
     } finally {
-      setCreatingCase(false);
+      if (activeSession.current) setCreatingCase(false);
     }
-  }, [api, caseDraft, creatingCase, loadSupportCases, selected]);
+  }, [api, caseDraft, creatingCase, loadSupportCases, selected, signedIn, t]);
 
   const sendReply = useCallback(async () => {
     const body = replyDraft.trim();
-    if (!activeCaseId || !activeCase || String(activeCase.id) !== activeCaseId || activeCase.status !== 'OPEN' || sendingReply) return;
+    if (!activeSession.current || !signedIn || !activeCaseId || !activeCase || String(activeCase.id) !== activeCaseId || activeCase.status !== 'OPEN' || sendingReply) return;
     if (body.length < 3) {
       toast('info', t('help.caseMinReply'));
       return;
@@ -260,16 +285,18 @@ export function HelpScreen() {
     setSendingReply(true);
     try {
       await api.raw.replySupportCase(activeCaseId, { body });
+      if (!activeSession.current) return;
       setReplyDraft('');
       setCaseRefreshKey((value) => value + 1);
       await loadSupportCases();
+      if (!activeSession.current) return;
       toast('success', t('help.caseReplySent'));
     } catch (e) {
-      toast('error', errorMessage(e));
+      if (activeSession.current) toast('error', errorMessage(e));
     } finally {
-      setSendingReply(false);
+      if (activeSession.current) setSendingReply(false);
     }
-  }, [activeCase, activeCaseId, api, loadSupportCases, replyDraft, sendingReply]);
+  }, [activeCase, activeCaseId, api, loadSupportCases, replyDraft, sendingReply, signedIn, t]);
 
   const onAction = useCallback(
     (id: HelpActionId) => {

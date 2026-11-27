@@ -13,6 +13,8 @@ export {
   reserve,
   reserveLines,
   reserveCheckoutLines,
+  reserveOrderLines,
+  swapOrderStockInTransaction,
   release,
   releaseLines,
   restock,

@@ -2,9 +2,8 @@
  * SubstitutionSheet — decision support for one unfulfillable line.
  *
  * §22: the picker decides from ORIGINAL → REPLACEMENT → PRICE CHANGE. The
- * server only permits substitution while the order is PICKING, and it — not
- * this sheet — computes the final total, so the sheet shows the price delta the
- * engine reported and never re-derives the order total itself.
+ * server only permits substitution while the order is PICKING. The customer
+ * order total stays fixed; candidate prices are product prices, not a new bill.
  *
  * §23 (customer substitution policy) is NOT shown because the backend records
  * no such preference; claiming one would be a lie the picker might act on.
@@ -12,7 +11,7 @@
 import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { FaltuTheme } from '@faltu/web-tokens/rn';
-import { paisa, signedPaisa, shortId } from '../lib/format';
+import { paisa, shortId } from '../lib/format';
 import { substitutionImpact, type SubstituteCandidate } from '../lib/substitution';
 import { t } from '../lib/strings';
 import { Pill, Spinner, toneColors } from './ui';
@@ -175,7 +174,7 @@ export function SubstitutionSheet({
           ) : null}
 
           <Text style={[styles.footNote, { color: theme.colors.textMuted }]}>
-            Order {shortId(context.orderId, 8)} · the order total is recalculated by the server
+            Order {shortId(context.orderId, 8)} · customer order total stays unchanged
           </Text>
         </View>
       </View>

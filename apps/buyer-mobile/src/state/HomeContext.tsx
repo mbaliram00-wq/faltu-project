@@ -2,7 +2,7 @@
  * HomeContext — extracted from HomeScreen (P2-01, G4 refined).
  * Owns UI state + callbacks; delegates catalog data to CatalogContext.
  */
-import React, { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -95,13 +95,30 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const buyerScope = token ? (buyerId ? `buyer:${buyerId}` : `session:${token}`) : null;
   // Serviceability's city slug: the address picker only writes LocationContext,
   // so without this Home would keep the previous city's store/catalog forever.
-  const { citySlug: locCitySlug, serviceable: locServiceable } = useLocation();
+  const { citySlug: locCitySlug, serviceable: locServiceable, lat, lng, serviceableStoreIds } = useLocation();
+  const hasPin = lat != null && lng != null;
+  const pinUnconfirmed = hasPin && (locServiceable !== true || !locCitySlug);
+  const eligibilityKey = JSON.stringify(serviceableStoreIds == null ? null : [...serviceableStoreIds].map(String).sort());
+  const locationScope = useMemo(() => ({}), [lat, lng, locCitySlug, locServiceable, eligibilityKey]);
+  const loadScope = useMemo(() => ({}), [locationScope, token, authLoading]);
+  const activeLoadScope = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    activeLoadScope.current = loadScope;
+    return () => { activeLoadScope.current = null; };
+  }, [loadScope]);
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const refreshOwner = useRef<object | null>(null);
+  const [refreshScope, setRefreshScope] = useState<object | null>(null);
+  const refreshing = refreshScope === loadScope;
   const [category, setCategory] = useState('');
-  const [storeId, setStoreId] = useState('');
-  const [citySlug, setCitySlug] = useState('gurgaon');
+  const [storeSelection, setStoreSelection] = useState<{ scope: object; id: string } | null>(null);
+  const storeId = !pinUnconfirmed && locServiceable !== false && storeSelection?.scope === loadScope ? storeSelection.id : '';
+  const setStoreId = useCallback((id: string) => {
+    if (activeLoadScope.current === loadScope) setStoreSelection({ scope: loadScope, id });
+  }, [loadScope]);
+  const [browseCitySlug, setCitySlug] = useState('');
+  const citySlug = locCitySlug ?? browseCitySlug;
   const [cities, setCities] = useState<any[]>([]);
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
   const [lastOrder, setLastOrder] = useState<any>(null);
@@ -138,11 +155,12 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const { cart, cartCount, cartItems, addToCart, setQty, adjustQty, removeFromCart, clearCart, reorder } = useCart();
   const [optionalRefresh, setOptionalRefresh] = useState(0);
   const accountReadScope = useMemo(() => ({}), [token, authLoading, optionalRefresh]);
-  const popularReadScope = useMemo(() => ({}), [accountReadScope, storeId, serviceMode, locServiceable]);
+  const feedReadScope = useMemo(() => ({}), [accountReadScope, locationScope]);
+  const popularReadScope = useMemo(() => ({}), [accountReadScope, locationScope, storeId, serviceMode, locServiceable]);
   const [feedResult, setFeed] = useState<{ scope: object; value: any } | null>(null);
   const [popularResult, setPopularIds] = useState<{ scope: object; value: string[] } | null>(null);
   const [promoResult, setPromos] = useState<{ scope: object; value: PromoCode[] } | null>(null);
-  const feed = !authLoading && token && feedResult?.scope === accountReadScope ? feedResult.value : null;
+  const feed = !authLoading && token && !pinUnconfirmed && locServiceable !== false && feedResult?.scope === feedReadScope ? feedResult.value : null;
   const promos = !authLoading && token && promoResult?.scope === accountReadScope ? promoResult.value : [];
   const popularIds = !authLoading && token && serviceMode === 'grocery' && storeId && locServiceable !== false &&
     popularResult?.scope === popularReadScope ? popularResult.value : [];
@@ -155,9 +173,10 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const { loadProducts, loadStores } = useCatalog();
 
   const load = useCallback(async () => {
+    if (activeLoadScope.current !== loadScope) return;
     const requestScope = buyerScope;
     const requestId = ++orderHistoryRequestRef.current;
-    const isCurrent = () => isCurrentBuyerScope(requestScope, requestId);
+    const isCurrent = () => activeLoadScope.current === loadScope && isCurrentBuyerScope(requestScope, requestId);
     setLoading(true);
     // Swallowed per-request failures below would otherwise render as the
     // "Nothing matched that" empty state while the backend is simply down.
@@ -171,15 +190,17 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       const cityList = await api.listCities().catch((e) => { track(e); return []; });
       if (!isCurrent()) return;
       setCities(cityList);
-      const city = cityList.find((c: any) => c.slug === citySlug) ?? cityList[0] ?? null;
-      if (city) setCitySlug(city.slug);
-      // Never load a shelf for an address we cannot deliver to.
-      if (locServiceable === false) {
+      // Only an explicitly selected or location-confirmed city may drive
+      // inventory. The city directory is not a default-city selection policy.
+      const city = citySlug ? cityList.find((c: any) => c.slug === citySlug) ?? null : null;
+      if (locServiceable === false || pinUnconfirmed) {
         setStoreId('');
-        setLoadFailed(false);
+        setStatus('');
         return;
       }
-      const sid = (city?.defaultStoreId as string | undefined) || storeId || '';
+      const candidate = String(city?.defaultStoreId ?? '');
+      const eligible = serviceableStoreIds == null || serviceableStoreIds.map(String).includes(candidate);
+      const sid = eligible ? candidate : '';
       setStoreId(sid);
       if (sid) {
         try {
@@ -225,7 +246,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
     }
-  }, [api, citySlug, storeId, category, serviceMode, loadProducts, loadStores, locServiceable, buyerScope, isCurrentBuyerScope]);
+  }, [api, citySlug, storeId, category, serviceMode, loadProducts, loadStores, locServiceable, locCitySlug, hasPin, pinUnconfirmed, serviceableStoreIds, loadScope, setStoreId, buyerScope, isCurrentBuyerScope]);
 
   // Auth hydrates from SecureStore asynchronously — wait for it so cold start
   // fires exactly one load (mount-load + token-load used to double-fetch every
@@ -233,34 +254,25 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const loadRef = useRef(load);
   loadRef.current = load;
 
-  // Address → city: applied at most once per distinct city, so load()'s own
-  // city correction (listCities fallback) can never ping-pong this into a
-  // reload loop. A *changed* city is precisely the reload trigger: it re-derives
-  // storeId, products, stock and prices for the new address.
-  const locSeenRef = useRef('');
-  useEffect(() => {
-    if (authLoading || !locCitySlug) return;
-    if (locSeenRef.current === locCitySlug) return;
-    locSeenRef.current = locCitySlug;
-    setCitySlug(locCitySlug);
-  }, [authLoading, locCitySlug]);
-
+  // A new pin or serviceability result starts a fresh load even in the same city.
+  // Derived citySlug uses the confirmed location directly, avoiding a second
+  // state-sync reload for that address.
   useEffect(() => {
     if (authLoading) return;
     void loadRef.current();
-  }, [authLoading, token, citySlug]);
+  }, [authLoading, token, citySlug, locationScope]);
 
   // Optional rails are independently scoped and may fail without hiding the
   // catalog. Neither a null response nor a failed request triggers a loop.
   useEffect(() => {
     setFeed(null);
-    if (authLoading || !token) return;
+    if (authLoading || !token || pinUnconfirmed || locServiceable === false) return;
     let active = true;
     void api.getHomeFeed()
-      .then((value) => { if (active) setFeed({ scope: accountReadScope, value }); })
+      .then((value) => { if (active) setFeed({ scope: feedReadScope, value }); })
       .catch(() => { /* optional feed */ });
     return () => { active = false; };
-  }, [api, token, authLoading, accountReadScope]);
+  }, [api, token, authLoading, feedReadScope, pinUnconfirmed, locServiceable]);
 
   useEffect(() => {
     setPopularIds(null);
@@ -293,11 +305,18 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   }, [api, token, authLoading, accountReadScope]);
 
   const onRefresh = useCallback(() => {
+    if (activeLoadScope.current !== loadScope) return;
+    const owner = {};
+    refreshOwner.current = owner;
     // Explicit generation also refreshes a previously null/failed feed.
     setOptionalRefresh((generation) => generation + 1);
-    setRefreshing(true);
-    void load().finally(() => setRefreshing(false));
-  }, [load]);
+    setRefreshScope(loadScope);
+    void load().finally(() => {
+      if (refreshOwner.current !== owner) return;
+      refreshOwner.current = null;
+      if (activeLoadScope.current === loadScope) setRefreshScope(null);
+    });
+  }, [load, loadScope]);
 
   const handleAddToCart = useCallback(
     async (productId: string) => {
