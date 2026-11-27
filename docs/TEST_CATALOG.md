@@ -450,7 +450,7 @@
 | `apps/backend/monolith/src/auth-refresh.integration.test.ts` | monolith | 9 tests |
 | `apps/backend/monolith/src/cart-quote-atomic.integration.test.ts` | monolith | 1 tests |
 | `apps/backend/monolith/src/city-launch.integration.test.ts` | monolith | 3 tests |
-| `apps/backend/monolith/src/dispatch-assignment-recovery.integration.test.ts` | monolith | 14 tests |
+| `apps/backend/monolith/src/dispatch-assignment-recovery.integration.test.ts` | monolith | 15 tests |
 | `apps/backend/monolith/src/dispatch-store-access.integration.test.ts` | monolith | 1 tests |
 | `apps/backend/monolith/src/fulfilment-replay.integration.test.ts` | monolith | 1 tests |
 | `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 12 tests |
