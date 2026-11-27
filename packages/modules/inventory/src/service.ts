@@ -273,6 +273,103 @@ export async function reserveCheckoutLines(
   }
 }
 
+/**
+ * Keyed non-creation order reservation. Both historical journal suffixes
+ * represent one logical effect; serialize the decision before reading either.
+ * Callers must authenticate the order and derive its operation key server-side.
+ * Do not mix this protocol with unfenced writers for the same logical key.
+ */
+export async function reserveOrderLines(
+  storeId: string,
+  lines: { productId: string; quantity: number }[],
+  holderKey: string,
+  operationKey: string,
+): Promise<boolean> {
+  const merged = mergeLines(lines);
+  if (!merged) return false;
+  if (!operationKey || !holderKey) throw conflict('Order stock reservation requires an intent and holder');
+  const reserveHash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()] }));
+  const promoteHash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()], holderKey }));
+  const promoteKey = operationKey + ':promote';
+  const reserveKey = operationKey + ':reserve';
+  const attempt = async (): Promise<boolean> => {
+    try {
+      return await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        // Reuse the PostgreSQL transaction-lock pattern; a global key (not storeId)
+        // also serializes attempts to reuse the same intent across stores.
+        const lockKey = 'faltu:inventory:order-reservation:' + operationKey;
+        await tx.$queryRaw`SELECT 1 AS "locked" FROM (SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))) t`;
+        const journals = await tx.stockOperation.findMany({
+          where: { operationKey: { in: [promoteKey, reserveKey, operationKey + ':rollback'] } },
+        });
+        // A historical rollback can have undone the successful reservation.
+        // Never replay or recreate that intent until Order resolves it durably.
+        if (journals.some(row => row.operationKey === operationKey + ':rollback')) {
+          throw conflict('Order stock reservation requires compensation review', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
+        }
+        if (journals.length > 1) {
+          throw conflict('Multiple order stock effects require reconciliation', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
+        }
+        const existing = journals[0];
+        if (existing) {
+          const promoted = existing.operationKey === promoteKey;
+          if (existing.storeId !== storeId || existing.status !== 'committed' ||
+              existing.kind !== (promoted ? 'promote' : 'reserve') ||
+              existing.requestHash !== (promoted ? promoteHash : reserveHash) ||
+              !operationSucceeded(existing.response)) {
+            throw conflict('Order stock journal cannot be replayed', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
+          }
+          return true;
+        }
+        const ordered = stockLinesInLockOrder(merged);
+        const soft = await tx.stockSlot.findMany({
+          where: { storeId, productId: { in: ordered.map(([id]) => id) }, status: 'SOFT',
+            holderKey, reservedUntil: { gt: new Date() } },
+          select: { productId: true, quantity: true },
+        });
+        const softByProduct = new Map(soft.map(row => [row.productId, row.quantity]));
+        const promote = ordered.every(([id, quantity]) => (softByProduct.get(id) ?? 0) >= quantity);
+        for (const [productId, quantity] of ordered) {
+          const dec = await tx.stockSlot.updateMany({
+            where: promote
+              ? { storeId, productId, status: 'SOFT', holderKey,
+                  reservedUntil: { gt: new Date() }, quantity: { gte: quantity } }
+              : { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER, quantity: { gte: quantity } },
+            data: { quantity: { decrement: quantity } },
+          });
+          if (dec.count !== 1) {
+            if (promote) throw conflict('Order stock hold changed; retry', { code: 'CHECKOUT_IN_FLIGHT' });
+            throw new InsufficientAvailableStock();
+          }
+          await tx.stockSlot.upsert({
+            where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: SHARED_HOLDER } },
+            create: { storeId, productId, quantity, status: 'HARD', holderKey: SHARED_HOLDER },
+            update: { quantity: { increment: quantity } },
+          });
+        }
+        await recordOperation(tx, promote ? promoteKey : reserveKey, storeId,
+          promote ? 'promote' : 'reserve', promote ? promoteHash : reserveHash,
+          [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
+        return true;
+      }, { isolationLevel: 'ReadCommitted' });
+    } catch (error) {
+      if (error instanceof InsufficientAvailableStock) return false;
+      // Unknown commit outcomes remain retryable with the same logical key.
+      throw error;
+    }
+  };
+
+  if (await attempt()) return true;
+  // A confirmed shortage can be caused by expired holds not yet swept.
+  // Reclaim only requested SKUs, outside the reservation transaction, then
+  // retry once under the same durable intent fence. Never sweep on replay
+  // or turn an ambiguous transaction failure into a fresh reservation.
+  await expireSoftReservations(new Date(), { storeId, productIds: [...merged.keys()] });
+  // Another worker may already have reclaimed the hold or committed this
+  // same intent. Zero rows reclaimed by us is not proof of either shortage.
+  return attempt();
+}
+
 export async function reserve(productId: string, storeId: string, quantity: number, operationKey?: string): Promise<boolean> {
   return reserveLines(storeId, [{ productId, quantity }], undefined, operationKey);
 }
@@ -563,9 +660,13 @@ export const SOFT_HOLD_MS = 60_000;
 
 const SHARED_HOLDER = '';
 
-export async function expireSoftReservations(now: Date = new Date()): Promise<number> {
+export async function expireSoftReservations(
+  now: Date = new Date(),
+  scope?: { storeId: string; productIds: string[] },
+): Promise<number> {
   const expired = await prisma.stockSlot.findMany({
-    where: { status: 'SOFT', reservedUntil: { lt: now } },
+    where: { status: 'SOFT', reservedUntil: { lt: now },
+      ...(scope ? { storeId: scope.storeId, productId: { in: scope.productIds } } : {}) },
     select: { id: true, productId: true, storeId: true, quantity: true, reservedUntil: true },
     take: 500,
   });
@@ -641,6 +742,8 @@ export async function softReserveLines(
   }
 }
 
+class NoLiveSoftHold extends Error {}
+
 export async function promoteLines(
   storeId: string,
   lines: { productId: string; quantity: number }[],
@@ -659,10 +762,10 @@ export async function promoteLines(
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
-          where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity } },
-          data: { quantity: { decrement: quantity }, reservedUntil: null },
+          where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity }, reservedUntil: { gt: new Date() } },
+          data: { quantity: { decrement: quantity } },
         });
-        if (dec.count !== 1) throw new Error('No soft hold');
+        if (dec.count !== 1) throw new NoLiveSoftHold('No soft hold');
         await tx.stockSlot.upsert({
           where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: SHARED_HOLDER } },
           create: { storeId, productId, quantity, status: 'HARD', holderKey: SHARED_HOLDER },
@@ -672,7 +775,7 @@ export async function promoteLines(
       await recordOperation(tx, operationKey, storeId, 'promote', hash, [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
     });
     return true;
-  } catch {
+  } catch (error) {
     // Any failure inside the transaction (domain error or unique violation)
     // may be the result of a concurrent commit that landed first. Re-check
     // the durable journal before reporting failure: a committed row with a
@@ -681,7 +784,8 @@ export async function promoteLines(
       const replayed = await replayCommittedOperation(operationKey, hash, 'promote');
       if (replayed !== null) return replayed;
     }
-    return false;
+    if (error instanceof NoLiveSoftHold) return false;
+    throw error;
   }
 }
 
@@ -703,7 +807,7 @@ export async function releaseSoftLines(
       for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
           where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity } },
-          data: { quantity: { decrement: quantity }, reservedUntil: null },
+          data: { quantity: { decrement: quantity } },
         });
         if (dec.count !== 1) throw new Error('No soft hold');
         await tx.stockSlot.upsert({
