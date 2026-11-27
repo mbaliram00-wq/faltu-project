@@ -69,8 +69,22 @@ describe('InboxProvider account scope', () => {
     mocks.auth.token = 'account-b';
     ui.rerender(tree());
     await waitFor(() => expect(snapshot.unreadCount).toBe(1));
-    await act(async () => { old.reject(new Error('offline')); });
+    await act(async () => { old.reject(Object.assign(new Error('denied'), { status: 401 })); });
     expect(snapshot.notifications.map((n) => n.id)).toEqual(['new']);
+  });
+
+  it.each([401, 403])('clears private rows and unread badges after HTTP %s', async (status) => {
+    mocks.loadInbox.mockResolvedValueOnce([notice('private')]);
+    render(tree());
+    await waitFor(() => expect(snapshot.unreadCount).toBe(1));
+    mocks.loadInbox.mockRejectedValueOnce(Object.assign(new Error('denied'), { status }));
+    await act(async () => { await snapshot.refresh(); });
+    expect(snapshot.notifications).toEqual([]);
+    expect(snapshot.unreadCount).toBe(0);
+    mocks.loadInbox.mockResolvedValueOnce([notice('recovered')]);
+    await act(async () => { await snapshot.refresh(); });
+    expect(snapshot.notifications.map((n) => n.id)).toEqual(['recovered']);
+    expect(snapshot.unreadCount).toBe(1);
   });
 
   it('coalesces overlapping reads and preserves confirmed rows on refresh failure', async () => {
