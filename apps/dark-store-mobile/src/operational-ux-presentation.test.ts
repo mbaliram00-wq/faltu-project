@@ -113,6 +113,8 @@ describe('substitution detail retirement', () => {
     expect(body).toContain('recordedReplacement(e)');
     expect(body).toContain("if (currentScope() && substitutionPendingRef.current === flight) {\n          await load({ quiet: true });");
     expect(body.match(/api\.substituteOrderItem\(/g)).toHaveLength(1);
+    expect(body).toContain("setOrdersReadAvailability('unavailable')");
+    expect(body).toContain("say(t(locale, 'refreshFailed'), 'warning')");
     expect(source).toContain("t(locale, 'subTotalUnchanged')");
     const detail = source.slice(source.indexOf('const openTimeline ='), source.indexOf('const dispatchOrder ='));
     expect(detail).toContain('detailGeneration !== detailScopeRef.current || substitutionPendingRef.current');

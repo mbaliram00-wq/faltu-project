@@ -1236,6 +1236,11 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
         if (currentScope() && substitutionPendingRef.current === flight) {
           await load({ quiet: true });
         }
+      } catch {
+        if (currentScope() && substitutionPendingRef.current === flight) {
+          setOrdersReadAvailability('unavailable');
+          say(t(locale, 'refreshFailed'), 'warning');
+        }
       } finally {
         if (substitutionPendingRef.current === flight) {
           substitutionPendingRef.current = null;
