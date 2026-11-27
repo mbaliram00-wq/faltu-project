@@ -20,6 +20,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useCart } from '../state/CartProvider';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { useCartMenu } from '../hooks/useCartMenu';
 import { CartItemRow } from '../components/CartItemRow';
 import { BillSummary } from '../components/BillSummary';
 import { EmptyStateView } from '../components/EmptyStateView';
@@ -83,28 +84,8 @@ export function CartScreen() {
 
   // Home feed only carries grocery products, so restaurant cart lines have no
   // name/price match there. Fetch the cart's store menu once and merge it.
-  const [menuProducts, setMenuProducts] = useState<any[]>([]);
+  const menuProducts = useCartMenu(cart, products, api.searchCatalog);
   const [recs, setRecs] = useState<any[]>([]);
-  const menuKeyRef = useRef<string | null>(null);
-  useEffect(() => {
-    const items = cart?.items ?? [];
-    const storeId = cart?.storeId ? String(cart.storeId) : null;
-    if (!storeId || items.length === 0) {
-      menuKeyRef.current = null;
-      setMenuProducts([]);
-      setRecs([]);
-      return;
-    }
-    const missing = items.some((i: any) => !products.some((p: any) => String(p.id) === String(i.productId)));
-    if (!missing || menuKeyRef.current === storeId) return;
-    menuKeyRef.current = storeId;
-    api
-      .searchCatalog(storeId, {})
-      .then((r) => setMenuProducts(r.products ?? []))
-      .catch(() => {
-        menuKeyRef.current = null;
-      });
-  }, [cart, products, api]);
 
   useEffect(() => {
     const storeId = cart?.storeId ? String(cart.storeId) : '';
@@ -250,7 +231,7 @@ export function CartScreen() {
     () =>
       (cart?.items ?? []).map((line: any) => {
         const p =
-          products.find((x: any) => String(x.id) === String(line.productId)) ??
+          products.find((x: any) => String(x.storeId) === String(cart?.storeId) && String(x.id) === String(line.productId)) ??
           menuProducts.find((x: any) => String(x.id) === String(line.productId));
         const unitPrice = line.unitPricePaisa ?? line.pricePaisa ?? p?.pricePaisa;
         // Catalog lines carry no savings field — derive it from MRP with the
