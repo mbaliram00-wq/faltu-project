@@ -38,7 +38,7 @@
 | `apps/backend/monolith/src/cookies.test.ts` | monolith | 13 tests |
 | `apps/backend/monolith/src/direct-order-pricing.test.ts` | monolith | 13 tests |
 | `apps/backend/monolith/src/failure-counters.test.ts` | monolith | 5 tests |
-| `apps/backend/monolith/src/fulfilment.test.ts` | monolith | 6 tests |
+| `apps/backend/monolith/src/fulfilment.test.ts` | monolith | 7 tests |
 | `apps/backend/monolith/src/metrics-auth.test.ts` | monolith | 7 tests |
 | `apps/backend/monolith/src/metrics.test.ts` | monolith | 12 tests |
 | `apps/backend/monolith/src/ops-dashboard.test.ts` | monolith | 12 tests |
@@ -371,7 +371,7 @@
 | `packages/modules/order/src/cod-ledger.test.ts` | order | 3 tests |
 | `packages/modules/order/src/cx.test.ts` | order | 9 tests |
 | `packages/modules/order/src/metrics.test.ts` | order | 3 tests |
-| `packages/modules/order/src/order.test.ts` | order | 186 tests |
+| `packages/modules/order/src/order.test.ts` | order | 187 tests |
 | `packages/modules/order/src/outlet-scope.test.ts` | order | 4 tests |
 | `packages/modules/order/src/proof-cod.test.ts` | order | 28 tests |
 | `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
@@ -454,8 +454,9 @@
 | `apps/backend/monolith/src/auth-refresh.integration.test.ts` | monolith | 9 tests |
 | `apps/backend/monolith/src/cart-quote-atomic.integration.test.ts` | monolith | 1 tests |
 | `apps/backend/monolith/src/city-launch.integration.test.ts` | monolith | 3 tests |
-| `apps/backend/monolith/src/dispatch-assignment-recovery.integration.test.ts` | monolith | 14 tests |
+| `apps/backend/monolith/src/dispatch-assignment-recovery.integration.test.ts` | monolith | 15 tests |
 | `apps/backend/monolith/src/dispatch-store-access.integration.test.ts` | monolith | 1 tests |
+| `apps/backend/monolith/src/fulfilment-replay.integration.test.ts` | monolith | 1 tests |
 | `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 12 tests |
 | `apps/backend/monolith/src/lifecycle.integration.test.ts` | monolith | 11 tests |
 | `apps/backend/monolith/src/order-cas-race.integration.test.ts` | monolith | 3 tests |
