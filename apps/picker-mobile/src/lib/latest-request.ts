@@ -29,3 +29,37 @@ export async function runLatestRead<T>(
   }
   if (ownsRead()) publish(value);
 }
+
+/** Keep inbox reads quiet while any mark-read write is still outstanding.
+ *  Reset pending on session change; retired completions cannot alter it.
+ */
+export async function runInboxMutation(
+  pending: { current: number },
+  sequence: { current: number },
+  isCurrent: () => boolean,
+  mutate: () => Promise<unknown>,
+  reconcile: () => Promise<void>,
+): Promise<void> {
+  if (!isCurrent()) return;
+  pending.current += 1;
+  sequence.current += 1;
+  let mutationFailed = false;
+  try {
+    await mutate();
+  } catch (error) {
+    mutationFailed = true;
+    if (isCurrent()) throw error;
+  } finally {
+    if (isCurrent()) {
+      pending.current -= 1;
+      if (pending.current === 0) {
+        try {
+          await reconcile();
+        } catch (error) {
+          // Do not replace the original mutation failure with a GET failure.
+          if (!mutationFailed && isCurrent()) throw error;
+        }
+      }
+    }
+  }
+}
