@@ -1,7 +1,6 @@
 /**
- * Compare the legacy reservation helper against the existing atomic primitive.
- * Legacy cases are deliberately RED until the mounted path is repaired;
- * atomic cases validate the candidate seam independently, not HTTP wiring.
+ * Exercise the same keyed helper used by the server and the atomic primitive directly.
+ * These cases validate reservation behavior, not mounted HTTP authorization.
  * Runs only under root vitest.integration.ts's guarded disposable DB.
  */
 import { randomUUID } from 'node:crypto';
@@ -12,11 +11,11 @@ import { reserveWithFallback } from './fulfilment.js';
 
 describe('fulfilment reservation replay (real PostgreSQL)', () => {
   it.each([
-    { kind: 'ADD_ITEMS', atomic: false },
-    { kind: 'SUBSTITUTE', atomic: false },
-    { kind: 'ADD_ITEMS', atomic: true },
-    { kind: 'SUBSTITUTE', atomic: true },
-  ])('does not duplicate a $kind reservation after a new cart hold (atomic=$atomic)', async ({ kind, atomic }) => {
+    { kind: 'ADD_ITEMS', direct: false },
+    { kind: 'SUBSTITUTE', direct: false },
+    { kind: 'ADD_ITEMS', direct: true },
+    { kind: 'SUBSTITUTE', direct: true },
+  ])('does not duplicate a $kind reservation after a new cart hold (direct=$direct)', async ({ kind, direct }) => {
     const storeId = randomUUID();
     const productId = randomUUID();
     const holder = randomUUID();
@@ -26,14 +25,10 @@ describe('fulfilment reservation replay (real PostgreSQL)', () => {
       await prisma.store.create({ data: { id: storeId, name: 'fulfilment-replay-' + storeId } });
       await prisma.product.create({ data: { id: productId, storeId, name: 'Milk', pricePaisa: 10000, category: 'Dairy' } });
       expect(await restock(productId, storeId, 10)).toBe(true);
-      const run = () => atomic
+      const run = () => direct
         ? reserveOrderLines(storeId, lines, holder, operationKey)
-        : reserveWithFallback(promoteLines, reserveLines, storeId, lines, holder, operationKey);
-      if (atomic) {
-        expect(await Promise.all([run(), run()])).toEqual([true, true]);
-      } else {
-        expect(await run()).toBe(true);
-      }
+        : reserveWithFallback(promoteLines, reserveLines, reserveOrderLines, storeId, lines, holder, operationKey);
+      expect(await Promise.all([run(), run()])).toEqual([true, true]);
       expect(await softReserveLines(storeId, lines, 60000, holder)).toBe(true);
       expect(await run()).toBe(true);
       const slots = await prisma.stockSlot.findMany({ where: { storeId, productId } });
@@ -43,7 +38,7 @@ describe('fulfilment reservation replay (real PostgreSQL)', () => {
       expect(await prisma.stockOperation.count({
         where: { operationKey: { in: [operationKey + ':reserve', operationKey + ':promote'] } },
       })).toBe(1);
-      if (atomic) {
+      {
         const journalError = { details: { code: 'STOCK_OPERATION_JOURNAL_INVALID' } };
         await expect(reserveOrderLines(storeId, [{ productId, quantity: 3 }], holder, operationKey))
           .rejects.toMatchObject(journalError);
