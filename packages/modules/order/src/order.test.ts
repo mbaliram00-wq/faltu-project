@@ -2635,13 +2635,14 @@ describe('substituteOrderItem', () => {
     );
   });
 
-  // Deliberately RED until the order/stock compensation protocol is repaired.
-  // Model durable per-intent journal replay, not an always-successful stock mock.
-  it.each(['before-commit', 'lost-commit-ack'] as const)(
+  // Stock journal simulation: a lost acknowledgement must not compensate a
+  // committed intent or make the reservation identity unusable on retry.
+  it.each(['before-commit', 'lost-commit-ack', 'read-failure', 'different-target', 'release-false'] as const)(
     'keeps replacement stock consistent when substitution fails %s',
     async (failureMode) => {
       let current = pickingOrder();
       let failedOnce = false;
+      let reads = 0;
       let replacementHard = 0;
       let originalHard = 2;
       const journal = new Set<string>();
@@ -2660,6 +2661,7 @@ describe('substituteOrderItem', () => {
         _holderKey?: string, key?: string,
       ) => {
         if (!key) throw new Error('expected durable release key');
+        if (failureMode === 'release-false') return false;
         if (journal.has(key)) return true;
         for (const line of lines) {
           if (line.productId === toProductId) replacementHard -= line.quantity;
@@ -2671,19 +2673,25 @@ describe('substituteOrderItem', () => {
       const readOrder = vi.mocked(prisma.order.findUnique);
       const readProduct = vi.mocked(prisma.product.findFirst);
       const writeItems = vi.mocked(prisma.orderItem.updateMany);
-      // Allow a repaired implementation to re-read after an uncertain commit.
-      readOrder.mockImplementation(async () => current as never);
+      readOrder.mockImplementation(async () => {
+        reads += 1;
+        if (failureMode === 'read-failure' && reads === 2) throw new Error('verification read unavailable');
+        return current as never;
+      });
       readProduct.mockResolvedValue({ pricePaisa: 1000, category: 'Dairy' } as never);
       writeItems.mockImplementation(async () => {
-        if (!failedOnce && failureMode === 'before-commit') {
+        if (!failedOnce && (failureMode === 'before-commit' || failureMode === 'read-failure')) {
           failedOnce = true;
           throw new Error('write failed before commit');
         }
         current = {
           ...current,
-          items: [{ productId: toProductId, quantity: 2, unitPricePaisa: 1000, substituteOfProductId: fromProductId }],
+          items: [{
+            productId: failureMode === 'different-target' ? 'other-target' : toProductId,
+            quantity: 2, unitPricePaisa: 1000, substituteOfProductId: fromProductId,
+          }],
         } as never;
-        if (!failedOnce && failureMode === 'lost-commit-ack') {
+        if (!failedOnce && (failureMode === 'lost-commit-ack' || failureMode === 'different-target')) {
           failedOnce = true;
           throw new Error('write commit acknowledgement lost');
         }
@@ -2694,22 +2702,31 @@ describe('substituteOrderItem', () => {
         { reserveLines, releaseLines },
       );
       try {
-        // The fault may be surfaced or safely recovered; stock integrity is
-        // required in either case. A retry is legal only if the old item remains.
-        try { await run(); } catch { /* injected write fault */ }
-        expect(failedOnce).toBe(true);
-        if (failureMode === 'before-commit' && current.items[0]?.productId === fromProductId) {
-          try { await run(); } catch { /* a safe fail-closed retry is allowed */ }
-        }
-        // Verify both SKU buckets against the persisted item. A correct
-        // replacement reservation alone can still leak the original hold;
-        // an intact original hold alone can hide a leaked replacement.
-        if (current.items[0]?.productId === toProductId) {
-          expect({ originalHard, replacementHard }).toEqual({ originalHard: 0, replacementHard: 2 });
+        if (failureMode === 'before-commit') {
+          await expect(run()).rejects.toThrow('write failed before commit');
+          expect({ originalHard, replacementHard }).toEqual({ originalHard: 2, replacementHard: 2 });
+          expect(releaseLines).not.toHaveBeenCalled();
+          await expect(run()).resolves.toMatchObject({ items: [{ productId: toProductId }] });
+        } else if (failureMode === 'lost-commit-ack') {
+          await expect(run()).resolves.toMatchObject({ items: [{ productId: toProductId }] });
         } else {
-          expect(current.items[0]?.productId).toBe(fromProductId);
-          expect({ originalHard, replacementHard }).toEqual({ originalHard: 2, replacementHard: 0 });
+          if (failureMode === 'release-false') {
+            await expect(run()).rejects.toMatchObject({ details: { code: 'STOCK_SUBSTITUTION_RELEASE_RECOVERY_FAILED' } });
+          } else {
+            await expect(run()).rejects.toThrow();
+            expect(releaseLines).not.toHaveBeenCalled();
+          }
+          // Unknown or incomplete effects are deliberately retained for
+          // reconciliation, not reported as a completed substitution.
+          expect({ originalHard, replacementHard }).toEqual({ originalHard: 2, replacementHard: 2 });
         }
+        if (failureMode === 'before-commit' || failureMode === 'lost-commit-ack') {
+          expect(failedOnce).toBe(true);
+          expect(current.items[0]?.productId).toBe(toProductId);
+          expect({ originalHard, replacementHard }).toEqual({ originalHard: 0, replacementHard: 2 });
+          expect(journal.size).toBe(2);
+        }
+        expect(releaseLines.mock.calls.some((call) => call[3]?.endsWith(':rollback'))).toBe(false);
       } finally {
         readOrder.mockReset();
         readProduct.mockReset();
