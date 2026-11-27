@@ -84,3 +84,43 @@ it('rejects an anonymous mutation after an account signs in', async () => {
 it('rejects a delayed mutation after logout without reusing the old bearer', async () => {
   await assertNoReplay('account-a-old', null);
 });
+
+
+// Unlike the earlier cases, credentials change AFTER the initial mutation
+// ownership check, while the unauthorized handler is awaiting refresh.
+it.each([
+  { label: 'account switch', next: 'account-b' },
+  { label: 'logout', next: null },
+])('rejects a mutation when $label occurs during authentication recovery', async ({ next }) => {
+  let token: string | null = 'account-a-old';
+  const refreshStarted = deferred<void>();
+  const releaseRefresh = deferred<void>();
+  const calls: Array<{ method: string; authorization: string | null }> = [];
+  const fetchImpl: typeof fetch = async (_input, init) => {
+    calls.push({
+      method: init?.method ?? 'GET',
+      authorization: new Headers(init?.headers).get('authorization'),
+    });
+    return calls.length === 1
+      ? new Response(JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'expired' } }), { status: 401 })
+      : new Response('{}', { status: 200 });
+  };
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test',
+    getToken: () => token,
+    onUnauthorized: async () => {
+      refreshStarted.resolve(undefined);
+      await releaseRefresh.promise;
+    },
+    fetchImpl,
+  });
+  const result = client.clearCart().then(
+    () => ({ rejected: false, status: null }),
+    (error: unknown) => ({ rejected: true, status: (error as { status?: number })?.status }),
+  );
+  await refreshStarted.promise;
+  token = next;
+  releaseRefresh.resolve(undefined);
+  expect(await result).toEqual({ rejected: true, status: 401 });
+  expect(calls).toEqual([{ method: 'DELETE', authorization: 'Bearer account-a-old' }]);
+});
