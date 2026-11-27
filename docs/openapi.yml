@@ -2154,7 +2154,10 @@ paths:
       description: 'Swaps the item''s product in place. Same store + same category required;
         substitute price must be ≤ 1.3× the original. Order total stays as paid — the
         platform absorbs the price delta (reported as `substitutionDeltaPaisa`). Buyer gets
-        a notification + live ws push. Substituting an already-substituted item is rejected.
+        a notification + live ws push on success. Substituting an already-substituted item is rejected.
+        Unknown write outcomes retain the replacement reservation for same-intent recovery.
+        If the original-stock release reports failure, returns 409 STOCK_SUBSTITUTION_RELEASE_RECOVERY_FAILED;
+        the item may already have changed. Inspect persisted order and reconcile before proceeding.
 
         '
       operationId: substituteOrderItem
