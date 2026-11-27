@@ -38,10 +38,11 @@ import { checkoutBlocked, isCheckoutSubmissionBusy, serviceabilityLabel } from '
 import { usePromoPreview } from '../hooks/usePromoPreview';
 import { checkoutErrorCopy } from '../utils/checkoutError';
 import { useLocale } from '../i18n/LocaleProvider';
-import { resolveCheckoutLocation } from '../utils/resolveCheckoutLocation';
+import { resolveCheckoutLocation, type CheckoutSavedPin } from '../utils/resolveCheckoutLocation';
 import { PendingOnlinePaymentError } from '../domain/checkout';
 
 const METHODS = ['COD', 'UPI'] as const;
+const EMPTY_SAVED_PINS: CheckoutSavedPin[] = [];
 // Tip presets in rupees — '0' clears the field (no tip), custom stays in the
 // input below.
 const TIP_PRESETS = ['0', '10', '20', '30'];
@@ -92,13 +93,28 @@ export function CheckoutScreen() {
       .finally(() => { if (active) setUpiChecking(false); });
     return () => { active = false; };
   }, [api, upiRetry]));
-  const [addresses, setAddresses] = useState<any[]>([]);
-  const [pinsLoaded, setPinsLoaded] = useState(false);
-  const [pinsChecking, setPinsChecking] = useState(false);
-  const [pinsLoadError, setPinsLoadError] = useState('');
-  const [eta, setEta] = useState<number | null>(null);
-  const [serviceable, setServiceable] = useState<boolean | null>(null);
-  const [rangeLabel, setRangeLabel] = useState<string | null>(null);
+  // A previous address check must not authorize a new buyer, outlet or pin.
+  // Scope identity is in-memory only and changes before the next effect runs.
+  const addressScope = useMemo(() => ({
+    token, authLoading, userId: cart?.userId, storeId: cart?.storeId,
+    lat: locLat, lng: locLng, label: locLabel,
+  }), [token, authLoading, cart?.userId, cart?.storeId, locLat, locLng, locLabel]);
+  const [addressReadScope, setAddressReadScope] = useState<typeof addressScope | null>(null);
+  const [addressResults, setAddresses] = useState<CheckoutSavedPin[]>([]);
+  const [pinsLoadedResult, setPinsLoaded] = useState(false);
+  const [pinsCheckingResult, setPinsChecking] = useState(false);
+  const [pinsLoadErrorResult, setPinsLoadError] = useState('');
+  const [etaResult, setEta] = useState<number | null>(null);
+  const [serviceableResult, setServiceable] = useState<boolean | null>(null);
+  const [rangeLabelResult, setRangeLabel] = useState<string | null>(null);
+  const addressReadCurrent = addressReadScope === addressScope;
+  const addresses = addressReadCurrent ? addressResults : EMPTY_SAVED_PINS;
+  const pinsLoaded = addressReadCurrent && pinsLoadedResult;
+  const pinsChecking = addressReadCurrent ? pinsCheckingResult : Boolean(token && !authLoading && cart?.storeId);
+  const pinsLoadError = addressReadCurrent ? pinsLoadErrorResult : '';
+  const eta = addressReadCurrent ? etaResult : null;
+  const serviceable = addressReadCurrent ? serviceableResult : null;
+  const rangeLabel = addressReadCurrent ? rangeLabelResult : null;
   const [error, setError] = useState('');
   const [checkoutQuote, setCheckoutQuote] = useState<CheckoutQuote | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
@@ -223,7 +239,10 @@ export function CheckoutScreen() {
 
   const pinsRequestId = useRef(0);
   const loadPins = useCallback(async () => {
+    if (!token || authLoading || !cart?.storeId) return;
     const requestId = ++pinsRequestId.current;
+    setAddressReadScope(addressScope);
+    setAddresses([]);
     setPinsLoaded(false);
     setPinsChecking(true);
     setPinsLoadError('');
@@ -285,12 +304,15 @@ export function CheckoutScreen() {
       setPinsLoaded(true);
       setPinsChecking(false);
     }
-  }, [api, locLat, locLng, locLabel, cart?.storeId]);
-
+  }, [api, token, authLoading, addressScope, locLat, locLng, locLabel, cart?.storeId]);
 
   useFocusEffect(
     useCallback(() => {
       void loadPins();
+      return () => {
+        pinsRequestId.current += 1;
+        setAddressReadScope(null);
+      };
     }, [loadPins]),
   );
   useEffect(() => {
