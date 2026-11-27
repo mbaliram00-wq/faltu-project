@@ -804,12 +804,23 @@ export async function substituteOrderItem(
   // The repository substitution updates every matching source-product line, so
   // stock reserve/release and the reported delta must cover the same aggregate.
   const items = order.items.filter((item) => item.productId === fromProductId);
-  if (items.length === 0) {
-    if (deps.swapOrderStockInTransaction && order.items.some(item => item.substituteOfProductId === fromProductId)) {
-      throw conflict('Item already substituted', { code: 'ALREADY_SUBSTITUTED' });
-    }
-    throw notFound('Order item');
+  const existingSubstitutionConflict = (snapshot: Order) => {
+    const replacements = snapshot.items.filter(item => item.substituteOfProductId === fromProductId);
+    if (!replacements.length) return null;
+    const sameTarget = replacements.every(item => item.productId === toProductId);
+    // OrderItem proves the commercial line, not historical stock ownership
+    // or the original price delta. Never synthesize a successful replay.
+    return conflict(sameTarget
+      ? 'Replacement is already on the order. Refresh before continuing.'
+      : 'A different replacement is already on the order. Refresh before continuing.', {
+      code: 'ALREADY_SUBSTITUTED', refreshRequired: true, sameTarget,
+    });
+  };
+  if (deps.swapOrderStockInTransaction) {
+    const existing = existingSubstitutionConflict(order);
+    if (existing) throw existing;
   }
+  if (items.length === 0) throw notFound('Order item');
   if (items.some((item) => item.substituteOfProductId)) {
     throw conflict('Item already substituted', { code: 'ALREADY_SUBSTITUTED' });
   }
@@ -851,8 +862,17 @@ export async function substituteOrderItem(
     } : undefined);
   } catch (err) {
     // The atomic path has no separately committed stock leg to compensate.
-    // Surface uncertainty; never fall back to the split protocol.
-    if (deps.swapOrderStockInTransaction) throw err;
+    // Read only after an uncertain result. Even a matching commercial line
+    // is not evidence of a safe historical stock effect or original delta.
+    if (deps.swapOrderStockInTransaction) {
+      const fresh = await repo.findOrderById(orderId).catch(() => null);
+      if (fresh && fresh.storeId === order.storeId && fresh.buyerId === order.buyerId &&
+          fresh.pickerId === actor.sub && fresh.status === 'PICKING') {
+        const existing = existingSubstitutionConflict(fresh);
+        if (existing) throw existing;
+      }
+      throw err;
+    }
     // A failed acknowledgement is not proof that the order-item write rolled
     // back. Releasing the replacement here can undo a committed substitution,
     // and the durable reservation key cannot safely be reused after rollback.

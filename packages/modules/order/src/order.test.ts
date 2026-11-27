@@ -2652,6 +2652,41 @@ describe('substituteOrderItem', () => {
     );
   });
 
+  it.each(['same-target', 'different-target', 'unchanged', 'read-failure', 'other-store'] as const)(
+    'atomic acknowledgement failure does not replay effects: %s', async (mode) => {
+      const initial = { ...pickingOrder(), items: [{ id: 'line-1', productId: fromProductId, quantity: 2, unitPricePaisa: 1000 }] };
+      const committed = { ...initial, storeId: mode === 'other-store' ? 'other-store' : storeId,
+        items: [{ id: 'line-1', productId: mode === 'different-target' ? 'other-target' : toProductId,
+          quantity: 2, unitPricePaisa: 1200, substituteOfProductId: fromProductId }] };
+      const read = vi.mocked(prisma.order.findUnique);
+      read.mockResolvedValueOnce(initial as never);
+      if (mode === 'read-failure') read.mockRejectedValueOnce(new Error('read unavailable'));
+      else read.mockResolvedValueOnce((mode === 'unchanged' ? initial : committed) as never);
+      vi.mocked(prisma.product.findFirst)
+        .mockResolvedValueOnce({ pricePaisa: 1000, category: 'Dairy' } as never)
+        .mockResolvedValueOnce({ pricePaisa: 1200, category: 'Dairy' } as never);
+      vi.mocked(prisma.$transaction).mockRejectedValueOnce(new Error('commit acknowledgement unavailable'));
+      const atomic = vi.fn().mockResolvedValue(undefined);
+      const reserveLines = vi.fn().mockResolvedValue(true);
+      const releaseLines = vi.fn().mockResolvedValue(true);
+      const onSubstituted = vi.fn();
+      const run = substituteOrderItem(orderId, fromProductId, toProductId, { storeId, sub: 'picker-1' }, {
+        swapOrderStockInTransaction: atomic, reserveLines, releaseLines, onSubstituted,
+      });
+      if (mode === 'same-target' || mode === 'different-target') {
+        await expect(run).rejects.toMatchObject({ statusCode: 409, details: {
+          code: 'ALREADY_SUBSTITUTED', refreshRequired: true, sameTarget: mode === 'same-target',
+        } });
+      } else {
+        await expect(run).rejects.toThrow('commit acknowledgement unavailable');
+      }
+      expect(prisma.$transaction).toHaveBeenCalledOnce();
+      expect(reserveLines).not.toHaveBeenCalled();
+      expect(releaseLines).not.toHaveBeenCalled();
+      expect(onSubstituted).not.toHaveBeenCalled();
+    },
+  );
+
   // Stock journal simulation: a lost acknowledgement must not compensate a
   // committed intent or make the reservation identity unusable on retry.
   it.each(['before-commit', 'lost-commit-ack', 'read-failure', 'different-target', 'release-false'] as const)(

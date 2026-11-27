@@ -114,6 +114,17 @@ describe('composed atomic substitution lifecycle (real PostgreSQL)', () => {
             if (!injected) {
               injected = true;
               await swap();
+              // A duplicate after a successful commit returns refresh guidance
+              // rather than fabricating the original commercial delta.
+              await expect(swap()).rejects.toMatchObject({ statusCode: 409, details: {
+                code: 'ALREADY_SUBSTITUTED', refreshRequired: true, sameTarget: true,
+              } });
+              await expect(substituteOrderItem(orderId, original, randomUUID(), { storeId, sub: pickerId }, stock))
+                .rejects.toMatchObject({ statusCode: 409, details: {
+                  code: 'ALREADY_SUBSTITUTED', refreshRequired: true, sameTarget: false,
+                } });
+              expect(await prisma.stockOperation.count({ where: { storeId } })).toBe(2);
+              expect(await prisma.orderEvent.count({ where: { orderId, fromStatus: 'PICKING', toStatus: 'PICKING' } })).toBe(1);
             }
             return false;
           } });
