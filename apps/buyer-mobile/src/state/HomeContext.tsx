@@ -108,7 +108,9 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   }, [loadScope]);
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const refreshOwner = useRef<object | null>(null);
+  const [refreshScope, setRefreshScope] = useState<object | null>(null);
+  const refreshing = refreshScope === loadScope;
   const [category, setCategory] = useState('');
   const [storeSelection, setStoreSelection] = useState<{ scope: object; id: string } | null>(null);
   const storeId = !pinUnconfirmed && locServiceable !== false && storeSelection?.scope === loadScope ? storeSelection.id : '';
@@ -303,11 +305,18 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   }, [api, token, authLoading, accountReadScope]);
 
   const onRefresh = useCallback(() => {
+    if (activeLoadScope.current !== loadScope) return;
+    const owner = {};
+    refreshOwner.current = owner;
     // Explicit generation also refreshes a previously null/failed feed.
     setOptionalRefresh((generation) => generation + 1);
-    setRefreshing(true);
-    void load().finally(() => setRefreshing(false));
-  }, [load]);
+    setRefreshScope(loadScope);
+    void load().finally(() => {
+      if (refreshOwner.current !== owner) return;
+      refreshOwner.current = null;
+      if (activeLoadScope.current === loadScope) setRefreshScope(null);
+    });
+  }, [load, loadScope]);
 
   const handleAddToCart = useCallback(
     async (productId: string) => {
