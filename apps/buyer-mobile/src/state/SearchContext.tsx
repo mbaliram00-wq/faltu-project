@@ -15,12 +15,13 @@
  * - setCategory/setFilters: cancel pending debounce to prevent stale races
  * - debounceRef: cleared on unmount
  *
- * Recent searches: in-memory only (see recentSearches.ts).
+ * Recent searches: current-session only; legacy device-global storage is discarded.
  */
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { logEvent } from '../observability/logger';
-import { getRecentSearches, loadRecentSearches, addRecentSearch, clearRecentSearches } from './recentSearches';
+import { clearRecentSearches } from './recentSearches';
+import { useSecureAuth } from './SecureAuthProvider';
 import { parseSearchIntent } from '@faltu/buyer-app';
 import { correctQuery } from '@faltu/utils/search';
 import { useService } from './ServiceContext';
@@ -66,9 +67,22 @@ export interface SearchContextValue {
 }
 
 const SearchCtx = createContext<SearchContextValue | null>(null);
+const RecentSearchCtx = createContext<string[] | null>(null);
+const EMPTY_RECENTS: string[] = [];
+
+/** Home consumes only recents, not the full live search result context. */
+export function useRecentSearchChips(): string[] {
+  const recents = useContext(RecentSearchCtx);
+  if (!recents) throw new Error('useRecentSearchChips must be used inside SearchProvider');
+  return recents;
+}
 
 export function SearchProvider({ children }: { children: React.ReactNode }) {
   const api = useBuyerApi();
+  const { token, loading: authLoading } = useSecureAuth();
+  const session = useMemo(() => ({}), [token, authLoading]);
+  const activeSession = useRef<object | null>(null);
+  const previousSession = useRef(session);
   const { mode } = useService();
   const { lat, lng } = useLocation();
   const hasDeliveryPin = lat != null && lng != null;
@@ -81,7 +95,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     states: {} as Record<string, SearchOutletAvailability>,
     inFlight: new Set<string>(),
     attempts: new Map<string, number>(),
-  }), [locationKey, mode]);
+  }), [locationKey, mode, session]);
   const activeVisit = useRef<typeof visit | null>(null);
   const [resultVisit, setResultVisit] = useState<typeof visit | null>(null);
   const [products, setProducts] = useState<any[]>([]);
@@ -93,7 +107,8 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [status, setStatus] = useState('');
   const [corrected, setCorrected] = useState<string | null>(null);
-  const [recentSearches, setRecentSearches] = useState<string[]>(getRecentSearches());
+  const [recentSnapshot, setRecentSnapshot] = useState<{ session: object; terms: string[] } | null>(null);
+  const recentSearches = !authLoading && recentSnapshot?.session === session ? recentSnapshot.terms : EMPTY_RECENTS;
   const [deliverySnapshot, setDeliverySnapshot] = useState<{ visit: typeof visit; states: Record<string, SearchOutletAvailability> } | null>(null);
   const [deliveryRetry, setDeliveryRetry] = useState(0);
   const visibleProducts = resultVisit === visit ? products : EMPTY_ROWS;
@@ -162,10 +177,13 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     void Promise.all(Array.from({ length: Math.min(4, pending.length) }, () => worker()));
   }, [api, visibleStores, visibleProducts, hasDeliveryPin, lat, lng, visit, deliveryRetry]);
 
-  // Hydrate recent searches from AsyncStorage on mount
-  useEffect(() => {
-    void loadRecentSearches().then(setRecentSearches);
-  }, []);
+  // Never hydrate ambiguous device-global history into a buyer session.
+  useEffect(() => { void clearRecentSearches(); }, []);
+  useLayoutEffect(() => {
+    activeSession.current = session;
+    setRecentSnapshot(null);
+    return () => { activeSession.current = null; };
+  }, [session]);
 
   const offsetRef = useRef(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -414,23 +432,25 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
       // Optional term: voice commits a transcript that isn't in `query`
       // state yet (setState is async; the closure would be stale).
       const q = (term ?? query).trim();
-      if (!q) return;
-      void addRecentSearch(q).then(setRecentSearches);
+      if (!q || authLoading || activeSession.current !== session) return;
+      setRecentSnapshot((prev) => ({
+        session,
+        terms: [q, ...(prev?.session === session ? prev.terms : EMPTY_RECENTS).filter((term) => term !== q)].slice(0, 10),
+      }));
     },
-    [query],
+    [query, authLoading, session],
   );
 
+  const clearRecents = useCallback(() => {
+    if (activeSession.current === session) setRecentSnapshot(null);
+  }, [session]);
+
   const clear = useCallback(() => {
+    if (activeSession.current !== session) return;
     clearQuery();
     setCategoryState('');
-    void clearRecentSearches();
-    setRecentSearches([]);
-  }, [clearQuery]);
-
-  const clearRecents = useCallback(() => {
-    void clearRecentSearches();
-    setRecentSearches([]);
-  }, []);
+    clearRecents();
+  }, [clearQuery, clearRecents, session]);
 
   // PG-01/PG-15: cancel pending debounce on unmount
   useEffect(() => {
@@ -442,6 +462,13 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useLayoutEffect(() => {
+    if (previousSession.current !== session) {
+      previousSession.current = session;
+      setQueryState('');
+      setFiltersState(DEFAULT_FILTERS);
+      invalidateResults();
+      return;
+    }
     // A mode flip changes the store pool (food = cuisine stores, grocery =
     // the rest) — re-run the open query against the new pool.
     if (!query.trim()) return;
@@ -449,7 +476,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     void runSearch(query, category, filters, false);
     // ponytail: re-run catalog when Food/Grocery flips; recents stay
     // (query/category/filters intentionally omitted from deps)
-  }, [mode, locationKey, prepareReplacementSearch]);
+  }, [mode, locationKey, session, invalidateResults, prepareReplacementSearch]);
 
   return (
     <SearchCtx.Provider
@@ -481,7 +508,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         loadMore,
       }}
     >
-      {children}
+      <RecentSearchCtx.Provider value={recentSearches}>{children}</RecentSearchCtx.Provider>
     </SearchCtx.Provider>
   );
 }
