@@ -19,7 +19,7 @@ describe('buyer-mobile YouPI checkout handoff', () => {
   it('does not make external payment-page launch depend on cart refresh', () => {
     expect(handoff).toContain('void api.getCart().then(');
     expect(handoff).not.toContain('await api.getCart()');
-    expect(handoff).toContain('isCurrentBuyer(buyerId)');
+    expect(handoff).toContain('if (current()) setCart(refreshedCart)');
   });
 
   it('preserves the durable checkout pointer when startup order recovery fails', () => {
@@ -38,7 +38,26 @@ describe('buyer-mobile YouPI checkout handoff', () => {
 
   it('never revives another buyer or an unrelated old quote', () => {
     expect(source).toContain('matchesPendingCheckoutQuote(pendingQuoteIdRef.current, opts.quoteId)');
-    expect(source).toContain('if (!isCurrentBuyer(buyerId))');
+    expect(source).toContain('const current = () => isCurrentCartSession() && isCurrentBuyer(buyerId)');
     expect(source).not.toContain('!pendingQuoteIdRef.current || pendingQuoteIdRef.current === opts.quoteId');
+  });
+});
+
+describe('cart session continuation ownership', () => {
+  const checkout = source.slice(source.indexOf('const checkout = useCallback'), source.indexOf('<CartCtx.Provider'));
+  const load = source.slice(source.indexOf('const loadCart = useCallback'), source.indexOf('// Cache and pending checkout recovery'));
+  it('retires an old token epoch even when the buyer subject is unchanged', () => {
+    expect(source).toContain('const cartSession = useMemo(() => ({}), [token])');
+    expect(source).toContain('activeCartSession.current = null');
+    expect(source).toContain('activeCartSession.current === cartSession && tokenRef.current === token');
+    expect(load).toContain('if (!isCurrentCartSession()) return');
+    expect(load).toContain('if (current()) setLoading(false)');
+  });
+  it('checks session ownership before retryable checkout and hosted-session requests', () => {
+    expect(checkout).toContain('const current = () => isCurrentCartSession() && isCurrentBuyer(buyerId)');
+    expect(checkout).toContain('assertCurrent();\n            const result = await api.checkoutCart(o)');
+    expect(checkout).toContain('assertCurrent();\n            return api.createPaymentCheckout(orderId, options)');
+    expect(checkout).toContain('if (!current()) {\n        // Do not propagate');
+    expect(checkout).toContain('if (current()) setCart(refreshedCart)');
   });
 });
