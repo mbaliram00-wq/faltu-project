@@ -27,12 +27,16 @@ interface HeroBannerProps {
 }
 
 export function HeroBanner({ slides, onPress }: HeroBannerProps) {
+  const { width, fontScale } = useWindowDimensions();
+  return <HeroBannerContent key={JSON.stringify([width, slides.map((slide) => slide.id)])} slides={slides} onPress={onPress} width={width} largeText={fontScale >= 1.3} />;
+}
+
+function HeroBannerContent({ slides, onPress, width, largeText }: HeroBannerProps & { width: number; largeText: boolean }) {
   const { colors, radius, space, isDark } = useTheme();
-  const { width } = useWindowDimensions();
   const [page, setPage] = useState(0);
   // Structural type: RN's ScrollView ref type fights the ElementRef here.
   const scroller = useRef<{ scrollTo: (o: { x: number; animated: boolean }) => void }>(null);
-  const cardWidth = Math.min(width - 32, 928);
+  const cardWidth = Math.max(1, Math.min(width - 32, 928));
   const interval = cardWidth + space.sm;
 
   if (slides.length === 0) return null;
@@ -61,7 +65,7 @@ export function HeroBanner({ slides, onPress }: HeroBannerProps) {
         contentContainerStyle={{ gap: space.sm }}
         onMomentumScrollEnd={(e: any) => {
           const x = e?.nativeEvent?.contentOffset?.x ?? 0;
-          setPage(Math.round(x / interval));
+          setPage(Math.max(0, Math.min(slides.length - 1, Math.round(x / interval))));
         }}
         scrollEventThrottle={16}
       >
@@ -70,39 +74,39 @@ export function HeroBanner({ slides, onPress }: HeroBannerProps) {
             key={slide.id}
             activeOpacity={0.9}
             onPress={() => onPress(slide)}
-              style={[
+            style={[
               styles.card,
               { width: cardWidth, backgroundColor: bg, borderRadius: radius.md, padding: space.sm },
             ]}
             testID={`home-hero-${slide.id}`}
             accessibilityRole="button"
-            accessibilityLabel={`${slide.title}${slide.subtitle ? `. ${slide.subtitle}` : ''}`}
+            accessibilityLabel={[slide.title, slide.subtitle, slide.cta].filter(Boolean).join('. ')}
           >
-            <View style={[styles.blob, { backgroundColor: highlight }]} />
+            <View accessible={false} style={[styles.blob, { backgroundColor: highlight }]} />
             <View style={styles.body}>
               {slide.eyebrow ? (
                 <Text style={[type.caption, { color: colors.textOnAccentMuted, letterSpacing: 1 }]}>
                   {slide.eyebrow.toUpperCase()}
                 </Text>
               ) : null}
-              <Text style={[type.section, { color: colors.textOnAccent, marginTop: 2 }]} numberOfLines={2}>
+              <Text style={[type.section, { color: colors.textOnAccent, marginTop: 2 }]} numberOfLines={largeText ? undefined : 2}>
                 {slide.title}
               </Text>
               {slide.subtitle ? (
-                <Text style={[type.caption, { color: colors.textOnAccentMuted, marginTop: 2 }]} numberOfLines={1}>
+                <Text style={[type.caption, { color: colors.textOnAccentMuted, marginTop: 2 }]} numberOfLines={largeText ? undefined : 2}>
                   {slide.subtitle}
                 </Text>
               ) : null}
               {slide.cta ? (
                 <View style={[styles.cta, { backgroundColor: colors.surface, borderRadius: radius.sm }]}>
-                  <Text style={[type.label, { color: actionForeground }]}>{slide.cta}</Text>
-                  <Feather name="arrow-right" size={14} color={actionForeground} />
+                  <Text style={[type.label, { color: actionForeground, flexShrink: 1 }]}>{slide.cta}</Text>
+                  <Feather name="arrow-right" size={14} color={actionForeground} accessible={false} />
                 </View>
               ) : null}
             </View>
-            {slide.icon ? (
+            {slide.icon && !largeText ? (
               <View style={[styles.iconWrap, { backgroundColor: colors.surface }]}>
-                <Feather name={slide.icon} size={20} color={actionForeground} />
+                <Feather name={slide.icon} size={20} color={actionForeground} accessible={false} />
               </View>
             ) : null}
           </TouchableOpacity>
