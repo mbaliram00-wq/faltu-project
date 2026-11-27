@@ -285,6 +285,7 @@ async function reserveOrderLinesInTransaction(
   merged: ReadonlyMap<string, number>,
   holderKey: string,
   operationKey: string,
+  reclaimExpiredReplacement = false,
 ): Promise<boolean> {
   const reserveHash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()] }));
   const promoteHash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()], holderKey }));
@@ -325,6 +326,24 @@ async function reserveOrderLinesInTransaction(
   const softByProduct = new Map(soft.map(row => [row.productId, row.quantity]));
   const promote = ordered.every(([id, quantity]) => (softByProduct.get(id) ?? 0) >= quantity);
   for (const [productId, quantity] of ordered) {
+    if (!promote && reclaimExpiredReplacement) {
+      const available = await tx.stockSlot.findFirst({
+        where: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
+        select: { quantity: true },
+      });
+      if ((available?.quantity ?? 0) < quantity) {
+        // Only the replacement SKU is eligible for this bounded reclaim.
+        // Expiry CAS and both stock legs share the caller's transaction.
+        const now = new Date();
+        const expired = await tx.stockSlot.findMany({
+          where: { storeId, productId, status: 'SOFT', reservedUntil: { lt: now }, quantity: { gt: 0 } },
+          select: { id: true, productId: true, storeId: true, quantity: true, reservedUntil: true },
+          orderBy: { id: 'asc' },
+          take: 500,
+        });
+        await releaseExpiredSoftRows(tx, expired, now);
+      }
+    }
     const dec = await tx.stockSlot.updateMany({
       where: promote
         ? { storeId, productId, status: 'SOFT', holderKey,
@@ -533,7 +552,7 @@ export async function swapOrderStockInTransaction(
     sha256(JSON.stringify({ storeId, lines: [...original.entries()] })), operationKey + ':release');
   const reserveReplacement = async () => {
     try {
-      await reserveOrderLinesInTransaction(tx, storeId, replacement, holderKey, operationKey);
+      await reserveOrderLinesInTransaction(tx, storeId, replacement, holderKey, operationKey, true);
     } catch (error) {
       if (error instanceof InsufficientAvailableStock) {
         throw conflict('Substitute out of stock', { code: 'SUBSTITUTE_OUT_OF_STOCK' });
@@ -735,6 +754,35 @@ export const SOFT_HOLD_MS = 60_000;
 
 const SHARED_HOLDER = '';
 
+async function releaseExpiredSoftRows(
+  tx: Prisma.TransactionClient,
+  expired: readonly { id: string; productId: string; storeId: string; quantity: number; reservedUntil: Date | null }[],
+  now: Date,
+): Promise<number> {
+  let released = 0;
+  for (const row of [...expired].sort((a, b) =>
+    stockKeyCompare(a.storeId, b.storeId) ||
+    stockKeyCompare(a.productId, b.productId) ||
+    stockKeyCompare(a.id, b.id)
+  )) {
+    const dec = await tx.stockSlot.updateMany({
+      // Recheck the scanned generation and exact quantity. A renewed or
+      // partially promoted hold must not be returned to AVAILABLE.
+      where: { id: row.id, status: 'SOFT', reservedUntil: { equals: row.reservedUntil, lt: now }, quantity: row.quantity },
+      data: { quantity: { decrement: row.quantity }, reservedUntil: null },
+    });
+    if (dec.count !== 1) continue;
+    released++;
+    await tx.stockSlot.deleteMany({ where: { id: row.id, quantity: 0 } });
+    await tx.stockSlot.upsert({
+      where: { storeId_productId_status_holderKey: { storeId: row.storeId, productId: row.productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
+      create: { storeId: row.storeId, productId: row.productId, quantity: row.quantity, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
+      update: { quantity: { increment: row.quantity } },
+    });
+  }
+  return released;
+}
+
 export async function expireSoftReservations(
   now: Date = new Date(),
   scope?: { storeId: string; productIds: string[] },
@@ -746,30 +794,7 @@ export async function expireSoftReservations(
     take: 500,
   });
   if (expired.length === 0) return 0;
-  return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    let released = 0;
-    for (const row of [...expired].sort((a, b) =>
-      stockKeyCompare(a.storeId, b.storeId) ||
-      stockKeyCompare(a.productId, b.productId) ||
-      stockKeyCompare(a.id, b.id)
-    )) {
-      const dec = await tx.stockSlot.updateMany({
-        // Recheck the scanned generation and exact quantity. A renewed or
-        // partially promoted hold must not be returned to AVAILABLE.
-        where: { id: row.id, status: 'SOFT', reservedUntil: { equals: row.reservedUntil, lt: now }, quantity: row.quantity },
-        data: { quantity: { decrement: row.quantity }, reservedUntil: null },
-      });
-      if (dec.count !== 1) continue;
-      released++;
-      await tx.stockSlot.deleteMany({ where: { id: row.id, quantity: 0 } });
-      await tx.stockSlot.upsert({
-        where: { storeId_productId_status_holderKey: { storeId: row.storeId, productId: row.productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
-        create: { storeId: row.storeId, productId: row.productId, quantity: row.quantity, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
-        update: { quantity: { increment: row.quantity } },
-      });
-    }
-    return released;
-  });
+  return prisma.$transaction(tx => releaseExpiredSoftRows(tx, expired, now));
 }
 
 export async function softReserveLines(
