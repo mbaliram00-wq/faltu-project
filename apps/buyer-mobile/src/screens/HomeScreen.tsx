@@ -27,7 +27,7 @@ import { useLocation } from '../state/LocationContext';
 import { useCatalog } from '../state/CatalogContext';
 import { useFavorites } from '../state/FavoritesContext';
 import { useLocale } from '../i18n/LocaleProvider';
-import { loadRecentSearches } from '../state/recentSearches';
+import { useRecentSearchChips } from '../state/SearchContext';
 import { ServiceSwitcher } from '../components/ServiceSwitcher';
 import { LocationBar } from '../components/LocationBar';
 import { HeroBanner, type HeroSlide } from '../components/HeroBanner';
@@ -205,7 +205,7 @@ export function HomeScreen() {
   const { space, radius } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const bottomPad = useBottomChrome(cartCount > 0);
-  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const recentSearches = useRecentSearchChips();
   // Recents win; trending fills the row for a first-run shopper.
   const searchChips = recentSearches.length > 0 ? recentSearches : TRENDING[serviceMode];
   // Coupon chips under search — a promo is a code the shopper applies at
@@ -279,10 +279,6 @@ export function HomeScreen() {
     () => (serviceMode === 'food' ? applyFoodFilters(foodStores, foodFilters) : foodStores),
     [foodStores, foodFilters, serviceMode],
   );
-
-  useEffect(() => {
-    void loadRecentSearches().then(setRecentSearches);
-  }, []);
 
   // `source` is the conversion signal `screen.view` can't carry — it knows
   // Search opened, not that the hero CTA or a recent-query chip opened it.
