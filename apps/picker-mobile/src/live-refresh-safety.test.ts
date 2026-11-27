@@ -18,5 +18,12 @@ describe('live read scheduling wiring', () => {
     expect(source).toContain('[token, refresh, liveGeneration]');
     expect(source).toContain('getToken: () => isCurrent() ? token : null');
     expect(source).toContain('stopped = true;\n      queued = false;');
+    // Mark-read's follow-up GET must not publish a retired session's inbox.
+    const alerts = source.slice(source.indexOf('  const markAlertsRead ='), source.indexOf('  const actions: PickerActions'));
+    expect(alerts).toContain('!!token && liveGeneration === sessionGeneration.current');
+    expect(alerts).toContain('if (!isCurrent()) return;');
+    expect(alerts).toContain('if (!isCurrent()) return;\n      const notes = await api.listNotifications');
+    expect(alerts).toContain('if (isCurrent()) setNotifications(notes)');
+    expect(alerts).toContain('if (isCurrent()) throw e;');
   });
 });

@@ -926,10 +926,17 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   };
 
   const markAlertsRead = async (id?: string): Promise<void> => {
-    if (id) await api.markNotificationRead(id);
-    else await api.markAllNotificationsRead();
-    const notes = await api.listNotifications({ limit: 30 });
-    setNotifications(notes);
+    const isCurrent = () => !!token && liveGeneration === sessionGeneration.current;
+    if (!isCurrent()) return;
+    try {
+      if (id) await api.markNotificationRead(id);
+      else await api.markAllNotificationsRead();
+      if (!isCurrent()) return;
+      const notes = await api.listNotifications({ limit: 30 });
+      if (isCurrent()) setNotifications(notes);
+    } catch (e) {
+      if (isCurrent()) throw e;
+    }
   };
 
   const actions: PickerActions = {
