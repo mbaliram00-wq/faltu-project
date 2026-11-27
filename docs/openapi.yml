@@ -2151,15 +2151,16 @@ paths:
       tags:
       - Orders
       summary: Substitute an out-of-stock item (picker, PICKING only)
-      description: 'Swaps the item''s product in place. Same store + same category required;
-        substitute price must be ≤ 1.3× the original. Order total stays as paid — the
-        platform absorbs the price delta (reported as `substitutionDeltaPaisa`). Buyer gets
-        a notification + live ws push on success. Substituting an already-substituted item is rejected.
-        Unknown write outcomes retain the replacement reservation for same-intent recovery.
-        If the original-stock release reports failure, returns 409 STOCK_SUBSTITUTION_RELEASE_RECOVERY_FAILED;
-        the item may already have changed. Inspect persisted order and reconcile before proceeding.
+      description: 'Assigned picker in the same store, PICKING only. Same category and
+        substitute price at most 1.3 times the original. Order total stays as paid;
+        substitutionDeltaPaisa reports the commercial difference on fresh success.
+        Grocery replacement reserve, original release, item write and event commit
+        together; restaurant menu stock is bypassed. A recorded replacement returns
+        409 CONFLICT with details.code ALREADY_SUBSTITUTED, refreshRequired true and
+        sameTarget true or false. Refresh before continuing; no stock replay or
+        reconstructed price delta. Unknown outcomes without authorized readback
+        preserve the original error. Historical partial effects require reconciliation.'
 
-        '
       operationId: substituteOrderItem
       security:
       - bearerAuth: []
@@ -4703,7 +4704,10 @@ paths:
         are reported. Both reads are capped at 500 newest mature candidates;
         page limits make the audit incomplete and are disclosed. An old claim
         with a new reserve is not flagged. This snapshot cannot prove that
-        a reservation should be compensated.
+        a reservation should be compensated. A separate bounded scan checks the newest
+        500 substitution reserve/promote journals older than 15 minutes for missing
+        persisted substitution lines, invalid or conflicting journals. Journal timestamps
+        are source creation times; a capped scan is incomplete. These are review findings only.
         Never mutates stock, reclaims a claim, or releases HARD reservations.
 
         '
