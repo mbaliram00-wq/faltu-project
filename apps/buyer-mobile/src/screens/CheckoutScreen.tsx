@@ -234,7 +234,7 @@ export function CheckoutScreen() {
     }
     const timer = setTimeout(() => {
       setCheckoutQuote(null);
-      setQuoteError('Your price quote expired. Refresh the total before paying.');
+      setQuoteError(t('checkout.quoteExpired'));
     }, remaining);
     return () => clearTimeout(timer);
   }, [checkoutQuote?.quoteId, t]);
