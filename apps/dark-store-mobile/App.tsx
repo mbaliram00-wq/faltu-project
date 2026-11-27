@@ -56,6 +56,7 @@ import { createIdempotencyKeyStore, runIdempotentMutation } from '@faltu/utils/i
 import { paisa } from '@faltu/utils/ui';
 import { LoginOtpError, sendLoginOtp, verifyLoginOtp } from '@faltu/utils/login-otp';
 import { t, LOCALES, type Locale } from './src/copy';
+import { recordedReplacement } from './src/substitution-recovery';
 import { canAcceptStoreOrder, showsOpsMutations, surfaceFor, tabsFor } from './src/role-surface';
 import { matchesOrderFilter } from './src/order-filter';
 import { confirmedAvailableForProduct, confirmedReservedForProduct, hasConfirmedInventoryShortage, summarizeInventoryStock } from './src/inventory-exception';
@@ -1093,7 +1094,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     });
 
   const openTimeline = async (o: Order) => {
-    if (detailGeneration !== detailScopeRef.current) return;
+    if (detailGeneration !== detailScopeRef.current || substitutionPendingRef.current) return;
     if (degraded || ordersReadAvailability !== 'available') {
       say('Orders are not confirmed — refresh before opening details', 'warning');
       return;
@@ -1212,21 +1213,34 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
     const currentDetail = () => currentScope() && detailOrderRef.current === orderId &&
       timelineRequestId.current === owner.detail && candidateOwnerRef.current === owner;
     try {
-      const updated = await api.substituteOrderItem(orderId, { productId, substituteProductId });
+      await api.substituteOrderItem(orderId, { productId, substituteProductId });
       if (!currentScope()) return;
       if (currentDetail()) {
-        setSelected(updated);
-        clearCandidates();
-        const delta = updated.substitutionDeltaPaisa;
-        say(`Replaced · ${delta > 0 ? '+' : ''}${paisa(delta)}`, 'success');
+        // The selected detail, timeline and picklist predate the mutation.
+        // Reopen only from the refreshed queue, never reuse those snapshots.
+        closeOrderDetail();
+        say(t(locale, 'subSaved'), 'success');
       }
-      await load({ quiet: true });
     } catch (e) {
-      if (currentDetail()) say(friendlyError(e), 'error');
+      if (!currentScope()) return;
+      if (currentDetail()) {
+        const recorded = recordedReplacement(e);
+        closeOrderDetail();
+        say(t(locale, recorded === 'same' ? 'subRecorded' :
+          recorded === 'different' ? 'subDifferent' : 'subUnconfirmed'), 'warning');
+      }
     } finally {
-      if (substitutionPendingRef.current === flight) {
-        substitutionPendingRef.current = null;
-        setSubstitutionBusy('');
+      // Refresh after both successful and uncertain writes. Retired sessions
+      // cannot start reads; never resend a substitution automatically.
+      try {
+        if (currentScope() && substitutionPendingRef.current === flight) {
+          await load({ quiet: true });
+        }
+      } finally {
+        if (substitutionPendingRef.current === flight) {
+          substitutionPendingRef.current = null;
+          setSubstitutionBusy('');
+        }
       }
     }
   };
@@ -2342,7 +2356,7 @@ function PartnerShell({ dark, themeMode, setThemeMode }: { dark: boolean; themeM
                         loading={substitutionBusy === `sub:${it.productId}:${c.productId}`}
                         disabled={Boolean(substitutionBusy) || busy !== ''}
                         onPress={() =>
-                          Alert.alert(t(locale, 'replaceTitle'), `${c.name ?? short(c.productId)} · ${paisa(c.pricePaisa)}`, [
+                          Alert.alert(t(locale, 'replaceTitle'), `${c.name ?? short(c.productId)} · ${paisa(c.pricePaisa)}\n${t(locale, 'subTotalUnchanged')}`, [
                             { text: 'Cancel', style: 'cancel' },
                             {
                               text: t(locale, 'replace'),

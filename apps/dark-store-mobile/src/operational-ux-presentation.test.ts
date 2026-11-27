@@ -104,3 +104,17 @@ describe('dark-store recovery presentation', () => {
     expect(source).toContain("t(locale, 'notifPrefsFailed')");
   });
 });
+
+describe('substitution detail retirement', () => {
+  it('retires stale detail on either outcome and refreshes only the owning session', () => {
+    const body = source.slice(source.indexOf('const applySub ='), source.indexOf('const autoAssign ='));
+    expect(body.match(/closeOrderDetail\(\);/g)).toHaveLength(2);
+    expect(body).not.toContain('setSelected(updated)');
+    expect(body).toContain('recordedReplacement(e)');
+    expect(body).toContain("if (currentScope() && substitutionPendingRef.current === flight) {\n          await load({ quiet: true });");
+    expect(body.match(/api\.substituteOrderItem\(/g)).toHaveLength(1);
+    expect(source).toContain("t(locale, 'subTotalUnchanged')");
+    const detail = source.slice(source.indexOf('const openTimeline ='), source.indexOf('const dispatchOrder ='));
+    expect(detail).toContain('detailGeneration !== detailScopeRef.current || substitutionPendingRef.current');
+  });
+});
