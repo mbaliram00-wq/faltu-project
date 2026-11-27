@@ -476,3 +476,68 @@ describe('global search params', () => {
     expect(ctx.filters.sort).toBe('price_asc');
   });
 });
+
+describe('pin visits and page ownership', () => {
+  it('rejects a first-visit result even when the buyer returns to that same pin before it completes', async () => {
+    mocks.lat = 23.7; mocks.lng = 86.3;
+    const abandoned = deferred<any>();
+    const current = deferred<any>();
+    mocks.searchGlobal.mockResolvedValue({
+      products: [{ ...page('p-a', 'Milk'), storeId: 'store-a' }],
+      stores: [{ id: 'store-a' }], categories: [], total: 1,
+    });
+    mocks.checkServiceability.mockReturnValueOnce(abandoned.promise)
+      .mockResolvedValueOnce({ scope: 'store', hits: [{ storeId: 'store-a', serviceable: true }] })
+      .mockReturnValueOnce(current.promise);
+    const view = mount();
+    await act(async () => { ctx.setQuery('milk'); });
+    await tick(DEBOUNCE);
+    mocks.lat = 23.9;
+    view.rerender(React.createElement(SearchProvider, null, React.createElement(Probe)));
+    await tick();
+    mocks.lat = 23.7;
+    view.rerender(React.createElement(SearchProvider, null, React.createElement(Probe)));
+    await tick();
+    expect(mocks.checkServiceability).toHaveBeenCalledTimes(3);
+    await act(async () => abandoned.resolve({ scope: 'store', hits: [{ storeId: 'store-a', serviceable: false }] }));
+    expect(ctx.deliveryByStore['store-a']).toBe('checking');
+    await act(async () => current.resolve({ scope: 'store', hits: [{ storeId: 'store-a', serviceable: true }] }));
+    expect(ctx.deliveryByStore['store-a']).toBe('available');
+  });
+
+  it('deduplicates repeated product rows without changing the raw server offset', async () => {
+    mocks.searchGlobal.mockResolvedValueOnce({ products: [page('a', 'A')], categories: [], total: 4 })
+      .mockResolvedValueOnce({ products: [page('a', 'A'), page('b', 'B')], categories: [], total: 4 })
+      .mockResolvedValueOnce({ products: [page('c', 'C')], categories: [], total: 4 });
+    mount();
+    await act(async () => { ctx.setQuery('milk'); });
+    await tick(DEBOUNCE);
+    await act(async () => { ctx.loadMore(); });
+    expect(ctx.products.map((p) => p.id)).toEqual(['a', 'b']);
+    await act(async () => { ctx.loadMore(); });
+    expect(mocks.searchGlobal).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 3 }));
+    expect(ctx.products.map((p) => p.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('lets a replacement query paginate without waiting for an abandoned page', async () => {
+    const oldPage = deferred<any>();
+    const newPage = deferred<any>();
+    mocks.searchGlobal.mockResolvedValueOnce({ products: [page('a', 'A')], categories: [], total: 2 })
+      .mockReturnValueOnce(oldPage.promise)
+      .mockResolvedValueOnce({ products: [page('b', 'B')], categories: [], total: 2 })
+      .mockReturnValueOnce(newPage.promise);
+    mount();
+    await act(async () => { ctx.setQuery('milk'); });
+    await tick(DEBOUNCE);
+    await act(async () => { ctx.loadMore(); });
+    await act(async () => { ctx.setQuery('bread'); });
+    await tick(DEBOUNCE);
+    await act(async () => { ctx.loadMore(); });
+    expect(mocks.searchGlobal).toHaveBeenCalledTimes(4);
+    await act(async () => oldPage.resolve({ products: [page('old', 'Old')], categories: [], total: 2 }));
+    expect(ctx.loadingMore).toBe(true);
+    await act(async () => newPage.resolve({ products: [page('c', 'C')], categories: [], total: 2 }));
+    expect(ctx.loadingMore).toBe(false);
+    expect(ctx.products.map((p) => p.id)).toEqual(['b', 'c']);
+  });
+});
