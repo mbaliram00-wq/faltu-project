@@ -210,8 +210,79 @@ export function AddressPickerScreen() {
         <Text style={[type.bodyStrong, { color: colors.accent }]}>{t('addr.gps')}</Text>
       </TouchableOpacity>
 
+      {/* List */}
+      {loading ? (
+        <SkeletonView blocks={ADDR_SKELETON} />
+      ) : error ? (
+        <EmptyStateView kind="offline" onCTA={() => void load()} />
+      ) : addresses.length === 0 ? (
+        <EmptyStateView kind="address" onCTA={() => line1Ref.current?.focus?.()} />
+      ) : (
+        addresses.map((a) => {
+          const selected =
+            lat != null &&
+            lng != null &&
+            a.lat != null &&
+            a.lng != null &&
+            Math.abs(Number(a.lat) - lat) < 1e-4 &&
+            Math.abs(Number(a.lng) - lng) < 1e-4;
+          const lines = pinLines(a, t('addr.saved'));
+          const choose = async () => {
+            if (a.lat == null || a.lng == null) {
+              toast('info', t('addr.noGps'));
+              return;
+            }
+            if (selectingAddressId !== null) return;
+            setSelectingAddressId(a.id);
+            try {
+              // The server owns the active delivery pin. Do not navigate away
+              // until its selection succeeds and the client context is aligned.
+              await api.useDeliveryPin(a.id);
+              await setLocation(Number(a.lat), Number(a.lng), a.label ?? undefined);
+              navigation.goBack();
+            } catch (e) {
+              toast('error', errorMessage(e));
+              // Stay on the picker so the buyer can retry or choose another pin.
+            } finally {
+              setSelectingAddressId(null);
+            }
+          };
+          return (
+          <View key={a.id} style={[styles.card, styles.cardBg, selected && { borderColor: colors.accent, borderWidth: 1 }]}>
+            <TouchableOpacity
+              style={styles.cardBody}
+              testID={lines.title.trim().toLowerCase() === 'home' ? 'address-saved-home' : `address-saved-${String(a.id)}`}
+              onPress={() => void choose()}
+              disabled={selectingAddressId !== null}
+              accessibilityRole="button"
+              accessibilityLabel={t('addr.deliverToA11y').replace('{name}', lines.title)}
+              accessibilityState={{ selected, busy: selectingAddressId === a.id, disabled: selectingAddressId !== null }}
+            >
+              <Text style={[styles.addrLabel, styles.addrLabelText]}>{lines.title}</Text>
+              {lines.detail ? <Text style={[styles.addrDetail, styles.addrDetailText]}>{lines.detail}</Text> : null}
+              {selectingAddressId === a.id ? (
+                <ActivityIndicator size="small" color={colors.accent} />
+              ) : (
+                <Text style={[styles.addrDetail, { color: colors.accent }]}>{selected ? t('addr.here') : t('addr.setDefault')}</Text>
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => confirmRemove(a.id, lines.title)}
+              disabled={selectingAddressId !== null}
+              style={styles.iconBtn}
+              accessibilityRole="button"
+              accessibilityLabel={t('addr.removeA11y').replace('{name}', lines.title)}
+            >
+              <Feather name="trash-2" size={16} color={colors.danger} />
+            </TouchableOpacity>
+          </View>
+          );
+        })
+      )}
+
       {/* Add form */}
-      <View style={styles.form}>
+      <View testID="address-add-form" style={styles.form}>
+        <Text style={[type.bodyStrong, { color: colors.text }]} accessibilityRole="header">{t('addr.addAddress')}</Text>
         <TextInput
           ref={line1Ref}
           style={styles.input}
@@ -333,75 +404,6 @@ export function AddressPickerScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* List */}
-      {loading ? (
-        <SkeletonView blocks={ADDR_SKELETON} />
-      ) : error ? (
-        <EmptyStateView kind="offline" onCTA={() => void load()} />
-      ) : addresses.length === 0 ? (
-        <EmptyStateView kind="address" onCTA={() => line1Ref.current?.focus?.()} />
-      ) : (
-        addresses.map((a) => {
-          const selected =
-            lat != null &&
-            lng != null &&
-            a.lat != null &&
-            a.lng != null &&
-            Math.abs(Number(a.lat) - lat) < 1e-4 &&
-            Math.abs(Number(a.lng) - lng) < 1e-4;
-          const lines = pinLines(a, t('addr.saved'));
-          const choose = async () => {
-            if (a.lat == null || a.lng == null) {
-              toast('info', t('addr.noGps'));
-              return;
-            }
-            if (selectingAddressId !== null) return;
-            setSelectingAddressId(a.id);
-            try {
-              // The server owns the active delivery pin. Do not navigate away
-              // until its selection succeeds and the client context is aligned.
-              await api.useDeliveryPin(a.id);
-              await setLocation(Number(a.lat), Number(a.lng), a.label ?? undefined);
-              navigation.goBack();
-            } catch (e) {
-              toast('error', errorMessage(e));
-              // Stay on the picker so the buyer can retry or choose another pin.
-            } finally {
-              setSelectingAddressId(null);
-            }
-          };
-          return (
-          <View key={a.id} style={[styles.card, styles.cardBg, selected && { borderColor: colors.accent, borderWidth: 1 }]}>
-            <TouchableOpacity
-              style={styles.cardBody}
-              testID={lines.title.trim().toLowerCase() === 'home' ? 'address-saved-home' : `address-saved-${String(a.id)}`}
-              onPress={() => void choose()}
-              disabled={selectingAddressId !== null}
-              accessibilityRole="button"
-              accessibilityLabel={t('addr.deliverToA11y').replace('{name}', lines.title)}
-              accessibilityState={{ selected, busy: selectingAddressId === a.id, disabled: selectingAddressId !== null }}
-            >
-              <Text style={[styles.addrLabel, styles.addrLabelText]}>{lines.title}</Text>
-              {lines.detail ? <Text style={[styles.addrDetail, styles.addrDetailText]}>{lines.detail}</Text> : null}
-              {selectingAddressId === a.id ? (
-                <ActivityIndicator size="small" color={colors.accent} />
-              ) : (
-                <Text style={[styles.addrDetail, { color: colors.accent }]}>{selected ? t('addr.here') : t('addr.setDefault')}</Text>
-              )}
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => confirmRemove(a.id, lines.title)}
-              disabled={selectingAddressId !== null}
-              style={styles.iconBtn}
-              accessibilityRole="button"
-              accessibilityLabel={t('addr.removeA11y').replace('{name}', lines.title)}
-            >
-              <Feather name="trash-2" size={16} color={colors.danger} />
-            </TouchableOpacity>
-          </View>
-          );
-        })
-      )}
     </ScrollView>
     </KeyboardAvoidingView>
   );
