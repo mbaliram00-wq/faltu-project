@@ -2,7 +2,7 @@
  * HomeContext — extracted from HomeScreen (P2-01, G4 refined).
  * Owns UI state + callbacks; delegates catalog data to CatalogContext.
  */
-import React, { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -136,9 +136,16 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const visibleRecentOrders = recentOrdersScope === buyerScope ? recentOrders : [];
   const visibleLastOrder = recentOrdersScope === buyerScope ? lastOrder : null;
   const { cart, cartCount, cartItems, addToCart, setQty, adjustQty, removeFromCart, clearCart, reorder } = useCart();
-  const [feed, setFeed] = useState<any>(null);
-  const [popularIds, setPopularIds] = useState<string[]>([]);
-  const [promos, setPromos] = useState<PromoCode[]>([]);
+  const [optionalRefresh, setOptionalRefresh] = useState(0);
+  const accountReadScope = useMemo(() => ({}), [token, authLoading, optionalRefresh]);
+  const popularReadScope = useMemo(() => ({}), [accountReadScope, storeId, serviceMode, locServiceable]);
+  const [feedResult, setFeed] = useState<{ scope: object; value: any } | null>(null);
+  const [popularResult, setPopularIds] = useState<{ scope: object; value: string[] } | null>(null);
+  const [promoResult, setPromos] = useState<{ scope: object; value: PromoCode[] } | null>(null);
+  const feed = !authLoading && token && feedResult?.scope === accountReadScope ? feedResult.value : null;
+  const promos = !authLoading && token && promoResult?.scope === accountReadScope ? promoResult.value : [];
+  const popularIds = !authLoading && token && serviceMode === 'grocery' && storeId && locServiceable !== false &&
+    popularResult?.scope === popularReadScope ? popularResult.value : [];
   const [loadFailed, setLoadFailed] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
   const [selectedStore, setSelectedStore] = useState<any>(null);
@@ -243,65 +250,54 @@ export function HomeProvider({ children }: { children: ReactNode }) {
     void loadRef.current();
   }, [authLoading, token, citySlug]);
 
+  // Optional rails are independently scoped and may fail without hiding the
+  // catalog. Neither a null response nor a failed request triggers a loop.
   useEffect(() => {
-    // /feed/home requires auth. Without the gate a cold start fetches before
-    // SecureStore hydration, 401s, and — because the failure leaves feed null —
-    // the effect never re-runs: food home keeps no "For you" all session.
-    if (authLoading) return;
-    if (!token) { setFeed(null); return; }
-    if (feed) return;
-    void (async () => {
-      try { setFeed(await api.getHomeFeed()); } catch { /* not available */ }
-    })();
-  }, [api, feed, token, authLoading]);
-
-  // Store-wide popularity (real units-sold ranking, not a personalisation
-  // claim). Keyed on the store so a category filter — which re-runs load() —
-  // never refetches it. Grocery only: food home already has its own feed.
-  // Failure leaves [] here and touches nothing else: one broken endpoint
-  // costs the rail, not the shelf.
-  const loadPopular = useCallback(async () => {
-    if (serviceMode !== 'grocery' || !storeId) { setPopularIds([]); return; }
-    try {
-      const recs = await api.raw.listStoreRecommendations(storeId, { limit: 12 });
-      setPopularIds((Array.isArray(recs) ? recs : []).map((r: unknown) => String((r as { id: unknown }).id)));
-    } catch {
-      setPopularIds([]);
-    }
-  }, [api, storeId, serviceMode]);
+    setFeed(null);
+    if (authLoading || !token) return;
+    let active = true;
+    void api.getHomeFeed()
+      .then((value) => { if (active) setFeed({ scope: accountReadScope, value }); })
+      .catch(() => { /* optional feed */ });
+    return () => { active = false; };
+  }, [api, token, authLoading, accountReadScope]);
 
   useEffect(() => {
-    if (authLoading) return;
-    void loadPopular();
-  }, [authLoading, loadPopular]);
-
-  // Real promo codes for the hero. Deps are auth-only, so an empty result or
-  // a failure settles instead of refetching into a loop; onRefresh revalidates.
-  const loadPromos = useCallback(async () => {
-    if (!token) { setPromos([]); return; }
-    try {
-      const r = await api.raw.listPromos({ limit: 3 });
-      const items = Array.isArray(r) ? r : ((r as { items?: PromoCode[] }).items ?? []);
-      setPromos(items);
-    } catch {
-      /* hero keeps its static copy — a missing promo wire is not an error */
-    }
-  }, [api, token]);
+    setPopularIds(null);
+    if (authLoading || !token || serviceMode !== 'grocery' || !storeId || locServiceable === false) return;
+    let active = true;
+    void api.raw.listStoreRecommendations(storeId, { limit: 12 })
+      .then((rows) => {
+        if (active) setPopularIds({
+          scope: popularReadScope,
+          value: (Array.isArray(rows) ? rows : [])
+            .filter((row) => String(row.storeId) === storeId)
+            .map((row) => String(row.id)),
+        });
+      })
+      .catch(() => { /* optional popularity rail */ });
+    return () => { active = false; };
+  }, [api, token, authLoading, serviceMode, storeId, locServiceable, popularReadScope]);
 
   useEffect(() => {
-    if (authLoading) return;
-    void loadPromos();
-  }, [authLoading, loadPromos]);
+    setPromos(null);
+    if (authLoading || !token) return;
+    let active = true;
+    void api.raw.listPromos({ limit: 3 })
+      .then((r) => {
+        const items = Array.isArray(r) ? r : ((r as { items?: PromoCode[] }).items ?? []);
+        if (active) setPromos({ scope: accountReadScope, value: items });
+      })
+      .catch(() => { /* optional promo rail */ });
+    return () => { active = false; };
+  }, [api, token, authLoading, accountReadScope]);
 
   const onRefresh = useCallback(() => {
-    // Drop the cached feed so pull-to-refresh revalidates it (effect above
-    // refetches when feed goes null) instead of serving a stale rail forever.
-    setFeed(null);
-    void loadPromos();
-    void loadPopular();
+    // Explicit generation also refreshes a previously null/failed feed.
+    setOptionalRefresh((generation) => generation + 1);
     setRefreshing(true);
     void load().finally(() => setRefreshing(false));
-  }, [load, loadPromos, loadPopular]);
+  }, [load]);
 
   const handleAddToCart = useCallback(
     async (productId: string) => {

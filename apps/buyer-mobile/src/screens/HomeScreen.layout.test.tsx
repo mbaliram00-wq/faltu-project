@@ -60,6 +60,23 @@ describe('buyer home information hierarchy', () => {
     expect(groceryDirectory).toContain("t('home.showFewerGroceryStores')");
   });
 
+  it('filters grocery outlets when the serviceability result names eligible stores', () => {
+    const start = source.indexOf('const groceryStores = useMemo(');
+    const end = source.indexOf('const foodReorderOrders', start);
+    expect(source.slice(start, end)).toContain('serviceableStoreIds === null || serviceableStoreIds.includes(String(s.id))');
+  });
+
+  it('hides personalized food rails for a confirmed unavailable address', () => {
+    expect(source).toContain("{!notServiceable && serviceMode === 'food' && eligibleFeedSections.length > 0");
+    expect(source).toContain('eligibleFeedSections.map');
+  });
+
+  it('resets floating navigation on mode switch and uses only one empty-state recovery', () => {
+    expect(source).toContain('setCompactSwitch(false);');
+    expect(source).not.toContain('{products.length === 0 && !loading && !notServiceable ?');
+    expect(source).toContain('products.length === 0 && groceryStores.length === 0');
+  });
+
   it('keeps the active service context ahead of service-specific suggestions', () => {
     const switcher = source.indexOf('<ServiceSwitcher available=');
     const promo = source.indexOf('{promoChips.length > 0');

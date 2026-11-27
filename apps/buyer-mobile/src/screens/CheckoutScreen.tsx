@@ -1,7 +1,7 @@
 /**
  * Checkout — confirmation mode: address, promo, tip, note, pay.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Linking,
@@ -22,6 +22,7 @@ import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useCart } from '../state/CartProvider';
 import { useCatalog } from '../state/CatalogContext';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { useCartMenu } from '../hooks/useCartMenu';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { useLocation } from '../state/LocationContext';
 import { requireBiometric } from '../infrastructure/biometric';
@@ -37,10 +38,11 @@ import { checkoutBlocked, isCheckoutSubmissionBusy, serviceabilityLabel } from '
 import { usePromoPreview } from '../hooks/usePromoPreview';
 import { checkoutErrorCopy } from '../utils/checkoutError';
 import { useLocale } from '../i18n/LocaleProvider';
-import { resolveCheckoutLocation } from '../utils/resolveCheckoutLocation';
+import { resolveCheckoutLocation, type CheckoutSavedPin } from '../utils/resolveCheckoutLocation';
 import { PendingOnlinePaymentError } from '../domain/checkout';
 
 const METHODS = ['COD', 'UPI'] as const;
+const EMPTY_SAVED_PINS: CheckoutSavedPin[] = [];
 // Tip presets in rupees — '0' clears the field (no tip), custom stays in the
 // input below.
 const TIP_PRESETS = ['0', '10', '20', '30'];
@@ -65,26 +67,7 @@ export function CheckoutScreen() {
 
   // Cart lines are thin (id + qty); restaurant menus miss the grocery home
   // catalog, so fetch the cart's store menu once — same merge CartScreen uses.
-  const [menuProducts, setMenuProducts] = useState<any[]>([]);
-  const menuKeyRef = useRef<string | null>(null);
-  useEffect(() => {
-    const storeId = cart?.storeId ? String(cart.storeId) : null;
-    const items = cart?.items ?? [];
-    if (!storeId || items.length === 0) {
-      menuKeyRef.current = null;
-      setMenuProducts([]);
-      return;
-    }
-    const missing = items.some((i: any) => !products.some((p: any) => String(p.id) === String(i.productId)));
-    if (!missing || menuKeyRef.current === storeId) return;
-    menuKeyRef.current = storeId;
-    api
-      .searchCatalog(storeId, {})
-      .then((r) => setMenuProducts(r.products ?? []))
-      .catch(() => {
-        menuKeyRef.current = null;
-      });
-  }, [cart, products, api]);
+  const menuProducts = useCartMenu(cart, products, api.searchCatalog);
   const { token, loading: authLoading } = useSecureAuth();
   const { citySlug, lat: locLat, lng: locLng, label: locLabel } = useLocation();
 
@@ -110,15 +93,30 @@ export function CheckoutScreen() {
       .finally(() => { if (active) setUpiChecking(false); });
     return () => { active = false; };
   }, [api, upiRetry]));
-  const [addresses, setAddresses] = useState<any[]>([]);
-  const [pinsLoaded, setPinsLoaded] = useState(false);
-  const [pinsChecking, setPinsChecking] = useState(false);
-  const [pinsLoadError, setPinsLoadError] = useState('');
-  const [eta, setEta] = useState<number | null>(null);
-  const [serviceable, setServiceable] = useState<boolean | null>(null);
-  const [rangeLabel, setRangeLabel] = useState<string | null>(null);
+  // A previous address check must not authorize a new buyer, outlet or pin.
+  // Scope identity is in-memory only and changes before the next effect runs.
+  const addressScope = useMemo(() => ({
+    token, authLoading, userId: cart?.userId, storeId: cart?.storeId,
+    lat: locLat, lng: locLng, label: locLabel,
+  }), [token, authLoading, cart?.userId, cart?.storeId, locLat, locLng, locLabel]);
+  const [addressReadScope, setAddressReadScope] = useState<typeof addressScope | null>(null);
+  const [addressResults, setAddresses] = useState<CheckoutSavedPin[]>([]);
+  const [pinsLoadedResult, setPinsLoaded] = useState(false);
+  const [pinsCheckingResult, setPinsChecking] = useState(false);
+  const [pinsLoadErrorResult, setPinsLoadError] = useState('');
+  const [etaResult, setEta] = useState<number | null>(null);
+  const [serviceableResult, setServiceable] = useState<boolean | null>(null);
+  const [rangeLabelResult, setRangeLabel] = useState<string | null>(null);
+  const addressReadCurrent = addressReadScope === addressScope;
+  const addresses = addressReadCurrent ? addressResults : EMPTY_SAVED_PINS;
+  const pinsLoaded = addressReadCurrent && pinsLoadedResult;
+  const pinsChecking = addressReadCurrent ? pinsCheckingResult : Boolean(token && !authLoading && cart?.storeId);
+  const pinsLoadError = addressReadCurrent ? pinsLoadErrorResult : '';
+  const eta = addressReadCurrent ? etaResult : null;
+  const serviceable = addressReadCurrent ? serviceableResult : null;
+  const rangeLabel = addressReadCurrent ? rangeLabelResult : null;
   const [error, setError] = useState('');
-  const [checkoutQuote, setCheckoutQuote] = useState<CheckoutQuote | null>(null);
+  const [quoteResult, setCheckoutQuote] = useState<{ scope: object; value: CheckoutQuote } | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState('');
   const quoteRequestId = useRef(0);
@@ -130,7 +128,7 @@ export function CheckoutScreen() {
     () =>
       (cart?.items ?? []).map((line: any) => {
         const p =
-          products.find((x: any) => String(x.id) === String(line.productId)) ??
+          products.find((x: any) => String(x.storeId) === String(cart?.storeId) && String(x.id) === String(line.productId)) ??
           menuProducts.find((x: any) => String(x.id) === String(line.productId));
         const unitPrice = line.unitPricePaisa ?? p?.pricePaisa ?? 0;
         return {
@@ -187,15 +185,30 @@ export function CheckoutScreen() {
     })),
   }), [cart?.storeId, cart?.items]);
 
+  const quoteEligible = Boolean(token && !authLoading && cart?.items?.length && pinsLoaded && pin && serviceable === true);
+  const quoteScope = useMemo(() => ({}), [addressScope, pinsLoaded, serviceable, cartQuoteKey, quoteOptions, quoteEligible]);
+  const checkoutQuote = quoteEligible && quoteResult?.scope === quoteScope ? quoteResult.value : null;
+  const activeQuoteScope = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    activeQuoteScope.current = quoteEligible ? quoteScope : null;
+    return () => {
+      activeQuoteScope.current = null;
+      quoteRequestId.current += 1;
+    };
+  }, [quoteEligible, quoteScope]);
+
   const refreshQuote = useCallback(async (): Promise<CheckoutQuote | null> => {
+    if (activeQuoteScope.current !== quoteScope) return null;
     const requestId = ++quoteRequestId.current;
+    quotedTender.current = null;
+    setCheckoutQuote(null);
     setQuoteLoading(true);
     setQuoteError('');
     try {
       const next = await api.quoteCartCheckout(quoteOptions);
-      if (requestId !== quoteRequestId.current) return null;
+      if (requestId !== quoteRequestId.current || activeQuoteScope.current !== quoteScope) return null;
       quotedTender.current = method;
-      setCheckoutQuote(next);
+      setCheckoutQuote({ scope: quoteScope, value: next });
       return next;
     } catch (e) {
       if (requestId === quoteRequestId.current) {
@@ -206,13 +219,13 @@ export function CheckoutScreen() {
     } finally {
       if (requestId === quoteRequestId.current) setQuoteLoading(false);
     }
-  }, [api, quoteOptions, t, method]);
+  }, [api, quoteOptions, method, quoteScope]);
 
   useEffect(() => {
     quotedTender.current = null;
     setCheckoutQuote(null);
     setQuoteError('');
-    if (!token || !cart?.items?.length || !pinsLoaded || !pin || serviceable !== true) {
+    if (!quoteEligible) {
       setQuoteLoading(false);
       return;
     }
@@ -222,10 +235,11 @@ export function CheckoutScreen() {
       clearTimeout(timer);
       quoteRequestId.current += 1;
     };
-  }, [token, cartQuoteKey, pinsLoaded, pin?.lat, pin?.lng, serviceable, refreshQuote]);
+  }, [quoteEligible, quoteScope, refreshQuote]);
 
   useEffect(() => {
     if (!checkoutQuote) return;
+    const requestId = quoteRequestId.current;
     const remaining = Date.parse(checkoutQuote.expiresAt) - Date.now();
     if (remaining <= 0) {
       setCheckoutQuote(null);
@@ -233,15 +247,19 @@ export function CheckoutScreen() {
       return;
     }
     const timer = setTimeout(() => {
+      if (requestId !== quoteRequestId.current || activeQuoteScope.current !== quoteScope) return;
       setCheckoutQuote(null);
-      setQuoteError('Your price quote expired. Refresh the total before paying.');
+      setQuoteError(t('checkout.quoteExpired'));
     }, remaining);
     return () => clearTimeout(timer);
-  }, [checkoutQuote?.quoteId, t]);
+  }, [checkoutQuote, quoteScope, t]);
 
   const pinsRequestId = useRef(0);
   const loadPins = useCallback(async () => {
+    if (!token || authLoading || !cart?.storeId) return;
     const requestId = ++pinsRequestId.current;
+    setAddressReadScope(addressScope);
+    setAddresses([]);
     setPinsLoaded(false);
     setPinsChecking(true);
     setPinsLoadError('');
@@ -303,12 +321,15 @@ export function CheckoutScreen() {
       setPinsLoaded(true);
       setPinsChecking(false);
     }
-  }, [api, locLat, locLng, locLabel, cart?.storeId]);
-
+  }, [api, token, authLoading, addressScope, locLat, locLng, locLabel, cart?.storeId]);
 
   useFocusEffect(
     useCallback(() => {
       void loadPins();
+      return () => {
+        pinsRequestId.current += 1;
+        setAddressReadScope(null);
+      };
     }, [loadPins]),
   );
   useEffect(() => {
@@ -345,9 +366,15 @@ export function CheckoutScreen() {
         setError(t('checkout.payment.upiRetryNote'));
         return;
       }
+      if (activeQuoteScope.current !== quoteScope) return;
+      const reviewedRequestId = quoteRequestId.current;
       const authed = await requireBiometric('Authenticate to checkout');
       if (!authed) {
         toast('info', 'Checkout cancelled');
+        return;
+      }
+      if (activeQuoteScope.current !== quoteScope || quoteRequestId.current !== reviewedRequestId) {
+        toast('info', t('checkout.refreshTotal'));
         return;
       }
       if (!checkoutQuote || quotedTender.current !== method || Date.parse(checkoutQuote.expiresAt) <= Date.now()) {
@@ -410,6 +437,7 @@ export function CheckoutScreen() {
       const err = e as { code?: string; details?: { code?: string } } | null;
       const code = err?.details?.code ?? err?.code;
       if (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED') {
+        if (activeQuoteScope.current !== quoteScope) return;
         setCheckoutQuote(null);
         const refreshed = await refreshQuote();
         toast('info', refreshed ? 'The total changed. Review the updated bill and tap Pay again.' : 'The total changed. Refresh the quote before paying.');
@@ -421,7 +449,7 @@ export function CheckoutScreen() {
       inFlight.current = false;
       setPayStarting(false);
     }
-  }, [token, serviceable, doCheckout, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa, checkoutQuote, refreshQuote, cookingNote, noCutlery, upiAvailable, upiChecking, t]);
+  }, [token, serviceable, doCheckout, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa, checkoutQuote, refreshQuote, cookingNote, noCutlery, upiAvailable, upiChecking, quoteScope, t]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   // Same O(n)-per-render lookup the cart had — indexed once instead.
