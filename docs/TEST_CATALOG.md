@@ -347,7 +347,7 @@
 | `packages/modules/images/src/images.test.ts` | images | 13 tests |
 | `packages/modules/images/src/routes.test.ts` | images | 10 tests |
 | `packages/modules/inventory/src/access.test.ts` | inventory | 7 tests |
-| `packages/modules/inventory/src/inventory.test.ts` | inventory | 52 tests |
+| `packages/modules/inventory/src/inventory.test.ts` | inventory | 56 tests |
 | `packages/modules/inventory/src/route-order.test.ts` | inventory | 2 tests |
 | `packages/modules/inventory/src/routes-idempotent.test.ts` | inventory | 5 tests |
 | `packages/modules/map-match/src/map-match.test.ts` | map-match | 10 tests |
