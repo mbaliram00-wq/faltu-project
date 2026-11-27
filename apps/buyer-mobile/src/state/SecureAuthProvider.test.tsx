@@ -303,3 +303,41 @@ describe('SecureAuthProvider — session lifecycle (bearer-only, AD-02)', () => 
     expect(store.get('faltu_auth_token')).toBe('valid-jwt');
   });
 });
+
+
+// Deliberately red on the old implementation: a refresh completion belongs
+// to the initiating session, not the account active when the response lands.
+describe('SecureAuthProvider — retired refresh ownership', () => {
+  it.each(['success', 'failure'] as const)('does not replace or clear B after A refresh %s', async (outcome) => {
+    const old = { access: 'opaque-account-a', refresh: 'opaque-refresh-a' };
+    const next = { access: 'opaque-account-b', refresh: 'opaque-refresh-b' };
+    await signedIn(old.access, old.refresh);
+    let started!: () => void;
+    const refreshStarted = new Promise<void>(resolve => { started = resolve; });
+    let release!: (value: Response) => void;
+    const response = new Promise<Response>(resolve => { release = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/auth/refresh')) {
+        started();
+        return response;
+      }
+      return new Response('{}', { status: 200 });
+    }));
+    let refreshing!: Promise<void>;
+    await act(async () => {
+      refreshing = Promise.resolve(hook.onUnauthorized!());
+      await refreshStarted;
+    });
+    await act(async () => { await ctx.setToken(next.access, next.refresh); });
+    expect(ctx.token).toBe(next.access);
+    await act(async () => {
+      release(outcome === 'success'
+        ? new Response(JSON.stringify({ token: 'opaque-renewed-a', refreshToken: 'opaque-renewed-refresh-a' }), { status: 200 })
+        : new Response('{}', { status: 401 }));
+      await refreshing;
+    });
+    expect(ctx.token).toBe(next.access);
+    expect(store.get('faltu_auth_token')).toBe(next.access);
+    expect(store.get('faltu_refresh_token')).toBe(next.refresh);
+  });
+});
