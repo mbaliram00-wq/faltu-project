@@ -240,7 +240,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
   const canAddItems = Boolean(store) && !closed && !storeError && !menuError && !menuRefreshing && !loading && deliveryState === 'available';
   const orderabilityLabel = deliveryState === 'checking' ? t('search.deliveryChecking')
     : deliveryState === 'unknown' ? t(hasPin ? 'search.deliveryUnknown' : 'search.deliverySetAddress')
-    : !canAddItems ? t('detail.updatingStore') : undefined;
+    : closed ? 'Closed' : menuError ? t('detail.staleStore') : !canAddItems ? t('detail.updatingStore') : undefined;
 
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
@@ -420,7 +420,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
           {deliveryState === 'unknown' ? (
             <TouchableOpacity testID="store-retry-delivery" style={styles.retryAction} accessibilityRole="button"
               onPress={() => hasPin ? void loadServiceability() : (navigation as any).navigate('addressPicker')}>
-              <Text style={[type.label, { color: colors.accent }]}>{t(hasPin ? 'detail.retryMenu' : 'checkout.chooseAddress')}</Text>
+              <Text style={[type.label, { color: colors.accent }]}>{t(hasPin ? 'search.retryDeliveryCheck' : 'checkout.chooseAddress')}</Text>
             </TouchableOpacity>
           ) : null}
         </View>
