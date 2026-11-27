@@ -563,4 +563,104 @@ describe('substitution order-write fence (real PG)', () => {
       }
     },
   );
+
+  // Real Order/OrderItem/OrderEvent writes, with a deterministic inventory
+  // adapter. This is not a proof of the PostgreSQL StockOperation implementation.
+  it.each(['cancellation-after-reserve', 'substitution-after-cancellation-read'] as const)(
+    'conserves stock across substitution and cancellation: %s',
+    async (interleaving) => {
+      const { service } = await load();
+      const fixture = await seedPickingOrder();
+      const target = fixture.targets[0]!;
+      const hard = new Map([[fixture.productId, 2], [target, 0]]);
+      const available = new Map([[fixture.productId, 8], [target, 10]]);
+      const journal = new Map<string, string>();
+      const cancellationAttempts: string[][] = [];
+      const move = (kind: 'reserve' | 'release', storeId: string,
+        lines: { productId: string; quantity: number }[], key?: string): boolean => {
+        expect(storeId).toBe(fixture.storeId);
+        if (!key) throw new Error('Missing stock operation identity');
+        const payload = JSON.stringify([kind, storeId, lines]);
+        const previous = journal.get(key);
+        if (previous !== undefined) {
+          expect(previous).toBe(payload);
+          return true;
+        }
+        const from = kind === 'reserve' ? available : hard;
+        const to = kind === 'reserve' ? hard : available;
+        if (lines.some(line => (from.get(line.productId) ?? 0) < line.quantity)) return false;
+        for (const line of lines) {
+          from.set(line.productId, (from.get(line.productId) ?? 0) - line.quantity);
+          to.set(line.productId, (to.get(line.productId) ?? 0) + line.quantity);
+        }
+        journal.set(key, payload);
+        return true;
+      };
+      const stock = {
+        reserveLines: async (storeId: string, lines: { productId: string; quantity: number }[], _holder?: string, key?: string) =>
+          move('reserve', storeId, lines, key),
+        releaseLines: async (storeId: string, lines: { productId: string; quantity: number }[], _holder?: string, key?: string) => {
+          if (key === `${fixture.orderId}:CANCELLED`) cancellationAttempts.push(lines.map(line => line.productId));
+          return move('release', storeId, lines, key);
+        },
+      };
+      const cancel = () => service.transitionOrder(fixture.orderId, 'CANCELLED', fixture.buyerId, stock);
+      const swap = () => service.substituteOrderItem(fixture.orderId, fixture.productId, target,
+        { storeId: fixture.storeId, sub: fixture.pickerId }, stock);
+      try {
+        if (interleaving === 'cancellation-after-reserve') {
+          let injected = false;
+          await Promise.allSettled([service.substituteOrderItem(fixture.orderId, fixture.productId, target,
+            { storeId: fixture.storeId, sub: fixture.pickerId }, {
+              ...stock,
+              reserveLines: async (storeId, lines, holder, key) => {
+                const reserved = await stock.reserveLines(storeId, lines, holder, key);
+                if (reserved && !injected) {
+                  injected = true;
+                  // A durable mutation fence may refuse this cancellation.
+                  await Promise.allSettled([cancel()]);
+                }
+                return reserved;
+              },
+            })]);
+          expect(injected).toBe(true);
+        } else {
+          let injected = false;
+          await Promise.allSettled([service.transitionOrder(fixture.orderId, 'CANCELLED', fixture.buyerId, {
+            ...stock,
+            isMenuStore: async () => {
+              if (!injected) {
+                injected = true;
+                await swap();
+              }
+              return false;
+            },
+          })]);
+          expect(injected).toBe(true);
+        }
+        const beforeRecovery = await prisma.order.findUniqueOrThrow({ where: { id: fixture.orderId } });
+        if (beforeRecovery.status === 'PICKING') await cancel();
+        await service.reconcileCommittedStockEffects(fixture.orderId, stock);
+        await service.reconcileCommittedStockEffects(fixture.orderId, stock);
+        const persisted = await prisma.order.findUniqueOrThrow({
+          where: { id: fixture.orderId }, include: { items: true },
+        });
+        expect(persisted).toMatchObject({
+          status: 'CANCELLED', totalPaisa: 10_000, codDuePaisa: 10_000, codCollectedPaisa: 4_000,
+        });
+        expect(await prisma.orderEvent.count({ where: { orderId: fixture.orderId, toStatus: 'CANCELLED' } })).toBe(1);
+        // A cancellation must not even attempt a stock effect from a stale
+        // snapshot. A failed attempt followed by recovery is not sufficient.
+        expect(cancellationAttempts.length).toBeGreaterThan(0);
+        for (const products of cancellationAttempts) {
+          expect(products).toEqual(persisted.items.map(item => item.productId));
+        }
+        expect([...hard.values()]).toEqual([0, 0]);
+        expect([...available.values()]).toEqual([10, 10]);
+      } finally {
+        await cleanupFixture(fixture);
+        await prisma.user.deleteMany({ where: { id: fixture.pickerId } });
+      }
+    },
+  );
 });
