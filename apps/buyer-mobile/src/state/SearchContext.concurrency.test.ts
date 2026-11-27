@@ -21,6 +21,8 @@ import { SearchProvider, useSearch } from './SearchContext';
 import type { SearchContextValue } from './SearchContext';
 
 const mocks = vi.hoisted(() => ({
+  token: 'buyer-a',
+  authLoading: false,
   searchGlobal: vi.fn(),
   checkServiceability: vi.fn(),
   lat: null as number | null,
@@ -30,6 +32,7 @@ vi.mock('../hooks/useBuyerApi', () => ({
   useBuyerApi: () => ({ searchGlobal: mocks.searchGlobal, raw: { checkServiceability: mocks.checkServiceability } }),
   errorMessage: (e: unknown) => (e as Error)?.message ?? String(e),
 }));
+vi.mock('./SecureAuthProvider', () => ({ useSecureAuth: () => ({ token: mocks.token, loading: mocks.authLoading }) }));
 vi.mock('./ServiceContext', () => ({ useService: () => ({ mode: 'grocery' }) }));
 vi.mock('./LocationContext', () => ({ useLocation: () => ({ lat: mocks.lat, lng: mocks.lng }) }));
 vi.mock('../observability/logger', () => ({ logEvent: vi.fn() }));
@@ -64,6 +67,8 @@ beforeEach(() => {
   cleanup();
   mocks.searchGlobal.mockReset();
   mocks.checkServiceability.mockReset();
+  mocks.token = 'buyer-a';
+  mocks.authLoading = false;
   mocks.lat = null;
   mocks.lng = null;
 });
@@ -539,5 +544,37 @@ describe('pin visits and page ownership', () => {
     await act(async () => newPage.resolve({ products: [page('c', 'C')], categories: [], total: 2 }));
     expect(ctx.loadingMore).toBe(false);
     expect(ctx.products.map((p) => p.id)).toEqual(['b', 'c']);
+  });
+});
+
+describe('recent search session privacy', () => {
+  it('never hydrates device-global history and shares only current session queries', async () => {
+    _store.set('faltu_recent_searches', JSON.stringify(['private legacy query']));
+    mount();
+    await tick();
+    expect(ctx.recentSearches).toEqual([]);
+    expect(_store.has('faltu_recent_searches')).toBe(false);
+    act(() => { ctx.commitRecent('milk'); ctx.commitRecent('bread'); ctx.commitRecent('milk'); });
+    expect(ctx.recentSearches).toEqual(['milk', 'bread']);
+    expect(_store.has('faltu_recent_searches')).toBe(false);
+    act(() => ctx.clearRecents());
+    expect(ctx.recentSearches).toEqual([]);
+  });
+
+  it('drops query and history on credential change and ignores retired recent callbacks', async () => {
+    const old = deferred<any>();
+    mocks.searchGlobal.mockReturnValueOnce(old.promise);
+    const view = mount();
+    act(() => { ctx.setQuery('private'); ctx.commitRecent('private'); });
+    await tick(DEBOUNCE);
+    const retired = ctx.commitRecent;
+    mocks.token = 'buyer-b';
+    view.rerender(React.createElement(SearchProvider, null, React.createElement(Probe)));
+    expect(ctx.query).toBe('');
+    expect(ctx.recentSearches).toEqual([]);
+    act(() => { retired('old private'); ctx.commitRecent('rice'); });
+    await act(async () => old.resolve({ products: [page('old', 'Old')], categories: [] }));
+    expect(ctx.products).toEqual([]);
+    expect(ctx.recentSearches).toEqual(['rice']);
   });
 });
