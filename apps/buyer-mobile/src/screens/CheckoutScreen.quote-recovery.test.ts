@@ -23,6 +23,21 @@ describe('checkout quote recovery', () => {
     expect(source).toContain("quoteRequestId");
   });
 
+  it('never displays a quote from an abandoned checkout input scope', () => {
+    expect(source).toContain('quoteResult?.scope === quoteScope');
+    expect(source).toContain('setCheckoutQuote({ scope: quoteScope, value: next })');
+    expect(source).toContain('activeQuoteScope.current !== quoteScope');
+    expect(source).toContain('[addressScope, pinsLoaded, serviceable, cartQuoteKey, quoteOptions, quoteEligible]');
+  });
+
+  it('refuses an old quote after biometric authentication if inputs or request ownership changed', () => {
+    const start = source.indexOf('const authed = await requireBiometric');
+    const end = source.indexOf('await doCheckout(', start);
+    const beforeSubmit = source.slice(start, end);
+    expect(beforeSubmit).toContain('activeQuoteScope.current !== quoteScope');
+    expect(beforeSubmit).toContain('quoteRequestId.current !== reviewedRequestId');
+  });
+
   it('offers UPI only as a development YouPI test with a visible pending state', () => {
     expect(source).toContain("METHODS.filter((m) => __DEV__ || m === 'COD')");
     expect(source).toContain("const disabled = submitting || (m === 'UPI' && (!upiAvailable || upiChecking));");
