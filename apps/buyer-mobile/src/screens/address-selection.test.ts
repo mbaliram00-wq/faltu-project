@@ -10,6 +10,14 @@ describe('saved delivery address selection', () => {
     expect(source).toContain("testID={lines.title.trim().toLowerCase() === 'home' ? 'address-saved-home'");
   });
 
+  it('places saved addresses before the add form for faster repeat checkout', () => {
+    const saved = source.indexOf('{/* List */}');
+    const form = source.indexOf('{/* Add form */}');
+    expect(saved).toBeGreaterThan(-1);
+    expect(form).toBeGreaterThan(saved);
+    expect(source).toContain('testID="address-add-form"');
+  });
+
   it('waits for server activation before changing local location or navigating back', () => {
     const start = source.indexOf('const choose = async () =>');
     const end = source.indexOf('\n          };', start);
