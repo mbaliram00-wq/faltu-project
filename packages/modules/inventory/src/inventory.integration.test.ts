@@ -322,6 +322,19 @@ describe('StockOperation journal (real PG)', () => {
     const recovered = await svc.reconcileStore(storeId);
     expect(recovered.stuckOperations).toEqual([]);
     expect(recovered.discrepancies).toEqual([]);
+
+    // An unrelated HARD reservation can mask a compensated substitution in
+    // the aggregate stock buckets. Journal evidence must still flag it.
+    const rollbackKey = `${orderId}:SUBSTITUTE:${originalProductId}:rollback`;
+    expect(await svc.releaseLines(storeId, [{ productId: replacementProductId, quantity: 5 }], undefined, rollbackKey)).toBe(true);
+    expect(await svc.reserveLines(storeId, [{ productId: replacementProductId, quantity: 5 }])).toBe(true);
+    const compensatedBefore = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
+    const compensated = await svc.reconcileStore(storeId);
+    expect(compensated.discrepancies).toContainEqual(expect.objectContaining({
+      kind: 'unexpected_substitution_compensation_operation',
+      detail: expect.stringContaining(rollbackKey),
+    }));
+    expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(compensatedBefore);
   });
 
   it('validates SOFT-to-HARD promotion identity for a substituted replacement', async () => {
@@ -930,6 +943,19 @@ describe('StockOperation journal (real PG)', () => {
     const recovered = await svc.reconcileStore(storeId);
     expect(recovered.discrepancies.filter((d) => d.kind.startsWith('add_items_'))).toEqual([]);
     expect(recovered.stuckOperations).toEqual([]);
+
+    // COMPLETED mutations must not silently carry compensation journals.
+    const completedRollbackKey = `${completedBaseKey}:rollback`;
+    expect(await svc.releaseLines(
+      storeId, [{ productId, quantity: 2 }], undefined, completedRollbackKey,
+    )).toBe(true);
+    const unexpectedBefore = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
+    const unexpected = await svc.reconcileStore(storeId);
+    expect(unexpected.discrepancies).toContainEqual(expect.objectContaining({
+      kind: 'unexpected_add_items_compensation_operation',
+      detail: expect.stringContaining('COMPLETED'),
+    }));
+    expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(unexpectedBefore);
   });
 
   it('reports a missing add-items reservation after PREPARED without changing stock', async () => {

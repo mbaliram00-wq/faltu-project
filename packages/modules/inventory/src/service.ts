@@ -1318,9 +1318,8 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
     for (const mutation of addItemsMutations) {
       operationKeys.add(mutation.stockOperationKey + ':promote');
       operationKeys.add(mutation.stockOperationKey + ':reserve');
-      if (mutation.state === 'COMPENSATING' || mutation.state === 'FAILED') {
-        operationKeys.add(mutation.stockOperationKey + ':rollback');
-      }
+      // Include unexpected compensation journals, not only required ones.
+      operationKeys.add(mutation.stockOperationKey + ':rollback');
     }
     for (const order of orders) {
       if (order.status === 'CANCELLED') operationKeys.add(order.id + ':CANCELLED');
@@ -1339,6 +1338,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         operationKeys.add(base + ':promote');
         operationKeys.add(base + ':reserve');
         operationKeys.add(base + ':release');
+        operationKeys.add(base + ':rollback');
       }
     }
 
@@ -1624,7 +1624,19 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         const promoteKey = base + ':promote';
         const reserveKey = base + ':reserve';
         const releaseKey = base + ':release';
+        const rollbackKey = base + ':rollback';
         const totalQuantity = [...targets.values()].reduce((total, quantity) => total + quantity, 0);
+
+        // A successful reserve journal does not prove the stock is still
+        // reserved when a rollback also exists for the committed substitution.
+        const rollbackOperation = operationByKey.get(rollbackKey);
+        if (rollbackOperation) {
+          discrepancies.push({
+            kind: 'unexpected_substitution_compensation_operation',
+            detail: 'order ' + order.id + ': committed substitution for ' + fromProductId +
+              ' has rollback journal ' + rollbackKey + '; verify replacement stock before repair',
+          });
+        }
 
         if (targets.size !== 1) {
           discrepancies.push({
@@ -1636,6 +1648,9 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         } else {
           const [toProductId, quantity] = [...targets.entries()][0]!;
           const replacementLines = new Map([[toProductId, quantity]]);
+          if (rollbackOperation) {
+            inspectExpected(rollbackKey, 'release', replacementLines, null);
+          }
           const promoteOperation = operationByKey.get(promoteKey);
           const reserveOperation = operationByKey.get(reserveKey);
           const reserveCandidates = [
