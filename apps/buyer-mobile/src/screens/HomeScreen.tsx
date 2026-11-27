@@ -120,6 +120,7 @@ export function HomeScreen() {
     setStatus('');
     setRestaurantsExpanded(false);
     setGroceryStoresExpanded(false);
+    setCompactSwitch(false);
     setReorderOpen(false);
     setReorderTargetOrderId(null);
     // A Food/Grocery switch replaces the entire feed below. Preserving the old
@@ -180,8 +181,13 @@ export function HomeScreen() {
   );
   // Grocery shelf = dark stores (no cuisine) — entry into the full store page.
   const groceryStores = useMemo(
-    () => (serviceMode === 'grocery' ? stores.filter((s: any) => !s.cuisine) : []),
-    [stores, serviceMode],
+    () => (serviceMode === 'grocery'
+      ? stores.filter((s: any) =>
+          !s.cuisine &&
+          (serviceableStoreIds === null || serviceableStoreIds.includes(String(s.id))),
+        )
+      : []),
+    [stores, serviceMode, serviceableStoreIds],
   );
   // Food repeat ordering is scoped by the store's persisted cuisine marker,
   // not the current serviceability-filtered directory. Only completed orders
@@ -275,11 +281,32 @@ export function HomeScreen() {
   // normal shelf so an unknown answer never blanks the screen.
   const notServiceable = serviceable === false;
 
+  // Filter optional personalized rails before rendering their heading. Unknown
+  // outlet eligibility retains discovery, but a confirmed unavailable pin does not.
+  const eligibleFeedSections = useMemo(() => {
+    if (notServiceable || serviceMode !== 'food' || !Array.isArray(feed?.sections)) return [];
+    const seen = new Set<string>();
+    const shown = new Set<string>();
+    return feed.sections.flatMap((section: any) => {
+      const items = (Array.isArray(section.items) ? section.items : []).filter((item: any) =>
+        Boolean(item?.cuisine) && item?.id != null &&
+        (serviceableStoreIds === null || serviceableStoreIds.includes(String(item.id))),
+      );
+      const ids = items.map((item: any) => String(item.id));
+      if (!ids.length) return [];
+      const key = [...new Set(ids)].sort().join(',');
+      if (seen.has(key) || !ids.some((id: string) => !shown.has(id))) return [];
+      seen.add(key);
+      ids.forEach((id: string) => shown.add(id));
+      return [{ ...section, items }];
+    });
+  }, [feed, notServiceable, serviceMode, serviceableStoreIds]);
+
   // authLoading: SecureStore hydration hasn't finished — signed-in users would
   // otherwise flash the empty/sign-in state for a beat on cold start.
   const showEmpty =
     !loading && !refreshing && !authLoading && status === '' && !notServiceable && !loadFailed &&
-    (serviceMode === 'food' ? foodStores.length === 0 : products.length === 0);
+    (serviceMode === 'food' ? foodStores.length === 0 && eligibleFeedSections.length === 0 : products.length === 0 && groceryStores.length === 0);
 
   // Cart lines are thin (id + qty); price them from the catalog so the sticky
   // bar never shows "3 items ₹0".
@@ -859,10 +886,6 @@ export function HomeScreen() {
               </>
             ) : null}
 
-            {products.length === 0 && !loading && !notServiceable ? (
-              <EmptyStateView kind="catalog" onCTA={onRefresh} body={catalogEmptyBody} />
-            ) : null}
-
             {groceryStores.length >= 1 ? (
               <>
                 <SectionHeader
@@ -1016,43 +1039,16 @@ export function HomeScreen() {
 
         {serviceMode === 'food' ? hero : null}
 
-        {serviceMode === 'food' && feed && feed.sections?.some((s: any) => s.items?.length) ? (
+        {!notServiceable && serviceMode === 'food' && eligibleFeedSections.length > 0 ? (
           <View testID="home-feed">
             <SectionHeader title={t('home.forYou')} subtitle={t('home.pickedFromActivity')} />
-            {(() => {
-              const seen = new Set<string>();
-              const shown = new Set<string>();
-              return feed.sections
-                // Only restaurant items belong on the food home (cuisine set).
-                .filter((s: any) => s.items?.some((i: any) => i.cuisine))
-                .filter((section: any) => {
-                  const ids = (section.items as { id: string }[])
-                    .filter((i: { id: string }) =>
-                      Boolean((i as any).cuisine) &&
-                      (serviceableStoreIds === null || serviceableStoreIds.includes(i.id)),
-                    )
-                    .map((i) => i.id);
-                  if (!ids.length) return false;
-                  // Same store set in any order = the same rail.
-                  const key = [...ids].sort().join(',');
-                  if (seen.has(key)) return false;
-                  seen.add(key);
-                  // A rail made only of stores an earlier rail already showed is
-                  // repetition, not discovery — drop it (6 seeded stores produce
-                  // four near-identical rails otherwise).
-                  if (!ids.some((id) => !shown.has(id))) return false;
-                  ids.forEach((id) => shown.add(id));
-                  return true;
-                });
-            })().map((section: any) => (
+            {eligibleFeedSections.map((section: any) => (
               <View key={section.id} style={{ marginBottom: 12 }}>
                 <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>{section.title}</Text>
                 <FlatList
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  data={section.items.filter((i: any) =>
-                    i.cuisine && (serviceableStoreIds === null || serviceableStoreIds.includes(String(i.id))),
-                  )}
+                  data={section.items}
                   keyExtractor={(item: any) => String(item.id)}
                   accessibilityRole="list"
                   accessibilityLabel={section.title}
