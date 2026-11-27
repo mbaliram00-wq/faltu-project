@@ -48,7 +48,7 @@ export function actionImpact(kind: PickerActionKind, target: string): ActionImpa
     case 'APPLY_SUBSTITUTE':
       return {
         title: 'Apply this substitution?',
-        message: `${target} will be recorded against the order and the customer charged the replacement price. The order total changes immediately.`,
+        message: `${target} will be recorded against the order. The customer’s order total stays unchanged.`,
         confirmLabel: 'Apply substitute',
         tone: 'important',
       };
@@ -65,4 +65,18 @@ export function actionImpact(kind: PickerActionKind, target: string): ActionImpa
 /** Short human reference for an id used in a confirmation message. */
 export function shortTarget(id: string): string {
   return id.length > 8 ? `${id.slice(0, 8)}…` : id;
+}
+
+/** Server conflict guidance only; it does not prove stock reconciliation. */
+export function substitutionRefreshMessage(error: unknown): string | null {
+  if (!error || typeof error !== 'object') return null;
+  const e = error as { status?: unknown; code?: unknown; details?: unknown };
+  if (e.status !== 409 || e.code !== 'CONFLICT' || !e.details ||
+      typeof e.details !== 'object' || Array.isArray(e.details)) return null;
+  const details = e.details as { code?: unknown; refreshRequired?: unknown; sameTarget?: unknown };
+  if (details.code !== 'ALREADY_SUBSTITUTED' || details.refreshRequired !== true ||
+      typeof details.sameTarget !== 'boolean') return null;
+  return details.sameTarget
+    ? 'Replacement already recorded. Check the refreshed order before continuing.'
+    : 'A different replacement is recorded. Check the refreshed order before continuing.';
 }

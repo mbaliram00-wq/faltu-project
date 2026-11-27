@@ -89,8 +89,8 @@ export default function App() {
                 <ToastProvider>
                   <InboxProvider>
                     <FavoritesProvider>
-                        <CatalogProvider>
-                          <LocationProvider>
+                        <LocationProvider>
+                          <CatalogProvider>
                           <ServiceProvider>
                           <SearchProvider>
                             <ErrorBoundary>
@@ -98,8 +98,8 @@ export default function App() {
                             </ErrorBoundary>
                           </SearchProvider>
                           </ServiceProvider>
-                          </LocationProvider>
-                        </CatalogProvider>
+                          </CatalogProvider>
+                        </LocationProvider>
                     </FavoritesProvider>
                   </InboxProvider>
                 </ToastProvider>

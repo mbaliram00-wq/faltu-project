@@ -8,7 +8,8 @@ import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { maxContentWidth } from '../theme/adaptive';
-import { type } from '../theme/type';
+import { type, MIN_TAP_TARGET } from '../theme/type';
+import { useLocale } from '../i18n/LocaleProvider';
 import { formatPaisa } from './PriceText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TAB_BAR_HEIGHT, TAB_BAR_FLOAT_GAP } from '../nav/TabBar';
@@ -27,6 +28,12 @@ interface StickyCartBarProps {
 export function StickyCartBar({ cartCount, subtotalPaisa, nudge, progress, onPress, aboveTab = true }: StickyCartBarProps) {
   const { colors, radius, space } = useTheme();
   const insets = useSafeAreaInsets();
+  const { t } = useLocale();
+  const cartLabel = t('nav.cart');
+  const countLabel = `${cartCount} ${t(cartCount === 1 ? 'category.item' : 'category.items')}`;
+  const showSubtotal = subtotalPaisa != null && Number.isSafeInteger(subtotalPaisa) && subtotalPaisa >= 0;
+  const subtotalLabel = showSubtotal && subtotalPaisa != null ? formatPaisa(subtotalPaisa) : null;
+  const showProgress = Boolean(nudge) && progress != null && Number.isFinite(progress);
 
   if (cartCount === 0) return null;
 
@@ -48,17 +55,17 @@ export function StickyCartBar({ cartCount, subtotalPaisa, nudge, progress, onPre
       activeOpacity={0.85}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`View cart, ${cartCount} ${cartCount === 1 ? 'item' : 'items'}${subtotalPaisa != null ? `, ${formatPaisa(subtotalPaisa)}` : ''}`}
+      accessibilityLabel={[cartLabel, countLabel, subtotalLabel, nudge].filter(Boolean).join(', ')}
     >
       <View style={styles.info}>
         <View style={styles.infoRow}>
-          <Feather name="shopping-cart" size={18} color={colors.textOnAccentPrimary} />
+          <Feather name="shopping-cart" size={18} color={colors.textOnAccentPrimary} accessible={false} />
           <Text style={[type.label, { color: colors.textOnAccentPrimary }]} numberOfLines={1}>
-            {cartCount} {cartCount === 1 ? 'item' : 'items'}
+            {countLabel}
           </Text>
-          {subtotalPaisa != null ? (
+          {subtotalLabel != null ? (
             <Text style={[type.caption, { color: colors.textOnAccentMutedPrimary }]} numberOfLines={1}>
-              {formatPaisa(subtotalPaisa)}
+              {subtotalLabel}
             </Text>
           ) : null}
         </View>
@@ -67,7 +74,7 @@ export function StickyCartBar({ cartCount, subtotalPaisa, nudge, progress, onPre
             {nudge}
           </Text>
         ) : null}
-        {progress != null ? (
+        {showProgress && progress != null ? (
           <View style={styles.progressTrack} testID="sticky-cart-progress">
             <View
               style={[
@@ -82,8 +89,8 @@ export function StickyCartBar({ cartCount, subtotalPaisa, nudge, progress, onPre
         ) : null}
       </View>
       <View style={styles.cta}>
-        <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>View Cart</Text>
-        <Feather name="chevron-right" size={16} color={colors.textOnAccentPrimary} />
+        <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary, flexShrink: 1 }]}>{cartLabel}</Text>
+        <Feather name="chevron-right" size={16} color={colors.textOnAccentPrimary} accessible={false} />
       </View>
     </TouchableOpacity>
   );
@@ -96,6 +103,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    minHeight: MIN_TAP_TARGET,
+    gap: 8,
     paddingHorizontal: 16,
     paddingTop: 10,
     elevation: 8,
@@ -104,7 +113,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: -3 },
   },
   info: {
-    flexShrink: 1,
+    flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   progressTrack: {
@@ -124,11 +134,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    flexWrap: 'wrap',
   },
   cta: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    flexShrink: 0,
+    flexShrink: 1,
+    maxWidth: '45%',
   },
 });

@@ -33,6 +33,7 @@ vi.mock('../hooks/useBuyerApi', () => ({
   useBuyerApi: () => mocks.api,
   errorMessage: (e: unknown) => (e as Error)?.message ?? String(e),
 }));
+vi.mock('./SecureAuthProvider', () => ({ useSecureAuth: () => ({ token: 'test-session', loading: false }) }));
 vi.mock('./ServiceContext', () => ({
   useService: () => ({ mode: mocks.mode }),
 }));

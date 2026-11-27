@@ -15,12 +15,13 @@
  * - setCategory/setFilters: cancel pending debounce to prevent stale races
  * - debounceRef: cleared on unmount
  *
- * Recent searches: in-memory only (see recentSearches.ts).
+ * Recent searches: current-session only; legacy device-global storage is discarded.
  */
-import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { logEvent } from '../observability/logger';
-import { getRecentSearches, loadRecentSearches, addRecentSearch, clearRecentSearches } from './recentSearches';
+import { clearRecentSearches } from './recentSearches';
+import { useSecureAuth } from './SecureAuthProvider';
 import { parseSearchIntent } from '@faltu/buyer-app';
 import { correctQuery } from '@faltu/utils/search';
 import { useService } from './ServiceContext';
@@ -30,6 +31,8 @@ import { resolveSearchOutletAvailability, type SearchOutletAvailability } from '
 
 const SEARCH_DEBOUNCE_MS = 250;
 const PAGE_SIZE = 20;
+const EMPTY_ROWS: any[] = [];
+const EMPTY_DELIVERY: Record<string, SearchOutletAvailability> = {};
 
 export interface SearchContextValue {
   query: string;
@@ -64,9 +67,22 @@ export interface SearchContextValue {
 }
 
 const SearchCtx = createContext<SearchContextValue | null>(null);
+const RecentSearchCtx = createContext<string[] | null>(null);
+const EMPTY_RECENTS: string[] = [];
+
+/** Home consumes only recents, not the full live search result context. */
+export function useRecentSearchChips(): string[] {
+  const recents = useContext(RecentSearchCtx);
+  if (!recents) throw new Error('useRecentSearchChips must be used inside SearchProvider');
+  return recents;
+}
 
 export function SearchProvider({ children }: { children: React.ReactNode }) {
   const api = useBuyerApi();
+  const { token, loading: authLoading } = useSecureAuth();
+  const session = useMemo(() => ({}), [token, authLoading]);
+  const activeSession = useRef<object | null>(null);
+  const previousSession = useRef(session);
   const { mode } = useService();
   const { lat, lng } = useLocation();
   const hasDeliveryPin = lat != null && lng != null;
@@ -75,6 +91,13 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   const [query, setQueryState] = useState('');
   const [category, setCategoryState] = useState('');
   const [filters, setFiltersState] = useState<Filters>(DEFAULT_FILTERS);
+  const visit = useMemo(() => ({
+    states: {} as Record<string, SearchOutletAvailability>,
+    inFlight: new Set<string>(),
+    attempts: new Map<string, number>(),
+  }), [locationKey, mode, session]);
+  const activeVisit = useRef<typeof visit | null>(null);
+  const [resultVisit, setResultVisit] = useState<typeof visit | null>(null);
   const [products, setProducts] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [stores, setStores] = useState<any[]>([]);
@@ -84,118 +107,93 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [status, setStatus] = useState('');
   const [corrected, setCorrected] = useState<string | null>(null);
-  const [recentSearches, setRecentSearches] = useState<string[]>(getRecentSearches());
-  const [deliveryByKey, setDeliveryByKey] = useState<Record<string, SearchOutletAvailability>>({});
-  const deliveryByKeyRef = useRef<Record<string, SearchOutletAvailability>>({});
-  const inFlightDeliveryRef = useRef(new Set<string>());
-  const lastDeliveryAttemptRef = useRef(new Map<string, number>());
-  const activeLocationKeyRef = useRef(locationKey);
-  activeLocationKeyRef.current = locationKey;
+  const [recentSnapshot, setRecentSnapshot] = useState<{ session: object; terms: string[] } | null>(null);
+  const recentSearches = !authLoading && recentSnapshot?.session === session ? recentSnapshot.terms : EMPTY_RECENTS;
+  const [deliverySnapshot, setDeliverySnapshot] = useState<{ visit: typeof visit; states: Record<string, SearchOutletAvailability> } | null>(null);
   const [deliveryRetry, setDeliveryRetry] = useState(0);
-  const deliveryByStore = React.useMemo(() => {
-    const prefix = locationKey + '|';
-    const result: Record<string, SearchOutletAvailability> = {};
-    for (const [key, state] of Object.entries(deliveryByKey)) {
-      if (key.startsWith(prefix)) result[key.slice(prefix.length)] = state;
-    }
-    return result;
-  }, [deliveryByKey, locationKey]);
+  const visibleProducts = resultVisit === visit ? products : EMPTY_ROWS;
+  const visibleStores = resultVisit === visit ? stores : EMPTY_ROWS;
+  const deliveryByStore = deliverySnapshot?.visit === visit ? deliverySnapshot.states : EMPTY_DELIVERY;
 
-  // Resolve global search results against the exact selected pin and outlet.
-  // Quote/checkout remains the authoritative server-side gate.
+  useLayoutEffect(() => {
+    activeVisit.current = visit;
+    return () => { activeVisit.current = null; };
+  }, [visit]);
+
+  // A pin visit owns its cache. Returning to the same coordinates starts a
+  // new visit; an old response can neither publish nor release its locks.
   useEffect(() => {
+    if (activeVisit.current !== visit) return;
     const storeIds = [...new Set([
-      ...stores.map((store: any) => String(store.id ?? '')).filter(Boolean),
-      ...products.map((product: any) => String(product.storeId ?? '')).filter(Boolean),
+      ...visibleStores.map((store: any) => String(store.id ?? '')).filter(Boolean),
+      ...visibleProducts.map((product: any) => String(product.storeId ?? '')).filter(Boolean),
     ])];
     if (!storeIds.length) return;
-
+    const publish = () => {
+      if (activeVisit.current === visit) setDeliverySnapshot({ visit, states: { ...visit.states } });
+    };
     if (!hasDeliveryPin) {
-      const updates: Record<string, SearchOutletAvailability> = {};
+      let changed = false;
       for (const storeId of storeIds) {
-        const requestKey = 'no-pin|' + storeId;
-        if (deliveryByKeyRef.current[requestKey] !== 'unknown') {
-          updates[requestKey] = 'unknown';
-        }
+        if (visit.states[storeId] !== 'unknown') { visit.states[storeId] = 'unknown'; changed = true; }
       }
-      // A changed API reference can re-run this effect. Do not publish a new
-      // state object when the no-pin outlet statuses are already unchanged.
-      if (Object.keys(updates).length === 0) return;
-      deliveryByKeyRef.current = { ...deliveryByKeyRef.current, ...updates };
-      setDeliveryByKey(deliveryByKeyRef.current);
+      if (changed) publish();
       return;
     }
 
-    const key = locationKey;
     const pending = storeIds.filter((storeId) => {
-      const requestKey = key + '|' + storeId;
-      const current = deliveryByKeyRef.current[requestKey];
-      const retryUnknown = current === 'unknown' && deliveryRetry > (lastDeliveryAttemptRef.current.get(requestKey) ?? 0);
-      return (!current || retryUnknown) && !inFlightDeliveryRef.current.has(requestKey);
+      const current = visit.states[storeId];
+      const retryUnknown = current === 'unknown' && deliveryRetry > (visit.attempts.get(storeId) ?? 0);
+      return (!current || retryUnknown) && !visit.inFlight.has(storeId);
     });
     if (!pending.length) return;
-
-    const updates: Record<string, SearchOutletAvailability> = {};
     for (const storeId of pending) {
-      const requestKey = key + '|' + storeId;
-      inFlightDeliveryRef.current.add(requestKey);
-      lastDeliveryAttemptRef.current.set(requestKey, deliveryRetry);
-      updates[requestKey] = 'checking';
+      visit.inFlight.add(storeId);
+      visit.attempts.set(storeId, deliveryRetry);
+      visit.states[storeId] = 'checking';
     }
-    deliveryByKeyRef.current = { ...deliveryByKeyRef.current, ...updates };
-    setDeliveryByKey(deliveryByKeyRef.current);
+    publish();
 
     let cursor = 0;
     const worker = async () => {
-      while (cursor < pending.length) {
+      while (activeVisit.current === visit && cursor < pending.length) {
         const storeId = pending[cursor++];
-        const requestKey = key + '|' + storeId;
         try {
-          const result = await api.raw.checkServiceability({
-            lat: Number(lat),
-            lng: Number(lng),
-            storeId,
-          });
-          if (activeLocationKeyRef.current === key) {
-            const state = resolveSearchOutletAvailability(result, storeId);
-            deliveryByKeyRef.current = { ...deliveryByKeyRef.current, [requestKey]: state };
-            setDeliveryByKey(deliveryByKeyRef.current);
+          const result = await api.raw.checkServiceability({ lat: Number(lat), lng: Number(lng), storeId });
+          if (activeVisit.current === visit) {
+            visit.states[storeId] = resolveSearchOutletAvailability(result, storeId);
+            publish();
           }
         } catch {
-          // A timeout/5xx/missing outlet is unknown, never a confirmed rejection.
-          if (activeLocationKeyRef.current === key) {
-            deliveryByKeyRef.current = { ...deliveryByKeyRef.current, [requestKey]: 'unknown' };
-            setDeliveryByKey(deliveryByKeyRef.current);
+          if (activeVisit.current === visit) {
+            visit.states[storeId] = 'unknown';
+            publish();
           }
         } finally {
-          inFlightDeliveryRef.current.delete(requestKey);
-          // A request that completed after the buyer left this pin is not
-          // allowed to publish a result. Remove its orphaned "checking" cache
-          // entry so returning to that pin starts a fresh exact-pin check.
-          if (activeLocationKeyRef.current !== key && deliveryByKeyRef.current[requestKey] === 'checking') {
-            const next = { ...deliveryByKeyRef.current };
-            delete next[requestKey];
-            deliveryByKeyRef.current = next;
-            setDeliveryByKey(next);
-          }
+          visit.inFlight.delete(storeId);
         }
       }
     };
     void Promise.all(Array.from({ length: Math.min(4, pending.length) }, () => worker()));
-  }, [api, stores, products, hasDeliveryPin, lat, lng, locationKey, deliveryRetry]);
+  }, [api, visibleStores, visibleProducts, hasDeliveryPin, lat, lng, visit, deliveryRetry]);
 
-  // Hydrate recent searches from AsyncStorage on mount
-  useEffect(() => {
-    void loadRecentSearches().then(setRecentSearches);
-  }, []);
+  // Never hydrate ambiguous device-global history into a buyer session.
+  useEffect(() => { void clearRecentSearches(); }, []);
+  useLayoutEffect(() => {
+    activeSession.current = session;
+    setRecentSnapshot(null);
+    return () => { activeSession.current = null; };
+  }, [session]);
 
   const offsetRef = useRef(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reqIdRef = useRef(0);
-  const loadMoreRef = useRef(false);
+  const loadMoreRef = useRef<object | null>(null);
 
   const resetPagination = useCallback(() => {
     offsetRef.current = 0;
+    loadMoreRef.current = null;
+    setLoadingMore(false);
     setHasMore(true);
   }, []);
 
@@ -241,8 +239,14 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   // One search spans the mode's whole store pool (no per-store resolution).
   const runSearch = useCallback(
     async (text: string, cat: string, filt: Filters, append = false) => {
+      if (activeVisit.current !== visit) return;
       const reqId = ++reqIdRef.current;
-      if (!append) setLoading(true);
+      const current = () => activeVisit.current === visit && reqId === reqIdRef.current;
+      if (!append) {
+        loadMoreRef.current = null;
+        setLoadingMore(false);
+        setLoading(true);
+      }
       try {
         const intent = parseSearchIntent(text);
         const raw = intent.text.trim() || text.trim();
@@ -264,9 +268,18 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
           limit: PAGE_SIZE,
           offset: append ? offsetRef.current : 0,
         });
-        if (reqId !== reqIdRef.current) return; // stale — ignore
+        if (!current()) return;
         const received = result.products?.length ?? 0;
-        setProducts((prev) => (append ? [...prev, ...result.products] : result.products ?? []));
+        setResultVisit(visit);
+        setProducts((prev) => {
+          const seen = new Set<string>();
+          return [...(append ? prev : []), ...(result.products ?? [])].filter((p) => {
+            const id = String(p.id);
+            if (seen.has(id)) return false;
+            seen.add(id);
+            return true;
+          });
+        });
         setCategories(result.categories ?? []);
         setStores(result.stores ?? []);
         setCorrected(raw && q !== raw ? q : null);
@@ -288,7 +301,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
           }
         }
       } catch (e: any) {
-        if (reqId !== reqIdRef.current) return;
+        if (!current()) return;
         setStatus(errorMessage(e));
         // A failed page fetch means "no more right now": without this,
         // onEndReached re-fires in a tight loop (the footer spinner mounting
@@ -300,13 +313,13 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
       } finally {
         // runSearch supersedes any in-flight search (it bumps reqId), so it
         // must also release the loading flag the superseded one was holding.
-        if (reqId === reqIdRef.current) {
+        if (current()) {
           setLoading(false);
           setRefreshing(false);
         }
       }
     },
-    [api, mode],
+    [api, mode, visit],
   );
 
   const loadProducts = useCallback(
@@ -376,7 +389,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       // Invalidate old requests and results immediately, before the debounce.
-      // Keep an active page-append lock until that request settles in finally.
+      // Replacement invalidates the old page owner as well as its rows.
       prepareReplacementSearch();
       debounceRef.current = setTimeout(() => {
         debounceRef.current = null; // fired — loadMore may resume once loading settles
@@ -397,13 +410,17 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     // the content is shorter than the viewport, which used to page in the whole
     // catalog before the user typed anything.
     if (!query.trim()) return;
-    loadMoreRef.current = true;
+    if (activeVisit.current !== visit) return;
+    const owner = {};
+    loadMoreRef.current = owner;
     setLoadingMore(true);
     void runSearch(query, category, filters, true).finally(() => {
-      loadMoreRef.current = false;
-      setLoadingMore(false);
+      if (loadMoreRef.current === owner) {
+        loadMoreRef.current = null;
+        setLoadingMore(false);
+      }
     });
-  }, [hasMore, query, category, filters, loading, refreshing, status, runSearch]);
+  }, [hasMore, query, category, filters, loading, refreshing, status, runSearch, visit]);
 
   const clearQuery = useCallback(() => {
     setQueryState('');
@@ -415,23 +432,25 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
       // Optional term: voice commits a transcript that isn't in `query`
       // state yet (setState is async; the closure would be stale).
       const q = (term ?? query).trim();
-      if (!q) return;
-      void addRecentSearch(q).then(setRecentSearches);
+      if (!q || authLoading || activeSession.current !== session) return;
+      setRecentSnapshot((prev) => ({
+        session,
+        terms: [q, ...(prev?.session === session ? prev.terms : EMPTY_RECENTS).filter((term) => term !== q)].slice(0, 10),
+      }));
     },
-    [query],
+    [query, authLoading, session],
   );
 
+  const clearRecents = useCallback(() => {
+    if (activeSession.current === session) setRecentSnapshot(null);
+  }, [session]);
+
   const clear = useCallback(() => {
+    if (activeSession.current !== session) return;
     clearQuery();
     setCategoryState('');
-    void clearRecentSearches();
-    setRecentSearches([]);
-  }, [clearQuery]);
-
-  const clearRecents = useCallback(() => {
-    void clearRecentSearches();
-    setRecentSearches([]);
-  }, []);
+    clearRecents();
+  }, [clearQuery, clearRecents, session]);
 
   // PG-01/PG-15: cancel pending debounce on unmount
   useEffect(() => {
@@ -442,7 +461,14 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (previousSession.current !== session) {
+      previousSession.current = session;
+      setQueryState('');
+      setFiltersState(DEFAULT_FILTERS);
+      invalidateResults();
+      return;
+    }
     // A mode flip changes the store pool (food = cuisine stores, grocery =
     // the rest) — re-run the open query against the new pool.
     if (!query.trim()) return;
@@ -450,7 +476,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     void runSearch(query, category, filters, false);
     // ponytail: re-run catalog when Food/Grocery flips; recents stay
     // (query/category/filters intentionally omitted from deps)
-  }, [mode, locationKey, prepareReplacementSearch]);
+  }, [mode, locationKey, session, invalidateResults, prepareReplacementSearch]);
 
   return (
     <SearchCtx.Provider
@@ -461,9 +487,9 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         setCategory,
         filters,
         setFilters,
-        products,
-        categories,
-        stores,
+        products: visibleProducts,
+        categories: resultVisit === visit ? categories : EMPTY_ROWS,
+        stores: visibleStores,
         deliveryByStore,
         loading,
         refreshing,
@@ -482,7 +508,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         loadMore,
       }}
     >
-      {children}
+      <RecentSearchCtx.Provider value={recentSearches}>{children}</RecentSearchCtx.Provider>
     </SearchCtx.Provider>
   );
 }

@@ -46,6 +46,12 @@ const mocks = vi.hoisted(() => {
     mode: 'grocery' as 'grocery' | 'food',
     // LocationContext drives the address → city reload (D3).
     citySlug: null as string | null,
+    lat: null as number | null,
+    lng: null as number | null,
+    serviceable: null as boolean | null,
+    serviceableStoreIds: null as string[] | null,
+    loadProducts: vi.fn(async (..._args: string[]) => {}),
+    loadStores: vi.fn(async () => {}),
   };
 });
 
@@ -76,13 +82,13 @@ vi.mock('../state/CartProvider', () => ({
   }),
 }));
 vi.mock('../state/CatalogContext', () => ({
-  useCatalog: () => ({ loadProducts: vi.fn(async () => {}), loadStores: vi.fn(async () => {}) }),
+  useCatalog: () => ({ loadProducts: mocks.loadProducts, loadStores: mocks.loadStores }),
 }));
 vi.mock('./ServiceContext', () => ({
   useService: () => ({ mode: mocks.mode, setMode: vi.fn() }),
 }));
 vi.mock('./LocationContext', () => ({
-  useLocation: () => ({ citySlug: mocks.citySlug }),
+  useLocation: () => ({ citySlug: mocks.citySlug, lat: mocks.lat, lng: mocks.lng, serviceable: mocks.serviceable, serviceableStoreIds: mocks.serviceableStoreIds }),
 }));
 vi.mock('../components/ToastContainer', () => ({ toast: vi.fn() }));
 vi.mock('../observability/logger', () => ({ logEvent: vi.fn() }));
@@ -105,6 +111,12 @@ beforeEach(() => {
   mocks.authLoading = false;
   mocks.mode = 'grocery';
   mocks.citySlug = null;
+  mocks.lat = null;
+  mocks.lng = null;
+  mocks.serviceable = null;
+  mocks.serviceableStoreIds = null;
+  mocks.loadProducts.mockClear();
+  mocks.loadStores.mockClear();
   mocks.storage.clear();
   mocks.api.addOrderItems.mockReset();
   mocks.api.addOrderItems.mockResolvedValue({
@@ -118,7 +130,7 @@ beforeEach(() => {
   mocks.api.getHomeFeed.mockReset().mockResolvedValue(null);
   mocks.api.me.mockClear();
   mocks.api.loadOrders.mockReset().mockResolvedValue([]);
-  mocks.api.listCities.mockClear();
+  mocks.api.listCities.mockReset().mockResolvedValue([]);
   mocks.api.raw.listStoreRecommendations.mockReset().mockResolvedValue([]);
   mocks.api.raw.listPromos.mockReset().mockResolvedValue([]);
 });
@@ -377,6 +389,69 @@ describe('load() status tail', () => {
 });
 
 describe('address → catalog reload', () => {
+  it('does not choose Gurgaon or the first returned city when no location is selected', async () => {
+    mocks.api.listCities.mockResolvedValue([
+      { slug: 'gurgaon', defaultStoreId: 'demo-store' },
+      { slug: 'motihari', defaultStoreId: 'bihar-store' },
+    ] as never);
+    render(tree());
+    await waitFor(() => expect(mocks.loadStores).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    expect(ctx.citySlug).toBe('');
+    expect(ctx.storeId).toBe('');
+    expect(mocks.loadProducts).not.toHaveBeenCalled();
+  });
+
+  it('uses the confirmed Bihar city without substituting another returned city', async () => {
+    mocks.citySlug = 'motihari';
+    mocks.lat = 26.65;
+    mocks.lng = 84.92;
+    mocks.serviceable = true;
+    mocks.serviceableStoreIds = ['bihar-store'];
+    mocks.api.listCities.mockResolvedValue([
+      { slug: 'gurgaon', defaultStoreId: 'demo-store' },
+      { slug: 'motihari', defaultStoreId: 'bihar-store' },
+    ] as never);
+    render(tree());
+    await waitFor(() => expect(ctx.storeId).toBe('bihar-store'));
+    expect(mocks.loadProducts).toHaveBeenCalledWith('bihar-store', '', '');
+    expect(mocks.loadProducts).not.toHaveBeenCalledWith('demo-store', '', '');
+  });
+
+  it('does not fall back to another city or a prior outlet for a confirmed pin', async () => {
+    mocks.citySlug = 'motihari';
+    mocks.lat = 26.65;
+    mocks.lng = 84.92;
+    mocks.serviceable = true;
+    mocks.api.listCities.mockResolvedValue([{ slug: 'other', defaultStoreId: 'wrong-store' }] as never);
+    render(tree());
+    await waitFor(() => expect(mocks.api.listCities).toHaveBeenCalled());
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    expect(ctx.storeId).toBe('');
+    expect(mocks.loadProducts).not.toHaveBeenCalled();
+  });
+
+  it('reloads for a changed pin in the same city and hides the old outlet while unconfirmed', async () => {
+    mocks.citySlug = 'motihari';
+    mocks.lat = 26.65;
+    mocks.lng = 84.92;
+    mocks.serviceable = true;
+    mocks.api.listCities.mockResolvedValue([{ slug: 'motihari', defaultStoreId: 'store-a' }] as never);
+    const view = render(tree());
+    await waitFor(() => expect(ctx.storeId).toBe('store-a'));
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    mocks.lat = 26.66;
+    mocks.serviceable = null;
+    view.rerender(tree());
+    expect(ctx.storeId).toBe('');
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    expect(mocks.loadProducts).toHaveBeenCalledTimes(1);
+    mocks.serviceable = true;
+    view.rerender(tree());
+    await waitFor(() => expect(mocks.loadProducts).toHaveBeenCalledTimes(2));
+    expect(ctx.storeId).toBe('store-a');
+  });
+
   it('ignores the first location sighting (already loaded)', async () => {
     mocks.token = 'tok';
     mocks.citySlug = 'gurgaon';
@@ -478,6 +553,26 @@ describe('pull-to-refresh', () => {
     const callsBefore = mocks.api.listCities.mock.calls.length;
     await act(async () => { ctx.onRefresh(); });
     await waitFor(() => expect(mocks.api.listCities.mock.calls.length).toBeGreaterThan(callsBefore));
+    await waitFor(() => expect(ctx.refreshing).toBe(false));
+  });
+
+  it('keeps the latest refresh busy until its own city read settles', async () => {
+    mocks.token = 'tok';
+    render(tree());
+    await waitFor(() => expect(mocks.api.listCities).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    let finishOld!: (rows: never[]) => void;
+    let finishNew!: (rows: never[]) => void;
+    mocks.api.listCities
+      .mockImplementationOnce(() => new Promise<never[]>((resolve) => { finishOld = resolve; }))
+      .mockImplementationOnce(() => new Promise<never[]>((resolve) => { finishNew = resolve; }));
+    act(() => ctx.onRefresh());
+    await waitFor(() => expect(finishOld).toBeDefined());
+    act(() => ctx.onRefresh());
+    await waitFor(() => expect(finishNew).toBeDefined());
+    await act(async () => { finishOld([]); });
+    expect(ctx.refreshing).toBe(true);
+    await act(async () => { finishNew([]); });
     await waitFor(() => expect(ctx.refreshing).toBe(false));
   });
 

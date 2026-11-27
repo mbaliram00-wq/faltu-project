@@ -7,6 +7,14 @@ const source = readFileSync(new URL('./ProfileScreen.tsx', import.meta.url), 'ut
 const ordersSource = readFileSync(new URL('../state/OrdersContext.tsx', import.meta.url), 'utf8');
 
 describe('buyer profile data trust', () => {
+  it('clears private profile reads across credential changes and abandons old focus reads', () => {
+    expect(source).toContain('session.token !== token');
+    expect(source).toContain('<ProfileContent key={session.generation}');
+    expect(source).toContain('if (!token || authLoading) return null;');
+    expect(source).toContain('profileRequestRef.current += 1');
+    expect(source).toContain('addressRequestRef.current += 1');
+  });
+
   it('does not convert an address read failure into an empty address book', () => {
     expect(source).toContain('const loadAddresses = useCallback');
     expect(source).toContain('setAddressError(errorMessage(e))');

@@ -4,7 +4,7 @@
  * category's products. Catalog facets remain the source of category labels
  * and counts; no category imagery or popularity is invented.
  */
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   FlatList,
   RefreshControl,
@@ -48,11 +48,15 @@ interface CategoryItem {
 }
 
 export function CategoryGridScreen() {
+  const route = useRoute<any>();
+  const storeId = String(route.params?.storeId ?? '');
+  return <CategoryGridContent key={storeId} storeId={storeId} />;
+}
+
+function CategoryGridContent({ storeId }: { storeId: string }) {
   const { colors, space, radius, isDark } = useTheme();
   const { t } = useLocale();
   const navigation = useNavigation();
-  const route = useRoute<any>();
-  const storeId: string = route.params?.storeId ?? '';
   const api = useBuyerApi();
   const { cart, adjustQty } = useCart();
   const { favorites, toggleFavorite } = useFavorites();
@@ -69,52 +73,85 @@ export function CategoryGridScreen() {
   const [loading, setLoading] = useState(true);
   const [menuLoading, setMenuLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState('');
+  const [categoryError, setCategoryError] = useState('');
+  const [productError, setProductError] = useState('');
+  const categoryRequestId = useRef(0);
+  const productRequestId = useRef(0);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const loadCategories = useCallback(async () => {
-    if (!storeId) return;
+    const requestId = ++categoryRequestId.current;
+    if (!storeId) { setLoading(false); setRefreshing(false); return; }
+    setCategoryError('');
     try {
       const r = await api.searchCatalog(storeId, {});
+      if (categoryRequestId.current !== requestId) return;
       setCategories(r.categories ?? []);
-      setError('');
     } catch (e) {
-      setError(errorMessage(e));
+      if (categoryRequestId.current === requestId) setCategoryError(errorMessage(e));
+    } finally {
+      if (categoryRequestId.current === requestId) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [api, storeId]);
 
   const loadProducts = useCallback(async (cat: string) => {
-    if (!storeId) return;
+    const requestId = ++productRequestId.current;
+    if (!storeId) { setMenuLoading(false); setRefreshing(false); return; }
     setMenuLoading(true);
+    setProductError('');
     setProducts([]);
     try {
       const r = await api.searchCatalog(storeId, { category: cat });
-      setProducts(r.products ?? []);
-      setError('');
+      if (productRequestId.current !== requestId) return;
+      setProducts((r.products ?? []).filter((p) => String(p.storeId) === storeId));
     } catch (e) {
-      setError(errorMessage(e));
+      if (productRequestId.current === requestId) setProductError(errorMessage(e));
     } finally {
-      setMenuLoading(false);
+      if (productRequestId.current === requestId) {
+        setMenuLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [api, storeId]);
 
   useEffect(() => {
     setLoading(true);
-    void loadCategories().finally(() => setLoading(false));
-  }, [storeId, loadCategories]);
+    void loadCategories();
+    return () => {
+      categoryRequestId.current += 1;
+      productRequestId.current += 1;
+    };
+  }, [loadCategories]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    const task = selectedCategory ? loadProducts(selectedCategory) : loadCategories();
-    void task.finally(() => setRefreshing(false));
+    if (selectedCategory) void loadProducts(selectedCategory);
+    else void loadCategories();
   }, [selectedCategory, loadCategories, loadProducts]);
 
-  const handleCategoryPress = useCallback(async (cat: string) => {
+  const handleCategoryPress = useCallback((cat: string) => {
+    categoryRequestId.current += 1;
+    setLoading(false);
     setSelectedCategory(cat);
     setFilters(DEFAULT_FILTERS);
-    await loadProducts(cat);
+    setFiltersOpen(false);
+    setRefreshing(false);
+    void loadProducts(cat);
   }, [loadProducts]);
+
+  const leaveCategory = useCallback(() => {
+    productRequestId.current += 1;
+    setSelectedCategory(null);
+    setProducts([]);
+    setProductError('');
+    setMenuLoading(false);
+    setRefreshing(false);
+    setFiltersOpen(false);
+  }, []);
 
   const openSearch = useCallback(() => {
     logEvent('search.opened', { source: 'category_browse', q: null, mode: 'grocery' });
@@ -139,9 +176,11 @@ export function CategoryGridScreen() {
 
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
+    if (String(cart?.storeId ?? '') === storeId) {
+      for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
+    }
     return map;
-  }, [cart]);
+  }, [cart, storeId]);
 
   const shownProducts = useMemo(() => applyFilters(products as any[], filters) as StoreProduct[], [products, filters]);
   const brands = useMemo(
@@ -196,7 +235,7 @@ export function CategoryGridScreen() {
 
         {loading ? (
           <SkeletonView blocks={GRID_SKELETON} count={2} />
-        ) : error ? (
+        ) : categoryError ? (
           <EmptyStateView kind="offline" onCTA={() => { void onRefresh(); }} />
         ) : categories.length === 0 ? (
           <EmptyStateView kind="browse" onCTA={() => { void onRefresh(); }} />
@@ -219,7 +258,7 @@ export function CategoryGridScreen() {
                 activeOpacity={0.82}
                 onPress={() => void handleCategoryPress(item.value)}
                 accessibilityRole="button"
-                accessibilityLabel={`${item.value}, ${item.count} ${item.count === 1 ? 'item' : 'items'}`}
+                accessibilityLabel={`${item.value}, ${item.count} ${t(item.count === 1 ? 'category.item' : 'category.items')}`}
               >
                 <View
                   style={[
@@ -247,7 +286,7 @@ export function CategoryGridScreen() {
   return (
     <View style={styles.root}>
       <View style={styles.header}>
-        {backBtn(() => setSelectedCategory(null), t('category.back'), 'category-list-back')}
+        {backBtn(leaveCategory, t('category.back'), 'category-list-back')}
         <Text style={[styles.title, styles.categoryTitle]} accessibilityRole="header" numberOfLines={1}>
           {selectedCategory}
         </Text>
@@ -282,7 +321,7 @@ export function CategoryGridScreen() {
 
       {menuLoading ? (
         <SkeletonView blocks={GRID_SKELETON} count={3} />
-      ) : error ? (
+      ) : productError ? (
         <EmptyStateView kind="offline" onCTA={() => void loadProducts(selectedCategory)} />
       ) : products.length === 0 ? (
         <EmptyStateView kind="browse" onCTA={() => void loadProducts(selectedCategory)} />

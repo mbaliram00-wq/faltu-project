@@ -12,6 +12,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -50,6 +51,8 @@ import { cityFee, effectiveDeliveryFeePaisa, freeDeliveryGapPaisa } from '../uti
 
 export function CartScreen() {
   const { colors } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const compactFooter = width <= 360 || fontScale >= 1.3;
   const [promoCode, setPromoCode] = useState('');
   const [status, setStatus] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -359,7 +362,7 @@ export function CartScreen() {
           testID="cart-store-context"
           accessibilityLabel={t('cart.orderingFrom').replace('{store}', cartStore.name).replace('{cuisine}', cartStore.cuisine ?? t('service.grocery'))}
         >
-          {cartStore.name} · {cartStore.cuisine ?? 'Grocery'}
+          {cartStore.name} · {cartStore.cuisine ?? t('service.grocery')}
         </Text>
       ) : null}
 
@@ -381,7 +384,7 @@ export function CartScreen() {
             onPress={() => setStockRetry((current) => current + 1)}
             accessibilityRole="button"
             accessibilityLabel={t('cart.stockRetry')}
-            hitSlop={10}
+            style={styles.alertAction}
           >
             <Feather name="rotate-cw" size={14} color={colors.statusWarning} />
           </TouchableOpacity>
@@ -401,7 +404,7 @@ export function CartScreen() {
             onPress={() => setPriceChanges([])}
             accessibilityRole="button"
             accessibilityLabel={t('cart.dismissPrice')}
-            hitSlop={10}
+            style={styles.alertAction}
           >
             <Feather name="x" size={14} color={colors.statusWarning} />
           </TouchableOpacity>
@@ -417,7 +420,7 @@ export function CartScreen() {
             onPress={() => void loadCart()}
             accessibilityRole="button"
             accessibilityLabel={t('cart.retryLoad')}
-            hitSlop={10}
+            style={styles.alertAction}
           >
             <Feather name="rotate-cw" size={14} color={colors.statusWarning} />
           </TouchableOpacity>
@@ -603,6 +606,7 @@ export function CartScreen() {
       <View
         style={[
           styles.checkoutBar,
+          compactFooter && styles.footerStack,
           {
             backgroundColor: colors.surface,
             borderTopColor: colors.border,
@@ -612,15 +616,16 @@ export function CartScreen() {
           },
         ]}
       >
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: compactFooter ? 0 : 1, minWidth: 0 }}>
           <Text style={[type.caption, { color: colors.textMuted }]}>{t('cart.estimatedTotal')}</Text>
-          <Text style={[type.section, { color: colors.price }]} testID="cart-to-pay">
+          <Text style={[type.section, { color: colors.price }]} testID="cart-to-pay" accessibilityLiveRegion="polite">
             {toPayLabel}
           </Text>
         </View>
         <TouchableOpacity
           style={[
             styles.checkoutBtn,
+            compactFooter && styles.footerActionStack,
             {
               backgroundColor: colors.accent,
               opacity: ctaDisabled ? DISABLED_OPACITY : 1,
@@ -635,7 +640,7 @@ export function CartScreen() {
           }
           onPress={goCheckout}
         >
-          <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{ctaLabel}</Text>
+          <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary, flexShrink: 1, textAlign: 'center' }]}>{ctaLabel}</Text>
           {!placing ? <Feather name="arrow-right" size={16} color={colors.textOnAccentPrimary} /> : null}
         </TouchableOpacity>
       </View>
@@ -662,6 +667,9 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     },
     clearPromo: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center' },
     textBtn: { minHeight: MIN_TAP_TARGET, justifyContent: 'center', paddingHorizontal: 4 },
+    alertAction: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center' },
+    footerStack: { flexDirection: 'column', alignItems: 'stretch' },
+    footerActionStack: { alignSelf: 'stretch' },
     checkoutBar: {
       alignSelf: 'center',
       width: '100%',
@@ -678,7 +686,9 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       justifyContent: 'center',
       gap: 6,
       minHeight: MIN_TAP_TARGET + 4,
-      paddingHorizontal: 22,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      flexShrink: 1,
       borderRadius: 12,
     },
   });
