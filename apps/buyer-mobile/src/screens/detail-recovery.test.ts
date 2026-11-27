@@ -35,6 +35,23 @@ describe('buyer detail screen recovery wiring', () => {
     expect(store).toContain('void loadMenu(query.trim() || undefined)');
   });
 
+  it('resets outlet detail state on route identity changes and rejects stale grocery probes', () => {
+    expect(store).toContain('<StoreDetailContent key={storeId} storeId={storeId}');
+    expect(restaurant).toContain('<RestaurantDetailContent key={storeId} storeId={storeId}');
+    expect(store).toContain('serviceabilityResult.scope === deliveryScope');
+    expect(store).toContain('requestId !== serviceRequestIdRef.current');
+    expect(store).toContain('resolveSearchOutletAvailability(r, storeId)');
+    expect(store).toContain('serviceRequestIdRef.current += 1');
+  });
+
+  it('blocks grocery additions during stale or unverified outlet reads', () => {
+    expect(store).toContain("deliveryState === 'available'");
+    expect(store).toContain('!menuError && !menuRefreshing');
+    expect(store).toContain('orderable={canAddItems}');
+    expect(store).toContain('orderabilityLabel={orderabilityLabel}');
+    expect(store).toContain('testID="store-retry-delivery"');
+  });
+
   it('provides exact-outlet retry and address navigation without relaxing the existing purchase gate', () => {
     expect(product).toContain('testID="product-retry-delivery"');
     expect(product).toContain('setDeliveryRetry((n) => n + 1)');
