@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
+import { MIN_TAP_TARGET } from '../theme/type';
 import { probeApiHealth, type NetworkState } from '../infrastructure/networkProbe';
 import { useLocale } from '../i18n/LocaleProvider';
 
@@ -105,6 +106,6 @@ export function NetworkBanner({ state, onRetry }: NetworkBannerProps) {
 const styles = StyleSheet.create({
   banner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: 12 },
   text: { fontSize: 13, fontWeight: '600', flexShrink: 1 },
-  retryButton: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 8 },
+  retryButton: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 8 },
   retryText: { fontSize: 13, fontWeight: '800', textDecorationLine: 'underline' },
 });
