@@ -99,7 +99,7 @@
 | `apps/buyer-mobile/src/screens/checkout-address-recovery.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/checkout-location-source.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/checkout-presentation.test.ts` | buyer-mobile | 5 tests |
-| `apps/buyer-mobile/src/screens/detail-recovery.test.ts` | buyer-mobile | 5 tests |
+| `apps/buyer-mobile/src/screens/detail-recovery.test.ts` | buyer-mobile | 9 tests |
 | `apps/buyer-mobile/src/screens/favorites-cross-store.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/screens/order-tracking-polling.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/privacy-load-state.test.ts` | buyer-mobile | 2 tests |

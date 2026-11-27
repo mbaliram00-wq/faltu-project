@@ -49,6 +49,7 @@ import { buildMenuSections, type MenuSection } from '../utils/menuSections';
 import type { PromoCode, Store, StoreProduct } from '@faltu/api-client';
 import { logEvent } from '../observability/logger';
 import { useLocale } from '../i18n/LocaleProvider';
+import { resolveSearchOutletAvailability, type SearchOutletAvailability } from '../utils/searchOutletAvailability';
 
 const STORE_SKELETON: SkeletonBlock[] = [
   { kind: 'image', widthRatio: 1, heightPx: 160 },
@@ -64,11 +65,16 @@ const RAIL_AFTER_Y = 140;
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 5 };
 
 export function StoreDetailScreen() {
+  const route = useRoute<any>();
+  const storeId = String(route.params?.storeId ?? '');
+  const seed = route.params?.store as Store | null | undefined;
+  return <StoreDetailContent key={storeId} storeId={storeId} seed={seed && String(seed.id) === storeId ? seed : null} />;
+}
+
+function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | null }) {
   const { colors, radius, space } = useTheme();
   const { t } = useLocale();
   const navigation = useNavigation();
-  const route = useRoute<any>();
-  const storeId: string = route.params?.storeId ?? '';
   const api = useBuyerApi();
   const { cart, setQty, adjustQty } = useCart();
   const { favorites, toggleFavorite } = useFavorites();
@@ -78,7 +84,7 @@ export function StoreDetailScreen() {
   const bottomPad = useBottomChrome(cartCount > 0);
   const tileW = productTileWidth();
 
-  const [store, setStore] = useState<Store | null>((route.params?.store ?? null) as Store | null);
+  const [store, setStore] = useState<Store | null>(seed);
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [categories, setCategories] = useState<{ value: string; count: number }[]>([]);
   const [activeCategory, setActiveCategory] = useState('');
@@ -89,34 +95,50 @@ export function StoreDetailScreen() {
   const [menuError, setMenuError] = useState('');
   const [menuRefreshing, setMenuRefreshing] = useState(false);
   const menuRequestIdRef = useRef(0);
+  const storeRequestIdRef = useRef(0);
+  const serviceRequestIdRef = useRef(0);
+  const promoRequestIdRef = useRef(0);
+  const screenRequestIdRef = useRef(0);
+  const refreshRequestIdRef = useRef(0);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [railVisible, setRailVisible] = useState(false);
   const [promos, setPromos] = useState<PromoCode[]>([]);
-  /** Store-scoped address fit: null while unknown. Only `false` blocks. */
-  const [storeServiceable, setStoreServiceable] = useState<boolean | null>(null);
+  const hasPin = lat != null && lng != null;
+  const deliveryScope = useMemo(() => ({}), [api, storeId, lat, lng]);
+  const [serviceabilityResult, setServiceabilityResult] = useState<{ scope: object; state: SearchOutletAvailability }>({ scope: {}, state: 'unknown' });
+  const deliveryState = serviceabilityResult.scope === deliveryScope
+    ? serviceabilityResult.state : hasPin ? 'checking' : 'unknown';
 
   const loadStore = useCallback(async () => {
     if (!storeId) return;
+    const requestId = ++storeRequestIdRef.current;
     try {
       const s = await api.getStore(storeId);
+      if (requestId !== storeRequestIdRef.current) return;
       setStore(s);
       setStoreError('');
     } catch (e) {
-      setStoreError(errorMessage(e));
+      if (requestId === storeRequestIdRef.current) setStoreError(errorMessage(e));
     }
   }, [api, storeId]);
 
   // Address-dependent truth (per-store radius override) — the store payload's
   // openNow/ETA are city-clock only and cannot know the buyer's pin.
   const loadServiceability = useCallback(async () => {
-    if (!storeId || lat == null || lng == null) return;
+    const requestId = ++serviceRequestIdRef.current;
+    if (!storeId || lat == null || lng == null) {
+      setServiceabilityResult({ scope: deliveryScope, state: 'unknown' });
+      return;
+    }
+    setServiceabilityResult({ scope: deliveryScope, state: 'checking' });
     try {
       const r = await api.raw.checkServiceability({ lat, lng, storeId });
-      setStoreServiceable(r.serviceable);
+      if (requestId !== serviceRequestIdRef.current) return;
+      setServiceabilityResult({ scope: deliveryScope, state: resolveSearchOutletAvailability(r, storeId) });
     } catch {
-      /* unknown ≠ not deliverable — keep the last known answer */
+      if (requestId === serviceRequestIdRef.current) setServiceabilityResult({ scope: deliveryScope, state: 'unknown' });
     }
-  }, [api, storeId, lat, lng]);
+  }, [api, storeId, lat, lng, deliveryScope]);
 
   const loadMenu = useCallback(async (q?: string) => {
     if (!storeId) return;
@@ -140,31 +162,37 @@ export function StoreDetailScreen() {
   const retryMenu = useCallback(() => { void loadMenu(query.trim() || undefined); }, [loadMenu, query]);
 
   const loadPromos = useCallback(async () => {
+    const requestId = ++promoRequestIdRef.current;
     try {
       const rows = await api.raw.listPromos({ limit: 6 });
-      setPromos(rows.filter((p) => p.enabled));
+      if (requestId === promoRequestIdRef.current) setPromos(rows.filter((p) => p.enabled));
     } catch {
-      /* offers strip is decorative — checkout still validates codes */
+      if (requestId === promoRequestIdRef.current) setPromos([]);
     }
   }, [api]);
 
   const load = useCallback(async () => {
+    const requestId = ++screenRequestIdRef.current;
     setLoading(true);
-    setStoreError('');
-    setMenuError('');
-    await Promise.all([loadStore(), loadMenu(), loadServiceability(), loadPromos()]);
-    setLoading(false);
-  }, [loadStore, loadMenu, loadServiceability, loadPromos]);
+    await Promise.all([loadStore(), loadMenu(), loadPromos()]);
+    if (requestId === screenRequestIdRef.current) setLoading(false);
+  }, [loadStore, loadMenu, loadPromos]);
 
-  useEffect(() => { void load(); }, [storeId]);
-
-  // Address change (back from the picker this screen's own "not delivering"
-  // CTA opens) must re-run the store-scoped check — otherwise the empty
-  // state stays put until pull-to-refresh. Skips mount: load() already ran it.
-  const firstServiceCheck = useRef(true);
   useEffect(() => {
-    if (firstServiceCheck.current) { firstServiceCheck.current = false; return; }
+    void load();
+    return () => {
+      storeRequestIdRef.current += 1;
+      menuRequestIdRef.current += 1;
+      promoRequestIdRef.current += 1;
+      screenRequestIdRef.current += 1;
+      refreshRequestIdRef.current += 1;
+    };
+  }, [load]);
+
+  // Address changes revalidate only the outlet probe, not the entire menu.
+  useEffect(() => {
     void loadServiceability();
+    return () => { serviceRequestIdRef.current += 1; };
   }, [loadServiceability]);
 
   // Revalidate on foreground — hours flip and ETA/fee drift with city config.
@@ -179,9 +207,12 @@ export function StoreDetailScreen() {
   }, [loadStore, loadServiceability]);
 
   const onRefresh = useCallback(() => {
+    const requestId = ++refreshRequestIdRef.current;
     setRefreshing(true);
-    void load().finally(() => setRefreshing(false));
-  }, [load]);
+    void Promise.all([load(), loadServiceability()]).finally(() => {
+      if (requestId === refreshRequestIdRef.current) setRefreshing(false);
+    });
+  }, [load, loadServiceability]);
 
   const handleSetQty = useCallback(async (productId: string, next: number) => {
     try {
@@ -206,12 +237,18 @@ export function StoreDetailScreen() {
 
   const status = useMemo(() => storeStatus(store), [store]);
   const closed = storeClosed(store);
+  const canAddItems = Boolean(store) && !closed && !storeError && !menuError && !menuRefreshing && !loading && deliveryState === 'available';
+  const orderabilityLabel = deliveryState === 'checking' ? t('search.deliveryChecking')
+    : deliveryState === 'unknown' ? t(hasPin ? 'search.deliveryUnknown' : 'search.deliverySetAddress')
+    : closed ? 'Closed' : menuError ? t('detail.staleStore') : !canAddItems ? t('detail.updatingStore') : undefined;
 
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
+    if (String(cart?.storeId ?? '') === storeId) {
+      for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
+    }
     return map;
-  }, [cart]);
+  }, [cart, storeId]);
 
   const { sections, originalCount } = useMemo(
     () => buildMenuSections(products, categories, query),
@@ -280,7 +317,7 @@ export function StoreDetailScreen() {
     );
   }
 
-  if (storeServiceable === false) {
+  if (deliveryState === 'unavailable') {
     return (
       <View style={styles.root}>
         <ScreenHeader title={t('detail.storeTitle')} onBack={() => navigation.goBack()} />
@@ -375,6 +412,19 @@ export function StoreDetailScreen() {
         ) : null}
       </View>
 
+      {deliveryState !== 'available' ? (
+        <View style={styles.menuNotice}>
+          <Text style={[type.caption, { color: colors.textSecondary, flex: 1 }]} accessibilityLiveRegion="polite">
+            {orderabilityLabel}
+          </Text>
+          {deliveryState === 'unknown' ? (
+            <TouchableOpacity testID="store-retry-delivery" style={styles.retryAction} accessibilityRole="button"
+              onPress={() => hasPin ? void loadServiceability() : (navigation as any).navigate('addressPicker')}>
+              <Text style={[type.label, { color: colors.accent }]}>{t(hasPin ? 'search.retryDeliveryCheck' : 'checkout.chooseAddress')}</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
       {promos.length > 0 ? (
         <ScrollView
           horizontal
@@ -554,7 +604,8 @@ export function StoreDetailScreen() {
                 onDec={() => void handleAdjustQty(String(p.id), -1)}
                 onInc={() => void handleAdjustQty(String(p.id), 1)}
                 onToggleFavorite={() => void handleToggleFavorite(String(p.id))}
-                orderable={!closed}
+                orderable={canAddItems}
+                orderabilityLabel={orderabilityLabel}
                 onPress={() => (navigation as any).navigate('productDetail', { productId: String(p.id), storeId, product: p })}
               />
             </View>
