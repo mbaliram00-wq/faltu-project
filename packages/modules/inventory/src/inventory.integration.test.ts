@@ -1545,3 +1545,83 @@ describe('atomic substitution expired replacement holds (real PG)', () => {
     },
   );
 });
+
+describe('SOFT hold expiry and keyed partial movements (real PG)', () => {
+  it.each(['release', 'promote'] as const)(
+    'preserves the remaining holder expiry after a keyed partial %s and replay', async (mode) => {
+      const { prisma, svc } = await load();
+      const { storeId, productId } = await seedStoreProduct();
+      const holder = randomUUID();
+      const other = randomUUID();
+      const key = randomUUID();
+      const lines = [{ productId, quantity: 1 }];
+      try {
+        expect(await svc.restock(productId, storeId, 5)).toBe(true);
+        expect(await svc.softReserveLines(storeId, [{ productId, quantity: 3 }], 600_000, holder)).toBe(true);
+        expect(await svc.softReserveLines(storeId, lines, 600_000, other)).toBe(true);
+        const readHold = (holderKey: string) => prisma.stockSlot.findFirstOrThrow({
+          where: { storeId, productId, status: 'SOFT', holderKey },
+        });
+        const before = await readHold(holder);
+        const otherBefore = await readHold(other);
+        expect(before.reservedUntil).not.toBeNull();
+        const move = () => mode === 'release'
+          ? svc.releaseSoftLines(storeId, lines, holder, key)
+          : svc.promoteLines(storeId, lines, holder, key);
+        expect(await move()).toBe(true);
+        expect(await move()).toBe(true);
+        const after = await readHold(holder);
+        expect(after.quantity).toBe(2);
+        expect(after.reservedUntil).toEqual(before.reservedUntil);
+        expect(await readHold(other)).toEqual(otherBefore);
+        expect(await prisma.stockOperation.count({ where: { storeId, operationKey: key } })).toBe(1);
+        // Advance only this holder's persisted expiry; keep the other cart live.
+        const now = new Date();
+        await prisma.stockSlot.update({
+          where: { id: after.id },
+          data: { reservedUntil: new Date(now.getTime() - 1000) },
+        });
+        // The background sweeper may also reclaim this row. Assert the durable
+        // scoped result, not the number of rows handled by this invocation.
+        await svc.expireSoftReservations(now, { storeId, productIds: [productId] });
+        expect(await prisma.stockSlot.findFirst({
+          where: { storeId, productId, status: 'SOFT', holderKey: holder },
+        })).toBeNull();
+        expect(await readHold(other)).toEqual(otherBefore);
+        const level = await svc.getLevel(storeId, productId);
+        expect(level).toMatchObject(mode === 'release'
+          ? { available: 4, reserved: 1, consumed: 0 }
+          : { available: 3, reserved: 2, consumed: 0 });
+      } finally {
+        await prisma.stockOperation.deleteMany({ where: { storeId } });
+        await prisma.stockSlot.deleteMany({ where: { storeId } });
+        await prisma.product.deleteMany({ where: { storeId } });
+        await prisma.store.deleteMany({ where: { id: storeId } });
+      }
+    },
+  );
+
+  it('refuses promotion of a legacy positive SOFT row with no expiry', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const holder = randomUUID();
+    const key = randomUUID();
+    try {
+      expect(await svc.restock(productId, storeId, 3)).toBe(true);
+      expect(await svc.softReserveLines(storeId, [{ productId, quantity: 2 }], 600_000, holder)).toBe(true);
+      await prisma.stockSlot.updateMany({
+        where: { storeId, productId, status: 'SOFT', holderKey: holder },
+        data: { reservedUntil: null },
+      });
+      const before = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
+      expect(await svc.promoteLines(storeId, [{ productId, quantity: 1 }], holder, key)).toBe(false);
+      expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(before);
+      expect(await prisma.stockOperation.count({ where: { storeId, operationKey: key } })).toBe(0);
+    } finally {
+      await prisma.stockOperation.deleteMany({ where: { storeId } });
+      await prisma.stockSlot.deleteMany({ where: { storeId } });
+      await prisma.product.deleteMany({ where: { storeId } });
+      await prisma.store.deleteMany({ where: { id: storeId } });
+    }
+  });
+});
