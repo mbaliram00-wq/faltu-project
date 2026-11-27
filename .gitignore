@@ -64,3 +64,7 @@ desktop.ini
 
 # Local visual QA captures for the Archify sample diagram.
 /.agents/skills/archify/minimal-workflow.visual-check.*
+
+# Local PR diff exports and app test diagnostics (not curated patches).
+/pr[0-9]*.patch
+/apps/*/tsx-matrix.txt
