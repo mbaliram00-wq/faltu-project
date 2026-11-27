@@ -68,6 +68,7 @@
 | `apps/buyer-app/src/stock-badge.test.ts` | buyer-app | 5 tests |
 | `apps/buyer-app/src/threshold-nudge.test.ts` | buyer-app | 6 tests |
 | `apps/buyer-mobile/src/components/RestaurantCard.test.ts` | buyer-mobile | 4 tests |
+| `apps/buyer-mobile/src/components/ServiceSwitcher.accessibility.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/components/TrackingTimelineView.test.ts` | buyer-mobile | 16 tests |
 | `apps/buyer-mobile/src/config/apiBaseUrl.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/domain/addItemsIdempotency.test.ts` | buyer-mobile | 5 tests |
