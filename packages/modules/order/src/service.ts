@@ -806,6 +806,7 @@ export async function substituteOrderItem(
   if (items.some((item) => item.substituteOfProductId)) {
     throw conflict('Item already substituted', { code: 'ALREADY_SUBSTITUTED' });
   }
+  if (fromProductId === toProductId) throw badRequest('Replacement product must differ from source');
   const sourceQuantity = items.reduce((total, item) => total + item.quantity, 0);
   const orig = await repo.lookupProductForSubstitute(fromProductId, order.storeId);
   const sub = await repo.lookupProductForSubstitute(toProductId, order.storeId);
@@ -836,7 +837,9 @@ export async function substituteOrderItem(
     }
   }
   try {
-    await repo.applySubstitution(orderId, fromProductId, toProductId, sub.pricePaisa);
+    await repo.applySubstitution(orderId, fromProductId, toProductId, sub.pricePaisa, {
+      storeId: order.storeId, buyerId: order.buyerId, pickerId: actor.sub, items,
+    });
   } catch (err) {
     // A failed acknowledgement is not proof that the order-item write rolled
     // back. Releasing the replacement here can undo a committed substitution,
