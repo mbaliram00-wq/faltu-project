@@ -1,11 +1,11 @@
 /**
  * LocationContext — GPS acquisition, reverse geocoding, serviceability.
- * Persists last known location to AsyncStorage for instant UI on boot.
+ * Active delivery pins are session-local; legacy device-global storage is discarded.
  *
  * ponytail: one provider, one hook. No separate GPS/geocode/serviceability
  * modules until the logic actually needs splitting.
  */
-import React, { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApiClient } from '../infrastructure/apiClient';
 import { logEvent } from '../observability/logger';
@@ -52,7 +52,7 @@ interface LocationContextValue extends LocationState {
   requestLocation: (options?: { apply?: boolean; allowLastKnown?: boolean }) => Promise<{ lat: number; lng: number } | null>;
   /** Manually set location (from address picker / map) */
   setLocation: (lat: number, lng: number, label?: string) => Promise<void>;
-  /** Clear persisted location */
+  /** Clear the active location */
   clearLocation: () => Promise<void>;
   /** Re-run the serviceability check for the current fix (error retry). */
   recheckServiceability: () => void;
@@ -94,65 +94,48 @@ export function toDeliveryInfo(result: ServiceabilityLike): DeliveryInfo | null 
   };
 }
 
-interface PersistedLocation {
-  lat: number;
-  lng: number;
-  label: string | null;
-  citySlug: string | null;
-}
+const EMPTY_LOCATION: LocationState = {
+  lat: null, lng: null, label: null, citySlug: null,
+  serviceable: null, serviceModes: [], serviceableStoreIds: null,
+  delivery: null, loading: false, error: null, serviceError: null,
+};
 
 export function LocationProvider({ children }: { children: ReactNode }) {
   const { token, loading: authLoading } = useSecureAuth();
-  const [state, setState] = useState<LocationState>({
-    lat: null,
-    lng: null,
-    label: null,
-    citySlug: null,
-    serviceable: null,
-    serviceModes: [],
-    serviceableStoreIds: null,
-    delivery: null,
-    loading: false,
-    error: null,
-    serviceError: null,
-  });
-
-  // A slow cache read must never overwrite a newer user-selected location.
+  const scope = useMemo(() => ({}), [token, authLoading]);
+  const activeScope = useRef<object | null>(null);
+  const [state, setState] = useState<LocationState>(EMPTY_LOCATION);
   const locationRevisionRef = useRef(0);
-  useEffect(() => {
-    let active = true;
-    const bootRevision = locationRevisionRef.current;
-    void AsyncStorage.getItem(LOCATION_CACHE_KEY).then((raw) => {
-      if (!active || locationRevisionRef.current !== bootRevision || !raw) return;
-      try {
-        const cached = JSON.parse(raw) as PersistedLocation;
-        if (
-          !Number.isFinite(cached.lat) || cached.lat < -90 || cached.lat > 90 ||
-          !Number.isFinite(cached.lng) || cached.lng < -180 || cached.lng > 180
-        ) return;
-        setState((s) => ({
-          ...s,
-          lat: cached.lat,
-          lng: cached.lng,
-          label: cached.label,
-          citySlug: cached.citySlug,
-        }));
-        // Re-check serviceability with cached coords
-        void checkServiceability(cached.lat, cached.lng);
-      } catch { /* corrupt cache */ }
-    }).catch(() => { /* cache failure never blocks manual location selection */ });
-    return () => { active = false; };
-  }, []);
-
   const checkReqRef = useRef(0);
+  const coordsRef = useRef<{ lat: number; lng: number } | null>(null);
+
+  // An opaque credential is not a safe persistent buyer namespace. Never
+  // restore coordinates or address labels from the old device-global cache.
+  useEffect(() => {
+    void AsyncStorage.removeItem(LOCATION_CACHE_KEY).catch(() => {});
+  }, []);
+  useLayoutEffect(() => {
+    activeScope.current = scope;
+    coordsRef.current = null;
+    setState({ ...EMPTY_LOCATION });
+    return () => {
+      activeScope.current = null;
+      locationRevisionRef.current += 1;
+      checkReqRef.current += 1;
+      coordsRef.current = null;
+    };
+  }, [scope]);
+
   const checkServiceability = useCallback(async (lat: number, lng: number) => {
+    if (authLoading || activeScope.current !== scope) return;
     const reqId = ++checkReqRef.current;
+    const current = () => activeScope.current === scope && reqId === checkReqRef.current;
     try {
       const api = getApiClient();
       // Boundary validation is enforced by the backend; fail closed here too
       // so a bad fix never becomes a phantom "serviceable" answer.
       if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
-        if (reqId !== checkReqRef.current) return;
+        if (!current()) return;
         setState((s) => ({
           ...s,
           serviceable: null,
@@ -166,7 +149,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       }
       setState((s) => s.lat === lat && s.lng === lng ? { ...s, serviceable: null } : s);
       const result = await api.checkServiceability({ lat, lng });
-      if (reqId !== checkReqRef.current) return;
+      if (!current()) return;
       const citySlug = typeof result.best?.citySlug === 'string'
         ? result.best.citySlug.trim() || null
         : null;
@@ -213,7 +196,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         citySlug,
       });
     } catch (e) {
-      if (reqId !== checkReqRef.current) return;
+      if (!current()) return;
       const msg = e instanceof Error ? e.message : String(e);
       // The CHECK failed — we still do not know whether we deliver here.
       // Reporting serviceable:false here made an offline user with a saved
@@ -228,14 +211,16 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       }));
       logEvent('location.serviceability_error', { error: msg });
     }
-  }, []);
+  }, [scope, authLoading]);
 
   const requestLocation = useCallback(async (options: { apply?: boolean; allowLastKnown?: boolean } = {}) => {
+    if (authLoading || activeScope.current !== scope) return null;
     const apply = options.apply !== false;
     const allowLastKnown = options.allowLastKnown !== false;
     // Draft capture reads a fresh point without changing the active buyer pin.
     // It still observes the revision fence so a newer explicit selection wins.
     const requestId = apply ? ++locationRevisionRef.current : locationRevisionRef.current;
+    const current = () => activeScope.current === scope && requestId === locationRevisionRef.current;
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
       let lat: number;
@@ -246,7 +231,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         const Location = await import('expo-location');
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
-          if (requestId === locationRevisionRef.current) {
+          if (current()) {
             setState((s) => ({ ...s, loading: false, error: 'Location permission denied' }));
           }
           return null;
@@ -267,7 +252,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
           (await bounded(Location.Accuracy.High));
         const loc = fresh ?? (allowLastKnown ? await Location.getLastKnownPositionAsync() : null);
         if (!loc) {
-          if (requestId === locationRevisionRef.current) {
+          if (current()) {
             setState((s) => ({ ...s, loading: false, error: 'Could not get location' }));
           }
           return null;
@@ -275,13 +260,13 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         lat = loc.coords.latitude;
         lng = loc.coords.longitude;
         if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
-          if (requestId === locationRevisionRef.current) {
+          if (current()) {
             setState((st) => ({ ...st, loading: false, error: 'Invalid location fix' }));
           }
           return null;
         }
       } catch {
-        if (requestId === locationRevisionRef.current) {
+        if (current()) {
           setState((s) => ({ ...s, loading: false, error: 'Could not get location' }));
         }
         return null;
@@ -306,11 +291,10 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         label = null;
       }
       // A newer GPS request, saved-address selection or clear action wins.
-      if (requestId !== locationRevisionRef.current) return null;
+      if (!current()) return null;
       if (apply) {
         const citySlug = null;
-        const persisted: PersistedLocation = { lat, lng, label, citySlug };
-        void AsyncStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify(persisted));
+        coordsRef.current = { lat, lng };
         setState((s) => ({
           ...s,
           lat,
@@ -334,15 +318,16 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       return { lat, lng };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (requestId === locationRevisionRef.current) {
+      if (current()) {
         setState((s) => ({ ...s, loading: false, error: msg }));
       }
-      logEvent('location.gps_error', { error: msg });
+      if (current()) logEvent('location.gps_error', { error: msg });
       return null;
     }
-  }, [checkServiceability]);
+  }, [checkServiceability, scope, authLoading]);
 
   const setLocation = useCallback(async (lat: number, lng: number, label?: string) => {
+    if (authLoading || activeScope.current !== scope) return;
     if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
       setState((st) => ({ ...st, error: 'Invalid coordinates', serviceError: 'Invalid coordinates' }));
       return;
@@ -353,8 +338,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     const finalLabel = label ?? null;
     const citySlug = null;
 
-    const persisted: PersistedLocation = { lat, lng, label: finalLabel, citySlug };
-    void AsyncStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify(persisted));
+    coordsRef.current = { lat, lng };
 
     setState((s) => ({
       ...s,
@@ -372,73 +356,27 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     }));
 
     void checkServiceability(lat, lng);
-  }, [checkServiceability]);
+  }, [checkServiceability, scope, authLoading]);
 
   const clearLocation = useCallback(async () => {
+    if (activeScope.current !== scope) return;
     ++locationRevisionRef.current;
-    ++checkReqRef.current; // An in-flight check must not restore a cleared pin.
+    ++checkReqRef.current;
     coordsRef.current = null;
-    void AsyncStorage.removeItem(LOCATION_CACHE_KEY);
-    setState({
-      lat: null,
-      lng: null,
-      label: null,
-      citySlug: null,
-      serviceable: null,
-      serviceModes: [],
-      serviceableStoreIds: null,
-      delivery: null,
-      loading: false,
-      error: null,
-      serviceError: null,
-    });
-  }, []);
-
-  // Logout must not leave the previous buyer's pin label on this device.
-  const hadToken = useRef(false);
-  useEffect(() => {
-    if (token) {
-      hadToken.current = true;
-      return;
-    }
-    if (!hadToken.current || authLoading) return;
-    hadToken.current = false;
-    void clearLocation();
-  }, [token, authLoading, clearLocation]);
-
-  // Retry for a failed serviceability call — no-op without a fix to check.
-  // Coords live in a ref mirror so the retry never fires the check from
-  // inside a setState updater (StrictMode double-invokes updaters, which
-  // would double-fire the network call).
-  const coordsRef = useRef<{ lat: number; lng: number } | null>(null);
-  useEffect(() => {
-    coordsRef.current =
-      state.lat != null && state.lng != null ? { lat: state.lat, lng: state.lng } : null;
-  }, [state.lat, state.lng]);
+    setState({ ...EMPTY_LOCATION });
+  }, [scope]);
 
   const recheckServiceability = useCallback(() => {
+    if (activeScope.current !== scope) return;
     const c = coordsRef.current;
-    if (!c) return;
-    void checkServiceability(c.lat, c.lng);
-  }, [checkServiceability]);
+    if (c) void checkServiceability(c.lat, c.lng);
+  }, [checkServiceability, scope]);
 
-  // Boot check often fires before SecureStore hydrates. A 401 is stored as
-  // serviceError and used to sit there until the user tapped retry — even
-  // after a valid session loaded. Re-run once per token arrival.
-  const healedForToken = useRef<string | null>(null);
-  const serviceError = state.serviceError;
-  useEffect(() => {
-    if (authLoading || !token || !serviceError) return;
-    if (healedForToken.current === token) return;
-    const c = coordsRef.current;
-    if (!c) return;
-    healedForToken.current = token;
-    void checkServiceability(c.lat, c.lng);
-  }, [token, authLoading, serviceError, checkServiceability]);
+  const visibleState = !authLoading && activeScope.current === scope ? state : EMPTY_LOCATION;
 
   return (
     <LocationCtx.Provider
-      value={{ ...state, requestLocation, setLocation, clearLocation, recheckServiceability }}
+      value={{ ...visibleState, requestLocation, setLocation, clearLocation, recheckServiceability }}
     >
       {children}
     </LocationCtx.Provider>

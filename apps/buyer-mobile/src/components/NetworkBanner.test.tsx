@@ -1,13 +1,13 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 
 // The Node/happy-dom TSX gate cannot transform React Native's Flow sources.
 // Keep real React rendering and event dispatch, mocking only the native hosts.
 vi.mock('react-native', async () => {
   const { createElement } = await import('react');
   return {
-    AppState: { currentState: 'active' },
+    AppState: { currentState: 'active', addEventListener: () => ({ remove: vi.fn() }) },
     StyleSheet: { create: <T,>(styles: T): T => styles },
     View: ({ children, accessibilityRole, accessibilityLabel, accessibilityLiveRegion }: {
       children?: React.ReactNode;
@@ -59,7 +59,9 @@ vi.mock('@expo/vector-icons', () => ({
   Feather: () => null,
 }));
 
-import { NetworkBanner } from './NetworkBanner';
+vi.mock('../infrastructure/networkProbe', () => ({ probeApiHealth: vi.fn() }));
+import { probeApiHealth, type NetworkState } from '../infrastructure/networkProbe';
+import { NetworkBanner, useNetworkStatus } from './NetworkBanner';
 import { MIN_TAP_TARGET } from '../theme/type';
 
 afterEach(cleanup);
@@ -106,5 +108,25 @@ describe('NetworkBanner', () => {
     const { container, queryByRole } = render(<NetworkBanner state="online" onRetry={vi.fn()} />);
     expect(container.firstChild).toBeNull();
     expect(queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('network retry lifecycle', () => {
+  it('queues a replacement probe behind an abandoned in-flight probe', async () => {
+    let resolveOld!: (state: NetworkState) => void;
+    const probe = vi.mocked(probeApiHealth);
+    probe.mockReset().mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }))
+      .mockResolvedValueOnce('slow');
+    function Probe({ retry }: { retry: number }) {
+      return <span>{useNetworkStatus(retry)}</span>;
+    }
+    const view = render(<Probe retry={0} />);
+    expect(probe).toHaveBeenCalledTimes(1);
+    view.rerender(<Probe retry={1} />);
+    view.rerender(<Probe retry={2} />);
+    expect(probe).toHaveBeenCalledTimes(1);
+    await act(async () => { resolveOld('api_unreachable'); });
+    expect(probe).toHaveBeenCalledTimes(2);
+    expect(view.getByText('slow')).toBeTruthy();
   });
 });

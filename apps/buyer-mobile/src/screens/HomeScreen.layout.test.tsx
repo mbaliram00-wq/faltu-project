@@ -6,6 +6,19 @@ import { readFileSync } from 'node:fs';
 const source = readFileSync(new URL('./HomeScreen.tsx', import.meta.url), 'utf8');
 
 describe('buyer home information hierarchy', () => {
+  it('keeps live-order ticking isolated from Home shelves', () => {
+    const child = source.indexOf('function HomeLiveOrderText(');
+    const screen = source.indexOf('export function HomeScreen()');
+    expect(child).toBeGreaterThan(-1);
+    expect(screen).toBeGreaterThan(child);
+    expect(source.slice(child, screen)).toContain('setInterval(');
+    expect(source.slice(screen)).not.toContain('setInterval(');
+    expect(source).toContain('<HomeLiveOrderText');
+    expect(source).toContain('const visible = focused && foreground');
+    expect(source).toContain('snapshot?.scope === scope');
+    expect(source).toContain('if (!visible || !anchor) return;');
+  });
+
   it('presents delivery context, service choice, then search', () => {
     const location = source.indexOf('<LocationBar />');
     const deliveryContext = source.indexOf('testID="home-delivery-context"');

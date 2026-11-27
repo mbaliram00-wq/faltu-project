@@ -77,6 +77,9 @@ vi.mock('./CartStepper', () => ({
 vi.mock('./StockBadge', () => ({ StockBadge: () => null }));
 vi.mock('./VegMark', () => ({ VegMark: () => null }));
 vi.mock('../config/apiBaseUrl', () => ({ apiBaseUrl: () => 'http://test' }));
+vi.mock('../i18n/LocaleProvider', () => ({
+  useLocale: () => ({ t: (key: string) => key, locale: 'en' }),
+}));
 
 import { ProductCard } from './ProductCard';
 import { ProductTile } from './ProductTile';

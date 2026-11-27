@@ -11,6 +11,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -57,6 +58,8 @@ const INSTRUCTION_CHIPS = [
 
 export function CheckoutScreen() {
   const { colors, radius } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const compactFooter = width <= 360 || fontScale >= 1.3;
   const { t } = useLocale();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
@@ -798,13 +801,13 @@ export function CheckoutScreen() {
         ) : null}
       </ScrollView>
 
-      <View style={[styles.bar, { backgroundColor: colors.surface, borderTopColor: colors.border, paddingBottom: 16 + Math.max(insets.bottom, 0) }, elevation(colors.shadow, 'sticky')]}>
-        <View style={{ flex: 1 }}>
+      <View style={[styles.bar, compactFooter && styles.footerStack, { backgroundColor: colors.surface, borderTopColor: colors.border, paddingBottom: 16 + Math.max(insets.bottom, 0) }, elevation(colors.shadow, 'sticky')]}>
+        <View style={{ flex: compactFooter ? 0 : 1, minWidth: 0 }}>
           <Text style={[type.caption, { color: colors.textMuted }]}>{t('checkout.toPay')}</Text>
-          <Text style={[type.section, { color: colors.price }]}>{quoteLoading ? t('checkout.calculating') : checkoutQuote ? formatPaisa(toPayPaisa) : '—'}</Text>
+          <Text style={[type.section, { color: colors.price }]} testID="checkout-to-pay" accessibilityLiveRegion="polite">{quoteLoading ? t('checkout.calculating') : checkoutQuote ? formatPaisa(toPayPaisa) : '—'}</Text>
         </View>
         <TouchableOpacity
-          style={[styles.payBtn, { backgroundColor: colors.accent, opacity: blocked ? DISABLED_OPACITY : 1, borderRadius: radius.sm }]}
+          style={[styles.payBtn, compactFooter && styles.footerActionStack, { backgroundColor: colors.accent, opacity: blocked ? DISABLED_OPACITY : 1, borderRadius: radius.sm }]}
           testID="checkout-place-order"
           disabled={blocked}
           onPress={() => void pay()}
@@ -812,7 +815,7 @@ export function CheckoutScreen() {
           accessibilityState={{ disabled: blocked, busy: submitting }}
           accessibilityLabel={payActionText}
         >
-          <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{payActionText}</Text>
+          <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary, flexShrink: 1, textAlign: 'center' }]}>{payActionText}</Text>
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>
@@ -835,6 +838,8 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     clearPromo: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
     linkBtn: { minHeight: MIN_TAP_TARGET, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, marginTop: 8 },
     bar: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderTopWidth: 1, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
-    payBtn: { minHeight: MIN_TAP_TARGET + 4, paddingHorizontal: 22, justifyContent: 'center' },
+    footerStack: { flexDirection: 'column', alignItems: 'stretch' },
+    footerActionStack: { alignSelf: 'stretch' },
+    payBtn: { minHeight: MIN_TAP_TARGET + 4, paddingHorizontal: 16, paddingVertical: 8, flexShrink: 1, justifyContent: 'center' },
   });
 }
