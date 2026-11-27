@@ -1303,3 +1303,63 @@ describe('StockOperation journal (real PG)', () => {
 
 
 });
+
+describe('transaction-scoped substitution stock effects (real PG)', () => {
+  it.each(['available', 'soft', 'caller-abort', 'replacement-shortage', 'original-shortage'] as const)(
+    'commits both journals or neither: %s', async (mode) => {
+      const { prisma, svc } = await load();
+      const storeId = randomUUID();
+      const ids = [randomUUID(), randomUUID()].sort();
+      // Force the first stock effect to succeed before the second shortage.
+      const productId = ids[mode === 'original-shortage' ? 1 : 0]!;
+      const replacement = ids[mode === 'original-shortage' ? 0 : 1]!;
+      const holder = randomUUID();
+      const key = randomUUID() + ':SUBSTITUTE:' + productId;
+      try {
+        await prisma.store.create({ data: { id: storeId, name: 'atomic-swap-' + storeId } });
+        await prisma.product.createMany({ data: [productId, replacement].map(id =>
+          ({ id, storeId, name: 'Milk', pricePaisa: 10000, category: 'Dairy' })) });
+        expect(await svc.restock(productId, storeId, 10)).toBe(true);
+        expect(await svc.restock(replacement, storeId, mode === 'replacement-shortage' ? 1 : 10)).toBe(true);
+        if (mode !== 'original-shortage') expect(await svc.reserveLines(storeId, [{ productId, quantity: 2 }])).toBe(true);
+        if (mode === 'soft') expect(await svc.softReserveLines(storeId, [{ productId: replacement, quantity: 2 }], 60_000, holder)).toBe(true);
+        const before = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
+        const run = () => prisma.$transaction(async tx => {
+          await svc.swapOrderStockInTransaction(tx, storeId, productId, replacement, 2, holder, key);
+          if (mode === 'caller-abort') throw new Error('simulated order write failure');
+        });
+        const journals = () => prisma.stockOperation.findMany({
+          where: { operationKey: { in: [key + ':reserve', key + ':promote', key + ':release'] } },
+          select: { operationKey: true, kind: true, status: true },
+          orderBy: { operationKey: 'asc' },
+        });
+        if (mode === 'caller-abort' || mode === 'replacement-shortage' || mode === 'original-shortage') {
+          await expect(run()).rejects.toThrow();
+          expect(await journals()).toEqual([]);
+          expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(before);
+        } else {
+          await run();
+          const reserveKind = mode === 'soft' ? 'promote' : 'reserve';
+          expect(await journals()).toEqual([
+            { operationKey: key + ':' + reserveKind, kind: reserveKind, status: 'committed' },
+            { operationKey: key + ':release', kind: 'release', status: 'committed' },
+          ].sort((a, b) => a.operationKey < b.operationKey ? -1 : 1));
+          expect(await svc.getLevel(storeId, productId)).toMatchObject({ available: 10, reserved: 0 });
+          expect(await svc.getLevel(storeId, replacement)).toMatchObject({ available: 8, reserved: 2 });
+          await expect(run()).rejects.toMatchObject({ details: { code: 'STOCK_OPERATION_JOURNAL_INVALID' } });
+          // Committed Order recovery uses the existing effect keys, not a new swap.
+          expect(await svc.reserveOrderLines(storeId, [{ productId: replacement, quantity: 2 }], holder, key)).toBe(true);
+          expect(await svc.releaseLines(storeId, [{ productId, quantity: 2 }], undefined, key + ':release')).toBe(true);
+          expect(await journals()).toHaveLength(2);
+          expect(await svc.getLevel(storeId, productId)).toMatchObject({ available: 10, reserved: 0 });
+          expect(await svc.getLevel(storeId, replacement)).toMatchObject({ available: 8, reserved: 2 });
+        }
+      } finally {
+        await prisma.stockOperation.deleteMany({ where: { storeId } });
+        await prisma.stockSlot.deleteMany({ where: { storeId } });
+        await prisma.product.deleteMany({ where: { storeId } });
+        await prisma.store.deleteMany({ where: { id: storeId } });
+      }
+    },
+  );
+});

@@ -14,6 +14,7 @@ export {
   reserveLines,
   reserveCheckoutLines,
   reserveOrderLines,
+  swapOrderStockInTransaction,
   release,
   releaseLines,
   restock,
