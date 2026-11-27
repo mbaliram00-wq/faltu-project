@@ -42,62 +42,65 @@ describe('whenStocked (fulfilment fork)', () => {
 
 
 describe('reserveWithFallback (durable operation identity)', () => {
-  it('uses distinct stable journal keys for promotion and fallback reservation', async () => {
+  it('delegates keyed operations once and never falls back after false or an ambiguous failure', async () => {
     const promote = vi.fn<StockLinesFn>().mockResolvedValue(false);
     const reserve = vi.fn<StockLinesFn>().mockResolvedValue(true);
-
-    await expect(
-      reserveWithFallback(promote, reserve, 'grocery', LINES, 'buyer-1', 'order-1:reserve'),
-    ).resolves.toBe(true);
-
-    expect(promote).toHaveBeenCalledWith('grocery', LINES, 'buyer-1', 'order-1:reserve:promote');
-    expect(reserve).toHaveBeenCalledWith('grocery', LINES, undefined, 'order-1:reserve:reserve');
+    const atomic = vi.fn<StockLinesFn>().mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+      .mockRejectedValueOnce(new Error('unknown commit'));
+    const run = () => reserveWithFallback(promote, reserve, atomic, 'grocery', LINES, 'buyer-1', 'order-1:reserve');
+    await expect(run()).resolves.toBe(true);
+    await expect(run()).resolves.toBe(false);
+    await expect(run()).rejects.toThrow('unknown commit');
+    expect(atomic).toHaveBeenCalledTimes(3);
+    expect(atomic).toHaveBeenCalledWith('grocery', LINES, 'buyer-1', 'order-1:reserve');
+    await expect(reserveWithFallback(promote, reserve, atomic, 'grocery', LINES, undefined, 'key')).rejects.toThrow();
+    await expect(reserveWithFallback(promote, reserve, atomic, 'grocery', LINES, 'buyer-1', '')).rejects.toThrow();
+    expect(atomic).toHaveBeenCalledTimes(3);
+    expect(promote).not.toHaveBeenCalled();
+    expect(reserve).not.toHaveBeenCalled();
   });
 
   it.each([
     'order-1:ADD_ITEMS:request-1',
     'order-1:SUBSTITUTE:old-sku',
   ])('%s: does not reserve a committed logical intent again when a new SOFT hold appears', async (operationKey) => {
-    // Model the existing per-operation journal: each suffix is individually
-    // replay-safe, but different suffixes can both move stock.
     const journal = new Set<string>();
     const stock = { soft: 0, available: 10, hard: 0 };
-    const move = (kind: 'soft' | 'available'): StockLinesFn =>
-      async (_storeId, lines, _holderKey, key) => {
-        if (!key) throw new Error('expected durable operation key');
-        if (journal.has(key)) return true;
-        const quantity = lines.reduce((sum, line) => sum + line.quantity, 0);
-        if (stock[kind] < quantity) return false;
-        stock[kind] -= quantity;
-        stock.hard += quantity;
-        journal.add(key);
-        return true;
-      };
-    const promote = move('soft');
-    const reserve = move('available');
-    const retry = () => reserveWithFallback(
-      promote, reserve, 'grocery', LINES, 'buyer-1', operationKey,
-    );
+    const atomic = vi.fn<StockLinesFn>(async (_storeId, lines, _holderKey, key) => {
+      if (!key) throw new Error('expected durable operation key');
+      if (journal.has(key)) return true;
+      const quantity = lines.reduce((sum, line) => sum + line.quantity, 0);
+      const source = stock.soft >= quantity ? 'soft' : 'available';
+      if (stock[source] < quantity) return false;
+      stock[source] -= quantity;
+      stock.hard += quantity;
+      journal.add(key);
+      return true;
+    });
+    const promote = vi.fn<StockLinesFn>();
+    const reserve = vi.fn<StockLinesFn>();
+    const retry = () => reserveWithFallback(promote, reserve, atomic, 'grocery', LINES, 'buyer-1', operationKey);
 
     expect(await retry()).toBe(true);
-    // Another cart operation creates a new hold between the initial commit
-    // and a retry of the same add-items or substitution reservation.
     stock.available -= 2;
     stock.soft += 2;
     expect(await retry()).toBe(true);
     expect(stock).toEqual({ available: 6, soft: 2, hard: 2 });
     expect(journal.size).toBe(1);
+    expect(promote).not.toHaveBeenCalled();
+    expect(reserve).not.toHaveBeenCalled();
   });
 
-  it('does not run fallback reservation when a SOFT hold is promoted', async () => {
-    const promote = vi.fn<StockLinesFn>().mockResolvedValue(true);
+  it('preserves unkeyed promotion and fallback', async () => {
+    const promote = vi.fn<StockLinesFn>().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     const reserve = vi.fn<StockLinesFn>().mockResolvedValue(true);
-
-    await expect(
-      reserveWithFallback(promote, reserve, 'grocery', LINES, 'buyer-1', 'order-1:reserve'),
-    ).resolves.toBe(true);
-
-    expect(promote).toHaveBeenCalledOnce();
+    const atomic = vi.fn<StockLinesFn>();
+    const run = () => reserveWithFallback(promote, reserve, atomic, 'grocery', LINES, 'buyer-1');
+    await expect(run()).resolves.toBe(true);
     expect(reserve).not.toHaveBeenCalled();
+    await expect(run()).resolves.toBe(true);
+    expect(reserve).toHaveBeenCalledWith('grocery', LINES, undefined, undefined);
+    expect(promote).toHaveBeenCalledTimes(2);
+    expect(atomic).not.toHaveBeenCalled();
   });
 });
