@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => {
     listCities: vi.fn(async () => []),
     loadOrders: vi.fn(async (): Promise<any[]> => []),
     listFavorites: vi.fn(async () => ({ items: [] })),
-    getHomeFeed: vi.fn(async () => null),
+    getHomeFeed: vi.fn(async (): Promise<any> => null),
     addFavorite: vi.fn(),
     removeFavorite: vi.fn(),
     addOrderItems: vi.fn(async (
@@ -115,12 +115,12 @@ beforeEach(() => {
     paymentAmountPaisa: 12000,
     addItemsWindowMsRemaining: 180000,
   } as never);
-  mocks.api.getHomeFeed.mockClear();
+  mocks.api.getHomeFeed.mockReset().mockResolvedValue(null);
   mocks.api.me.mockClear();
   mocks.api.loadOrders.mockReset().mockResolvedValue([]);
   mocks.api.listCities.mockClear();
-  mocks.api.raw.listStoreRecommendations.mockClear();
-  mocks.api.raw.listPromos.mockClear();
+  mocks.api.raw.listStoreRecommendations.mockReset().mockResolvedValue([]);
+  mocks.api.raw.listPromos.mockReset().mockResolvedValue([]);
 });
 
 describe('home feed auth gate', () => {
@@ -146,6 +146,70 @@ describe('home feed auth gate', () => {
     mocks.token = 'tok';
     render(tree());
     await waitFor(() => expect(mocks.api.getHomeFeed).toHaveBeenCalled());
+  });
+});
+
+describe('home optional read isolation', () => {
+  it('does not publish a delayed feed for a previous buyer', async () => {
+    let resolveOld!: (value: unknown) => void;
+    mocks.token = BUYER_A_TOKEN;
+    mocks.api.getHomeFeed.mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }));
+    const view = render(tree());
+    await waitFor(() => expect(mocks.api.getHomeFeed).toHaveBeenCalledTimes(1));
+
+    const current = { sections: [{ items: [{ id: 'current' }] }] };
+    mocks.api.getHomeFeed.mockResolvedValueOnce(current);
+    mocks.token = BUYER_B_TOKEN;
+    view.rerender(tree());
+    expect(ctx.feed).toBeNull();
+    await waitFor(() => expect(ctx.feed).toEqual(current));
+    await act(async () => resolveOld({ sections: [{ items: [{ id: 'old' }] }] }));
+    expect(ctx.feed).toEqual(current);
+  });
+
+  it('retries an empty feed on pull-to-refresh without looping', async () => {
+    mocks.token = BUYER_A_TOKEN;
+    render(tree());
+    await waitFor(() => expect(mocks.api.getHomeFeed).toHaveBeenCalledTimes(1));
+    await act(async () => { ctx.onRefresh(); });
+    await waitFor(() => expect(mocks.api.getHomeFeed).toHaveBeenCalledTimes(2));
+    expect(ctx.feed).toBeNull();
+  });
+
+  it('hides a previous buyer promo and ignores a late previous-buyer response', async () => {
+    let resolveOld!: (value: any[]) => void;
+    mocks.token = BUYER_A_TOKEN;
+    mocks.api.raw.listPromos.mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }));
+    const view = render(tree());
+    await waitFor(() => expect(mocks.api.raw.listPromos).toHaveBeenCalledTimes(1));
+    mocks.api.raw.listPromos.mockResolvedValueOnce([{ code: 'CURRENT' }]);
+    mocks.token = BUYER_B_TOKEN;
+    view.rerender(tree());
+    expect(ctx.promos).toEqual([]);
+    await waitFor(() => expect(ctx.promos[0]?.code).toBe('CURRENT'));
+    await act(async () => resolveOld([{ code: 'OLD' }]));
+    expect(ctx.promos[0]?.code).toBe('CURRENT');
+    mocks.token = '';
+    view.rerender(tree());
+    expect(ctx.promos).toEqual([]);
+  });
+
+  it('ignores a late previous-store popularity result and filters foreign rows', async () => {
+    let resolveOld!: (value: any[]) => void;
+    mocks.token = BUYER_A_TOKEN;
+    render(tree());
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    mocks.api.raw.listStoreRecommendations.mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }));
+    act(() => ctx.setStoreId('old'));
+    await waitFor(() => expect(mocks.api.raw.listStoreRecommendations).toHaveBeenCalledWith('old', { limit: 12 }));
+    mocks.api.raw.listStoreRecommendations.mockResolvedValueOnce([
+      { id: 'current', storeId: 'current' }, { id: 'foreign', storeId: 'old' },
+    ]);
+    act(() => ctx.setStoreId('current'));
+    expect(ctx.popularIds).toEqual([]);
+    await waitFor(() => expect(ctx.popularIds).toEqual(['current']));
+    await act(async () => resolveOld([{ id: 'old', storeId: 'old' }]));
+    expect(ctx.popularIds).toEqual(['current']);
   });
 });
 
