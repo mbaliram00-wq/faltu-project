@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { runLatestRead } from './lib/latest-request';
 
 const source = readFileSync(new URL('./hooks/usePicker.ts', import.meta.url), 'utf8');
 
@@ -22,8 +23,93 @@ describe('live read scheduling wiring', () => {
     const alerts = source.slice(source.indexOf('  const markAlertsRead ='), source.indexOf('  const actions: PickerActions'));
     expect(alerts).toContain('!!token && liveGeneration === sessionGeneration.current');
     expect(alerts).toContain('if (!isCurrent()) return;');
-    expect(alerts).toContain('if (!isCurrent()) return;\n      const notes = await api.listNotifications');
-    expect(alerts).toContain('if (isCurrent()) setNotifications(notes)');
+    expect(alerts).toContain('inboxReadId.current += 1;');
+    expect(alerts).toContain('if (!isCurrent()) return;\n      await runLatestRead(inboxReadId, isCurrent');
+    expect(source).toContain('runLatestRead(inboxReadId, isCurrent, () => api.listNotifications');
+    expect(alerts).toContain('setNotifications(notes)');
     expect(alerts).toContain('if (isCurrent()) throw e;');
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+describe('picker inbox read ownership (behavior)', () => {
+  it('never publishes a delayed pre-mutation inbox after a newer read', async () => {
+    const sequence = { current: 0 };
+    const old = deferred<string>();
+    const newer = deferred<string>();
+    const published: string[] = [];
+    const errors: unknown[] = [];
+    const run = (read: () => Promise<string>) => runLatestRead(sequence, () => true, read,
+      (value) => published.push(value), (error) => errors.push(error));
+    const first = run(() => old.promise);
+    sequence.current += 1; // mutation starts
+    const second = run(() => newer.promise);
+    newer.resolve('read');
+    await second;
+    old.resolve('unread');
+    await first;
+    expect(published).toEqual(['read']);
+    expect(errors).toEqual([]);
+  });
+
+  it('ignores a superseded error but reports a current error', async () => {
+    const sequence = { current: 0 };
+    const old = deferred<string>();
+    const current = deferred<string>();
+    const published: string[] = [];
+    const errors: unknown[] = [];
+    const run = (read: () => Promise<string>) => runLatestRead(sequence, () => true, read,
+      (value) => published.push(value), (error) => errors.push(error));
+    const first = run(() => old.promise);
+    const second = run(() => current.promise);
+    current.reject('current failure');
+    await second;
+    old.reject('stale failure');
+    await first;
+    expect(published).toEqual([]);
+    expect(errors).toEqual(['current failure']);
+  });
+
+  it.each(['success', 'error'] as const)('retires old-session %s without invalidating a new session', async (outcome) => {
+    const sequence = { current: 0 };
+    let generation = 1;
+    const old = deferred<string>();
+    const newer = deferred<string>();
+    const published: string[] = [];
+    const errors: unknown[] = [];
+    const run = (captured: number, read: () => Promise<string>) => runLatestRead(sequence,
+      () => captured === generation, read, (value) => published.push(value), (error) => errors.push(error));
+    const first = run(1, () => old.promise);
+    generation = 2;
+    const second = run(2, () => newer.promise);
+    await run(1, () => { throw new Error('retired callback must not start'); });
+    if (outcome === 'success') old.resolve('old account');
+    else old.reject('old account failure');
+    await first;
+    newer.resolve('new account');
+    await second;
+    expect(published).toEqual(['new account']);
+    expect(errors).toEqual([]);
+    expect(sequence.current).toBe(2);
+  });
+
+  it('does not publish after mutation invalidation even before the replacement GET starts', async () => {
+    const sequence = { current: 0 };
+    const old = deferred<string>();
+    const published: string[] = [];
+    const errors: unknown[] = [];
+    const first = runLatestRead(sequence, () => true, () => old.promise,
+      (value) => published.push(value), (error) => errors.push(error));
+    sequence.current += 1;
+    old.resolve('obsolete');
+    await first;
+    expect(published).toEqual([]);
+    expect(errors).toEqual([]);
   });
 });
