@@ -177,3 +177,20 @@ describe('picker inbox mutation ownership (behavior)', () => {
     expect(reads).toBe(1);
   });
 });
+
+describe('substitution confirmation recovery wiring', () => {
+  it('retires old candidates before the mutation and does not claim a price change', () => {
+    const action = source.slice(source.indexOf('      applySubstitute: async'), source.indexOf('      restock: async'));
+    expect(action.indexOf('setCandidates(null)')).toBeLessThan(action.indexOf('await api.substituteOrderItem'));
+    expect(action).toContain('Customer order total unchanged.');
+    expect(action).not.toContain('Order total changed');
+  });
+
+  it('does not publish or refresh a retired session after confirmation', () => {
+    const confirmation = source.slice(source.indexOf('  const confirm = useCallback'), source.indexOf('  const loadOrderEvents'));
+    expect(confirmation).toContain('generation === sessionGeneration.current');
+    expect(confirmation).toContain('if (!current()) return;');
+    expect(confirmation).toContain("kind: 'unknown', message: recovery");
+    expect(confirmation).toContain('if (current()) {\n        inFlight.current = false;');
+  });
+});

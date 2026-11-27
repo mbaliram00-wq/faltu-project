@@ -25,7 +25,7 @@ import {
 } from '@faltu/api-client';
 import { connectOpsSocket, type OpsSocket } from '@faltu/utils/ws';
 import { createIdempotencyKeyStore, runIdempotentMutation } from '@faltu/utils/idempotency';
-import { actionImpact, type ActionImpact, type PickerActionKind } from '../lib/action-safety';
+import { actionImpact, substitutionRefreshMessage, type ActionImpact, type PickerActionKind } from '../lib/action-safety';
 import { deriveFreshness, type Freshness } from '../lib/freshness';
 import { pickLineMutationKey, progressFromPicklist, stageOf, type ProgressMap } from '../lib/picking';
 import { shapeCandidates, type RawCandidate, type SubstituteCandidate } from '../lib/substitution';
@@ -285,6 +285,10 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   /** Clear all cached operational data after auth is revoked or the user signs out. */
   const disconnect = useCallback(() => {
     sessionGeneration.current += 1;
+    inFlight.current = false;
+    setConfirmation(null);
+    setConfirmOutcome(null);
+    setConfirmBusy(false);
     inboxPending.current = 0;
     inboxReadId.current += 1;
     refreshRequestId.current += 1;
@@ -501,6 +505,10 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   const connect = useCallback((jwt: string) => {
     const trimmed = jwt.trim();
     sessionGeneration.current += 1;
+    inFlight.current = false;
+    setConfirmation(null);
+    setConfirmOutcome(null);
+    setConfirmBusy(false);
     inboxPending.current = 0;
     inboxReadId.current += 1;
     refreshRequestId.current += 1;
@@ -653,15 +661,12 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         };
       },
       applySubstitute: async (orderId, productId, substituteProductId, substituteName) => {
-        const res = await api.substituteOrderItem(orderId, { productId, substituteProductId });
-        const delta = (res as { substitutionDeltaPaisa?: number }).substitutionDeltaPaisa;
+        // Retire candidate reads even when the write fails or its acknowledgement is lost.
         candidateRequestId.current += 1;
         setCandidates(null);
+        await api.substituteOrderItem(orderId, { productId, substituteProductId });
         return {
-          message:
-            delta == null
-              ? `Substituted with ${substituteName}.`
-              : `Substituted with ${substituteName}. Order total changed by ₹${(delta / 100).toFixed(2)}.`,
+          message: `Substituted with ${substituteName}. Customer order total unchanged.`,
           reference: `order ${orderId.slice(0, 6).toUpperCase()}`,
         };
       },
@@ -796,14 +801,21 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
 
   const confirm = useCallback(async () => {
     if (!confirmation || inFlight.current) return;
+    const generation = sessionGeneration.current;
+    const current = () => generation === sessionGeneration.current;
     inFlight.current = true;
     setConfirmBusy(true);
     setConfirmOutcome(null);
     try {
       const result = await confirmation.exec();
+      if (!current()) return;
       setConfirmOutcome({ kind: 'success', message: result.message, reference: result.reference ?? null });
     } catch (e) {
-      if (isUnknownOutcome(e)) {
+      if (!current()) return;
+      const recovery = confirmation.kind === 'APPLY_SUBSTITUTE' ? substitutionRefreshMessage(e) : null;
+      if (recovery) {
+        setConfirmOutcome({ kind: 'unknown', message: recovery, reference: null });
+      } else if (isUnknownOutcome(e)) {
         setConfirmOutcome({
           kind: 'unknown',
           message: 'Request timed out. Current state is being verified.',
@@ -813,11 +825,13 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         setConfirmOutcome({ kind: 'error', message: messageOf(e), reference: null });
       }
     } finally {
-      inFlight.current = false;
-      setConfirmBusy(false);
-      setLastMutationAt(Date.now());
-      // Re-read after every outcome — show server truth, never an assumption.
-      void refresh({ silent: true });
+      if (current()) {
+        inFlight.current = false;
+        setConfirmBusy(false);
+        setLastMutationAt(Date.now());
+        // Re-read after every outcome — show server truth, never an assumption.
+        void refresh({ silent: true });
+      }
     }
   }, [confirmation, refresh]);
 
