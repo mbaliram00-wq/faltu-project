@@ -300,8 +300,13 @@ export async function reserveOrderLines(
         const lockKey = 'faltu:inventory:order-reservation:' + operationKey;
         await tx.$queryRaw`SELECT 1 AS "locked" FROM (SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))) t`;
         const journals = await tx.stockOperation.findMany({
-          where: { operationKey: { in: [promoteKey, reserveKey] } },
+          where: { operationKey: { in: [promoteKey, reserveKey, operationKey + ':rollback'] } },
         });
+        // A historical rollback can have undone the successful reservation.
+        // Never replay or recreate that intent until Order resolves it durably.
+        if (journals.some(row => row.operationKey === operationKey + ':rollback')) {
+          throw conflict('Order stock reservation requires compensation review', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
+        }
         if (journals.length > 1) {
           throw conflict('Multiple order stock effects require reconciliation', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
         }

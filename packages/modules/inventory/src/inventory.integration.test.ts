@@ -101,6 +101,25 @@ describe('StockOperation journal (real PG)', () => {
       .rejects.toMatchObject({ details: { code: 'STOCK_OPERATION_JOURNAL_INVALID' } });
   });
 
+  it.each(['ADD_ITEMS', 'SUBSTITUTE'])('rejects compensated %s reservation without moving stock', async (kind) => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const holder = randomUUID();
+    const key = randomUUID() + ':' + kind + ':' + randomUUID();
+    const lines = [{ productId, quantity: 2 }];
+    expect(await svc.restock(productId, storeId, 10)).toBe(true);
+    expect(await svc.reserveLines(storeId, lines, undefined, key + ':reserve')).toBe(true);
+    expect(await svc.releaseLines(storeId, lines, undefined, key + ':rollback')).toBe(true);
+    const before = await svc.getLevel(storeId, productId);
+    expect(before).toMatchObject({ available: 10, reserved: 0, consumed: 0 });
+    await expect(svc.reserveOrderLines(storeId, lines, holder, key))
+      .rejects.toMatchObject({ details: { code: 'STOCK_OPERATION_JOURNAL_INVALID' } });
+    expect(await svc.getLevel(storeId, productId)).toEqual(before);
+    expect(await prisma.stockOperation.count({
+      where: { operationKey: { in: [key + ':reserve', key + ':promote', key + ':rollback'] } },
+    })).toBe(2);
+  });
+
   it('reclaims expired holds before reporting a keyed order reservation shortage', async () => {
     const { prisma, svc } = await load();
     const { storeId, productId } = await seedStoreProduct();
