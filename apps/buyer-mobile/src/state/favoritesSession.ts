@@ -11,7 +11,7 @@ interface Snapshot {
   loading: boolean;
 }
 
-export function createFavoritesSession(api: FavoritesApi, enabled: boolean) {
+export function createFavoritesSession(api: FavoritesApi, enabled: boolean, onMutationFailure: () => void = () => {}) {
   let snapshot: Snapshot = { favorites: new Set<string>(), loading: enabled };
   const listeners = new Set<() => void>();
   let active = false;
@@ -74,7 +74,11 @@ export function createFavoritesSession(api: FavoritesApi, enabled: boolean) {
     const task = tail.then(async () => {
       if (!isCurrent(owner)) return;
       if (readInFlight || !loaded) await read();
-      if (!isCurrent(owner) || !loaded) return;
+      if (!isCurrent(owner)) return;
+      if (!loaded) {
+        onMutationFailure();
+        return;
+      }
       const before = snapshot.favorites;
       const wasFavorited = removeOnly || before.has(id);
       const optimistic = new Set(before);
@@ -89,7 +93,10 @@ export function createFavoritesSession(api: FavoritesApi, enabled: boolean) {
           publish(new Set(result.items.map((item) => String(item.productId))), false);
         }
       } catch {
-        if (isCurrent(owner)) publish(before, false);
+        if (isCurrent(owner)) {
+          publish(before, false);
+          onMutationFailure();
+        }
       }
     }).finally(() => {
       if (isCurrent(owner) && pending.get(id) === task) pending.delete(id);
