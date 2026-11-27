@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { checkServiceability, getCity, listCities, updateCity } from './service.js';
 import {
   createCityLaunchDraft,
   getCityLaunchDraft,
@@ -175,4 +176,59 @@ describe('draft-only city launch intake', () => {
       .toContain('UNEXPECTED_CITY_DRAFT_STATE');
   });
 
+});
+
+describe('city launch draft is not an active serviceability registry', () => {
+  it('keeps a complete persisted proposal out of city listing, fee updates and both outlet modes', async () => {
+    const input = parseCityLaunchDraft({
+      slug: 'synthetic-launch-city',
+      name: 'Synthetic launch fixture',
+      timezone: 'Asia/Kolkata',
+      lat: 25.5,
+      lng: 85.0,
+      radiusKm: 4,
+      deliveryFeePaisa: 3000,
+      freeDeliveryAbovePaisa: 25000,
+      slaMinutes: 25,
+      openLocal: '06:00',
+      closeLocal: '22:00',
+    });
+    const create = vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+      ...data, createdAt: new Date(), updatedAt: new Date(),
+    }));
+    const findUnique = vi.fn();
+    const storeFindUnique = vi.fn();
+    const kv = { get: vi.fn(async () => null), set: vi.fn(async () => undefined) };
+    const prisma = {
+      featureFlag: { findMany: vi.fn(), upsert: vi.fn() },
+      cityLaunchDraft: { create, findUnique },
+      store: { findUnique: storeFindUnique, findMany: vi.fn(async () => []), update: vi.fn() },
+    };
+    const draft = await createCityLaunchDraft(input, 'synthetic-admin', prisma);
+    findUnique.mockResolvedValue(draft);
+    expect(assessCityLaunchReadiness(await getCityLaunchDraft(input.slug, prisma)))
+      .toMatchObject({ configComplete: true, publishAllowed: false });
+    findUnique.mockClear();
+    const deps = { prisma, kv };
+    expect((await listCities(deps)).some(city => city.slug === input.slug)).toBe(false);
+    await expect(getCity(input.slug, deps)).rejects.toMatchObject({ statusCode: 404 });
+    await expect(updateCity(input.slug, { deliveryFeePaisa: 1 }, deps))
+      .rejects.toMatchObject({ statusCode: 404 });
+    expect(kv.set).not.toHaveBeenCalled();
+    for (const cuisine of [null, 'Synthetic restaurant']) {
+      const storeId = cuisine === null ? 'synthetic-grocery' : 'synthetic-restaurant';
+      storeFindUnique.mockResolvedValue({
+        id: storeId, citySlug: input.slug, lat: 25.5, lng: 85.0, radiusKm: 4,
+        isOpen: true, intakeMode: 'OPEN', cuisine,
+        approvedAt: new Date('2026-01-01T00:00:00Z'),
+      });
+      const result = await checkServiceability({
+        storeId, citySlug: 'gurgaon', lat: 25.5, lng: 85.0,
+        now: new Date('2026-07-01T06:00:00Z'),
+      }, deps);
+      expect(result).toMatchObject({ scope: 'store', serviceable: false, best: null, hits: [] });
+    }
+    // A draft is deliberately not consulted by active commerce reads.
+    expect(findUnique).not.toHaveBeenCalled();
+  });
 });
