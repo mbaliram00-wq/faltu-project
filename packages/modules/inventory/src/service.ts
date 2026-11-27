@@ -1172,6 +1172,99 @@ async function inspectStaleCreateReservations(
   }
 }
 
+// A reservation journal can survive the legacy split substitution protocol
+// without any corresponding OrderItem. Start from mature journal identities,
+// not from substituted orders alone. This is evidence for manual review,
+// never permission to release shared HARD stock.
+const MAX_SUBSTITUTION_AUDIT_ROWS = 500;
+const STALE_SUBSTITUTION_MIN_AGE_MS = 15 * 60_000;
+
+async function inspectUnlinkedSubstitutionReservations(
+  storeId: string,
+  checkedAt: Date,
+  discrepancies: ReconciliationDiscrepancy[],
+  stuckOperations: ReconciliationReport['stuckOperations'],
+): Promise<void> {
+  const cutoff = new Date(checkedAt.getTime() - STALE_SUBSTITUTION_MIN_AGE_MS);
+  const rows = await prisma.stockOperation.findMany({
+    where: {
+      storeId,
+      createdAt: { lt: cutoff },
+      operationKey: { contains: ':SUBSTITUTE:' },
+    },
+    select: { operationKey: true, kind: true, status: true, requestHash: true, response: true, createdAt: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: MAX_SUBSTITUTION_AUDIT_ROWS + 1,
+  });
+  if (rows.length > MAX_SUBSTITUTION_AUDIT_ROWS) {
+    discrepancies.push({
+      kind: 'substitution_reservation_scan_capped',
+      detail: 'Only the newest 500 mature substitution journal rows were inspected; a paged audit is required',
+    });
+  }
+  const candidates = rows.slice(0, MAX_SUBSTITUTION_AUDIT_ROWS).flatMap(row => {
+    // Exact server-derived identity; unknown suffixes are not proof of a move.
+    const match = /^([^:]+):SUBSTITUTE:([^:]+):(reserve|promote)$/.exec(row.operationKey);
+    if (!match) return [];
+    const [, orderId, sourceId, kind] = match;
+    if (!orderId || !sourceId || !kind) return [];
+    return [{ row, orderId, sourceId, kind, base: orderId + ':SUBSTITUTE:' + sourceId }];
+  });
+  if (!candidates.length) return;
+  const orders = await prisma.order.findMany({
+    where: { storeId, id: { in: [...new Set(candidates.map(candidate => candidate.orderId))] } },
+    select: { id: true, buyerId: true, status: true,
+      items: { select: { substituteOfProductId: true } } },
+  });
+  const byId = new Map(orders.map(order => [order.id, order]));
+  const related = await prisma.stockOperation.findMany({
+    where: { storeId, operationKey: { in: [...new Set(candidates.flatMap(({ base }) =>
+      [base + ':reserve', base + ':promote', base + ':release', base + ':rollback']))] } },
+    select: { operationKey: true },
+  });
+  const relatedKeys = new Set(related.map(row => row.operationKey));
+  for (const { row, orderId, sourceId, kind, base } of candidates) {
+    const order = byId.get(orderId);
+    // The existing forward audit validates linked effects. This inverse
+    // audit only classifies reservations with no matching persisted line.
+    if (order?.items.some(item => item.substituteOfProductId === sourceId)) continue;
+    const snapshot = readEffectSnapshot(row.response);
+    const target = snapshot?.size === 1 ? [...snapshot.keys()][0] : undefined;
+    const hash = snapshot && (kind === 'reserve' || order)
+      ? sha256(JSON.stringify({ storeId, lines: [...snapshot.entries()],
+          ...(kind === 'promote' ? { holderKey: order!.buyerId } : {}) }))
+      : null;
+    if (row.status !== 'committed' || row.kind !== kind || !target || target === sourceId ||
+        !hash || row.requestHash !== hash) {
+      discrepancies.push({
+        kind: 'unlinked_substitution_reservation_unverifiable',
+        detail: row.operationKey + ': no matching store-scoped substitution line and journal effect or identity cannot be verified; manual review required',
+      });
+      continue;
+    }
+    const hasOtherReservation = relatedKeys.has(base + (kind === 'reserve' ? ':promote' : ':reserve'));
+    const hasReleaseOrRollback = relatedKeys.has(base + ':release') || relatedKeys.has(base + ':rollback');
+    if (hasOtherReservation || hasReleaseOrRollback) {
+      discrepancies.push({
+        kind: 'unlinked_substitution_reservation_conflicting_effects',
+        detail: row.operationKey + ': no matching substitution line and additional reserve/release/rollback journal exists; inspect all effects before intervention',
+      });
+      continue;
+    }
+    discrepancies.push({
+      kind: 'potential_unlinked_substitution_reservation',
+      detail: row.operationKey + ': mature committed replacement reservation without matching store-scoped substitution line' +
+        (order ? ' (order status=' + order.status + ')' : ' (order unavailable in this store)') +
+        '; shared HARD stock ownership is not proven; do not automatically release',
+    });
+    stuckOperations.push({
+      operationKey: row.operationKey,
+      kind: 'potential_unlinked_substitution_reservation',
+      createdAt: row.createdAt.toISOString(),
+    });
+  }
+}
+
 /**
  * Read-only reconciliation:
  * - detects negative stock buckets and expired/missing-TTL SOFT holds;
@@ -1677,6 +1770,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
     }
 
     await inspectStaleCreateReservations(storeId, reconciliationNow, discrepancies, stuckOperations);
+    await inspectUnlinkedSubstitutionReservations(storeId, reconciliationNow, discrepancies, stuckOperations);
 
     // Current OrderItem rows preserve the original product after substitution.
     // The Order substitution service updates all commercial lines for a source
