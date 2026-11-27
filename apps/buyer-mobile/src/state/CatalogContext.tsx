@@ -22,8 +22,9 @@ const CatalogCtx = createContext<CatalogContextValue | null>(null);
 export function CatalogProvider({ children }: { children: ReactNode }) {
   const api = useBuyerApi();
   const { token, loading: authLoading } = useSecureAuth();
-  const { lat, lng, citySlug, serviceable } = useLocation();
-  const scope = useMemo(() => ({}), [api, token, authLoading, lat, lng, citySlug, serviceable]);
+  const { lat, lng, citySlug, serviceable, serviceableStoreIds } = useLocation();
+  const eligibilityKey = JSON.stringify(serviceableStoreIds == null ? null : [...serviceableStoreIds].map(String).sort());
+  const scope = useMemo(() => ({}), [api, token, authLoading, lat, lng, citySlug, serviceable, eligibilityKey]);
   const activeScope = useRef<object | null>(null);
   const productRequest = useRef(0);
   const storeRequest = useRef(0);
