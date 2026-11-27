@@ -1,7 +1,7 @@
 /**
  * Checkout — confirmation mode: address, promo, tip, note, pay.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Linking,
@@ -116,7 +116,7 @@ export function CheckoutScreen() {
   const serviceable = addressReadCurrent ? serviceableResult : null;
   const rangeLabel = addressReadCurrent ? rangeLabelResult : null;
   const [error, setError] = useState('');
-  const [checkoutQuote, setCheckoutQuote] = useState<CheckoutQuote | null>(null);
+  const [quoteResult, setCheckoutQuote] = useState<{ scope: object; value: CheckoutQuote } | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState('');
   const quoteRequestId = useRef(0);
@@ -185,15 +185,30 @@ export function CheckoutScreen() {
     })),
   }), [cart?.storeId, cart?.items]);
 
+  const quoteEligible = Boolean(token && !authLoading && cart?.items?.length && pinsLoaded && pin && serviceable === true);
+  const quoteScope = useMemo(() => ({}), [addressScope, pinsLoaded, serviceable, cartQuoteKey, quoteOptions, quoteEligible]);
+  const checkoutQuote = quoteEligible && quoteResult?.scope === quoteScope ? quoteResult.value : null;
+  const activeQuoteScope = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    activeQuoteScope.current = quoteEligible ? quoteScope : null;
+    return () => {
+      activeQuoteScope.current = null;
+      quoteRequestId.current += 1;
+    };
+  }, [quoteEligible, quoteScope]);
+
   const refreshQuote = useCallback(async (): Promise<CheckoutQuote | null> => {
+    if (activeQuoteScope.current !== quoteScope) return null;
     const requestId = ++quoteRequestId.current;
+    quotedTender.current = null;
+    setCheckoutQuote(null);
     setQuoteLoading(true);
     setQuoteError('');
     try {
       const next = await api.quoteCartCheckout(quoteOptions);
-      if (requestId !== quoteRequestId.current) return null;
+      if (requestId !== quoteRequestId.current || activeQuoteScope.current !== quoteScope) return null;
       quotedTender.current = method;
-      setCheckoutQuote(next);
+      setCheckoutQuote({ scope: quoteScope, value: next });
       return next;
     } catch (e) {
       if (requestId === quoteRequestId.current) {
@@ -204,13 +219,13 @@ export function CheckoutScreen() {
     } finally {
       if (requestId === quoteRequestId.current) setQuoteLoading(false);
     }
-  }, [api, quoteOptions, t, method]);
+  }, [api, quoteOptions, method, quoteScope]);
 
   useEffect(() => {
     quotedTender.current = null;
     setCheckoutQuote(null);
     setQuoteError('');
-    if (!token || !cart?.items?.length || !pinsLoaded || !pin || serviceable !== true) {
+    if (!quoteEligible) {
       setQuoteLoading(false);
       return;
     }
@@ -220,10 +235,11 @@ export function CheckoutScreen() {
       clearTimeout(timer);
       quoteRequestId.current += 1;
     };
-  }, [token, cartQuoteKey, pinsLoaded, pin?.lat, pin?.lng, serviceable, refreshQuote]);
+  }, [quoteEligible, quoteScope, refreshQuote]);
 
   useEffect(() => {
     if (!checkoutQuote) return;
+    const requestId = quoteRequestId.current;
     const remaining = Date.parse(checkoutQuote.expiresAt) - Date.now();
     if (remaining <= 0) {
       setCheckoutQuote(null);
@@ -231,11 +247,12 @@ export function CheckoutScreen() {
       return;
     }
     const timer = setTimeout(() => {
+      if (requestId !== quoteRequestId.current || activeQuoteScope.current !== quoteScope) return;
       setCheckoutQuote(null);
       setQuoteError(t('checkout.quoteExpired'));
     }, remaining);
     return () => clearTimeout(timer);
-  }, [checkoutQuote?.quoteId, t]);
+  }, [checkoutQuote, quoteScope, t]);
 
   const pinsRequestId = useRef(0);
   const loadPins = useCallback(async () => {
@@ -349,9 +366,15 @@ export function CheckoutScreen() {
         setError(t('checkout.payment.upiRetryNote'));
         return;
       }
+      if (activeQuoteScope.current !== quoteScope) return;
+      const reviewedRequestId = quoteRequestId.current;
       const authed = await requireBiometric('Authenticate to checkout');
       if (!authed) {
         toast('info', 'Checkout cancelled');
+        return;
+      }
+      if (activeQuoteScope.current !== quoteScope || quoteRequestId.current !== reviewedRequestId) {
+        toast('info', t('checkout.refreshTotal'));
         return;
       }
       if (!checkoutQuote || quotedTender.current !== method || Date.parse(checkoutQuote.expiresAt) <= Date.now()) {
@@ -414,6 +437,7 @@ export function CheckoutScreen() {
       const err = e as { code?: string; details?: { code?: string } } | null;
       const code = err?.details?.code ?? err?.code;
       if (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED') {
+        if (activeQuoteScope.current !== quoteScope) return;
         setCheckoutQuote(null);
         const refreshed = await refreshQuote();
         toast('info', refreshed ? 'The total changed. Review the updated bill and tap Pay again.' : 'The total changed. Refresh the quote before paying.');
@@ -425,7 +449,7 @@ export function CheckoutScreen() {
       inFlight.current = false;
       setPayStarting(false);
     }
-  }, [token, serviceable, doCheckout, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa, checkoutQuote, refreshQuote, cookingNote, noCutlery, upiAvailable, upiChecking, t]);
+  }, [token, serviceable, doCheckout, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa, checkoutQuote, refreshQuote, cookingNote, noCutlery, upiAvailable, upiChecking, quoteScope, t]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   // Same O(n)-per-render lookup the cart had — indexed once instead.
