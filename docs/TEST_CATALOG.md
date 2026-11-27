@@ -431,6 +431,7 @@
 | `scripts/eco.test.mjs` | repo-tooling | 4 tests |
 | `scripts/guard-local-maintenance.test.mjs` | repo-tooling | 5 tests |
 | `scripts/local-test-target-guard.test.ts` | repo-tooling | 7 tests |
+| `scripts/pnpm-bootstrap.test.mjs` | repo-tooling | 6 tests |
 | `scripts/setup-integration.test.ts` | repo-tooling | 6 tests |
 | `scripts/sync-test-catalog.test.ts` | repo-tooling | 5 tests |
 | `scripts/test-db-guard.test.ts` | repo-tooling | 14 tests |
