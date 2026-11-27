@@ -274,10 +274,37 @@ export async function applySubstitution(
   fromProductId: string,
   toProductId: string,
   unitPricePaisa: number,
+  expected: {
+    storeId: string;
+    buyerId: string;
+    pickerId: string;
+    items: Pick<Order['items'][number], 'id' | 'quantity' | 'unitPricePaisa'>[];
+  },
 ): Promise<void> {
-  await prisma.orderItem.updateMany({
-    where: { orderId, productId: fromProductId },
-    data: { productId: toProductId, unitPricePaisa, substituteOfProductId: fromProductId },
+  // Use the same Order row lock as updateOrderStatus. The initial service
+  // snapshot predates inventory reservation; it cannot authorize a late write.
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
+    const current = await tx.order.findUnique({ where: { id: orderId }, include: ORDER_INCLUDE });
+    if (!current) throw notFound('Order');
+    const stale = () => conflict('Order changed before substitution', {
+      code: 'STALE_ORDER_VERSION', orderId,
+    });
+    if (current.storeId !== expected.storeId || current.buyerId !== expected.buyerId ||
+        current.status !== 'PICKING' || current.pickerId !== expected.pickerId) throw stale();
+    const source = current.items.filter((item) => item.productId === fromProductId);
+    if (source.length !== expected.items.length || source.length === 0 ||
+        source.some((item) => item.substituteOfProductId !== null && item.substituteOfProductId !== undefined)) {
+      throw stale();
+    }
+    const snapshot = (items: Pick<Order['items'][number], 'id' | 'quantity' | 'unitPricePaisa'>[]) =>
+      items.map(({ id, quantity, unitPricePaisa }) => JSON.stringify([id, quantity, unitPricePaisa])).sort();
+    if (JSON.stringify(snapshot(source)) !== JSON.stringify(snapshot(expected.items))) throw stale();
+    const updated = await tx.orderItem.updateMany({
+      where: { orderId, productId: fromProductId, substituteOfProductId: null },
+      data: { productId: toProductId, unitPricePaisa, substituteOfProductId: fromProductId },
+    });
+    if (updated.count !== source.length) throw stale();
   });
 }
 
