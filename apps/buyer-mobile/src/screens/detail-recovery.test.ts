@@ -52,6 +52,13 @@ describe('buyer detail screen recovery wiring', () => {
     expect(store).toContain('testID="store-retry-delivery"');
   });
 
+  it('isolates product and customization state on product identity changes', () => {
+    expect(product).toContain('<ProductDetailContent key={productId}');
+    expect(product).toContain('String(routeProduct.id) === productId ? routeProduct : null');
+    expect(product).toContain('String(r.storeId) === storeId && String(r.id) !== currentId');
+    expect(product).toContain("String(cart?.storeId ?? '') === storeId");
+  });
+
   it('provides exact-outlet retry and address navigation without relaxing the existing purchase gate', () => {
     expect(product).toContain('testID="product-retry-delivery"');
     expect(product).toContain('setDeliveryRetry((n) => n + 1)');
