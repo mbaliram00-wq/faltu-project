@@ -78,12 +78,14 @@ import { OrdersProvider, useOrders } from './OrdersContext';
 
 const orderMocks = vi.hoisted(() => ({
   listOrders: vi.fn(async (): Promise<any[]> => []),
+  token: 'buyer-a',
 }));
 
 vi.mock('../infrastructure/apiClient', () => ({
   getApiClient: () => ({ listOrders: orderMocks.listOrders }),
 }));
 vi.mock('../observability/logger', () => ({ logEvent: vi.fn() }));
+vi.mock('./SecureAuthProvider', () => ({ useSecureAuth: () => ({ token: orderMocks.token, loading: false }) }));
 
 let ordersCtx: OrdersContextValue;
 function OrdersProbe() {
@@ -93,6 +95,7 @@ function OrdersProbe() {
 
 describe('OrdersContext pull-to-refresh', () => {
   beforeEach(() => {
+    orderMocks.token = 'buyer-a';
     orderMocks.listOrders.mockReset().mockResolvedValue([]);
   });
 
@@ -167,6 +170,56 @@ describe('OrdersContext pull-to-refresh', () => {
     );
     await act(async () => { ordersCtx.refresh(); });
     await waitFor(() => expect(ordersCtx.refreshing).toBe(false));
+    expect(ordersCtx.hasMore).toBe(false);
+  });
+});
+
+describe('OrdersContext read ownership', () => {
+  beforeEach(() => {
+    orderMocks.token = 'buyer-a';
+    orderMocks.listOrders.mockReset().mockResolvedValue([]);
+  });
+
+  const row = (id: string) => ({ id, status: 'DELIVERED', totalPaisa: 100, items: [] });
+  const tree = () => <OrdersProvider><OrdersProbe /></OrdersProvider>;
+
+  it('hides the previous buyer page and ignores an abandoned response on credential change', async () => {
+    const view = render(tree());
+    orderMocks.listOrders.mockResolvedValueOnce([row('old')]);
+    await act(async () => { await ordersCtx.load(); });
+    expect(ordersCtx.orders.map((o) => o.id)).toEqual(['old']);
+    let resolveOld!: (items: any[]) => void;
+    orderMocks.listOrders.mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }));
+    act(() => { void ordersCtx.load(); });
+    orderMocks.token = 'buyer-b';
+    view.rerender(tree());
+    expect(ordersCtx.orders).toEqual([]);
+    orderMocks.listOrders.mockResolvedValueOnce([row('new')]);
+    await act(async () => { await ordersCtx.load(); });
+    await act(async () => { resolveOld([row('abandoned')]); });
+    expect(ordersCtx.orders.map((o) => o.id)).toEqual(['new']);
+    orderMocks.token = '';
+    view.rerender(tree());
+    expect(ordersCtx.orders).toEqual([]);
+    const calls = orderMocks.listOrders.mock.calls.length;
+    await act(async () => { await ordersCtx.load(); ordersCtx.loadMore(); });
+    expect(orderMocks.listOrders).toHaveBeenCalledTimes(calls);
+  });
+
+  it('does not append an old pagination response after a new first page', async () => {
+    const first = Array.from({ length: 20 }, (_, n) => row('first-' + n));
+    orderMocks.listOrders.mockResolvedValueOnce(first);
+    render(tree());
+    await act(async () => { await ordersCtx.load(); });
+    let resolvePage!: (items: any[]) => void;
+    orderMocks.listOrders.mockReturnValueOnce(new Promise((resolve) => { resolvePage = resolve; }));
+    act(() => ordersCtx.loadMore());
+    expect(orderMocks.listOrders).toHaveBeenLastCalledWith({ limit: 20, offset: 20 });
+    orderMocks.listOrders.mockResolvedValueOnce([row('fresh')]);
+    await act(async () => { await ordersCtx.load(); });
+    await act(async () => { resolvePage([row('old-page')]); });
+    expect(ordersCtx.orders.map((o) => o.id)).toEqual(['fresh']);
+    expect(ordersCtx.loadingMore).toBe(false);
     expect(ordersCtx.hasMore).toBe(false);
   });
 });
