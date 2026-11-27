@@ -236,16 +236,16 @@ export function ProfileScreen() {
             <Text style={styles.avatarText}>{name ? name.charAt(0).toUpperCase() : '?'}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={[type.section, { color: colors.text }]} numberOfLines={1}>
+            <Text style={[type.section, { color: colors.text }]}>
               {displayName}
             </Text>
             {me.phone ? (
-              <Text style={styles.muted} numberOfLines={1}>
+              <Text style={styles.muted}>
                 {me.phone}
               </Text>
             ) : null}
             {me.email ? (
-              <Text style={styles.muted} numberOfLines={1}>
+              <Text style={styles.muted}>
                 {me.email}
               </Text>
             ) : null}
@@ -275,7 +275,7 @@ export function ProfileScreen() {
             testID={s.testID}
           >
             <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1}>{s.value}</Text>
-            <Text style={styles.muted} numberOfLines={1}>{s.label}</Text>
+            <Text style={styles.muted}>{s.label}</Text>
           </TouchableOpacity>
         ))}
       </View>

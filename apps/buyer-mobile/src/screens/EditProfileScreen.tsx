@@ -2,12 +2,13 @@
  * EditProfileScreen — display name + email only.
  * Phone is identity: change needs OTP flow (not built), shown read-only.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { useAuth } from '../hooks/useAuth';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { AppButton } from '../components/AppButton';
 import { toast } from '../components/ToastContainer';
@@ -16,6 +17,17 @@ import { isValidEmail } from '../utils/email';
 import { useLocale } from '../i18n/LocaleProvider';
 
 export function EditProfileScreen() {
+  const { token } = useAuth();
+  // Follow the existing FavoritesScreen pattern; never use the token as a key.
+  const [scope, setScope] = useState({ token, revision: 0 });
+  if (scope.token !== token) {
+    setScope({ token, revision: scope.revision + 1 });
+    return null;
+  }
+  return <EditProfileContent key={scope.revision} signedIn={Boolean(token)} />;
+}
+
+function EditProfileContent({ signedIn }: { signedIn: boolean }) {
   const { colors } = useTheme();
   const { t } = useLocale();
   const navigation = useNavigation();
@@ -25,13 +37,34 @@ export function EditProfileScreen() {
   const [phone, setPhone] = useState('');
   const [saved, setSaved] = useState({ name: '', email: '' });
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [loadRetry, setLoadRetry] = useState(0);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState('');
   const dirty = name !== saved.name || email !== saved.email;
   const allowLeave = useRef(false);
+  const saveScope = useRef({ active: false, generation: 0, pending: false });
+
+  useLayoutEffect(() => {
+    const scope = saveScope.current;
+    scope.active = true;
+    return () => {
+      scope.active = false;
+      scope.generation += 1;
+      scope.pending = false;
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
+    setLoaded(false);
+    setStatus('');
+    if (!signedIn) {
+      setLoading(false);
+      setStatus(t('aux.signInTitle'));
+      return;
+    }
     void api
       .me()
       .then((me) => {
@@ -44,13 +77,14 @@ export function EditProfileScreen() {
         setEmail(next.email);
         setSaved(next);
         setPhone(typeof me.phone === 'string' ? me.phone : '');
+        setLoaded(true);
       })
-      .catch((e) => alive && setStatus(errorMessage(e)))
+      .catch(() => { if (alive) setStatus(t('edit.loadFailed')); })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [api]);
+  }, [api, loadRetry, signedIn, t]);
 
   useEffect(() => {
     const unsub = navigation.addListener('beforeRemove', (e) => {
@@ -65,27 +99,35 @@ export function EditProfileScreen() {
   }, [navigation, dirty, saving, t]);
 
   const save = useCallback(async () => {
-    if (saving) return;
+    const scope = saveScope.current;
+    if (!signedIn || !scope.active || scope.pending || saving || loading || !loaded) return;
     const nextName = name.trim().replace(/\s+/g, ' ');
     const nextEmail = email.trim();
     if (!isValidEmail(nextEmail)) {
       setStatus(t('edit.invalidEmail'));
       return;
     }
+    scope.pending = true;
+    const owner = scope.generation;
+    const current = () => scope.active && scope.generation === owner;
     setSaving(true);
     setStatus('');
     try {
       await api.updateMe({ name: nextName, email: nextEmail });
+      if (!current()) return;
       setSaved({ name: nextName, email: nextEmail });
       toast('success', t('edit.profileUpdated'));
       allowLeave.current = true;
       navigation.goBack();
     } catch (e) {
-      setStatus(errorMessage(e));
+      if (current()) setStatus(errorMessage(e));
     } finally {
-      setSaving(false);
+      if (current()) {
+        scope.pending = false;
+        setSaving(false);
+      }
     }
-  }, [api, name, navigation, saving, t]);
+  }, [api, name, email, navigation, saving, loading, loaded, signedIn, t]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
@@ -102,6 +144,9 @@ export function EditProfileScreen() {
         </Text>
       ) : null}
 
+      {signedIn && !loading && !loaded ? (
+        <AppButton title={t('tracking.retry')} onPress={() => setLoadRetry((n) => n + 1)} testID="edit-load-retry" />
+      ) : null}
       <Text style={styles.label} accessibilityRole="text">
         {t('edit.name')}
       </Text>
@@ -113,7 +158,7 @@ export function EditProfileScreen() {
         placeholderTextColor={colors.textMuted}
         maxLength={60}
         autoCapitalize="words"
-        editable={!saving}
+        editable={loaded && !loading && !saving}
         accessibilityLabel={t('edit.nameA11y')}
         testID="edit-name-input"
       />
@@ -129,7 +174,8 @@ export function EditProfileScreen() {
         placeholderTextColor={colors.textMuted}
         keyboardType="email-address"
         autoCapitalize="none"
-        editable={!saving}
+        autoCorrect={false}
+        editable={loaded && !loading && !saving}
         accessibilityLabel={t('edit.emailA11y')}
         testID="edit-email-input"
       />
@@ -149,7 +195,7 @@ export function EditProfileScreen() {
       <Text style={[type.caption, { color: colors.textMuted }]}>{t('edit.phoneNote')}</Text>
 
       <View style={styles.actions}>
-        <AppButton title={loading ? t('edit.loading') : t('edit.save')} onPress={() => void save()} disabled={loading || saving || !dirty || (email.trim() !== '' && !isValidEmail(email))} testID="edit-save" />
+        <AppButton title={loading ? t('edit.loading') : saving ? t('edit.saving') : t('edit.save')} onPress={() => void save()} disabled={!loaded || loading || saving || !dirty || (email.trim() !== '' && !isValidEmail(email))} testID="edit-save" />
       </View>
     </ScrollView>
   );

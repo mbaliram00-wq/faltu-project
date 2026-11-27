@@ -451,7 +451,7 @@ export function CartScreen() {
         />
       ) : cartLines.length === 0 ? (
         loadError ? (
-          <EmptyStateView kind="offline" onCTA={() => void loadCart()} />
+          <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void loadCart()} />
         ) : (
           <EmptyStateView
             kind="cart"
@@ -517,8 +517,10 @@ export function CartScreen() {
         freeDeliveryProgress={freeDeliveryProgress}
       />
 
+      <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>{t('cart.estimateNote')}</Text>
+      <View style={styles.row}>
       <TextInput
-        style={styles.input}
+        style={[styles.input, { flex: 1 }]}
         placeholder={t('cart.promoCode')}
         value={promoCode}
         onChangeText={setPromoCode}
@@ -526,7 +528,14 @@ export function CartScreen() {
         placeholderTextColor={colors.textMuted}
         accessibilityLabel={t('cart.promoCode')}
         testID="cart-promo"
+        autoCorrect={false}
       />
+      {promoCode.length > 0 ? (
+        <TouchableOpacity onPress={() => setPromoCode('')} style={styles.clearPromo} accessibilityRole="button" accessibilityLabel={t('cart.clearPromo')} testID="cart-promo-clear">
+          <Feather name="x" size={18} color={colors.textMuted} />
+        </TouchableOpacity>
+      ) : null}
+      </View>
       {promoCode.trim() ? (
         <Text
           style={[
@@ -537,7 +546,7 @@ export function CartScreen() {
                 ? colors.statusError
                 : promo.checking
                   ? colors.textMuted
-                  : colors.priceSavings,
+                  : colors.textMuted,
             },
           ]}
           testID="cart-promo-status"
@@ -549,7 +558,7 @@ export function CartScreen() {
               ? promo.error
               : promo.missingPaisa > 0
                 ? t('cart.promoMissing').replace('{amount}', formatPaisa(promo.missingPaisa))
-                : t('cart.promoApplies').replace('{code}', promo.preview?.code ?? promoCode.trim().toUpperCase())}
+                : t('cart.promoReview')}
         </Text>
       ) : null}
         </>
@@ -615,7 +624,7 @@ export function CartScreen() {
         ]}
       >
         <View style={{ flex: 1 }}>
-          <Text style={[type.caption, { color: colors.textMuted }]}>{t('cart.toPay')}</Text>
+          <Text style={[type.caption, { color: colors.textMuted }]}>{t('cart.estimatedTotal')}</Text>
           <Text style={[type.section, { color: colors.price }]} testID="cart-to-pay">
             {toPayLabel}
           </Text>
@@ -653,7 +662,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     storeLine: { fontSize: 13, color: colors.textMuted, marginTop: -6, marginBottom: 4 },
     input: {
       borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8,
-      minHeight: 40, marginTop: 4, backgroundColor: colors.surface, color: colors.text, fontSize: 12,
+      minHeight: MIN_TAP_TARGET, marginTop: 4, backgroundColor: colors.surface, color: colors.text, fontSize: 12,
     },
     row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'center' },
     status: { marginTop: 8, color: colors.statusInfo, fontSize: 12 },
@@ -662,6 +671,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       borderWidth: 1, borderColor: colors.statusWarning, borderRadius: 8,
       paddingVertical: 6, paddingHorizontal: 10,
     },
+    clearPromo: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center' },
     textBtn: { minHeight: MIN_TAP_TARGET, justifyContent: 'center', paddingHorizontal: 4 },
     checkoutBar: {
       alignSelf: 'center',
