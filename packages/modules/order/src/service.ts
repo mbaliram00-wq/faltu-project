@@ -838,18 +838,30 @@ export async function substituteOrderItem(
   try {
     await repo.applySubstitution(orderId, fromProductId, toProductId, sub.pricePaisa);
   } catch (err) {
-    // roll the reserved substitute stock back before surfacing
-    try {
-      await deps.releaseLines?.(order.storeId, [{ productId: toProductId, quantity: sourceQuantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:rollback`);
-    } catch {
-      // double failure — original item untouched, reserved qty leaks to re-seed
-    }
-    throw err;
+    // A failed acknowledgement is not proof that the order-item write rolled
+    // back. Releasing the replacement here can undo a committed substitution,
+    // and the durable reservation key cannot safely be reused after rollback.
+    // Keep the reservation on unknown/uncommitted outcomes for same-intent retry.
+    const fresh = await repo.findOrderById(orderId).catch(() => null);
+    const replacements = fresh?.items.filter((item) => item.substituteOfProductId === fromProductId) ?? [];
+    const committed = fresh !== null && fresh.storeId === order.storeId && fresh.buyerId === order.buyerId &&
+      fresh.status === 'PICKING' && fresh.pickerId === actor.sub &&
+      !fresh.items.some((item) => item.productId === fromProductId) &&
+      replacements.length === items.length &&
+      replacements.every((item) => item.productId === toProductId && item.unitPricePaisa === sub.pricePaisa) &&
+      replacements.reduce((total, item) => total + item.quantity, 0) === sourceQuantity;
+    if (!committed) throw err;
+    // The persisted replacement agrees with this intent. Finish only the
+    // original-stock release using its existing idempotent journal identity.
   }
-  try {
-    await deps.releaseLines?.(order.storeId, [{ productId: fromProductId, quantity: sourceQuantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:release`);
-  } catch (err) {
-    // item swapped; unreserved original stock is best-effort (reseed handles drift)
+  if (deps.releaseLines) {
+    const released = await deps.releaseLines(order.storeId, [{ productId: fromProductId, quantity: sourceQuantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:release`);
+    if (!released) {
+      throw conflict('Committed substitution still has the original product reserved', {
+        code: 'STOCK_SUBSTITUTION_RELEASE_RECOVERY_FAILED',
+        orderId, storeId: order.storeId, fromProductId, toProductId, quantity: sourceQuantity,
+      });
+    }
   }
   const deltaPaisa = items.reduce(
     (total, item) => total + (sub.pricePaisa - item.unitPricePaisa) * item.quantity,
