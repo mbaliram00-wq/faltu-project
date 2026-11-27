@@ -68,3 +68,18 @@ describe('new delivery address pin integrity', () => {
     expect(source).toContain('if (pincode.trim() &&');
   });
 });
+
+describe('address picker session ownership', () => {
+  it('remounts private address data on credential changes and skips guest address reads', () => {
+    expect(source).toContain('<AddressPickerContent key={session.revision}');
+    expect(source).toContain('session.token !== token');
+    expect(source).toContain('if (!signedIn)');
+    expect(source).toContain('if (!active.current || id !== requestId.current) return;');
+  });
+  it('checks ownership before chained saved-address activation', () => {
+    const add = source.slice(source.indexOf('const addAddress = useCallback'), source.indexOf('const removeAddress = useCallback'));
+    expect(add).toContain('await load();\n      if (!active.current) return;');
+    expect(add).toContain('const activated = await api.useDeliveryPin(saved.id);\n        if (!active.current) return;');
+    expect(source).toContain('await api.useDeliveryPin(a.id);\n              if (!active.current) return;');
+  });
+});
