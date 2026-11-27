@@ -54,6 +54,41 @@ describe('reserveWithFallback (durable operation identity)', () => {
     expect(reserve).toHaveBeenCalledWith('grocery', LINES, undefined, 'order-1:reserve:reserve');
   });
 
+  it.each([
+    'order-1:ADD_ITEMS:request-1',
+    'order-1:SUBSTITUTE:old-sku',
+  ])('%s: does not reserve a committed logical intent again when a new SOFT hold appears', async (operationKey) => {
+    // Model the existing per-operation journal: each suffix is individually
+    // replay-safe, but different suffixes can both move stock.
+    const journal = new Set<string>();
+    const stock = { soft: 0, available: 10, hard: 0 };
+    const move = (kind: 'soft' | 'available'): StockLinesFn =>
+      async (_storeId, lines, _holderKey, key) => {
+        if (!key) throw new Error('expected durable operation key');
+        if (journal.has(key)) return true;
+        const quantity = lines.reduce((sum, line) => sum + line.quantity, 0);
+        if (stock[kind] < quantity) return false;
+        stock[kind] -= quantity;
+        stock.hard += quantity;
+        journal.add(key);
+        return true;
+      };
+    const promote = move('soft');
+    const reserve = move('available');
+    const retry = () => reserveWithFallback(
+      promote, reserve, 'grocery', LINES, 'buyer-1', operationKey,
+    );
+
+    expect(await retry()).toBe(true);
+    // Another cart operation creates a new hold between the initial commit
+    // and a retry of the same add-items or substitution reservation.
+    stock.available -= 2;
+    stock.soft += 2;
+    expect(await retry()).toBe(true);
+    expect(stock).toEqual({ available: 6, soft: 2, hard: 2 });
+    expect(journal.size).toBe(1);
+  });
+
   it('does not run fallback reservation when a SOFT hold is promoted', async () => {
     const promote = vi.fn<StockLinesFn>().mockResolvedValue(true);
     const reserve = vi.fn<StockLinesFn>().mockResolvedValue(true);
