@@ -32,7 +32,6 @@ import {
   isActiveDelivery,
   isLocale,
   isWithinArrivalRadius,
-  mergeOffers,
   operationalReduce,
   rejectAvailability,
   requiresServerConfirm,
@@ -108,6 +107,7 @@ export interface RiderData {
   orders: Order[];
   myJobs: DispatchQueueItem[];
   offers: DispatchOffer[];
+  offersReadState: 'unknown' | 'confirmed' | 'unavailable';
   notifications: Notification[];
   payout: PayoutSummary | null;
   cod: CodView | null;
@@ -252,6 +252,14 @@ export function useRiderData(): RiderData {
   const [orders, setOrders] = useState<Order[]>([]);
   const [myJobs, setMyJobs] = useState<DispatchQueueItem[]>([]);
   const [offers, setOffers] = useState<DispatchOffer[]>([]);
+  const [offersReadState, setOffersReadState] = useState<RiderData['offersReadState']>('unknown');
+  const offersReadStateRef = useRef<RiderData['offersReadState']>('unknown');
+  const offerReadId = useRef(0);
+  const offerAction = useRef<object | null>(null);
+  const publishOfferReadState = useCallback((state: RiderData['offersReadState']) => {
+    offersReadStateRef.current = state;
+    setOffersReadState(state);
+  }, []);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [payout, setPayout] = useState<PayoutSummary | null>(null);
   const [cod, setCod] = useState<CodView | null>(null);
@@ -413,6 +421,11 @@ export function useRiderData(): RiderData {
   const resetAvailabilityScope = useCallback(() => {
     availabilityEpoch.current += 1;
     availabilityVersion.current += 1;
+    offerReadId.current += 1;
+    offerAction.current = null;
+    setOffers([]);
+    publishOfferReadState('unknown');
+    setPendingAction(cur => cur?.startsWith('accept:') || cur?.startsWith('decline:') ? null : cur);
     availabilityTogglePending.current = false;
     availabilityHeartbeatPending.current = false;
     confirmedOnlineRef.current = null;
@@ -421,7 +434,26 @@ export function useRiderData(): RiderData {
     setOperational(OPERATIONAL_INITIAL);
     operationalRef.current = OPERATIONAL_INITIAL;
     setPendingAction((cur) => cur === 'availability' ? null : cur);
-  }, []);
+  }, [publishOfferReadState]);
+
+  // All offer reads share an identity. A successful bounded server page
+  // replaces the previous page; failure retains rows but makes them unconfirmed.
+  const readOffers = useCallback(async (session: string, allowed = () => true) => {
+    if (!session || tokenRef.current !== session || offerAction.current || availabilityTogglePending.current || !allowed()) return;
+    const epoch = availabilityEpoch.current;
+    const request = ++offerReadId.current;
+    const current = () => tokenRef.current === session && availabilityEpoch.current === epoch &&
+      offerReadId.current === request && !offerAction.current && !availabilityTogglePending.current && allowed();
+    try {
+      const rows = await createClient(() => session).listMyDispatchOffers();
+      if (current()) {
+        setOffers(rows);
+        publishOfferReadState('confirmed');
+      }
+    } catch {
+      if (current()) publishOfferReadState('unavailable');
+    }
+  }, [publishOfferReadState]);
 
   const reloadRequestId = useRef(0);
   const reload = useCallback(async () => {
@@ -430,11 +462,11 @@ export function useRiderData(): RiderData {
     const requestId = ++reloadRequestId.current;
     const profileRequest = settingsWritePending.current === 'profile:edit' ? null : ++profileReadId.current;
     const isCurrent = () => tokenRef.current === session && requestId === reloadRequestId.current;
-    const [me, list, mine, offs, notifs] = await Promise.all([
+    const [me, list, mine, , notifs] = await Promise.all([
       client.me(),
       client.listOrders(),
       client.listMyDispatchAssignments().catch(() => [] as DispatchQueueItem[]),
-      client.listMyDispatchOffers().catch(() => [] as DispatchOffer[]),
+      readOffers(session, isCurrent),
       client.listNotifications({ limit: 30 }).catch(() => [] as Notification[]),
     ]);
     if (!isCurrent()) return;
@@ -447,7 +479,6 @@ export function useRiderData(): RiderData {
     }
     setOrders(list);
     setMyJobs(mine);
-    setOffers(offs);
     setNotifications(notifs);
     if (!isCurrent()) return;
     try {
@@ -498,7 +529,7 @@ export function useRiderData(): RiderData {
     } catch {
       if (isCurrent()) setUnreadFromServer(null);
     }
-  }, [client, dispatchOperational]);
+  }, [client, dispatchOperational, readOffers]);
 
   // Boot: restore the persisted session (keychain on native, localStorage on web),
   // then validate it against the server before showing an authenticated screen.
@@ -655,6 +686,9 @@ export function useRiderData(): RiderData {
     async (online: boolean) => {
       const session = tokenRef.current;
       if (!session || availabilityTogglePending.current) return;
+      if (offerAction.current) return;
+      offerReadId.current += 1;
+      publishOfferReadState('unknown');
       const epoch = availabilityEpoch.current;
       const current = () => tokenRef.current === session && availabilityEpoch.current === epoch;
       availabilityTogglePending.current = true;
@@ -665,6 +699,7 @@ export function useRiderData(): RiderData {
         availabilityTogglePending.current = false;
         availabilityVersion.current += 1;
         setPendingAction((cur) => cur === 'availability' ? null : cur);
+        void readOffers(session);
       };
       intentRef.current = online;
       if (online) {
@@ -766,55 +801,54 @@ export function useRiderData(): RiderData {
         finish();
       }
     },
-    [dispatchOperational, gpsEnabled],
+    [dispatchOperational, gpsEnabled, publishOfferReadState, readOffers],
   );
 
-  const acceptOffer = useCallback(
-    async (orderId: string) => {
-      setPendingAction(`accept:${orderId}`);
+  const actOnOffer = useCallback(
+    async (orderId: string, action: 'accept' | 'decline') => {
+      const session = tokenRef.current;
+      if (!session || offerAction.current || availabilityTogglePending.current || offersReadStateRef.current !== 'confirmed') return;
+      const epoch = availabilityEpoch.current;
+      const flight = {};
+      offerAction.current = flight;
+      offerReadId.current += 1;
+      publishOfferReadState('unknown');
+      const current = () => tokenRef.current === session && availabilityEpoch.current === epoch &&
+        offerAction.current === flight;
+      const sessionClient = createClient(() => session);
+      const pending = `${action}:${orderId}`;
+      setPendingAction(pending);
       try {
-        await client.acceptDispatchOffer(orderId);
+        if (action === 'accept') await sessionClient.acceptDispatchOffer(orderId);
+        else await sessionClient.declineDispatchOffer(orderId);
+        if (!current()) return;
+        setOffers(prev => prev.filter(o => o.orderId !== orderId));
         await reload();
-        chooseOrder(orderId);
+        if (!current()) return;
+        if (action === 'accept') chooseOrder(orderId);
         setStatus({ copy: null });
       } catch (e) {
+        if (!current()) return;
         const code = errorCode(e);
         if (code && OFFER_GONE_CODES.has(code)) {
-          // Another rider won / expired — drop it locally, no scary banner.
-          setOffers((prev) => prev.filter((o) => o.orderId !== orderId));
+          setOffers(prev => prev.filter(o => o.orderId !== orderId));
           setStatus({ copy: errorCopy(code, undefined, failLocaleRef.current) });
         } else {
           fail(e);
         }
       } finally {
-        setPendingAction(null);
-      }
-    },
-    [client, reload, chooseOrder],
-  );
-
-  const declineOffer = useCallback(
-    async (orderId: string) => {
-      setPendingAction(`decline:${orderId}`);
-      try {
-        await client.declineDispatchOffer(orderId);
-        setOffers((prev) => prev.filter((o) => o.orderId !== orderId));
-        await reload();
-        setStatus({ copy: null });
-      } catch (e) {
-        const code = errorCode(e);
-        if (code && OFFER_GONE_CODES.has(code)) {
-          setOffers((prev) => prev.filter((o) => o.orderId !== orderId));
-          setStatus({ copy: errorCopy(code, undefined, failLocaleRef.current) });
-        } else {
-          fail(e);
+        if (current()) {
+          offerAction.current = null;
+          setPendingAction(cur => cur === pending ? null : cur);
+          // No automatic write replay, even after a lost acknowledgement.
+          await readOffers(session);
         }
-      } finally {
-        setPendingAction(null);
       }
     },
-    [client, reload],
+    [reload, chooseOrder, fail, publishOfferReadState, readOffers],
   );
+  const acceptOffer = useCallback((orderId: string) => actOnOffer(orderId, 'accept'), [actOnOffer]);
+  const declineOffer = useCallback((orderId: string) => actOnOffer(orderId, 'decline'), [actOnOffer]);
 
   const transition = useCallback(
     async (orderId: string, to: string, opts?: { reason?: string; handoverCode?: string }) => {
@@ -1330,12 +1364,7 @@ export function useRiderData(): RiderData {
       if (stopped || pending || tokenRef.current !== token) return;
       pending = true;
       try {
-        const next = await client.listMyDispatchOffers();
-        if (!stopped && tokenRef.current === token) {
-          setOffers((prev) => mergeOffers(prev, next));
-        }
-      } catch {
-        // Keep last confirmed offers on transport failure.
+        await readOffers(token, () => !stopped);
       } finally {
         pending = false;
       }
@@ -1345,7 +1374,7 @@ export function useRiderData(): RiderData {
       stopped = true;
       clearInterval(timer);
     };
-  }, [authed, availability.online, client, token]);
+  }, [authed, availability.online, readOffers, token]);
 
   // Availability heartbeat: the server KV expires after 300s, so a silent
   // client goes offline without knowing. Re-assert well inside that window.
@@ -1689,6 +1718,7 @@ export function useRiderData(): RiderData {
     orders,
     myJobs,
     offers,
+    offersReadState,
     notifications,
     payout,
     cod,

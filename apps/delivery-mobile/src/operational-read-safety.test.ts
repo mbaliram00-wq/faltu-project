@@ -32,10 +32,10 @@ describe('rider read lifecycle wiring', () => {
     expect(end).toBeGreaterThan(start);
     const body = source.slice(start, end);
     expect(body).toContain('if (stopped || pending || tokenRef.current !== token) return;');
-    expect(body).toContain('if (!stopped && tokenRef.current === token)');
+    expect(body).toContain('await readOffers(token, () => !stopped)');
     expect(body).toContain('stopped = true;\n      clearInterval(timer);');
     expect(body).toContain('finally {\n        pending = false;');
-    expect(body).toContain('}, [authed, availability.online, client, token]);');
+    expect(body).toContain('}, [authed, availability.online, readOffers, token]);');
   });
   it('clears private support cases on session change and fences all support responses', () => {
     expect(source).toContain('supportEpoch.current += 1;');
@@ -66,7 +66,7 @@ describe('rider read lifecycle wiring', () => {
   it('fences availability responses and coalesces manual and heartbeat requests', () => {
     expect(source).toContain('if (tokenRef.current !== next) resetAvailabilityScope();');
     expect(source).toContain('resetSettingsScope();\n    resetAvailabilityScope();');
-    const toggle = source.slice(source.indexOf('const toggleAvailability ='), source.indexOf('const acceptOffer ='));
+    const toggle = source.slice(source.indexOf('const toggleAvailability ='), source.indexOf('const actOnOffer ='));
     expect(toggle).toContain('if (!session || availabilityTogglePending.current) return;');
     expect(toggle).toContain('tokenRef.current === session && availabilityEpoch.current === epoch');
     expect(toggle).toContain('const sessionClient = createClient(() => session);');
@@ -78,5 +78,25 @@ describe('rider read lifecycle wiring', () => {
     expect(heartbeat).toContain('availabilityTogglePending.current || availabilityHeartbeatPending.current');
     expect(heartbeat).toContain('availabilityVersion.current === version');
     expect(heartbeat).toContain('if (availabilityEpoch.current === epoch) availabilityHeartbeatPending.current = false;');
+  });
+});
+
+describe('shared offer read ownership', () => {
+  it('retains rows on failure and replaces the bounded page only on the latest read', () => {
+    const body = source.slice(source.indexOf('const readOffers ='), source.indexOf('const reloadRequestId ='));
+    expect(body).toContain('offerReadId.current === request');
+    expect(body).toContain("setOffers(rows)");
+    expect(body).toContain("publishOfferReadState('unavailable')");
+    expect(source).not.toContain('setOffers(offs)');
+    expect(source).not.toContain('mergeOffers(prev, next)');
+  });
+  it('invalidates reads during offer mutations and never retries a write automatically', () => {
+    const body = source.slice(source.indexOf('const actOnOffer ='), source.indexOf('const transition ='));
+    expect(body).toContain('offerReadId.current += 1');
+    expect(body).toContain("offersReadStateRef.current !== 'confirmed'");
+    expect(body).toContain('offerAction.current === flight');
+    expect(body).toContain('await readOffers(session)');
+    expect(body.match(/sessionClient\.acceptDispatchOffer\(/g)).toHaveLength(1);
+    expect(body.match(/sessionClient\.declineDispatchOffer\(/g)).toHaveLength(1);
   });
 });

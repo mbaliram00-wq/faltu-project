@@ -599,8 +599,11 @@ export function OffersScreen({ data }: { data: RiderData }) {
   const now = useTicker(data.offers.length > 0);
   const i18n = data.t;
   const availabilityUpdating = data.pendingAction === 'availability';
-  const refreshFailed = Boolean(data.status.copy) && isRetryable(data.status.code);
-  const loadingOffers = data.refreshing || availabilityUpdating;
+  const globalRetry = Boolean(data.status.copy) && isRetryable(data.status.code);
+  const refreshFailed = data.offersReadState === 'unavailable';
+  const loadingOffers = data.refreshing || availabilityUpdating || data.offersReadState === 'unknown';
+  const offersActionable = data.offersReadState === 'confirmed' && !availabilityUpdating &&
+    !data.pendingAction?.startsWith('accept:') && !data.pendingAction?.startsWith('decline:');
   return (
     <Screen
       refreshing={data.refreshing}
@@ -613,12 +616,19 @@ export function OffersScreen({ data }: { data: RiderData }) {
       }
     >
       {data.status.copy ? (
-        <ErrorBanner title={data.status.copy.title} safe={data.status.copy.safe} next={data.status.copy.next} retryLabel={i18n('common.retry')} retryAccessibilityHint={i18n('common.retryHint')} onRetry={refreshFailed ? () => void data.refresh() : undefined} />
+        <ErrorBanner title={data.status.copy.title} safe={data.status.copy.safe} next={data.status.copy.next} retryLabel={i18n('common.retry')} retryAccessibilityHint={i18n('common.retryHint')} onRetry={globalRetry ? () => void data.refresh() : undefined} />
+      ) : null}
+      {refreshFailed && data.offers.length > 0 ? (
+        <Card tone="warning"><Body>{i18n('offers.unconfirmed')}</Body>
+          <ActionButton label={i18n('common.retry')} onPress={() => void data.refresh()} />
+        </Card>
       ) : null}
       {data.offers.length === 0 && loadingOffers ? (
         <Card><Text accessibilityLiveRegion="polite" style={{ color: t.colors.text }}>{i18n('offers.refreshing')}</Text></Card>
       ) : data.offers.length === 0 && refreshFailed ? (
-        <Card tone="warning"><Body>{i18n('offers.unconfirmed')}</Body></Card>
+        <Card tone="warning"><Body>{i18n('offers.unconfirmed')}</Body>
+          <ActionButton label={i18n('common.retry')} onPress={() => void data.refresh()} />
+        </Card>
       ) : data.offers.length === 0 ? (
         <>
           {/* An offline rider will never receive an offer, so the empty state
@@ -719,7 +729,7 @@ export function OffersScreen({ data }: { data: RiderData }) {
                   label={i18n('offers.accept')}
                   icon="check"
                   loading={accepting}
-                  disabled={seconds === 0 || state !== 'NEW'}
+                  disabled={!offersActionable || seconds === 0 || state !== 'NEW'}
                   onPress={() => void data.acceptOffer(o.orderId)}
                   accessibilityHint={i18n('offers.acceptHint')}
                 />
@@ -727,7 +737,7 @@ export function OffersScreen({ data }: { data: RiderData }) {
                   label={i18n('offers.decline')}
                   tone="neutral"
                   loading={declining}
-                  disabled={seconds === 0 || state !== 'NEW'}
+                  disabled={!offersActionable || seconds === 0 || state !== 'NEW'}
                   onPress={() => void data.declineOffer(o.orderId)}
                   accessibilityHint={i18n('offers.declineHint')}
                 />
