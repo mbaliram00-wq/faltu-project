@@ -477,3 +477,90 @@ describe('order mutation / lifecycle row-lock contract (real PG)', () => {
     }
   });
 });
+
+/**
+ * Actual order persistence and row locking. Inventory hooks in the lifecycle
+ * cases are deterministic fault-injection adapters, not actual stock writes.
+ */
+describe('substitution order-write fence (real PG)', () => {
+  async function seedPickingOrder() {
+    const fixture = await seedCodOrder();
+    const pickerId = randomUUID();
+    const targets = [randomUUID(), randomUUID()];
+    await prisma.user.create({ data: { id: pickerId, role: 'picker' } });
+    await prisma.product.createMany({
+      data: targets.map((id) => ({ id, storeId: fixture.storeId, name: 'Replacement', pricePaisa: 5_000, category: 'Dairy' })),
+    });
+    const order = await prisma.order.update({
+      where: { id: fixture.orderId },
+      data: { status: 'PICKING', pickerId, pickerLockedAt: new Date() },
+      include: { items: true },
+    });
+    return { ...fixture, pickerId, targets, items: order.items };
+  }
+
+  it('allows only one competing replacement of the same source lines', async () => {
+    const { repository } = await load();
+    const fixture = await seedPickingOrder();
+    try {
+      const expected = { storeId: fixture.storeId, buyerId: fixture.buyerId,
+        pickerId: fixture.pickerId, items: fixture.items };
+      const results = await Promise.allSettled(fixture.targets.map((target) =>
+        repository.applySubstitution(fixture.orderId, fixture.productId, target, 5_000, expected),
+      ));
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      const loser = results.find((result) => result.status === 'rejected');
+      expect(loser?.status === 'rejected' ? errorCode(loser.reason) : undefined).toBe('STALE_ORDER_VERSION');
+      const winner = fixture.targets[results.findIndex((result) => result.status === 'fulfilled')];
+      const persisted = await prisma.order.findUniqueOrThrow({
+        where: { id: fixture.orderId }, include: { items: true },
+      });
+      expect(persisted).toMatchObject({
+        status: 'PICKING', totalPaisa: 10_000, codDuePaisa: 10_000, codCollectedPaisa: 4_000,
+        items: [{ id: fixture.items[0]!.id, productId: winner, substituteOfProductId: fixture.productId,
+          quantity: 2, unitPricePaisa: 5_000 }],
+      });
+    } finally {
+      await cleanupFixture(fixture);
+      await prisma.user.deleteMany({ where: { id: fixture.pickerId } });
+    }
+  });
+
+  it.each(['PACKED', 'CANCELLED'] as const)(
+    'rejects a substitution after the order advances to %s during reservation',
+    async (nextStatus) => {
+      const { repository, service } = await load();
+      const fixture = await seedPickingOrder();
+      const effects: string[] = [];
+      try {
+        await expect(service.substituteOrderItem(
+          fixture.orderId, fixture.productId, fixture.targets[0]!,
+          { storeId: fixture.storeId, sub: fixture.pickerId },
+          {
+            reserveLines: async () => {
+              effects.push('reserve');
+              // Deterministic interleaving through the canonical repository
+              // transition, after the service snapshot and before item write.
+              await repository.updateOrderStatus(fixture.orderId, nextStatus, fixture.pickerId, { expectedStatus: 'PICKING' });
+              return true;
+            },
+            releaseLines: async () => { effects.push('release'); return true; },
+          },
+        )).rejects.toMatchObject({ details: { code: 'STALE_ORDER_VERSION' } });
+        const persisted = await prisma.order.findUniqueOrThrow({
+          where: { id: fixture.orderId }, include: { items: true },
+        });
+        expect(persisted).toMatchObject({
+          status: nextStatus, totalPaisa: 10_000, codDuePaisa: 10_000, codCollectedPaisa: 4_000,
+          items: [{ id: fixture.items[0]!.id, productId: fixture.productId,
+            substituteOfProductId: null, quantity: 2, unitPricePaisa: 5_000 }],
+        });
+        expect(effects).toEqual(['reserve']);
+        expect(await prisma.orderEvent.count({ where: { orderId: fixture.orderId, toStatus: nextStatus } })).toBe(1);
+      } finally {
+        await cleanupFixture(fixture);
+        await prisma.user.deleteMany({ where: { id: fixture.pickerId } });
+      }
+    },
+  );
+});
