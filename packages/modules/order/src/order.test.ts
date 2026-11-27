@@ -1088,15 +1088,24 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
     vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
   });
 
-  it('releases stock on CANCELLED', async () => {
-    vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('CREATED') as never);
+  it.each([false, true])('releases locked stock snapshot on CANCELLED (substituted=%s)', async (substituted) => {
+    const target = substituted ? crypto.randomUUID() : productId;
+    const status = substituted ? 'PICKING' : 'CREATED';
+    const initial = orderRow(status);
+    const locked = { ...initial, items: [{ productId: target, quantity: 1, unitPricePaisa: 100,
+      substituteOfProductId: substituted ? productId : null }] };
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValue(locked as never)
+      .mockResolvedValueOnce(initial as never);
     vi.mocked(prisma.order.update).mockResolvedValue(orderRow('CANCELLED') as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     const releaseLines = vi.fn().mockResolvedValue(true);
 
     const order = await transitionOrder(orderId, 'CANCELLED', buyerId, { releaseLines });
     expect(order?.status).toBe('CANCELLED');
-    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], undefined, expect.stringContaining(':CANCELLED'));
+    expect(order?.items[0]?.productId).toBe(target);
+    expect(releaseLines).toHaveBeenCalledOnce();
+    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId: target, quantity: 1 }], undefined, `${orderId}:CANCELLED`);
   });
 
   it('blocks order transitions while an add-items mutation is incomplete', async () => {

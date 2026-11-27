@@ -2723,13 +2723,16 @@ export async function transitionOrder(
 
   // CANCELLED (pre-ship) or RTO RETURNED (from FAILED_DELIVERY / RE_ATTEMPT) → HARD → AVAILABLE.
   // Post-delivery RETURNED (from RETURN_REQUESTED) uses restockLines instead (HARD already consumed).
-  if (status === 'CANCELLED' && deps.releaseLines && current.items.length > 0) {
-    const ok = await deps.releaseLines(current.storeId, lineItems(current), undefined, `${id}:CANCELLED`);
-  if (!ok) {
+  // updateOrderStatus returns the item snapshot read under the Order row lock.
+  // A substitution can commit after the initial service read but before that
+  // lock is acquired. The cancellation journal must use the committed SKUs.
+  if (status === 'CANCELLED' && deps.releaseLines && updated.items.length > 0) {
+    const ok = await deps.releaseLines(updated.storeId, lineItems(updated), undefined, `${id}:CANCELLED`);
+    if (!ok) {
       throw conflict('Order cancelled but stock release failed', {
         code: 'STOCK_RELEASE_FAILED',
         orderId: id,
-        storeId: current.storeId,
+        storeId: updated.storeId,
       });
     }
   }
