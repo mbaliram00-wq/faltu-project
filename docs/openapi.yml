@@ -2151,12 +2151,16 @@ paths:
       tags:
       - Orders
       summary: Substitute an out-of-stock item (picker, PICKING only)
-      description: 'Swaps the item''s product in place. Same store + same category required;
-        substitute price must be ≤ 1.3× the original. Order total stays as paid — the
-        platform absorbs the price delta (reported as `substitutionDeltaPaisa`). Buyer gets
-        a notification + live ws push. Substituting an already-substituted item is rejected.
+      description: 'Assigned picker in the same store, PICKING only. Same category and
+        substitute price at most 1.3 times the original. Order total stays as paid;
+        substitutionDeltaPaisa reports the commercial difference on fresh success.
+        Grocery replacement reserve, original release, item write and event commit
+        together; restaurant menu stock is bypassed. A recorded replacement returns
+        409 CONFLICT with details.code ALREADY_SUBSTITUTED, refreshRequired true and
+        sameTarget true or false. Refresh before continuing; no stock replay or
+        reconstructed price delta. Unknown outcomes without authorized readback
+        preserve the original error. Historical partial effects require reconciliation.'
 
-        '
       operationId: substituteOrderItem
       security:
       - bearerAuth: []
