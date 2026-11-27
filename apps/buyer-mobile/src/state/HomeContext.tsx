@@ -115,7 +115,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const setStoreId = useCallback((id: string) => {
     if (activeLoadScope.current === loadScope) setStoreSelection({ scope: loadScope, id });
   }, [loadScope]);
-  const [browseCitySlug, setCitySlug] = useState('gurgaon');
+  const [browseCitySlug, setCitySlug] = useState('');
   const citySlug = locCitySlug ?? browseCitySlug;
   const [cities, setCities] = useState<any[]>([]);
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
@@ -188,16 +188,15 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       const cityList = await api.listCities().catch((e) => { track(e); return []; });
       if (!isCurrent()) return;
       setCities(cityList);
-      // An explicit address must not inherit a default from another city.
-      const city = cityList.find((c: any) => c.slug === citySlug)
-        ?? (!hasPin && !locCitySlug ? cityList[0] : null) ?? null;
-      if (city && !locCitySlug && !hasPin) setCitySlug(city.slug);
+      // Only an explicitly selected or location-confirmed city may drive
+      // inventory. The city directory is not a default-city selection policy.
+      const city = citySlug ? cityList.find((c: any) => c.slug === citySlug) ?? null : null;
       if (locServiceable === false || pinUnconfirmed) {
         setStoreId('');
         setStatus('');
         return;
       }
-      const candidate = String(city?.defaultStoreId ?? (!hasPin && !locCitySlug ? storeId : '') ?? '');
+      const candidate = String(city?.defaultStoreId ?? '');
       const eligible = serviceableStoreIds == null || serviceableStoreIds.map(String).includes(candidate);
       const sid = eligible ? candidate : '';
       setStoreId(sid);
