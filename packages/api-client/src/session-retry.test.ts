@@ -124,3 +124,37 @@ it.each([
   expect(await result).toEqual({ rejected: true, status: 401 });
   expect(calls).toEqual([{ method: 'DELETE', authorization: 'Bearer account-a-old' }]);
 });
+
+// A stale authenticated read can also trigger a global refresh or logout.
+// Anonymous hydration is a separate permitted read-recovery path.
+it.each([
+  { label: 'account switch', next: 'account-b' },
+  { label: 'logout', next: null },
+])('does not recover a retired authenticated GET after $label', async ({ next }) => {
+  const h = setup('account-a-old');
+  const pending = h.client.me().then(
+    () => ({ rejected: false, status: null }),
+    (error: unknown) => ({ rejected: true, status: (error as { status?: number })?.status }),
+  );
+  await h.started;
+  h.setToken(next);
+  h.unauthorized();
+  expect(await pending).toEqual({ rejected: true, status: 401 });
+  expect(h.refreshCalls()).toBe(0);
+  expect(h.calls).toEqual([{ method: 'GET', authorization: 'Bearer account-a-old' }]);
+});
+
+it('does not replay a mutation with no bearer or trusted session continuity', async () => {
+  // Cookie-only callers also have a null bearer. This fixture does not
+  // simulate cookies; it covers the shared client's missing-proof branch.
+  const h = setup(null);
+  const pending = h.client.clearCart().then(
+    () => ({ rejected: false, status: null }),
+    (error: unknown) => ({ rejected: true, status: (error as { status?: number })?.status }),
+  );
+  await h.started;
+  h.unauthorized();
+  expect(await pending).toEqual({ rejected: true, status: 401 });
+  expect(h.refreshCalls()).toBe(0);
+  expect(h.calls).toEqual([{ method: 'DELETE', authorization: null }]);
+});
