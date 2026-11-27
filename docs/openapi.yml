@@ -4700,7 +4700,10 @@ paths:
         are reported. Both reads are capped at 500 newest mature candidates;
         page limits make the audit incomplete and are disclosed. An old claim
         with a new reserve is not flagged. This snapshot cannot prove that
-        a reservation should be compensated.
+        a reservation should be compensated. A separate bounded scan checks the newest
+        500 substitution reserve/promote journals older than 15 minutes for missing
+        persisted substitution lines, invalid or conflicting journals. Journal timestamps
+        are source creation times; a capped scan is incomplete. These are review findings only.
         Never mutates stock, reclaims a claim, or releases HARD reservations.
 
         '
