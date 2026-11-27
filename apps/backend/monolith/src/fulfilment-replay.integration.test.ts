@@ -11,11 +11,15 @@ import { reserveWithFallback } from './fulfilment.js';
 
 describe('fulfilment reservation replay (real PostgreSQL)', () => {
   it.each([
-    { kind: 'ADD_ITEMS', direct: false },
-    { kind: 'SUBSTITUTE', direct: false },
-    { kind: 'ADD_ITEMS', direct: true },
-    { kind: 'SUBSTITUTE', direct: true },
-  ])('does not duplicate a $kind reservation after a new cart hold (direct=$direct)', async ({ kind, direct }) => {
+    { kind: 'ADD_ITEMS', direct: false, initialHold: false },
+    { kind: 'SUBSTITUTE', direct: false, initialHold: false },
+    { kind: 'ADD_ITEMS', direct: true, initialHold: false },
+    { kind: 'SUBSTITUTE', direct: true, initialHold: false },
+    { kind: 'ADD_ITEMS', direct: false, initialHold: true },
+    { kind: 'SUBSTITUTE', direct: false, initialHold: true },
+    { kind: 'ADD_ITEMS', direct: true, initialHold: true },
+    { kind: 'SUBSTITUTE', direct: true, initialHold: true },
+  ])('does not duplicate a $kind reservation after a new cart hold (direct=$direct, initialHold=$initialHold)', async ({ kind, direct, initialHold }) => {
     const storeId = randomUUID();
     const productId = randomUUID();
     const holder = randomUUID();
@@ -25,10 +29,20 @@ describe('fulfilment reservation replay (real PostgreSQL)', () => {
       await prisma.store.create({ data: { id: storeId, name: 'fulfilment-replay-' + storeId } });
       await prisma.product.create({ data: { id: productId, storeId, name: 'Milk', pricePaisa: 10000, category: 'Dairy' } });
       expect(await restock(productId, storeId, 10)).toBe(true);
+      if (initialHold) expect(await softReserveLines(storeId, lines, 60000, holder)).toBe(true);
       const run = () => direct
         ? reserveOrderLines(storeId, lines, holder, operationKey)
         : reserveWithFallback(promoteLines, reserveLines, reserveOrderLines, storeId, lines, holder, operationKey);
       expect(await Promise.all([run(), run()])).toEqual([true, true]);
+      const firstJournal = await prisma.stockOperation.findMany({
+        where: { operationKey: { in: [operationKey + ':reserve', operationKey + ':promote'] } },
+        select: { operationKey: true, kind: true, status: true },
+      });
+      expect(firstJournal).toEqual([{
+        operationKey: operationKey + (initialHold ? ':promote' : ':reserve'),
+        kind: initialHold ? 'promote' : 'reserve',
+        status: 'committed',
+      }]);
       expect(await softReserveLines(storeId, lines, 60000, holder)).toBe(true);
       expect(await run()).toBe(true);
       const slots = await prisma.stockSlot.findMany({ where: { storeId, productId } });
