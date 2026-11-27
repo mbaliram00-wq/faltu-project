@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { runLatestRead } from './lib/latest-request';
+import { runLatestRead, runInboxMutation } from './lib/latest-request';
 
 const source = readFileSync(new URL('./hooks/usePicker.ts', import.meta.url), 'utf8');
 
@@ -23,11 +23,10 @@ describe('live read scheduling wiring', () => {
     const alerts = source.slice(source.indexOf('  const markAlertsRead ='), source.indexOf('  const actions: PickerActions'));
     expect(alerts).toContain('!!token && liveGeneration === sessionGeneration.current');
     expect(alerts).toContain('if (!isCurrent()) return;');
-    expect(alerts).toContain('inboxReadId.current += 1;');
-    expect(alerts).toContain('if (!isCurrent()) return;\n      await runLatestRead(inboxReadId, isCurrent');
-    expect(source).toContain('runLatestRead(inboxReadId, isCurrent, () => api.listNotifications');
+    expect(alerts).toContain('runInboxMutation(inboxPending, inboxReadId, isCurrent');
+    expect(source).toContain('runLatestRead(inboxReadId, () => isCurrent() && inboxPending.current === 0');
     expect(alerts).toContain('setNotifications(notes)');
-    expect(alerts).toContain('if (isCurrent()) throw e;');
+    expect(source.match(/inboxPending.current = 0;/g)).toHaveLength(2);
   });
 });
 
@@ -111,5 +110,70 @@ describe('picker inbox read ownership (behavior)', () => {
     await first;
     expect(published).toEqual([]);
     expect(errors).toEqual([]);
+  });
+});
+
+describe('picker inbox mutation ownership (behavior)', () => {
+  it('suppresses reads during overlapping writes and reconciles after the last settles', async () => {
+    const pending = { current: 0 };
+    const sequence = { current: 0 };
+    const first = deferred<void>();
+    const second = deferred<void>();
+    const old = deferred<string>();
+    const published: string[] = [];
+    let reads = 0;
+    const read = (fn: () => Promise<string>) => runLatestRead(sequence, () => pending.current === 0,
+      fn, (value) => published.push(value), () => {});
+    const reconcile = () => read(async () => { reads++; return 'read'; });
+    const stale = read(() => old.promise);
+    const one = runInboxMutation(pending, sequence, () => true, () => first.promise, reconcile);
+    const two = runInboxMutation(pending, sequence, () => true, () => second.promise, reconcile);
+    await read(async () => { reads++; return 'unread'; });
+    old.resolve('unread');
+    await stale;
+    second.resolve();
+    await two;
+    expect(reads).toBe(0);
+    expect(published).toEqual([]);
+    first.resolve();
+    await one;
+    expect(pending.current).toBe(0);
+    expect(reads).toBe(1);
+    expect(published).toEqual(['read']);
+  });
+
+  it('reconciles after a rejected last write without masking its error', async () => {
+    const pending = { current: 0 };
+    const sequence = { current: 0 };
+    let reads = 0;
+    await expect(runInboxMutation(pending, sequence, () => true,
+      async () => { throw new Error('write failed'); },
+      async () => { reads++; throw new Error('read failed'); })).rejects.toThrow('write failed');
+    expect(pending.current).toBe(0);
+    expect(reads).toBe(1);
+  });
+
+  it('retired write completion cannot change the new session counter or trigger a read', async () => {
+    const pending = { current: 0 };
+    const sequence = { current: 0 };
+    let generation = 1;
+    const old = deferred<void>();
+    const current = deferred<void>();
+    let reads = 0;
+    const run = (captured: number, write: () => Promise<void>) =>
+      runInboxMutation(pending, sequence, () => generation === captured, write, async () => { reads++; });
+    const first = run(1, () => old.promise);
+    generation = 2;
+    pending.current = 0;
+    sequence.current += 1;
+    const second = run(2, () => current.promise);
+    old.resolve();
+    await first;
+    expect(pending.current).toBe(1);
+    expect(reads).toBe(0);
+    current.resolve();
+    await second;
+    expect(pending.current).toBe(0);
+    expect(reads).toBe(1);
   });
 });
