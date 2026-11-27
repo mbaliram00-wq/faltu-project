@@ -1098,6 +1098,110 @@ async function inspectStaleCreateReservations(
 }
 
 /**
+ * Reverse correlation: a reservation can commit before any substituted
+ * OrderItem exists. Mature store-local journals are only review evidence,
+ * never authorization to release stock (an order retry may still be active).
+ */
+const MAX_SUBSTITUTION_RESERVATION_AUDIT_ROWS = 500;
+async function inspectUnlinkedSubstitutionReservations(
+  storeId: string,
+  checkedAt: Date,
+  discrepancies: ReconciliationDiscrepancy[],
+  stuckOperations: ReconciliationReport['stuckOperations'],
+): Promise<void> {
+  const cutoff = new Date(checkedAt.getTime() - 15 * 60_000);
+  const rows = await prisma.stockOperation.findMany({
+    where: {
+      storeId, createdAt: { lt: cutoff },
+      AND: [
+        { operationKey: { contains: ':SUBSTITUTE:' } },
+        { OR: [{ operationKey: { endsWith: ':reserve' } }, { operationKey: { endsWith: ':promote' } }] },
+      ],
+    },
+    select: { operationKey: true, kind: true, status: true, requestHash: true, response: true, createdAt: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: MAX_SUBSTITUTION_RESERVATION_AUDIT_ROWS + 1,
+  });
+  if (rows.length > MAX_SUBSTITUTION_RESERVATION_AUDIT_ROWS) {
+    discrepancies.push({
+      kind: 'unlinked_substitution_reservation_scan_capped',
+      detail: 'Store ' + storeId + ': only the newest 500 mature substitution reservation journals were inspected; older effects need a paged audit',
+    });
+  }
+  const candidates = rows.slice(0, MAX_SUBSTITUTION_RESERVATION_AUDIT_ROWS).flatMap((row) => {
+    const parts = row.operationKey.split(':');
+    const [orderId, marker, fromProductId, kind] = parts;
+    if (parts.length !== 4 || !orderId || marker !== 'SUBSTITUTE' || !fromProductId ||
+        (kind !== 'reserve' && kind !== 'promote')) {
+      discrepancies.push({
+        kind: 'unlinked_substitution_journal_invalid',
+        detail: row.operationKey + ': unrecognized substitution journal identity; inspect manually',
+      });
+      return [];
+    }
+    return [{ row, orderId, fromProductId, kind, base: orderId + ':SUBSTITUTE:' + fromProductId }];
+  });
+  if (candidates.length === 0) return;
+
+  // Include every order status, but never read another store's order.
+  const orders = await prisma.order.findMany({
+    where: { storeId, id: { in: [...new Set(candidates.map((candidate) => candidate.orderId))] } },
+    select: { id: true, buyerId: true, items: { select: { substituteOfProductId: true } } },
+  });
+  const orderById = new Map(orders.map((order) => [order.id, order]));
+  const relatedKeys = [...new Set(candidates.flatMap(({ base }) =>
+    [base + ':reserve', base + ':promote', base + ':release', base + ':rollback']))];
+  // A newer journal may already exist; do not filter the related rows by age.
+  const related = await prisma.stockOperation.findMany({
+    where: { storeId, operationKey: { in: relatedKeys } },
+    select: { operationKey: true },
+  });
+  const existingKeys = new Set(related.map((row) => row.operationKey));
+
+  for (const { row, orderId, fromProductId, kind, base } of candidates) {
+    const order = orderById.get(orderId);
+    if (!order) {
+      discrepancies.push({
+        kind: 'unlinked_substitution_order_unverifiable',
+        detail: row.operationKey + ': no matching order in this store; verify journal ownership manually',
+      });
+      continue;
+    }
+    // Forward reconciliation already inspects committed substitution lines.
+    if (order.items.some((item) => item.substituteOfProductId === fromProductId)) continue;
+    const lines = readEffectSnapshot(row.response);
+    if (row.kind !== kind || row.status !== 'committed' || !lines || lines.size !== 1 ||
+        lines.has(fromProductId) || row.requestHash !== sha256(JSON.stringify({
+          storeId, lines: [...lines.entries()],
+          ...(kind === 'promote' ? { holderKey: order.buyerId } : {}),
+        }))) {
+      discrepancies.push({
+        kind: 'unlinked_substitution_journal_invalid',
+        detail: row.operationKey + ': reservation kind, status, effect or hash is unverifiable; inspect manually',
+      });
+      continue;
+    }
+    if (existingKeys.has(base + ':release') || existingKeys.has(base + ':rollback') ||
+        (existingKeys.has(base + ':reserve') && existingKeys.has(base + ':promote'))) {
+      discrepancies.push({
+        kind: 'unlinked_substitution_conflicting_journals',
+        detail: row.operationKey + ': another reservation, release or rollback journal exists without a persisted substitution; inspect all effects manually',
+      });
+      continue;
+    }
+    stuckOperations.push({
+      operationKey: row.operationKey,
+      kind: 'potential_unlinked_substitution_reservation',
+      createdAt: row.createdAt.toISOString(),
+    });
+    discrepancies.push({
+      kind: 'potential_unlinked_substitution_reservation',
+      detail: row.operationKey + ': mature replacement reservation without a matching persisted substitution in this snapshot; verify order, journals and physical stock before intervention',
+    });
+  }
+}
+
+/**
  * Read-only reconciliation:
  * - detects negative stock buckets and expired/missing-TTL SOFT holds;
  * - compares open grocery-order demand with aggregate HARD stock and reports
@@ -1318,9 +1422,8 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
     for (const mutation of addItemsMutations) {
       operationKeys.add(mutation.stockOperationKey + ':promote');
       operationKeys.add(mutation.stockOperationKey + ':reserve');
-      if (mutation.state === 'COMPENSATING' || mutation.state === 'FAILED') {
-        operationKeys.add(mutation.stockOperationKey + ':rollback');
-      }
+      // Include unexpected compensation journals, not only required ones.
+      operationKeys.add(mutation.stockOperationKey + ':rollback');
     }
     for (const order of orders) {
       if (order.status === 'CANCELLED') operationKeys.add(order.id + ':CANCELLED');
@@ -1339,6 +1442,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         operationKeys.add(base + ':promote');
         operationKeys.add(base + ':reserve');
         operationKeys.add(base + ':release');
+        operationKeys.add(base + ':rollback');
       }
     }
 
@@ -1602,6 +1706,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
     }
 
     await inspectStaleCreateReservations(storeId, reconciliationNow, discrepancies, stuckOperations);
+    await inspectUnlinkedSubstitutionReservations(storeId, reconciliationNow, discrepancies, stuckOperations);
 
     // Current OrderItem rows preserve the original product after substitution.
     // The Order substitution service updates all commercial lines for a source
@@ -1624,7 +1729,19 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         const promoteKey = base + ':promote';
         const reserveKey = base + ':reserve';
         const releaseKey = base + ':release';
+        const rollbackKey = base + ':rollback';
         const totalQuantity = [...targets.values()].reduce((total, quantity) => total + quantity, 0);
+
+        // A successful reserve journal does not prove the stock is still
+        // reserved when a rollback also exists for the committed substitution.
+        const rollbackOperation = operationByKey.get(rollbackKey);
+        if (rollbackOperation) {
+          discrepancies.push({
+            kind: 'unexpected_substitution_compensation_operation',
+            detail: 'order ' + order.id + ': committed substitution for ' + fromProductId +
+              ' has rollback journal ' + rollbackKey + '; verify replacement stock before repair',
+          });
+        }
 
         if (targets.size !== 1) {
           discrepancies.push({
@@ -1636,6 +1753,9 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         } else {
           const [toProductId, quantity] = [...targets.entries()][0]!;
           const replacementLines = new Map([[toProductId, quantity]]);
+          if (rollbackOperation) {
+            inspectExpected(rollbackKey, 'release', replacementLines, null);
+          }
           const promoteOperation = operationByKey.get(promoteKey);
           const reserveOperation = operationByKey.get(reserveKey);
           const reserveCandidates = [
