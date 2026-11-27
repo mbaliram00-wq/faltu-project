@@ -13,6 +13,7 @@ export {
   reserve,
   reserveLines,
   reserveCheckoutLines,
+  reserveOrderLines,
   release,
   releaseLines,
   restock,
