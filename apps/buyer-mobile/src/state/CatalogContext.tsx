@@ -6,6 +6,7 @@
 import React, { createContext, useContext, useState, useCallback, useMemo, useRef, useLayoutEffect, type ReactNode } from 'react';
 import { useBuyerApi } from '../hooks/useBuyerApi';
 import { useSecureAuth } from './SecureAuthProvider';
+import { useLocation } from './LocationContext';
 
 export interface CatalogContextValue {
   products: any[];
@@ -21,7 +22,8 @@ const CatalogCtx = createContext<CatalogContextValue | null>(null);
 export function CatalogProvider({ children }: { children: ReactNode }) {
   const api = useBuyerApi();
   const { token, loading: authLoading } = useSecureAuth();
-  const scope = useMemo(() => ({}), [api, token, authLoading]);
+  const { lat, lng, citySlug, serviceable } = useLocation();
+  const scope = useMemo(() => ({}), [api, token, authLoading, lat, lng, citySlug, serviceable]);
   const activeScope = useRef<object | null>(null);
   const productRequest = useRef(0);
   const storeRequest = useRef(0);
