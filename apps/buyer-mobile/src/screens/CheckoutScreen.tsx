@@ -22,6 +22,7 @@ import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useCart } from '../state/CartProvider';
 import { useCatalog } from '../state/CatalogContext';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { useCartMenu } from '../hooks/useCartMenu';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { useLocation } from '../state/LocationContext';
 import { requireBiometric } from '../infrastructure/biometric';
@@ -65,26 +66,7 @@ export function CheckoutScreen() {
 
   // Cart lines are thin (id + qty); restaurant menus miss the grocery home
   // catalog, so fetch the cart's store menu once — same merge CartScreen uses.
-  const [menuProducts, setMenuProducts] = useState<any[]>([]);
-  const menuKeyRef = useRef<string | null>(null);
-  useEffect(() => {
-    const storeId = cart?.storeId ? String(cart.storeId) : null;
-    const items = cart?.items ?? [];
-    if (!storeId || items.length === 0) {
-      menuKeyRef.current = null;
-      setMenuProducts([]);
-      return;
-    }
-    const missing = items.some((i: any) => !products.some((p: any) => String(p.id) === String(i.productId)));
-    if (!missing || menuKeyRef.current === storeId) return;
-    menuKeyRef.current = storeId;
-    api
-      .searchCatalog(storeId, {})
-      .then((r) => setMenuProducts(r.products ?? []))
-      .catch(() => {
-        menuKeyRef.current = null;
-      });
-  }, [cart, products, api]);
+  const menuProducts = useCartMenu(cart, products, api.searchCatalog);
   const { token, loading: authLoading } = useSecureAuth();
   const { citySlug, lat: locLat, lng: locLng, label: locLabel } = useLocation();
 
@@ -130,7 +112,7 @@ export function CheckoutScreen() {
     () =>
       (cart?.items ?? []).map((line: any) => {
         const p =
-          products.find((x: any) => String(x.id) === String(line.productId)) ??
+          products.find((x: any) => String(x.storeId) === String(cart?.storeId) && String(x.id) === String(line.productId)) ??
           menuProducts.find((x: any) => String(x.id) === String(line.productId));
         const unitPrice = line.unitPricePaisa ?? p?.pricePaisa ?? 0;
         return {
