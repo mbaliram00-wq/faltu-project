@@ -30,8 +30,8 @@ describe('useCartMenu', () => {
     const current = deferred();
     const search = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
     const catalog: StoreProduct[] = [];
-    const { result, rerender } = renderHook(
-      ({ cart }: { cart: Cart | null }) => useCartMenu(cart, catalog, search),
+    const { result, rerender } = renderHook<StoreProduct[], { cart: Cart | null }>(
+      ({ cart }) => useCartMenu(cart, catalog, search),
       { initialProps: { cart: cartFor('old') } },
     );
     await waitFor(() => expect(search).toHaveBeenCalledTimes(1));
@@ -48,15 +48,15 @@ describe('useCartMenu', () => {
     const search = vi.fn().mockResolvedValueOnce({ products: [productFor('a')] })
       .mockReturnValueOnce(pending.promise);
     const catalog: StoreProduct[] = [];
-    const { result, rerender } = renderHook(
-      ({ cart }: { cart: Cart | null }) => useCartMenu(cart, catalog, search),
+    const { result, rerender } = renderHook<StoreProduct[], { cart: Cart | null }>(
+      ({ cart }) => useCartMenu(cart, catalog, search),
       { initialProps: { cart: cartFor('a') } },
     );
     await waitFor(() => expect(result.current).toEqual([productFor('a')]));
     rerender({ cart: cartFor('a', 'buyer-b') });
     expect(result.current).toEqual([]);
     await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
-    rerender({ cart: null });
+    rerender({ cart: null as any });
     await act(async () => pending.resolve({ products: [productFor('a')] }));
     expect(result.current).toEqual([]);
   });
