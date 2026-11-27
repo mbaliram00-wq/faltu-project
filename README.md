@@ -38,7 +38,7 @@ The backend is currently composed as a modular monolith plus a separate WebSocke
 
 ## Quick start
 
-Prerequisites: Node.js `>=24.3.0`, pnpm `10.33.0` (Corepack), Docker Engine/Desktop with Compose v2, and Git.
+Prerequisites: Node.js `26.13.1` (local version pin; Node 24.3+ remains the supported CI/container baseline), pnpm `10.33.0`, Docker Engine/Desktop with Compose v2, and Git. On Node 26 install the pinned pnpm via npm; see [local setup](docs/SETUP.md). Node 26 runtime acceptance is pending.
 
 ```bash
 # Create your local environment file and set OTP_HMAC_SECRET first.
