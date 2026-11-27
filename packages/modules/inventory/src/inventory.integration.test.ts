@@ -101,6 +101,25 @@ describe('StockOperation journal (real PG)', () => {
       .rejects.toMatchObject({ details: { code: 'STOCK_OPERATION_JOURNAL_INVALID' } });
   });
 
+  it('reclaims expired holds before reporting a keyed order reservation shortage', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const holder = randomUUID();
+    const key = randomUUID() + ':ADD_ITEMS:' + randomUUID();
+    const lines = [{ productId, quantity: 2 }];
+    expect(await svc.restock(productId, storeId, 2)).toBe(true);
+    expect(await svc.softReserveLines(storeId, lines, 60_000, holder)).toBe(true);
+    const where = { storeId_productId_status_holderKey: { storeId, productId, status: 'SOFT' as const, holderKey: holder } };
+    await prisma.stockSlot.update({ where, data: { reservedUntil: new Date(0) } });
+    expect(await svc.reserveOrderLines(storeId, lines, holder, key)).toBe(true);
+    expect(await svc.reserveOrderLines(storeId, lines, holder, key)).toBe(true);
+    expect(await prisma.stockSlot.findUniqueOrThrow({
+      where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: '' } },
+    })).toMatchObject({ quantity: 2 });
+    expect(await prisma.stockOperation.count({ where: { operationKey: { in: [key + ':reserve', key + ':promote'] } } })).toBe(1);
+    expect(await svc.getLevel(storeId, productId)).toMatchObject({ available: 0, reserved: 2, consumed: 0 });
+  });
+
   it('serializes new same-intent promotions and preserves the remaining hold expiry', async () => {
     const { prisma, svc } = await load();
     const { storeId, productId } = await seedStoreProduct();

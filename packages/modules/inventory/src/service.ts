@@ -292,65 +292,75 @@ export async function reserveOrderLines(
   const promoteHash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()], holderKey }));
   const promoteKey = operationKey + ':promote';
   const reserveKey = operationKey + ':reserve';
-  try {
-    return await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      // Reuse the PostgreSQL transaction-lock pattern; a global key (not storeId)
-      // also serializes attempts to reuse the same intent across stores.
-      const lockKey = 'faltu:inventory:order-reservation:' + operationKey;
-      await tx.$queryRaw`SELECT 1 AS "locked" FROM (SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))) t`;
-      const journals = await tx.stockOperation.findMany({
-        where: { operationKey: { in: [promoteKey, reserveKey] } },
-      });
-      if (journals.length > 1) {
-        throw conflict('Multiple order stock effects require reconciliation', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
-      }
-      const existing = journals[0];
-      if (existing) {
-        const promoted = existing.operationKey === promoteKey;
-        if (existing.storeId !== storeId || existing.status !== 'committed' ||
-            existing.kind !== (promoted ? 'promote' : 'reserve') ||
-            existing.requestHash !== (promoted ? promoteHash : reserveHash) ||
-            !operationSucceeded(existing.response)) {
-          throw conflict('Order stock journal cannot be replayed', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
+  const attempt = async (): Promise<boolean> => {
+    try {
+      return await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        // Reuse the PostgreSQL transaction-lock pattern; a global key (not storeId)
+        // also serializes attempts to reuse the same intent across stores.
+        const lockKey = 'faltu:inventory:order-reservation:' + operationKey;
+        await tx.$queryRaw`SELECT 1 AS "locked" FROM (SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))) t`;
+        const journals = await tx.stockOperation.findMany({
+          where: { operationKey: { in: [promoteKey, reserveKey] } },
+        });
+        if (journals.length > 1) {
+          throw conflict('Multiple order stock effects require reconciliation', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
         }
+        const existing = journals[0];
+        if (existing) {
+          const promoted = existing.operationKey === promoteKey;
+          if (existing.storeId !== storeId || existing.status !== 'committed' ||
+              existing.kind !== (promoted ? 'promote' : 'reserve') ||
+              existing.requestHash !== (promoted ? promoteHash : reserveHash) ||
+              !operationSucceeded(existing.response)) {
+            throw conflict('Order stock journal cannot be replayed', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
+          }
+          return true;
+        }
+        const ordered = stockLinesInLockOrder(merged);
+        const soft = await tx.stockSlot.findMany({
+          where: { storeId, productId: { in: ordered.map(([id]) => id) }, status: 'SOFT',
+            holderKey, reservedUntil: { gt: new Date() } },
+          select: { productId: true, quantity: true },
+        });
+        const softByProduct = new Map(soft.map(row => [row.productId, row.quantity]));
+        const promote = ordered.every(([id, quantity]) => (softByProduct.get(id) ?? 0) >= quantity);
+        for (const [productId, quantity] of ordered) {
+          const dec = await tx.stockSlot.updateMany({
+            where: promote
+              ? { storeId, productId, status: 'SOFT', holderKey,
+                  reservedUntil: { gt: new Date() }, quantity: { gte: quantity } }
+              : { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER, quantity: { gte: quantity } },
+            data: { quantity: { decrement: quantity } },
+          });
+          if (dec.count !== 1) {
+            if (promote) throw conflict('Order stock hold changed; retry', { code: 'CHECKOUT_IN_FLIGHT' });
+            throw new InsufficientAvailableStock();
+          }
+          await tx.stockSlot.upsert({
+            where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: SHARED_HOLDER } },
+            create: { storeId, productId, quantity, status: 'HARD', holderKey: SHARED_HOLDER },
+            update: { quantity: { increment: quantity } },
+          });
+        }
+        await recordOperation(tx, promote ? promoteKey : reserveKey, storeId,
+          promote ? 'promote' : 'reserve', promote ? promoteHash : reserveHash,
+          [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
         return true;
-      }
-      const ordered = stockLinesInLockOrder(merged);
-      const soft = await tx.stockSlot.findMany({
-        where: { storeId, productId: { in: ordered.map(([id]) => id) }, status: 'SOFT',
-          holderKey, reservedUntil: { gt: new Date() } },
-        select: { productId: true, quantity: true },
-      });
-      const softByProduct = new Map(soft.map(row => [row.productId, row.quantity]));
-      const promote = ordered.every(([id, quantity]) => (softByProduct.get(id) ?? 0) >= quantity);
-      for (const [productId, quantity] of ordered) {
-        const dec = await tx.stockSlot.updateMany({
-          where: promote
-            ? { storeId, productId, status: 'SOFT', holderKey,
-                reservedUntil: { gt: new Date() }, quantity: { gte: quantity } }
-            : { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER, quantity: { gte: quantity } },
-          data: { quantity: { decrement: quantity } },
-        });
-        if (dec.count !== 1) {
-          if (promote) throw conflict('Order stock hold changed; retry', { code: 'CHECKOUT_IN_FLIGHT' });
-          throw new InsufficientAvailableStock();
-        }
-        await tx.stockSlot.upsert({
-          where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: SHARED_HOLDER } },
-          create: { storeId, productId, quantity, status: 'HARD', holderKey: SHARED_HOLDER },
-          update: { quantity: { increment: quantity } },
-        });
-      }
-      await recordOperation(tx, promote ? promoteKey : reserveKey, storeId,
-        promote ? 'promote' : 'reserve', promote ? promoteHash : reserveHash,
-        [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
-      return true;
-    }, { isolationLevel: 'ReadCommitted' });
-  } catch (error) {
-    if (error instanceof InsufficientAvailableStock) return false;
-    // Unknown commit outcomes remain retryable with the same logical key.
-    throw error;
-  }
+      }, { isolationLevel: 'ReadCommitted' });
+    } catch (error) {
+      if (error instanceof InsufficientAvailableStock) return false;
+      // Unknown commit outcomes remain retryable with the same logical key.
+      throw error;
+    }
+  };
+
+  if (await attempt()) return true;
+  // A confirmed shortage can be caused by expired holds not yet swept.
+  // Reclaim only requested SKUs, outside the reservation transaction, then
+  // retry once under the same durable intent fence. Never sweep on replay
+  // or turn an ambiguous transaction failure into a fresh reservation.
+  const released = await expireSoftReservations(new Date(), { storeId, productIds: [...merged.keys()] });
+  return released > 0 ? attempt() : false;
 }
 
 export async function reserve(productId: string, storeId: string, quantity: number, operationKey?: string): Promise<boolean> {
@@ -643,9 +653,13 @@ export const SOFT_HOLD_MS = 60_000;
 
 const SHARED_HOLDER = '';
 
-export async function expireSoftReservations(now: Date = new Date()): Promise<number> {
+export async function expireSoftReservations(
+  now: Date = new Date(),
+  scope?: { storeId: string; productIds: string[] },
+): Promise<number> {
   const expired = await prisma.stockSlot.findMany({
-    where: { status: 'SOFT', reservedUntil: { lt: now } },
+    where: { status: 'SOFT', reservedUntil: { lt: now },
+      ...(scope ? { storeId: scope.storeId, productId: { in: scope.productIds } } : {}) },
     select: { id: true, productId: true, storeId: true, quantity: true, reservedUntil: true },
     take: 500,
   });
