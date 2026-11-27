@@ -42,15 +42,13 @@ import { EmptyStateView } from '../components/EmptyStateView';
 import { DialogModal } from '../components/DialogModal';
 import { useCartConflict } from '../hooks/useCartConflict';
 import { useInbox } from '../state/InboxProvider';
-import { useCityDelivery } from '../hooks/useCityDelivery';
-import { cityFee, effectiveDeliveryFeePaisa, freeDeliveryGapPaisa } from '../utils/deliveryFee';
 import { formatPaisa } from '../components/PriceText';
 import { useBottomChrome } from '../hooks/useBottomChrome';
 import { buyAgainProducts, valueShelf, popularShelf, promoHeroCopy, promoChipTitle, showContextualChips } from '../utils/groceryHome';
 import { selectRecentDeliveredFoodOrders } from '../utils/foodHome';
 import { liveOrderStripLabel } from '../utils/liveOrderStrip';
 import { anchorCountdown, formatCountdown, remainingSeconds, type CountdownAnchor } from '../utils/etaCountdown';
-import { pricedSubtotalPaisa } from '../utils/cartPricing';
+import { completeHomeSubtotalPaisa } from '../utils/cartPricing';
 import { logEvent } from '../observability/logger';
 import { contextualChips } from '@faltu/buyer-app';
 import type { OrderTimeline } from '@faltu/api-client';
@@ -150,8 +148,6 @@ export function HomeScreen() {
   const { token, loading: authLoading } = useSecureAuth();
   const { serviceable, serviceModes, serviceableStoreIds, loading: locLoading, delivery, serviceError, label: locationLabel, citySlug, lat: locationLat } = useLocation();
   const { unreadCount } = useInbox();
-  const { city: feeCity } = useCityDelivery();
-  const fee = cityFee(feeCity);
   // App.tsx already renders the one global NetworkBanner above the tab tree —
   // a second one here made the same offline event paint twice on Home.
   const switcherAvailable = serviceable === false ? [] : (serviceModes.length ? [...serviceModes] : undefined);
@@ -308,28 +304,13 @@ export function HomeScreen() {
     !loading && !refreshing && !authLoading && status === '' && !notServiceable && !loadFailed &&
     (serviceMode === 'food' ? foodStores.length === 0 && eligibleFeedSections.length === 0 : products.length === 0 && groceryStores.length === 0);
 
-  // Cart lines are thin (id + qty); price them from the catalog so the sticky
-  // bar never shows "3 items ₹0".
-  const stickySubtotal = pricedSubtotalPaisa(cart?.items, products);
-  const homeFeePaisa = effectiveDeliveryFeePaisa(0, fee);
-  const cartGap = freeDeliveryGapPaisa(stickySubtotal, fee);
-  const stickyNudge =
-    cartGap > 0 ? `${formatPaisa(cartGap)} more for free delivery` : homeFeePaisa === 0 ? 'Free delivery' : undefined;
-  // Progress toward free delivery — full bar once unlocked, only when the
-  // nudge line is actually shown (no bar floating without its label).
-  const stickyProgress = stickyNudge
-    ? cartGap > 0
-      ? stickySubtotal / (stickySubtotal + cartGap)
-      : 1
-    : undefined;
-  // Minutes live in the LocationBar promise; this line stays city + fee so
-  // the two never contradict, and the honest "not loaded yet" stays silent.
-  const feeCaption =
-    homeFeePaisa == null ? null : homeFeePaisa === 0 ? 'Free delivery' : `${formatPaisa(homeFeePaisa)} delivery`;
-  const contextLine =
-    delivery && !notServiceable && !serviceError
-      ? [t('home.deliveringIn').replace('{city}', delivery.cityName), feeCaption].filter(Boolean).join(' · ')
-      : '';
+  // A Home shelf can be incomplete or belong to a different outlet. Keep
+  // the basket CTA visible, but omit prices that cannot be fully resolved.
+  // Fee and savings claims belong to the actual basket/checkout quote.
+  const stickySubtotal = useMemo(() => completeHomeSubtotalPaisa(cart, products), [cart, products]);
+  const contextLine = delivery && !notServiceable && !serviceError
+    ? t('home.deliveringIn').replace('{city}', delivery.cityName)
+    : '';
 
   const etaLabel = delivery?.openNow === false || delivery?.etaMinutes == null ? undefined : `${delivery.etaMinutes} min`;
   const LIVE = new Set(['PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']);
@@ -1141,10 +1122,8 @@ export function HomeScreen() {
       <StickyCartBar
         cartCount={cartCount}
         subtotalPaisa={stickySubtotal}
-        nudge={stickyNudge}
-        progress={stickyProgress}
         onPress={() => {
-          logEvent('cart.opened', { source: 'home_sticky_bar', cartCount, subtotalPaisa: stickySubtotal });
+          logEvent('cart.opened', { source: 'home_sticky_bar', cartCount, ...(stickySubtotal != null ? { subtotalPaisa: stickySubtotal } : {}) });
           navigation.navigate('cart' as never);
         }}
       />
