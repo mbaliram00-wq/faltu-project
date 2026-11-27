@@ -71,7 +71,7 @@ describe('restaurant partner presentation', () => {
     expect(load).toContain('if (isCurrentSession()) setLoading(false);');
     const picker = source.slice(source.indexOf('const currentScope = scopedOutletIds(myStores, outletSelectionRef.current);'));
     expect(picker).toContain('boardVersionRef.current += 1;');
-    expect(picker).toContain('setOrders([]);');
+    expect(picker).toContain('publishBoardRows([]);');
     expect(picker).toContain('setBusiness(null);');
     expect(picker).toContain('setRealCounts(null);');
     expect(picker).toContain('setLoading(true);');
@@ -93,5 +93,25 @@ describe('restaurant partner presentation', () => {
     expect(shortcut).toContain('if (currentStore()) setReportRangeLoading(false);');
     expect(source).toContain('onPress={() => pickReportDays(reportDays)}');
     expect(source).toContain("'hub.reportUnavailable'");
+  });
+});
+
+describe('kitchen board mutation reconciliation', () => {
+  it('fences obsolete board reads and retains unconfirmed status until a fresh read', () => {
+    const body = source.slice(source.indexOf('const load = useCallback('), source.indexOf('loadRef.current = load;'));
+    expect(body).toContain('boardRevision === boardReadRevision.current && !kitchenFlight.current');
+    expect(body).toContain("publishBoardState('confirmed')");
+    expect(body).toContain("if (currentBoard() && !boardPublished) publishBoardState('unavailable')");
+  });
+  it('serializes kitchen mutations and retires obsolete confirmations', () => {
+    const body = source.slice(source.indexOf('const canActOnBoard ='), source.indexOf('const loadRider ='));
+    expect(body).toContain('boardRowsRef.current.includes(o)');
+    expect(body).toContain('actionBoardVersion === boardVersionRef.current');
+    expect(body).toContain('kitchenFlight.current === flight');
+    expect(body).toContain("publishBoardState('unknown')");
+    expect(body).toContain("void loadRef.current?.({ quiet: true })");
+    expect(body.match(/await write\(\)/g)).toHaveLength(1);
+    expect(source).toContain("runKitchen(o, `reject:");
+    expect(source).toContain("runKitchen(o, `mac:");
   });
 });
