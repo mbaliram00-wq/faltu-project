@@ -26,8 +26,15 @@ export function createInboxSession(load: () => Promise<Notification[]>, enabled:
         if (!current()) return;
         rows = Array.isArray(result) ? result : [];
         for (const listener of listeners) listener();
-      } catch {
-        // Preserve the last confirmed rows for this scope during a transient failure.
+      } catch (error) {
+        if (!current()) return;
+        // Authorization denial invalidates private rows even if the token has
+        // not yet changed. Transient transport failures retain the snapshot.
+        if (typeof error === 'object' && error !== null && 'status' in error &&
+            (error.status === 401 || error.status === 403)) {
+          rows = [];
+          for (const listener of listeners) listener();
+        }
       }
     }).finally(() => {
       if (current() && pending === request) pending = null;
