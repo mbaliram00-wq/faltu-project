@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pricedSubtotalPaisa } from './cartPricing';
+import { pricedSubtotalPaisa, completeHomeSubtotalPaisa } from './cartPricing';
 
 const catalog = [
   { id: 'a', pricePaisa: 4500 },
@@ -22,5 +22,19 @@ describe('pricedSubtotalPaisa', () => {
     expect(pricedSubtotalPaisa([{ productId: 'zz', quantity: 3 }], catalog)).toBe(0);
     expect(pricedSubtotalPaisa([], catalog)).toBe(0);
     expect(pricedSubtotalPaisa(undefined, undefined)).toBe(0);
+  });
+});
+
+describe('completeHomeSubtotalPaisa (display only)', () => {
+  const rows = [{ id: 'a', storeId: 's', pricePaisa: 4500 }, { id: 'b', storeId: 's', pricePaisa: 13000 }];
+  it('shows only a complete same-outlet estimate', () => {
+    expect(completeHomeSubtotalPaisa({ storeId: 's', items: [{ productId: 'a', quantity: 2 }] }, rows)).toBe(9000);
+    expect(completeHomeSubtotalPaisa({ storeId: 's', items: [{ productId: 'a', quantity: 1 }, { productId: 'missing', quantity: 1 }] }, rows)).toBeUndefined();
+    expect(completeHomeSubtotalPaisa({ storeId: 'other', items: [{ productId: 'a', quantity: 1 }] }, rows)).toBeUndefined();
+  });
+  it('omits ambiguous customized, mismatched or invalid price estimates', () => {
+    expect(completeHomeSubtotalPaisa({ storeId: 's', items: [{ productId: 'a', quantity: 1, customizations: [{}] }] }, rows)).toBeUndefined();
+    expect(completeHomeSubtotalPaisa({ storeId: 's', items: [{ productId: 'a', quantity: 1, unitPricePaisa: 0 }] }, rows)).toBeUndefined();
+    expect(completeHomeSubtotalPaisa({ storeId: 's', items: [{ productId: 'a', quantity: 0 }] }, rows)).toBeUndefined();
   });
 });
