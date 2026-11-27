@@ -2635,6 +2635,86 @@ describe('substituteOrderItem', () => {
     );
   });
 
+  // Deliberately RED until the order/stock compensation protocol is repaired.
+  // Model durable per-intent journal replay, not an always-successful stock mock.
+  it.each(['before-commit', 'lost-commit-ack'] as const)(
+    'keeps replacement stock consistent when substitution fails %s',
+    async (failureMode) => {
+      let current = pickingOrder();
+      let failedOnce = false;
+      let replacementHard = 0;
+      let originalHard = 2;
+      const journal = new Set<string>();
+      const reserveLines = vi.fn(async (
+        _storeId: string, lines: { productId: string; quantity: number }[],
+        _holderKey?: string, key?: string,
+      ) => {
+        if (!key) throw new Error('expected durable reserve key');
+        if (journal.has(key)) return true;
+        replacementHard += lines.reduce((sum, line) => sum + line.quantity, 0);
+        journal.add(key);
+        return true;
+      });
+      const releaseLines = vi.fn(async (
+        _storeId: string, lines: { productId: string; quantity: number }[],
+        _holderKey?: string, key?: string,
+      ) => {
+        if (!key) throw new Error('expected durable release key');
+        if (journal.has(key)) return true;
+        for (const line of lines) {
+          if (line.productId === toProductId) replacementHard -= line.quantity;
+          if (line.productId === fromProductId) originalHard -= line.quantity;
+        }
+        journal.add(key);
+        return true;
+      });
+      const readOrder = vi.mocked(prisma.order.findUnique);
+      const readProduct = vi.mocked(prisma.product.findFirst);
+      const writeItems = vi.mocked(prisma.orderItem.updateMany);
+      // Allow a repaired implementation to re-read after an uncertain commit.
+      readOrder.mockImplementation(async () => current as never);
+      readProduct.mockResolvedValue({ pricePaisa: 1000, category: 'Dairy' } as never);
+      writeItems.mockImplementation(async () => {
+        if (!failedOnce && failureMode === 'before-commit') {
+          failedOnce = true;
+          throw new Error('write failed before commit');
+        }
+        current = {
+          ...current,
+          items: [{ productId: toProductId, quantity: 2, unitPricePaisa: 1000, substituteOfProductId: fromProductId }],
+        } as never;
+        if (!failedOnce && failureMode === 'lost-commit-ack') {
+          failedOnce = true;
+          throw new Error('write commit acknowledgement lost');
+        }
+        return { count: 1 };
+      });
+      const run = () => substituteOrderItem(
+        orderId, fromProductId, toProductId, { storeId, sub: 'picker-1' },
+        { reserveLines, releaseLines },
+      );
+      try {
+        // The fault may be surfaced or safely recovered; stock integrity is
+        // required in either case. A retry is legal only if the old item remains.
+        try { await run(); } catch { /* injected write fault */ }
+        expect(failedOnce).toBe(true);
+        if (failureMode === 'before-commit' && current.items[0]?.productId === fromProductId) {
+          try { await run(); } catch { /* a safe fail-closed retry is allowed */ }
+        }
+        if (current.items[0]?.productId === toProductId) {
+          expect(replacementHard).toBe(2);
+        } else {
+          expect(current.items[0]?.productId).toBe(fromProductId);
+          expect(originalHard).toBe(2);
+        }
+      } finally {
+        readOrder.mockReset();
+        readProduct.mockReset();
+        writeItems.mockReset();
+      }
+    },
+  );
+
   it('rejects a same-store picker who did not claim this order', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValueOnce({
       ...pickingOrder(),
