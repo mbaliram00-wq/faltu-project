@@ -6,7 +6,8 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { prisma } from '@faltu/db';
-import { promoteLines, reserveLines, reserveOrderLines, releaseLines, restock, softReserveLines } from '@faltu/modules/inventory';
+import { promoteLines, reserveLines, reserveOrderLines, releaseLines, restock, softReserveLines, swapOrderStockInTransaction } from '@faltu/modules/inventory';
+import { substituteOrderItem, transitionOrder, reconcileCommittedStockEffects, type OrderServiceDeps } from '@faltu/modules/order';
 import { reserveWithFallback } from './fulfilment.js';
 
 describe('fulfilment reservation replay (real PostgreSQL)', () => {
@@ -73,4 +74,89 @@ describe('fulfilment reservation replay (real PostgreSQL)', () => {
       await prisma.store.deleteMany({ where: { id: storeId } });
     }
   });
+});
+
+describe('composed atomic substitution lifecycle (real PostgreSQL)', () => {
+  it.each(['concurrent', 'substitution-after-cancel-read', 'abort-after-stock'] as const)(
+    'conserves stock across substitution and cancellation: %s', async (mode) => {
+      const [storeId, original, replacement, buyerId, pickerId, orderId] = Array.from({ length: 6 }, () => randomUUID()) as [string,string,string,string,string,string];
+      const key = orderId + ':SUBSTITUTE:' + original;
+      const stock: OrderServiceDeps = {
+        swapOrderStockInTransaction,
+        reserveLines: (store, lines, holder, intent) =>
+          reserveWithFallback(promoteLines, reserveLines, reserveOrderLines, store, lines, holder, intent),
+        releaseLines,
+      };
+      const cancel = (deps = stock) => transitionOrder(orderId, 'CANCELLED', buyerId, deps);
+      const swap = (deps = stock) => substituteOrderItem(orderId, original, replacement, { storeId, sub: pickerId }, deps);
+      try {
+        await prisma.store.create({ data: { id: storeId, name: 'atomic-order-' + storeId } });
+        await prisma.user.createMany({ data: [{ id: buyerId, role: 'buyer' }, { id: pickerId, role: 'picker' }] });
+        await prisma.product.createMany({ data: [original, replacement].map(id =>
+          ({ id, storeId, name: 'Milk', pricePaisa: 5_000, category: 'Dairy' })) });
+        await prisma.order.create({ data: { id: orderId, storeId, buyerId, pickerId, pickerLockedAt: new Date(),
+          status: 'PICKING', totalPaisa: 10_000, paymentMethod: 'COD', codDuePaisa: 10_000,
+          codCollectedPaisa: 4_000, codStatus: 'PARTIAL',
+          items: { create: [{ productId: original, quantity: 2, unitPricePaisa: 5_000 }] },
+        } });
+        expect(await restock(original, storeId, 10)).toBe(true);
+        expect(await restock(replacement, storeId, 10)).toBe(true);
+        expect(await reserveLines(storeId, [{ productId: original, quantity: 2 }])).toBe(true);
+        if (mode === 'concurrent') {
+          const results = await Promise.allSettled([swap(), cancel()]);
+          expect(results[1]?.status).toBe('fulfilled');
+          if (results[0]?.status === 'rejected') expect(results[0].reason).toMatchObject({
+            details: { code: expect.stringMatching(/^(NOT_PICKING|STALE_ORDER_VERSION)$/) },
+          });
+        } else if (mode === 'substitution-after-cancel-read') {
+          let injected = false;
+          await cancel({ ...stock, isMenuStore: async () => {
+            if (!injected) {
+              injected = true;
+              await swap();
+            }
+            return false;
+          } });
+          expect(injected).toBe(true);
+        } else {
+          await expect(swap({ ...stock, swapOrderStockInTransaction: async (...args) => {
+            await swapOrderStockInTransaction(...args);
+            throw new Error('abort after staged stock');
+          } })).rejects.toThrow('abort after staged stock');
+          expect(await prisma.stockOperation.count({ where: { storeId } })).toBe(0);
+          expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } })).items[0]?.productId).toBe(original);
+          await cancel();
+        }
+        await reconcileCommittedStockEffects(orderId, stock);
+        await reconcileCommittedStockEffects(orderId, stock);
+        const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } });
+        expect(order).toMatchObject({ status: 'CANCELLED', totalPaisa: 10_000, codDuePaisa: 10_000, codCollectedPaisa: 4_000 });
+        expect(await prisma.orderEvent.count({ where: { orderId, toStatus: 'CANCELLED' } })).toBe(1);
+        const swapped = order.items[0]?.productId === replacement;
+        if (mode === 'substitution-after-cancel-read') expect(swapped).toBe(true);
+        if (mode === 'abort-after-stock') expect(swapped).toBe(false);
+        const effects = await prisma.stockOperation.findMany({ where: { storeId }, select: { operationKey: true, kind: true, status: true } });
+        expect(effects).toEqual(expect.arrayContaining([{ operationKey: orderId + ':CANCELLED', kind: 'release', status: 'committed' }]));
+        expect(effects).toHaveLength(swapped ? 3 : 1);
+        if (swapped) expect(effects).toEqual(expect.arrayContaining([
+          { operationKey: key + ':reserve', kind: 'reserve', status: 'committed' },
+          { operationKey: key + ':release', kind: 'release', status: 'committed' },
+        ]));
+        const slots = await prisma.stockSlot.findMany({ where: { storeId } });
+        for (const productId of [original, replacement]) {
+          expect(slots.find(row => row.productId === productId && row.status === 'AVAILABLE')?.quantity).toBe(10);
+          expect(slots.filter(row => row.productId === productId && row.status === 'HARD').reduce((sum, row) => sum + row.quantity, 0)).toBe(0);
+        }
+      } finally {
+        await prisma.stockOperation.deleteMany({ where: { storeId } });
+        await prisma.stockSlot.deleteMany({ where: { storeId } });
+        await prisma.orderEvent.deleteMany({ where: { orderId } });
+        await prisma.orderItem.deleteMany({ where: { orderId } });
+        await prisma.order.deleteMany({ where: { id: orderId } });
+        await prisma.product.deleteMany({ where: { storeId } });
+        await prisma.store.deleteMany({ where: { id: storeId } });
+        await prisma.user.deleteMany({ where: { id: { in: [buyerId, pickerId] } } });
+      }
+    },
+  );
 });

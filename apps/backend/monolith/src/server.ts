@@ -127,6 +127,7 @@ import {
   promoteLines,
   reserveCheckoutLines,
   reserveOrderLines,
+  swapOrderStockInTransaction,
   softReserveLines,
   releaseSoftLines,
   releaseLines,
@@ -1226,6 +1227,13 @@ const supportRefundGate: SupportRefundGate = {
 };
 
 const orderStock: OrderServiceDeps = {
+  swapOrderStockInTransaction: async (tx, storeId, fromProductId, toProductId, quantity, holderKey, operationKey) => {
+    const store = await tx.store.findUnique({ where: { id: storeId }, select: { cuisine: true } });
+    if (!store) throw new Error('Substitution store missing');
+    // Restaurant menu stores have no grocery stock ledger.
+    if (store.cuisine) return;
+    await swapOrderStockInTransaction(tx, storeId, fromProductId, toProductId, quantity, holderKey, operationKey);
+  },
   reserveLines: whenStocked(isMenuStore, reserveStoreLinesInstrumented),
   reserveCheckoutLines: async (storeId, lines, claim) => {
     if (await isMenuStore(storeId)) return true;

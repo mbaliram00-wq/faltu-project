@@ -1,4 +1,4 @@
-import { prisma } from '@faltu/db';
+import { prisma, type Prisma } from '@faltu/db';
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Order, CreateOrderInput, OrderItemCustomization } from './types.js';
@@ -269,6 +269,11 @@ export async function recordOrderEvent(
   });
 }
 
+export type SubstitutionStockSwap = (
+  tx: Prisma.TransactionClient, storeId: string, fromProductId: string,
+  toProductId: string, quantity: number, holderKey: string, operationKey: string,
+) => Promise<void>;
+
 export async function applySubstitution(
   orderId: string,
   fromProductId: string,
@@ -280,6 +285,7 @@ export async function applySubstitution(
     pickerId: string;
     items: Pick<Order['items'][number], 'id' | 'quantity' | 'unitPricePaisa'>[];
   },
+  atomic?: { swap: SubstitutionStockSwap; originalPricePaisa: number; category: string | null },
 ): Promise<void> {
   // Use the same Order row lock as updateOrderStatus. The initial service
   // snapshot predates inventory reservation; it cannot authorize a late write.
@@ -300,11 +306,36 @@ export async function applySubstitution(
     const snapshot = (items: Pick<Order['items'][number], 'id' | 'quantity' | 'unitPricePaisa'>[]) =>
       items.map(({ id, quantity, unitPricePaisa }) => JSON.stringify([id, quantity, unitPricePaisa])).sort();
     if (JSON.stringify(snapshot(source)) !== JSON.stringify(snapshot(expected.items))) throw stale();
+    if (atomic) {
+      // Revalidate catalog facts under row locks before any stock movement.
+      await tx.$queryRaw`SELECT "id" FROM "Product"
+        WHERE "storeId" = ${current.storeId} AND "id" IN (${fromProductId}, ${toProductId})
+        ORDER BY "id" FOR UPDATE`;
+      const products = await tx.product.findMany({
+        where: { storeId: current.storeId, id: { in: [fromProductId, toProductId] } },
+        select: { id: true, pricePaisa: true, category: true },
+      });
+      const original = products.find(product => product.id === fromProductId);
+      const replacement = products.find(product => product.id === toProductId);
+      if (fromProductId === toProductId || !original || !replacement ||
+          original.pricePaisa !== atomic.originalPricePaisa || replacement.pricePaisa !== unitPricePaisa ||
+          original.category !== atomic.category || replacement.category !== atomic.category) throw stale();
+      const quantity = source.reduce((sum, item) => sum + item.quantity, 0);
+      await atomic.swap(tx, current.storeId, fromProductId, toProductId, quantity,
+        current.buyerId, `${orderId}:SUBSTITUTE:${fromProductId}`);
+    }
     const updated = await tx.orderItem.updateMany({
       where: { orderId, productId: fromProductId, substituteOfProductId: null },
       data: { productId: toProductId, unitPricePaisa, substituteOfProductId: fromProductId },
     });
     if (updated.count !== source.length) throw stale();
+    if (atomic) {
+      const delta = source.reduce((sum, item) => sum + (unitPricePaisa - item.unitPricePaisa) * item.quantity, 0);
+      await tx.orderEvent.create({
+        data: { orderId, fromStatus: current.status, toStatus: current.status, actorId: expected.pickerId,
+          note: `Substituted ${fromProductId.slice(0, 8)} → ${toProductId.slice(0, 8)} (${delta >= 0 ? '+' : ''}${delta}p)` },
+      });
+    }
   });
 }
 

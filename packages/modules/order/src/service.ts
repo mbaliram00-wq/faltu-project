@@ -136,6 +136,8 @@ export type StockLines = (
 export type ReserveLines = StockLines;
 
 export interface OrderServiceDeps {
+  /** Composition injects stock work into Order's own transaction. */
+  swapOrderStockInTransaction?: repo.SubstitutionStockSwap;
   reserveLines?: StockLines;
   /** Keyed checkout reservation: ownership and both stock paths share a transaction. */
   reserveCheckoutLines?: (storeId: string, lines: { productId: string; quantity: number }[], claim: { buyerId: string; key: string; payloadHash: string; claimId: string }) => Promise<boolean>;
@@ -802,7 +804,12 @@ export async function substituteOrderItem(
   // The repository substitution updates every matching source-product line, so
   // stock reserve/release and the reported delta must cover the same aggregate.
   const items = order.items.filter((item) => item.productId === fromProductId);
-  if (items.length === 0) throw notFound('Order item');
+  if (items.length === 0) {
+    if (deps.swapOrderStockInTransaction && order.items.some(item => item.substituteOfProductId === fromProductId)) {
+      throw conflict('Item already substituted', { code: 'ALREADY_SUBSTITUTED' });
+    }
+    throw notFound('Order item');
+  }
   if (items.some((item) => item.substituteOfProductId)) {
     throw conflict('Item already substituted', { code: 'ALREADY_SUBSTITUTED' });
   }
@@ -825,7 +832,7 @@ export async function substituteOrderItem(
       actualPaisa: sub.pricePaisa,
     });
   }
-  if (deps.reserveLines) {
+  if (!deps.swapOrderStockInTransaction && deps.reserveLines) {
     const ok = await deps.reserveLines(
       order.storeId,
       [{ productId: toProductId, quantity: sourceQuantity }],
@@ -839,8 +846,13 @@ export async function substituteOrderItem(
   try {
     await repo.applySubstitution(orderId, fromProductId, toProductId, sub.pricePaisa, {
       storeId: order.storeId, buyerId: order.buyerId, pickerId: actor.sub, items,
-    });
+    }, deps.swapOrderStockInTransaction ? {
+      swap: deps.swapOrderStockInTransaction, originalPricePaisa: orig.pricePaisa, category: orig.category,
+    } : undefined);
   } catch (err) {
+    // The atomic path has no separately committed stock leg to compensate.
+    // Surface uncertainty; never fall back to the split protocol.
+    if (deps.swapOrderStockInTransaction) throw err;
     // A failed acknowledgement is not proof that the order-item write rolled
     // back. Releasing the replacement here can undo a committed substitution,
     // and the durable reservation key cannot safely be reused after rollback.
@@ -857,7 +869,7 @@ export async function substituteOrderItem(
     // The persisted replacement agrees with this intent. Finish only the
     // original-stock release using its existing idempotent journal identity.
   }
-  if (deps.releaseLines) {
+  if (!deps.swapOrderStockInTransaction && deps.releaseLines) {
     const released = await deps.releaseLines(order.storeId, [{ productId: fromProductId, quantity: sourceQuantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:release`);
     if (!released) {
       throw conflict('Committed substitution still has the original product reserved', {
@@ -870,7 +882,7 @@ export async function substituteOrderItem(
     (total, item) => total + (sub.pricePaisa - item.unitPricePaisa) * item.quantity,
     0,
   );
-  try {
+  if (!deps.swapOrderStockInTransaction) try {
     await repo.recordOrderEvent(
       orderId,
       order.status,
