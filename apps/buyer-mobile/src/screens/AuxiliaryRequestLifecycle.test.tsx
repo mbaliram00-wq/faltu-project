@@ -11,8 +11,8 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('react-native', async () => {
   const { createElement } = await import('react');
-  type HostProps = { children?: React.ReactNode };
-  type Row = { id?: string; productId?: string };
+  interface HostProps { children?: React.ReactNode; }
+  interface Row { id?: string; productId?: string; }
   return {
     StyleSheet: { create: <T,>(styles: T): T => styles, hairlineWidth: 1 },
     View: ({ children }: HostProps) => createElement('div', null, children),
