@@ -2701,11 +2701,14 @@ describe('substituteOrderItem', () => {
         if (failureMode === 'before-commit' && current.items[0]?.productId === fromProductId) {
           try { await run(); } catch { /* a safe fail-closed retry is allowed */ }
         }
+        // Verify both SKU buckets against the persisted item. A correct
+        // replacement reservation alone can still leak the original hold;
+        // an intact original hold alone can hide a leaked replacement.
         if (current.items[0]?.productId === toProductId) {
-          expect(replacementHard).toBe(2);
+          expect({ originalHard, replacementHard }).toEqual({ originalHard: 0, replacementHard: 2 });
         } else {
           expect(current.items[0]?.productId).toBe(fromProductId);
-          expect(originalHard).toBe(2);
+          expect({ originalHard, replacementHard }).toEqual({ originalHard: 2, replacementHard: 0 });
         }
       } finally {
         readOrder.mockReset();
