@@ -6,16 +6,18 @@
  */
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
+  AppState,
   FlatList,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useHome } from '../state/HomeContext';
@@ -94,6 +96,73 @@ const TRENDING: Record<'grocery' | 'food', string[]> = {
   grocery: ['Milk', 'Bread', 'Eggs', 'Butter', 'Rice', 'Atta'],
   food: ['Biryani', 'Pizza', 'Burger', 'Dosa', 'Thali', 'Chinese'],
 };
+
+/** Keep the clock in a leaf: a one-second tick must not rerender discovery shelves. */
+function HomeLiveOrderText({ orderId, status, addItemsWindowMsRemaining, api }: {
+  orderId: string;
+  status: string;
+  addItemsWindowMsRemaining?: number;
+  api: ReturnType<typeof useHome>['api'];
+}) {
+  const { t } = useLocale();
+  const { colors } = useTheme();
+  const { token, loading: authLoading } = useSecureAuth();
+  const focused = useIsFocused();
+  const [foreground, setForeground] = useState(AppState.currentState === 'active' || AppState.currentState == null);
+  const visible = focused && foreground;
+  const scope = useMemo(() => ({}), [token, authLoading, orderId, status, api]);
+  const [snapshot, setSnapshot] = useState<{ scope: object; anchor: CountdownAnchor | null } | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => setForeground(state === 'active'));
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!visible || !token || authLoading) return;
+    let active = true;
+    void api.track(orderId).then((timeline: OrderTimeline) => {
+      if (!active || String(timeline.orderId) !== orderId) return;
+      const eta = timeline.etaMinutes;
+      const phase = timeline.phase;
+      const eligible = status !== 'PAYMENT_CONFIRMED' && eta != null &&
+        Number.isFinite(eta) && eta >= 0 &&
+        (phase === 'preparing' || phase === 'out_for_delivery');
+      const now = Date.now();
+      setNowMs(now);
+      setSnapshot((prev) => ({
+        scope,
+        anchor: eligible && eta != null
+          ? anchorCountdown(prev?.scope === scope ? prev.anchor : null, JSON.stringify([orderId, timeline.status, eta]), eta, now)
+          : null,
+      }));
+    }).catch(() => { if (active) setSnapshot(null); });
+    return () => { active = false; };
+  }, [visible, token, authLoading, orderId, status, api, scope]);
+
+  const anchor = snapshot?.scope === scope ? snapshot.anchor : null;
+  useEffect(() => {
+    if (!visible || !anchor) return;
+    const now = Date.now();
+    setNowMs(now);
+    if (remainingSeconds(anchor.targetMs, now) === 0) return;
+    const timer = setInterval(() => {
+      const time = Date.now();
+      setNowMs(time);
+      if (remainingSeconds(anchor.targetMs, time) === 0) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [anchor, visible]);
+
+  const seconds = anchor ? remainingSeconds(anchor.targetMs, nowMs) : null;
+  const label = liveOrderStripLabel({
+    status,
+    addItemsWindowMsRemaining: status === 'PAYMENT_CONFIRMED' ? addItemsWindowMsRemaining : undefined,
+    countdown: seconds != null && seconds > 0 ? formatCountdown(seconds) : null,
+    overdue: seconds === 0,
+  }, t);
+  return <Text style={[type.label, { color: colors.accent, flex: 1 }]} numberOfLines={2}>{label}</Text>;
+}
 
 export function HomeScreen() {
   const navigation = useNavigation();
@@ -212,8 +281,9 @@ export function HomeScreen() {
   // `source` is the conversion signal `screen.view` can't carry — it knows
   // Search opened, not that the hero CTA or a recent-query chip opened it.
   const searchLabel = serviceMode === 'grocery' ? t('home.searchWhatNeed') : config.searchPlaceholder;
-  const popularCols = productGridColumns();
-  const popularTileW = Math.floor((maxContentWidth() - 32 - 8 * (popularCols - 1)) / popularCols);
+  const { width: viewportWidth } = useWindowDimensions();
+  const popularCols = useMemo(() => productGridColumns(), [viewportWidth]);
+  const popularTileW = Math.floor((Math.min(viewportWidth, 960) - 32 - 8 * (popularCols - 1)) / popularCols);
 
   const openSearch = (q?: string, source = 'home_search_row') => {
     logEvent('search.opened', { source, q: q?.trim() || null, mode: serviceMode });
@@ -269,7 +339,7 @@ export function HomeScreen() {
       icon: 'tag',
     });
     return slides.slice(0, 3);
-  }, [foodStores, serviceMode, delivery, promos]);
+  }, [foodStores, serviceMode, promos]);
 
   // Address sits outside every delivery zone (or it's past closing) → the shelf
   // behind this message could not be ordered anyway. Applies to both modes.
@@ -319,64 +389,6 @@ export function HomeScreen() {
     (o: { status?: string; addItemsWindowMsRemaining?: number }) =>
       String(o.status) === 'PAYMENT_CONFIRMED' && (o.addItemsWindowMsRemaining ?? 0) > 0,
   );
-  // Home strip clock — the list payload carries no phase/ETA, so one timeline
-  // fetch per (live order, status) feeds the same anchored countdown the
-  // tracking screen uses. No poll: a refresh changes the status and re-fires
-  // this effect.
-  // shortcut: home clock anchors to the last timeline fetch; no home poll —
-  // upgrade if the strip must track a rider stall without a refresh.
-  const liveOrderId = liveOrder ? String((liveOrder as { id: string }).id) : null;
-  const liveOrderStatus = liveOrder ? String((liveOrder as { status: string }).status) : null;
-  const [liveTl, setLiveTl] = useState<OrderTimeline | null>(null);
-  useEffect(() => {
-    if (!liveOrderId) {
-      setLiveTl(null);
-      return;
-    }
-    let cancelled = false;
-    void api
-      .track(liveOrderId)
-      .then((t) => { if (!cancelled) setLiveTl(t); })
-      .catch(() => { /* keep the status line — never a fake 0:00 */ });
-    return () => { cancelled = true; };
-  }, [api, liveOrderId, liveOrderStatus, token]);
-  // A fetch for a previous order must not clock the new one.
-  const liveTimeline = liveTl && liveTl.orderId === liveOrderId ? liveTl : null;
-  // Same phase gate as tracking; an unaccepted PAYMENT_CONFIRMED order keeps
-  // its waiting line instead of counting down.
-  const liveEta = liveTimeline?.etaMinutes ?? null;
-  const livePhase = liveTimeline?.phase ?? null;
-  const countdownLive =
-    liveOrderStatus !== 'PAYMENT_CONFIRMED' &&
-    liveEta != null &&
-    (livePhase === 'preparing' || livePhase === 'out_for_delivery');
-  const [anchor, setAnchor] = useState<CountdownAnchor | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    if (!countdownLive || liveEta == null) {
-      setAnchor(null);
-      return;
-    }
-    setAnchor((prev) => anchorCountdown(prev, `${liveTimeline?.status}:${liveEta}`, liveEta, Date.now()));
-  }, [countdownLive, liveEta, liveTimeline?.status]);
-  useEffect(() => {
-    if (!anchor) return;
-    const t = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [anchor]);
-  const cdSeconds = anchor ? remainingSeconds(anchor.targetMs, nowMs) : null;
-  const liveOverdue = countdownLive && cdSeconds === 0;
-  const liveStripText = liveOrder
-    ? liveOrderStripLabel({
-        status: String(liveOrderStatus ?? ''),
-        addItemsWindowMsRemaining:
-          liveOrderStatus === 'PAYMENT_CONFIRMED'
-            ? (liveOrder as { addItemsWindowMsRemaining?: number }).addItemsWindowMsRemaining
-            : undefined,
-        countdown: cdSeconds != null && cdSeconds > 0 ? formatCountdown(cdSeconds) : null,
-        overdue: liveOverdue,
-      }, t)
-    : '';
   const addProps = (item: any, source: string) => ({
     product: item,
     etaLabel,
@@ -560,7 +572,7 @@ export function HomeScreen() {
             ))}
           </View>
         ) : null}
-        {liveOrder ? (
+        {token && !authLoading && liveOrder ? (
           <TouchableOpacity
             testID="home-live-order"
             onPress={() => (navigation as any).navigate('orders', { screen: 'orderTracking', params: { orderId: String((liveOrder as { id: string }).id) } })}
@@ -569,9 +581,12 @@ export function HomeScreen() {
             style={[styles.liveOrder, { backgroundColor: colors.accentPale, borderColor: colors.accent }]}
           >
             <Feather name="navigation" size={16} color={colors.accent} accessible={false} />
-            <Text style={[type.label, { color: colors.accent, flex: 1 }]} numberOfLines={1}>
-              {liveStripText}
-            </Text>
+            <HomeLiveOrderText
+              orderId={String(liveOrder.id)}
+              status={String(liveOrder.status)}
+              addItemsWindowMsRemaining={liveOrder.addItemsWindowMsRemaining}
+              api={api}
+            />
             <Text style={[type.caption, { color: colors.accent }]}>{t('home.track')}</Text>
           </TouchableOpacity>
         ) : null}
