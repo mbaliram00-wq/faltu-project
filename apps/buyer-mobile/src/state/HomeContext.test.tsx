@@ -556,6 +556,26 @@ describe('pull-to-refresh', () => {
     await waitFor(() => expect(ctx.refreshing).toBe(false));
   });
 
+  it('keeps the latest refresh busy until its own city read settles', async () => {
+    mocks.token = 'tok';
+    render(tree());
+    await waitFor(() => expect(mocks.api.listCities).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    let finishOld!: (rows: never[]) => void;
+    let finishNew!: (rows: never[]) => void;
+    mocks.api.listCities
+      .mockImplementationOnce(() => new Promise<never[]>((resolve) => { finishOld = resolve; }))
+      .mockImplementationOnce(() => new Promise<never[]>((resolve) => { finishNew = resolve; }));
+    act(() => ctx.onRefresh());
+    await waitFor(() => expect(finishOld).toBeDefined());
+    act(() => ctx.onRefresh());
+    await waitFor(() => expect(finishNew).toBeDefined());
+    await act(async () => { finishOld([]); });
+    expect(ctx.refreshing).toBe(true);
+    await act(async () => { finishNew([]); });
+    await waitFor(() => expect(ctx.refreshing).toBe(false));
+  });
+
   it('rapid refresh calls do not leave refreshing stuck', async () => {
     mocks.token = 'tok';
     render(tree());
