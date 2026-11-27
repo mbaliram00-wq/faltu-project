@@ -1,4 +1,3 @@
-import React from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider, LOCALE_KEY, useLocale } from './LocaleProvider';
