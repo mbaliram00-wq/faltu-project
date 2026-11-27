@@ -31,7 +31,7 @@ import { pickLineMutationKey, progressFromPicklist, stageOf, type ProgressMap } 
 import { shapeCandidates, type RawCandidate, type SubstituteCandidate } from '../lib/substitution';
 import { wsUrlFromApi } from '../lib/ws-url';
 import { KEYS, loadSetting, saveSetting } from '../lib/storage';
-import { isLatestRequest, runLatestRead } from '../lib/latest-request';
+import { isLatestRequest, runLatestRead, runInboxMutation } from '../lib/latest-request';
 import type { ActionOutcome, ConfirmTarget } from '../components/ConfirmSheet';
 
 const API_BASE =
@@ -211,6 +211,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   const inFlight = useRef(false);
   const refreshRequestId = useRef(0);
   const inboxReadId = useRef(0);
+  const inboxPending = useRef(0);
   const sessionGeneration = useRef(0);
   const picklistReadIds = useRef(new Map<string, number>());
   const candidateRequestId = useRef(0);
@@ -284,6 +285,8 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   /** Clear all cached operational data after auth is revoked or the user signs out. */
   const disconnect = useCallback(() => {
     sessionGeneration.current += 1;
+    inboxPending.current = 0;
+    inboxReadId.current += 1;
     refreshRequestId.current += 1;
     pendingOrderLocks.current.clear();
     picklistReadIds.current.clear();
@@ -422,7 +425,7 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
         await Promise.all([
           runOptional('stock', () => api.listStoreProducts(sid), setProducts),
           loadInventory(),
-          runLatestRead(inboxReadId, isCurrent, () => api.listNotifications({ limit: 30 }),
+          runLatestRead(inboxReadId, () => isCurrent() && inboxPending.current === 0, () => api.listNotifications({ limit: 30 }),
             (notes) => {
               setNotifications(notes);
               setErrors((prev) => ({ ...prev, alerts: null }));
@@ -498,6 +501,8 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   const connect = useCallback((jwt: string) => {
     const trimmed = jwt.trim();
     sessionGeneration.current += 1;
+    inboxPending.current = 0;
+    inboxReadId.current += 1;
     refreshRequestId.current += 1;
     pendingOrderLocks.current.clear();
     picklistReadIds.current.clear();
@@ -941,21 +946,16 @@ export function usePicker(): { state: PickerState; actions: PickerActions } {
   const markAlertsRead = async (id?: string): Promise<void> => {
     const isCurrent = () => !!token && liveGeneration === sessionGeneration.current;
     if (!isCurrent()) return;
-    // Retire reads started before this mutation, even if the server responds late.
-    inboxReadId.current += 1;
-    try {
-      if (id) await api.markNotificationRead(id);
-      else await api.markAllNotificationsRead();
-      if (!isCurrent()) return;
-      await runLatestRead(inboxReadId, isCurrent, () => api.listNotifications({ limit: 30 }),
+    await runInboxMutation(inboxPending, inboxReadId, isCurrent,
+      () => id ? api.markNotificationRead(id) : api.markAllNotificationsRead(),
+      () => runLatestRead(inboxReadId, () => isCurrent() && inboxPending.current === 0,
+        () => api.listNotifications({ limit: 30 }),
         (notes) => {
           setNotifications(notes);
           setErrors((prev) => ({ ...prev, alerts: null }));
         },
-        (error) => { throw error; });
-    } catch (e) {
-      if (isCurrent()) throw e;
-    }
+        (error) => { throw error; }),
+    );
   };
 
   const actions: PickerActions = {
