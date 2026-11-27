@@ -126,6 +126,7 @@ import {
   reserveLines,
   promoteLines,
   reserveCheckoutLines,
+  reserveOrderLines,
   softReserveLines,
   releaseSoftLines,
   releaseLines,
@@ -1187,7 +1188,7 @@ async function reserveStoreLines(
   holderKey?: string,
   operationKey?: string,
 ): Promise<boolean> {
-  return reserveWithFallback(promoteLines, reserveLines, storeId, lines, holderKey, operationKey);
+  return reserveWithFallback(promoteLines, reserveLines, reserveOrderLines, storeId, lines, holderKey, operationKey);
 }
 
 /**
