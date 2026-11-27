@@ -96,7 +96,7 @@ function PickerApp() {
     storeName: { fontSize: 17, fontWeight: '800', color: theme.colors.text },
     sub: { fontSize: 11, color: theme.colors.textMuted, marginTop: 2 },
     headerRight: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-    iconBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+    iconBtn: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
     content: { flex: 1, paddingHorizontal: theme.space.md, paddingTop: theme.space.xs },
     tabBar: {
       flexDirection: 'row',
@@ -371,12 +371,12 @@ function PickerApp() {
       <View style={[s.header, s.frame]}>
         <View style={s.headerTop}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={s.storeName} numberOfLines={1}>
+            <Text style={s.storeName} accessibilityRole="header">
               {floorJob(state.me?.role) === 'packer' ? t('packerTitle') : t('appTitle')}
               {' · '}
               {state.store?.name ?? t('storeLabel')}
             </Text>
-            <Text style={s.sub} numberOfLines={1}>
+            <Text style={s.sub}>
               {floorJob(state.me?.role) === 'packer'
                 ? `${t('picking')} ${picking}`
                 : `${t('toStart')} ${toStart} · ${t('picking')} ${picking}`}

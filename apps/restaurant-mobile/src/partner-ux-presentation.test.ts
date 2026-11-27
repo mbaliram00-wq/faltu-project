@@ -1,0 +1,117 @@
+// @vitest-environment node
+// Source contracts; kitchen interaction and device layout need native acceptance.
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+const source = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+const orders = source.slice(source.indexOf('const renderOrders ='), source.indexOf('const renderMenu ='));
+const menu = source.slice(source.indexOf('const renderMenu ='), source.indexOf('const renderMore ='));
+const cards = source.slice(source.indexOf('const renderOrderCard ='), source.indexOf('const renderHome ='));
+
+describe('restaurant partner presentation', () => {
+  it('distinguishes order loading, failed sync, filtered and empty boards', () => {
+    expect(orders).toContain('loading || refreshing ?');
+    expect(orders).toContain("t(lang, 'orders.syncUnknown')");
+    expect(orders).toContain("search.trim() || orderFilter !== 'all'");
+    expect(orders).toContain("t(lang, 'orders.noOrders')");
+    expect(orders).toContain("onPress={() => { setSearch(''); setOrderFilter('all'); }}");
+  });
+  it('clears search when reviewing new orders', () => {
+    expect(orders).toContain("onPress={() => { setSearch(''); setOrderFilter('action'); }}");
+    expect(orders).toContain("t(lang, 'orders.reviewHint')");
+  });
+  it('distinguishes filtered menu items, empty menu and unavailable sync', () => {
+    expect(menu).toContain("t(lang, 'menu.syncUnknown')");
+    expect(menu).toContain("t(lang, 'menu.outletMissing')");
+    expect(menu).toContain('search.trim() || catFilter');
+    expect(menu).toContain("t(lang, 'menu.noMatch')");
+    expect(menu).toContain("onPress={() => { setSearch(''); setCatFilter(''); }}");
+    expect(menu).toContain("t(lang, 'menu.addonsEmpty')");
+  });
+  it('preserves prep actions and exposes both cooking and no-cutlery instructions', () => {
+    expect(cards).toContain("t(lang, 'card.noCutlery')");
+    expect(cards).toContain("t(lang, 'card.cooking')");
+    expect(cards).toContain("t(lang, 'card.prepPreset', { n: m })");
+    expect(cards).toContain('minHeight: 48');
+    expect(cards).toContain('onPress={() => confirmAccept(o)}');
+    expect(cards).toContain('onPress={() => void issueHandover(id)}');
+  });
+  it('isolates history reads and distinguishes loading, failure and confirmed empty history', () => {
+    const body = source.slice(source.indexOf('const loadTimeline ='), source.indexOf('const liveOrders ='));
+    expect(body).toContain('generation !== authGenerationRef.current');
+    expect(body).toContain('request === timelineRequestId.current');
+    expect(body).toContain("setTimelineLoadState('loading')");
+    expect(body).toContain("setTimelineLoadState('ready')");
+    expect(body).toContain("setTimelineLoadState('error')");
+    expect(source).toContain('timelineRequestId.current += 1;');
+    expect(cards).toContain('clearTimeline();');
+    expect(cards).toContain("timelineLoadState === 'ready' && timeline.length === 0");
+    expect(cards).toContain("t(lang, 'card.timelineFailed')");
+    expect(cards).toContain('onPress={() => void loadTimeline(id)}');
+  });
+  it('scopes dish add-on reads and editor mutation effects to the current editor', () => {
+    const body = source.slice(source.indexOf('const fetchAddons ='), source.indexOf('const addAddon ='));
+    expect(body).toContain('owner.pid !== pid');
+    expect(body).toContain('owner.storeId !== storeId');
+    expect(body).toContain('dishEditorRef.current === owner');
+    expect(body).toContain('request === addonReadId.current');
+    expect(body).toContain("setAddonsLoadState('loading')");
+    expect(body).toContain("setAddonsLoadState('ready')");
+    expect(body).toContain("setAddonsLoadState('error')");
+    expect(source).toContain('addonReadId.current += 1;');
+    expect(source).toContain('productsScopeRef.current = productsScope;\n          closeDishEditor();');
+    expect(menu).toContain('dishEditorRef.current = { generation: loadGeneration, storeId, pid: String(p.id) }');
+    expect(menu).toContain("addonsLoadState === 'ready' && productAddons.length === 0");
+    expect(menu).toContain("t(lang, 'menu.dishAddonsFailed')");
+    expect(source).toContain('owner.generation === authGenerationRef.current) closeDishEditor();');
+  });
+  it('invalidates the old board snapshot immediately on outlet selection changes', () => {
+    const load = source.slice(source.indexOf('const load = useCallback('), source.indexOf('loadRef.current = load;'));
+    expect(load).toContain('const boardVersion = boardVersionRef.current;');
+    expect(load).toContain('generation === authGenerationRef.current && boardVersion === boardVersionRef.current');
+    expect(load).toContain('if (isCurrentSession()) setLoading(false);');
+    const picker = source.slice(source.indexOf('const currentScope = scopedOutletIds(myStores, outletSelectionRef.current);'));
+    expect(picker).toContain('boardVersionRef.current += 1;');
+    expect(picker).toContain('publishBoardRows([]);');
+    expect(picker).toContain('setBusiness(null);');
+    expect(picker).toContain('setRealCounts(null);');
+    expect(picker).toContain('setLoading(true);');
+    expect(source).toContain('if (currentBusiness()) setBusiness(result);');
+  });
+  it('shares range and per-resource request ownership across full and shortcut refreshes', () => {
+    const load = source.slice(source.indexOf('const load = useCallback('), source.indexOf('loadRef.current = load;'));
+    expect(load).toContain('rangeVersion === reportRangeVersion.current');
+    expect(load).toContain('const days = reportDaysRef.current;');
+    expect(load).toContain('api.getStoreReport(sid, days)');
+    expect(load).toContain('api.getStoreMetrics(sid, days)');
+    expect(load).toContain('if (current()) setBusiness(result);');
+    expect(load).toContain('if (current()) setReport(result);');
+    expect(load).toContain('if (current()) setMetrics(result);');
+    const shortcut = source.slice(source.indexOf('const pickReportDays ='), source.indexOf('const restockAll ='));
+    expect(shortcut).toContain('++reportRangeVersion.current');
+    expect(shortcut).toContain('storeRequest === reportRequestIds.current.store');
+    expect(shortcut).toContain('metricsRequest === reportRequestIds.current.metrics');
+    expect(shortcut).toContain('if (currentStore()) setReportRangeLoading(false);');
+    expect(source).toContain('onPress={() => pickReportDays(reportDays)}');
+    expect(source).toContain("'hub.reportUnavailable'");
+  });
+});
+
+describe('kitchen board mutation reconciliation', () => {
+  it('fences obsolete board reads and retains unconfirmed status until a fresh read', () => {
+    const body = source.slice(source.indexOf('const load = useCallback('), source.indexOf('loadRef.current = load;'));
+    expect(body).toContain('boardRevision === boardReadRevision.current && !kitchenFlight.current');
+    expect(body).toContain("publishBoardState('confirmed')");
+    expect(body).toContain("if (currentBoard() && !boardPublished) publishBoardState('unavailable')");
+  });
+  it('serializes kitchen mutations and retires obsolete confirmations', () => {
+    const body = source.slice(source.indexOf('const canActOnBoard ='), source.indexOf('const loadRider ='));
+    expect(body).toContain('boardRowsRef.current.includes(o)');
+    expect(body).toContain('actionBoardVersion === boardVersionRef.current');
+    expect(body).toContain('kitchenFlight.current === flight');
+    expect(body).toContain("publishBoardState('unknown')");
+    expect(body).toContain("void loadRef.current?.({ quiet: true })");
+    expect(body.match(/await write\(\)/g)).toHaveLength(1);
+    expect(source).toContain("runKitchen(o, `reject:");
+    expect(source).toContain("runKitchen(o, `mac:");
+  });
+});

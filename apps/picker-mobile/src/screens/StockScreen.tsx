@@ -81,7 +81,7 @@ export function StockScreen({
       });
   }, [state.products, availableOf, band, query, state.inventoryLoaded]);
 
-  const firstLoad = state.connected && state.lastLoadedAt == null && state.freshness !== 'OFFLINE';
+  const firstLoad = state.connected && state.lastLoadedAt == null && !state.errors.stock && !state.stockLevelsError && state.freshness !== 'OFFLINE';
   if (firstLoad) {
     return (
       <View style={styles.wrap}>
@@ -109,7 +109,7 @@ export function StockScreen({
               <Text style={[styles.noticeBody, { color: theme.colors.textSecondary }]}>
                 {state.stockLevelsError ?? 'Inventory has not loaded for this session. Do not treat unknown quantities as zero.'}
               </Text>
-              <TouchableOpacity onPress={actions.refresh} accessibilityRole="button" accessibilityLabel="Retry stock refresh">
+              <TouchableOpacity onPress={actions.refresh} style={styles.retryTarget} disabled={state.refreshing} accessibilityRole="button" accessibilityState={{ disabled: state.refreshing, busy: state.refreshing }} accessibilityLabel="Retry stock refresh">
                 <Text style={[styles.noticeAction, { color: theme.colors.accent }]}>Retry stock refresh</Text>
               </TouchableOpacity>
             </View>
@@ -122,7 +122,7 @@ export function StockScreen({
               <Text style={[styles.noticeBody, { color: theme.colors.textSecondary }]}>
                 {state.stockLevelsError}. Stock changes are disabled until a refresh succeeds.
               </Text>
-              <TouchableOpacity onPress={actions.refresh} accessibilityRole="button" accessibilityLabel="Retry stock refresh">
+              <TouchableOpacity onPress={actions.refresh} style={styles.retryTarget} disabled={state.refreshing} accessibilityRole="button" accessibilityState={{ disabled: state.refreshing, busy: state.refreshing }} accessibilityLabel="Retry stock refresh">
                 <Text style={[styles.noticeAction, { color: theme.colors.accent }]}>Retry stock refresh</Text>
               </TouchableOpacity>
             </View>
@@ -180,7 +180,7 @@ export function StockScreen({
         </View>
       }
       ListEmptyComponent={
-        state.products.length === 0 ? (
+        state.refreshing ? <SkeletonList theme={theme} count={3} /> : state.products.length === 0 ? (
           state.errors.stock || state.stockLevelsError ? (
             <EmptyState icon="alert-triangle" title="Could not load stock" body={state.stockLevelsError ?? state.errors.stock ?? 'Refresh to retry.'} theme={theme} actionLabel="Retry" onAction={actions.refresh} />
           ) : (
@@ -279,7 +279,8 @@ const styles = StyleSheet.create({
   stockNotice: { borderWidth: 1, padding: 10, marginBottom: 10, gap: 4 },
   noticeTitle: { fontSize: 12, fontWeight: '800' },
   noticeBody: { fontSize: 12, lineHeight: 17 },
-  noticeAction: { fontSize: 12, fontWeight: '800', minHeight: 36, textAlignVertical: 'center' },
+  retryTarget: { minHeight: 48, minWidth: 48, justifyContent: 'center' },
+  noticeAction: { fontSize: 12, fontWeight: '800', textAlignVertical: 'center' },
   searchRow: { flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 4, marginBottom: 10 },
   input: { flex: 1, minHeight: 48, borderWidth: 1, paddingHorizontal: 12, fontSize: 14 },
   iconBtn: { minHeight: 48, minWidth: 48, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
