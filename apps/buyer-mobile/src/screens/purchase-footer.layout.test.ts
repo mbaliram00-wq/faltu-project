@@ -30,3 +30,20 @@ describe('purchase footer presentation', () => {
     expect(checkout).toContain('testID="checkout-to-pay" accessibilityLiveRegion="polite"');
   });
 });
+
+describe('checkout screen handoff ownership', () => {
+  const pay = checkout.slice(checkout.indexOf('const pay = useCallback'), checkout.indexOf('const styles = useMemo'));
+  it('uses session ownership separate from a cart quote that may clear after commit', () => {
+    expect(checkout).toContain('const paymentSession = useMemo(() => ({}), [token, authLoading])');
+    expect(checkout).toContain('activePaymentSession.current = null');
+    expect(pay).toContain('if (!currentSession() || inFlight.current) return');
+    expect(pay).toContain('if (!currentSession()) return;\n      // CartProvider owns background cart reconciliation.');
+    expect(pay).toContain('if (currentSession() && inFlight.current === flight)');
+  });
+  it('fences delayed payment navigation and old errors without replaying checkout', () => {
+    expect(pay).toContain('await Linking.openURL(hostedCheckoutUrl);\n            if (!currentSession()) return;');
+    expect(pay).toContain('} catch (e) {\n      if (!currentSession()) return;');
+    expect(pay.match(/if \(currentSession\(\)\) nav\.navigate\('orders',/g)).toHaveLength(3);
+    expect(pay.match(/await doCheckout\(/g)).toHaveLength(1);
+  });
+});
