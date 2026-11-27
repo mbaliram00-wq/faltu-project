@@ -184,6 +184,31 @@ describe('FavoritesContext — account isolation', () => {
     expect(m.toast).toHaveBeenCalledWith('error', 'favorites.updateFailed', 'aux.loadFailedBody');
   });
 
+  it('reconciles a committed removal whose response was lost without repeating the write', async () => {
+    m.api.removeFavorite.mockRejectedValueOnce(new Error('response lost'));
+    render(<FavoritesProvider><Probe /></FavoritesProvider>);
+    await waitFor(() => expect(snap.favorites.has('p1')).toBe(true));
+    m.api.listFavorites.mockResolvedValueOnce(list());
+    await act(async () => { await snap.removeFavorite('p1'); });
+    expect(snap.favorites.has('p1')).toBe(false);
+    expect(m.api.removeFavorite).toHaveBeenCalledTimes(1);
+    expect(m.api.listFavorites).toHaveBeenCalledTimes(2);
+    expect(m.toast).not.toHaveBeenCalled();
+  });
+
+  it('requires a confirmed read before the next queued toggle after an unresolved write', async () => {
+    m.api.removeFavorite.mockRejectedValueOnce(new Error('response lost'));
+    render(<FavoritesProvider><Probe /></FavoritesProvider>);
+    await waitFor(() => expect(snap.favorites.has('p1')).toBe(true));
+    m.api.listFavorites.mockRejectedValue(new Error('offline'));
+    await act(async () => {
+      await Promise.all([snap.removeFavorite('p1'), snap.toggleFavorite('store', 'p2')]);
+    });
+    expect(m.api.removeFavorite).toHaveBeenCalledTimes(1);
+    expect(m.api.addFavorite).not.toHaveBeenCalled();
+    expect(snap.favorites.has('p1')).toBe(true);
+  });
+
   it('explicit remove cannot accidentally add a missing favorite', async () => {
     m.api.removeFavorite.mockResolvedValue(list('p1'));
     render(<FavoritesProvider><Probe /></FavoritesProvider>);
