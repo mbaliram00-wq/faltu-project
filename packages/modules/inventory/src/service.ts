@@ -273,6 +273,86 @@ export async function reserveCheckoutLines(
   }
 }
 
+/**
+ * Keyed non-creation order reservation. Both historical journal suffixes
+ * represent one logical effect; serialize the decision before reading either.
+ * Callers must authenticate the order and derive its operation key server-side.
+ * Do not mix this protocol with unfenced writers for the same logical key.
+ */
+export async function reserveOrderLines(
+  storeId: string,
+  lines: { productId: string; quantity: number }[],
+  holderKey: string,
+  operationKey: string,
+): Promise<boolean> {
+  const merged = mergeLines(lines);
+  if (!merged) return false;
+  if (!operationKey || !holderKey) throw conflict('Order stock reservation requires an intent and holder');
+  const reserveHash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()] }));
+  const promoteHash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()], holderKey }));
+  const promoteKey = operationKey + ':promote';
+  const reserveKey = operationKey + ':reserve';
+  try {
+    return await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      // Reuse the PostgreSQL transaction-lock pattern; a global key (not storeId)
+      // also serializes attempts to reuse the same intent across stores.
+      const lockKey = 'faltu:inventory:order-reservation:' + operationKey;
+      await tx.$queryRaw`SELECT 1 AS "locked" FROM (SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))) t`;
+      const journals = await tx.stockOperation.findMany({
+        where: { operationKey: { in: [promoteKey, reserveKey] } },
+      });
+      if (journals.length > 1) {
+        throw conflict('Multiple order stock effects require reconciliation', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
+      }
+      const existing = journals[0];
+      if (existing) {
+        const promoted = existing.operationKey === promoteKey;
+        if (existing.storeId !== storeId || existing.status !== 'committed' ||
+            existing.kind !== (promoted ? 'promote' : 'reserve') ||
+            existing.requestHash !== (promoted ? promoteHash : reserveHash) ||
+            !operationSucceeded(existing.response)) {
+          throw conflict('Order stock journal cannot be replayed', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
+        }
+        return true;
+      }
+      const ordered = stockLinesInLockOrder(merged);
+      const soft = await tx.stockSlot.findMany({
+        where: { storeId, productId: { in: ordered.map(([id]) => id) }, status: 'SOFT',
+          holderKey, reservedUntil: { gt: new Date() } },
+        select: { productId: true, quantity: true },
+      });
+      const softByProduct = new Map(soft.map(row => [row.productId, row.quantity]));
+      const promote = ordered.every(([id, quantity]) => (softByProduct.get(id) ?? 0) >= quantity);
+      for (const [productId, quantity] of ordered) {
+        const dec = await tx.stockSlot.updateMany({
+          where: promote
+            ? { storeId, productId, status: 'SOFT', holderKey,
+                reservedUntil: { gt: new Date() }, quantity: { gte: quantity } }
+            : { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER, quantity: { gte: quantity } },
+          data: { quantity: { decrement: quantity } },
+        });
+        if (dec.count !== 1) {
+          if (promote) throw conflict('Order stock hold changed; retry', { code: 'CHECKOUT_IN_FLIGHT' });
+          throw new InsufficientAvailableStock();
+        }
+        await tx.stockSlot.upsert({
+          where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: SHARED_HOLDER } },
+          create: { storeId, productId, quantity, status: 'HARD', holderKey: SHARED_HOLDER },
+          update: { quantity: { increment: quantity } },
+        });
+      }
+      await recordOperation(tx, promote ? promoteKey : reserveKey, storeId,
+        promote ? 'promote' : 'reserve', promote ? promoteHash : reserveHash,
+        [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
+      return true;
+    }, { isolationLevel: 'ReadCommitted' });
+  } catch (error) {
+    if (error instanceof InsufficientAvailableStock) return false;
+    // Unknown commit outcomes remain retryable with the same logical key.
+    throw error;
+  }
+}
+
 export async function reserve(productId: string, storeId: string, quantity: number, operationKey?: string): Promise<boolean> {
   return reserveLines(storeId, [{ productId, quantity }], undefined, operationKey);
 }

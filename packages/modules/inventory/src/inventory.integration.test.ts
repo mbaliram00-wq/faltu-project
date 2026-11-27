@@ -79,6 +79,66 @@ async function seedStoreProduct(): Promise<{ storeId: string; productId: string 
 
 describe('StockOperation journal (real PG)', () => {
 
+  it.each(['ADD_ITEMS', 'SUBSTITUTE'])('replays a legacy %s reserve even after a new SOFT hold appears', async (kind) => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const holder = randomUUID();
+    const key = randomUUID() + ':' + kind + ':' + randomUUID();
+    const lines = [{ productId, quantity: 2 }];
+    expect(await svc.restock(productId, storeId, 10)).toBe(true);
+    expect(await svc.reserveLines(storeId, lines, undefined, key + ':reserve')).toBe(true);
+    expect(await svc.softReserveLines(storeId, lines, 60_000, holder)).toBe(true);
+    expect(await Promise.all([
+      svc.reserveOrderLines(storeId, lines, holder, key),
+      svc.reserveOrderLines(storeId, lines, holder, key),
+    ])).toEqual([true, true]);
+    const slots = await prisma.stockSlot.findMany({ where: { storeId, productId } });
+    expect(slots.find(row => row.status === 'HARD')?.quantity).toBe(2);
+    expect(slots.find(row => row.status === 'SOFT' && row.holderKey === holder)?.quantity).toBe(2);
+    expect(slots.find(row => row.status === 'AVAILABLE')?.quantity).toBe(6);
+    expect(await prisma.stockOperation.count({ where: { operationKey: { in: [key + ':reserve', key + ':promote'] } } })).toBe(1);
+    await expect(svc.reserveOrderLines(storeId, [{ productId, quantity: 1 }], holder, key))
+      .rejects.toMatchObject({ details: { code: 'STOCK_OPERATION_JOURNAL_INVALID' } });
+  });
+
+  it('serializes new same-intent promotions and preserves the remaining hold expiry', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const holder = randomUUID();
+    const key = randomUUID() + ':ADD_ITEMS:' + randomUUID();
+    const lines = [{ productId, quantity: 2 }];
+    expect(await svc.restock(productId, storeId, 6)).toBe(true);
+    expect(await svc.softReserveLines(storeId, [{ productId, quantity: 3 }], 60_000, holder)).toBe(true);
+    const where = { storeId_productId_status_holderKey: { storeId, productId, status: 'SOFT' as const, holderKey: holder } };
+    const before = await prisma.stockSlot.findUniqueOrThrow({ where });
+    expect(await Promise.all([
+      svc.reserveOrderLines(storeId, lines, holder, key),
+      svc.reserveOrderLines(storeId, lines, holder, key),
+    ])).toEqual([true, true]);
+    expect(await prisma.stockSlot.findUniqueOrThrow({ where })).toMatchObject({ quantity: 1, reservedUntil: before.reservedUntil });
+    expect(await prisma.stockOperation.count({ where: { operationKey: { in: [key + ':reserve', key + ':promote'] } } })).toBe(1);
+    expect(await prisma.stockSlot.findUniqueOrThrow({
+      where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: '' } },
+    })).toMatchObject({ quantity: 2 });
+  });
+
+  it('fails closed when both historical reservation suffixes have committed', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const holder = randomUUID();
+    const key = randomUUID() + ':SUBSTITUTE:' + randomUUID();
+    const lines = [{ productId, quantity: 1 }];
+    expect(await svc.restock(productId, storeId, 5)).toBe(true);
+    expect(await svc.reserveLines(storeId, lines, undefined, key + ':reserve')).toBe(true);
+    expect(await svc.softReserveLines(storeId, lines, 60_000, holder)).toBe(true);
+    expect(await svc.promoteLines(storeId, lines, holder, key + ':promote')).toBe(true);
+    const before = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
+    await expect(svc.reserveOrderLines(storeId, lines, holder, key))
+      .rejects.toMatchObject({ details: { code: 'STOCK_OPERATION_JOURNAL_INVALID' } });
+    expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(before);
+  });
+
+
   it('preserves the original expiry when releasing part of a buyer hold', async () => {
     const { prisma, svc } = await load();
     const { storeId, productId } = await seedStoreProduct();
