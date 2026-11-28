@@ -19,10 +19,11 @@ export async function printTicket(html: string): Promise<boolean> {
 }
 
 /** Render an HTML document to PDF and open the native share sheet. */
-export async function sharePdf(html: string, dialogTitle: string): Promise<boolean> {
+export async function sharePdf(html: string, dialogTitle: string, isCurrent: () => boolean = () => true): Promise<boolean> {
   try {
-    if (!(await Sharing.isAvailableAsync())) return false;
+    if (!isCurrent() || !(await Sharing.isAvailableAsync()) || !isCurrent()) return false;
     const { uri } = await Print.printToFileAsync({ html });
+    if (!isCurrent()) return false;
     await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle });
     return true;
   } catch {
