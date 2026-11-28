@@ -69,3 +69,35 @@ describe('withRetry', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 });
+
+// A generic transport cannot know whether the server committed a write.
+// Without a route-specific, owner-bound idempotency contract, leave recovery
+// to the caller and preserve the original outcome.
+describe('withRetry — ambiguous mutation outcomes', () => {
+  it('does not resend an unkeyed POST after a network failure', async () => {
+    const failure = new TypeError('network connection reset');
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    const retrying = withRetry(fetchImpl, { maxRetries: 1, baseDelayMs: 0 });
+    await expect(retrying('https://api.example.test/mutation', {
+      method: 'POST',
+      body: '{}',
+    })).rejects.toBe(failure);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the original transient response without resending an unkeyed POST', async () => {
+    const unavailable = new Response('{}', { status: 503 });
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(unavailable)
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    const retrying = withRetry(fetchImpl, { maxRetries: 1, baseDelayMs: 0 });
+    const result = await retrying('https://api.example.test/mutation', {
+      method: 'POST',
+      body: '{}',
+    });
+    expect(result).toBe(unavailable);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
