@@ -381,11 +381,22 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [me, setMe] = useState<AuthUser | null>(null);
   const [storeId, setStoreId] = useState('');
   const [store, setStore] = useState<Store | null>(null);
+  const storeReadId = useRef(0);
+  const intakeFlight = useRef<object | null>(null);
+  const menuReadId = useRef(0);
+  const menuFlight = useRef<object | null>(null);
+  const [menuConfirmed, setMenuConfirmed] = useState(false);
+  const menuConfirmedRef = useRef(false);
+  const confirmMenu = useCallback((confirmed: boolean) => {
+    menuConfirmedRef.current = confirmed;
+    setMenuConfirmed(confirmed);
+  }, []);
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const productsScopeRef = useRef('');
   const [settlements, setSettlements] = useState<PayoutSettlement[]>([]);
   const [settlementsLoadState, setSettlementsLoadState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const settlementFlight = useRef<{ generation: number } | null>(null);
   const [exportingStatements, setExportingStatements] = useState(false);
   const [feedback, setFeedback] = useState<
     {
@@ -558,6 +569,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setMe(null);
     setStoreId('');
     setStore(null);
+    storeReadId.current += 1;
+    menuReadId.current += 1;
+    intakeFlight.current = null;
+    menuFlight.current = null;
+    settlementFlight.current = null;
+    confirmMenu(false);
     boardReadRevision.current += 1;
     kitchenFlight.current = null;
     publishBoardRows([]);
@@ -648,7 +665,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setLoading(false);
     setRefreshing(false);
     setLive(false);
-  }, [clearTimeline, closeDishEditor, publishBoardRows, publishBoardState]);
+  }, [clearTimeline, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu]);
 
   const api = useMemo(
     () =>
@@ -869,46 +886,15 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           // Never display a prior account/outlet catalog while a new scope loads.
           productsScopeRef.current = productsScope;
           closeDishEditor();
+          menuReadId.current += 1;
+          storeReadId.current += 1;
+          confirmMenu(false);
           setProducts([]);
+          setStore(null);
         }
         setStoreId(sid);
 
-        // Statements are self-scoped by session token subject; they do not require a storeId claim.
-        if (u.role === 'partner') {
-          // Reuse cached rows only when they belong to this authenticated partner.
-          setSettlements((current) =>
-            current.every((row) => row.payeeId === u.sub && row.payeeType === 'partner') ? current : [],
-          );
-          setSettlementsLoadState('loading');
-          try {
-            const response = await api.listMySettlements(50);
-            if (!isCurrentSession()) return;
-            const rows = assertPartnerSettlementOwnership(response, u.sub);
-            setSettlements([...rows]);
-            setSettlementsLoadState('ready');
-          } catch {
-            if (!isCurrentSession()) return;
-            // Preserve only this partner's last successful snapshot; never display another account's data.
-            setSettlementsLoadState('error');
-          }
-        } else {
-          setSettlements([]);
-          setSettlementsLoadState('idle');
-        }
-
         let menuReadFailed = false;
-        if (sid) {
-          try {
-            const s = await api.getStore(sid);
-            if (!isCurrentSession()) return;
-            setStore(s);
-          } catch {
-            if (!isCurrentSession()) return;
-            setStore(null);
-          }
-        } else {
-          setStore(null);
-        }
 
         // Outlets first: the board scope decides which stores' orders we pull.
         let outlets: { id: string; name: string; isOpen: boolean; intakeMode: string; approvedAt: string | null; location: string | null }[] = [];
@@ -954,6 +940,46 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           boardPublished = true;
         }
 
+        // The order board is time-critical; finance is independent and must not hold its refresh.
+        if (u.role === 'partner') {
+          setSettlements((rows) => rows.every((row) => row.payeeId === u.sub && row.payeeType === 'partner') ? rows : []);
+          if (settlementFlight.current?.generation !== generation) {
+            const owner = { generation };
+            settlementFlight.current = owner;
+            const current = () => generation === authGenerationRef.current && settlementFlight.current === owner;
+            setSettlementsLoadState('loading');
+            void api.listMySettlements(50).then((response) => {
+              if (!current()) return;
+              setSettlements([...assertPartnerSettlementOwnership(response, u.sub)]);
+              setSettlementsLoadState('ready');
+            }).catch(() => {
+              if (current()) setSettlementsLoadState('error');
+            }).finally(() => {
+              if (settlementFlight.current === owner) settlementFlight.current = null;
+            });
+          }
+        } else {
+          settlementFlight.current = null;
+          setSettlements([]);
+          setSettlementsLoadState('idle');
+        }
+
+        // Selected outlet metadata is not a prerequisite for an authorized board read.
+        if (sid) {
+          const request = ++storeReadId.current;
+          const current = () => isCurrentSession() && request === storeReadId.current && !intakeFlight.current;
+          try {
+            const result = await api.getStore(sid);
+            if (!isCurrentSession()) return;
+            if (current()) setStore(result);
+          } catch {
+            if (!isCurrentSession()) return;
+            if (current()) setStore(null);
+          }
+        } else {
+          setStore(null);
+        }
+
         // Business card (All Outlets): one report for the scope.
         if (currentRange()) {
           const request = ++reportRequestIds.current.business;
@@ -987,15 +1013,23 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
 
         if (sid) {
+          const menuRequest = ++menuReadId.current;
+          const currentMenu = () => isCurrentSession() && menuRequest === menuReadId.current && !menuFlight.current;
           try {
             const result = await api.listStoreProducts(sid, { includeUnlisted: true });
             if (!isCurrentSession()) return;
-            setProducts(result);
+            if (currentMenu()) {
+              setProducts(result);
+              confirmMenu(true);
+            }
           } catch (e) {
             if (!isCurrentSession()) return;
             // Preserve the last confirmed catalog for this authenticated account/outlet.
-            menuReadFailed = true;
-            setSyncIssue((current) => current || `Menu unavailable: ${friendlyError(e)}`);
+            if (currentMenu()) {
+              menuReadFailed = true;
+              confirmMenu(false);
+              setSyncIssue((current) => current || `Menu unavailable: ${friendlyError(e)}`);
+            }
           }
           try {
             const result = await api.listStoreRatings(sid, 10);
@@ -1149,7 +1183,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
         if (!isCurrentSession()) return;
         // Do not clear a menu-read warning merely because unrelated reads worked.
-        if (!menuReadFailed) setSyncIssue('');
+        if (!menuReadFailed && (!sid || menuConfirmedRef.current)) setSyncIssue('');
         setLastLoadedAt(Date.now());
       } catch (e) {
         if (!isCurrentSession()) return;
@@ -1166,7 +1200,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
       }
     },
-    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState],
+    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu],
   );
   loadRef.current = load;
 
@@ -1191,9 +1225,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         const open = s === 'open';
         if (open) {
           if (!liveRef.current) AccessibilityInfo.announceForAccessibility('Live updates connected');
-          // A reconnect is a recovery signal: clear any lingering sync error and
-          // refresh so the board reflects the latest server state.
-          setSyncIssue('');
+          // A socket reconnect is not proof that the server snapshot recovered.
           void load({ quiet: true });
         }
         liveRef.current = open;
@@ -1407,7 +1439,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const startAccept = (o: Order) => {
     if (!canActOnBoard(o)) return;
     setAcceptFor(String(o.id));
-    setPrepDraft(store?.prepMinutes ? String(store.prepMinutes) : '');
+    setPrepDraft(String(o.storeId) === storeId && store?.prepMinutes ? String(store.prepMinutes) : '');
   };
 
   const confirmAccept = (o: Order) => {
@@ -1421,21 +1453,26 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     void advance(o, 'STORE_ACCEPTED', parsed.minutes ? { prepMinutes: parsed.minutes } : undefined);
   };
 
+  const riderReadId = useRef(0);
   /** Read-only rider truth for the expanded card; 404 means no assignment yet. */
   const loadRider = useCallback(
     async (orderId: string) => {
       const generation = loadGeneration;
-      if (generation !== authGenerationRef.current) return;
+      if (generation !== authGenerationRef.current || expandedRef.current !== orderId) return;
+      const request = ++riderReadId.current;
+      const boardVersion = boardVersionRef.current;
+      const current = () => generation === authGenerationRef.current && boardVersion === boardVersionRef.current &&
+        request === riderReadId.current && expandedRef.current === orderId;
       setRiderInfo((prev) => ({ ...prev, [orderId]: 'loading' }));
       try {
         const assignment = await api.getDispatchAssignment(orderId);
-        if (generation !== authGenerationRef.current) return;
+        if (!current()) return;
         setRiderInfo((prev) => ({
           ...prev,
           [orderId]: { status: String(assignment.status), riderId: assignment.riderId ?? null },
         }));
       } catch (e) {
-        if (generation !== authGenerationRef.current) return;
+        if (!current()) return;
         const msg = e instanceof Error ? e.message : String(e);
         setRiderInfo((prev) => ({ ...prev, [orderId]: /404|not found/i.test(msg) ? 'none' : 'error' }));
       }
@@ -2090,13 +2127,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** /me/stores lists partner-owned stores (admin: all). A manager has none to switch. */
   const canSeeOutlets = role === 'partner' || role === 'admin';
 
+  // Other outlets have no confirmed SLA in the current store-list contract.
+  const orderSla = useCallback((o: Order) => String(o.storeId) === storeId ? (store?.slaMinutes ?? store?.etaMinutes ?? 0) : 0, [storeId, store]);
   const delayedCount = useMemo(() => {
-    const sla = store?.slaMinutes ?? store?.etaMinutes ?? 0;
     return orders.filter((o) => {
       if (bucketOf(o.status) !== 'NEW') return false;
-      return delayTag(o.createdAt, sla, now).kind === 'over';
+      return delayTag(o.createdAt, orderSla(o), now).kind === 'over';
     }).length;
-  }, [orders, store, now]);
+  }, [orders, orderSla, now]);
 
   const priority = useMemo(() => pickPriority(liveOrders), [liveOrders]);
 
@@ -2206,7 +2244,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       );
     }
     const nowMs = now;
-    const sla = store?.slaMinutes ?? store?.etaMinutes ?? 0;
     switch (orderFilter) {
       case 'action':
         return sortForKitchen(list.filter((o) => NEEDS_ACTION.includes(bucketOf(o.status))));
@@ -2223,11 +2260,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           return b === 'HANDED_OFF' || b === 'COMPLETED' || b === 'CANCELLED';
         });
       case 'delayed':
-        return sortForKitchen(list.filter((o) => bucketOf(o.status) === 'NEW' && delayTag(o.createdAt, sla, nowMs).kind === 'over'));
+        return sortForKitchen(list.filter((o) => bucketOf(o.status) === 'NEW' && delayTag(o.createdAt, orderSla(o), nowMs).kind === 'over'));
       default:
         return list;
     }
-  }, [orders, search, orderFilter, store, now]);
+  }, [orders, search, orderFilter, orderSla, now]);
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -2339,7 +2376,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const id = String(o.id);
     const b = bucketOf(st);
     const cta = primaryCta(st);
-    const sla = store?.slaMinutes ?? store?.etaMinutes ?? 0;
+    const sla = orderSla(o);
     const delay = b === 'NEW' ? delayTag(o.createdAt, sla, now) : { kind: 'none' as const, label: '' };
     const cd = cta ? ctaLateText(lang, ctaTimer(o, sla, now)) : '';
     const isExpanded = expanded === id;
@@ -2392,6 +2429,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             <Press
               onPress={() => {
                 expandedRef.current = isExpanded ? null : id;
+                riderReadId.current += 1;
                 clearHandover();
                 setExpanded(expandedRef.current);
                 if (isExpanded) {
@@ -3355,7 +3393,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           (() => {
             const cta = primaryCta(String(priority.status));
             const b = bucketOf(String(priority.status));
-            const cd = cta ? ctaLateText(lang, ctaTimer(priority, store?.slaMinutes ?? store?.etaMinutes ?? 0, now)) : '';
+            const cd = cta ? ctaLateText(lang, ctaTimer(priority, orderSla(priority), now)) : '';
             return (
               <Card style={{ borderColor: colors.statusWarning }}>
                 <View style={styles.rowBetween}>
