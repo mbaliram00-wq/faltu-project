@@ -2725,13 +2725,13 @@ describe('substituteOrderItem', () => {
       const readOrder = vi.mocked(prisma.order.findUnique);
       const readProduct = vi.mocked(prisma.product.findFirst);
       const writeItems = vi.mocked(prisma.orderItem.updateMany);
-      readOrder.mockImplementation(async () => {
+      (readOrder as any).mockImplementation(async () => {
         reads += 1;
         if (failureMode === 'read-failure' && reads === 3) throw new Error('verification read unavailable');
         return current as never;
       });
       readProduct.mockResolvedValue({ pricePaisa: 1000, category: 'Dairy' } as never);
-      writeItems.mockImplementation(async () => {
+      (writeItems as any).mockImplementation(async () => {
         if (!failedOnce && (failureMode === 'before-commit' || failureMode === 'read-failure')) {
           failedOnce = true;
           throw new Error('write failed before commit');
@@ -2774,7 +2774,7 @@ describe('substituteOrderItem', () => {
         }
         if (failureMode === 'before-commit' || failureMode === 'lost-commit-ack') {
           expect(failedOnce).toBe(true);
-          expect(current.items[0]?.productId).toBe(toProductId);
+          expect((current as any).items[0]?.productId).toBe(toProductId);
           expect({ originalHard, replacementHard }).toEqual({ originalHard: 0, replacementHard: 2 });
           expect(journal.size).toBe(2);
         }
