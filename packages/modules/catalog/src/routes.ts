@@ -249,6 +249,20 @@ async function canManageCatalogStore(user: AuthPayload, storeId: string | null):
   return false;
 }
 
+
+
+function projectSupportCase<T extends { idempotencyKey?: string | null; idempotencyHash?: string | null; messages?: { idempotencyKey?: string | null; idempotencyHash?: string | null }[] | null } | null>(value: T): T {
+  if (!value) return value;
+  const { idempotencyKey: _k, idempotencyHash: _h, ...rest } = value as Record<string, unknown>;
+  const messages = Array.isArray((value as { messages?: unknown }).messages)
+    ? (value as { messages: Record<string, unknown>[] }).messages.map((m) => {
+        const { idempotencyKey: _mk, idempotencyHash: _mh, ...mr } = m;
+        return mr;
+      })
+    : (value as { messages?: unknown }).messages;
+  return { ...rest, messages } as T;
+}
+
 export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typeof Router> {
   // Name must stay `catalogRoutes.*` for docs/scripts/check-api-contract.mjs markers.
   const catalogRoutes: ReturnType<typeof Router> = Router();
@@ -1969,7 +1983,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       orderBy: { createdAt: 'desc' },
       include: { messages: true },
     });
-    res.json(cases);
+    res.json(cases.map((c) => projectSupportCase(c)));
   }));
 
   catalogRoutes.post('/stores/:storeId/support-cases', requireAuth, asyncHandler(async (req, res) => {
@@ -1982,9 +1996,13 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     const subject = String(b.subject ?? b.title ?? '').trim().slice(0, 200);
     const message = typeof b.message === 'string' ? b.message.trim().slice(0, 1000) : '';
     if (!subject) throw badRequest('subject must be a non-empty string');
-    const idempotencyKey = String(
+    const rawKey = String(
       req.headers['idempotency-key'] ?? b.idempotencyKey ?? b.requestKey ?? '',
-    ).trim().slice(0, 128);
+    ).trim();
+    if (rawKey && (rawKey.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(rawKey))) {
+      throw badRequest('idempotencyKey must be 1-128 chars of [A-Za-z0-9._:-]');
+    }
+    const idempotencyKey = rawKey;
     const { createHash } = await import('node:crypto');
     const fingerprint = createHash('sha256')
       .update(JSON.stringify({ subject, message }))
@@ -2002,23 +2020,42 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         return;
       }
     }
-    const supportCase = await prisma.$transaction(async (tx) => {
-      return tx.supportCase.create({
-        data: {
-          storeId,
-          subject,
-          status: 'OPEN',
-          intent: 'other',
-          idempotencyKey: idempotencyKey || null,
-          idempotencyHash: idempotencyKey ? fingerprint : null,
-          ...(message
-            ? { messages: { create: { authorId: user.sub, authorRole: user.role, body: message, idempotencyKey: idempotencyKey || null, idempotencyHash: idempotencyKey ? fingerprint : null } } }
-            : {}),
-        },
-        include: { messages: true },
+    let supportCase;
+    try {
+      supportCase = await prisma.$transaction(async (tx) => {
+        return tx.supportCase.create({
+          data: {
+            storeId,
+            subject,
+            status: 'OPEN',
+            intent: 'other',
+            idempotencyKey: idempotencyKey || null,
+            idempotencyHash: idempotencyKey ? fingerprint : null,
+            ...(message
+              ? { messages: { create: { authorId: user.sub, authorRole: user.role, body: message, idempotencyKey: idempotencyKey || null, idempotencyHash: idempotencyKey ? fingerprint : null } } }
+              : {}),
+          },
+          include: { messages: true },
+        });
       });
-    });
-    res.status(201).json(supportCase);
+    } catch (e) {
+      // Concurrent create with the same key: read back the winning row.
+      if (idempotencyKey && (e as { code?: string })?.code === 'P2002') {
+        const existing = await prisma.supportCase.findFirst({
+          where: { storeId, idempotencyKey },
+          include: { messages: true },
+        });
+        if (existing) {
+          if (existing.idempotencyHash && existing.idempotencyHash !== fingerprint) {
+            throw conflict('Idempotency-Key already used with a different request');
+          }
+          res.status(200).json(projectSupportCase(existing));
+          return;
+        }
+      }
+      throw e;
+    }
+    res.status(201).json(projectSupportCase(supportCase));
   }));
 
   catalogRoutes.get('/stores/:storeId/support-cases/:id', requireAuth, asyncHandler(async (req, res) => {
@@ -2029,7 +2066,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     if (!supportCase) throw notFound('SupportCase');
     const allowed = user.role === 'admin' || user.role === 'support' || (await canManageCatalogStore(user, supportCase.storeId));
     if (!allowed) throw forbidden('Not allowed to view this support case');
-    res.json(supportCase);
+    res.json(projectSupportCase(supportCase));
   }));
 
   // Zomato parity: merchant reply thread on a store case (SupportCaseMessage).
@@ -2050,9 +2087,13 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         ? String((req.body as Record<string, unknown>).body).trim().slice(0, 1000)
         : '';
     if (!message) throw badRequest('message must be a non-empty string');
-    const idempotencyKey = String(
+    const rawReplyKey = String(
       req.headers['idempotency-key'] ?? (req.body as Record<string, unknown>)?.idempotencyKey ?? '',
-    ).trim().slice(0, 128);
+    ).trim();
+    if (rawReplyKey && (rawReplyKey.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(rawReplyKey))) {
+      throw badRequest('idempotencyKey must be 1-128 chars of [A-Za-z0-9._:-]');
+    }
+    const idempotencyKey = rawReplyKey;
     const { createHash } = await import('node:crypto');
     const fingerprint = createHash('sha256').update(JSON.stringify({ message })).digest('hex');
     if (idempotencyKey) {
@@ -2064,7 +2105,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
           throw conflict('Idempotency-Key already used with a different request');
         }
         const refreshed = await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } });
-        res.status(200).json(refreshed);
+        res.status(200).json(projectSupportCase(refreshed));
         return;
       }
     }
@@ -2079,7 +2120,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       },
     });
     res.status(201).json(
-      await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } }),
+      projectSupportCase(await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } })),
     );
   }));
 
