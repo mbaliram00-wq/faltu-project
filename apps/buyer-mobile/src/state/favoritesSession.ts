@@ -11,7 +11,7 @@ interface Snapshot {
   loading: boolean;
 }
 
-export function createFavoritesSession(api: FavoritesApi, enabled: boolean, onMutationFailure: () => void = () => {}) {
+export function createFavoritesSession(api: FavoritesApi, enabled: boolean, onMutationFailure: () => void = () => undefined) {
   let snapshot: Snapshot = { favorites: new Set<string>(), loading: enabled };
   const listeners = new Set<() => void>();
   let active = false;
