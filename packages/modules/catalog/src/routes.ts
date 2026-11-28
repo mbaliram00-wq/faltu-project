@@ -2035,7 +2035,9 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
   // Zomato parity: merchant reply thread on a store case (SupportCaseMessage).
   catalogRoutes.post('/stores/:storeId/support-cases/:id/messages', requireAuth, asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
     const id = req.params['id'] as string;
+    if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
     if (!service.isUuid(id)) throw badRequest('id must be a UUID');
     const supportCase = await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } });
     if (!supportCase) throw notFound('SupportCase');

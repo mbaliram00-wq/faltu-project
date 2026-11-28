@@ -2873,7 +2873,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
   // Single-flight refresh: concurrent 401s share one refresh attempt so a
   // burst of expired requests cannot trigger parallel session rotations.
-  type RefreshResult = { preSync: string | null; sync: string | null; post: string | null };
+  interface RefreshResult { preSync: string | null; sync: string | null; post: string | null }
   let refreshInFlight: Promise<RefreshResult> | null = null;
   function startRefresh(): Promise<RefreshResult> {
     if (refreshInFlight) return refreshInFlight;
@@ -2890,6 +2890,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     })();
     refreshInFlight = p;
     p.finally(() => {
+      refreshInFlight = null;
+    }).catch(() => {
       refreshInFlight = null;
     });
     return p;
@@ -2999,6 +3001,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       const retryToken = options.getToken ? await options.getToken() : null;
         const retryHeaders: Record<string, string> = { ...allHeaders };
         if (retryToken) retryHeaders.Authorization = `Bearer ${retryToken}`;
+        else delete retryHeaders.Authorization;
         // Never carry a stale CSRF token into the retry; re-read the cookie.
         const freshCsrf = readCsrfToken();
         if (freshCsrf) retryHeaders['x-csrf-token'] = freshCsrf;

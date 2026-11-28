@@ -7,7 +7,7 @@ import { getApiClient } from '../infrastructure/apiClient';
 import { useAuth } from '../hooks/useAuth';
 import { logEvent } from '../observability/logger';
 import { enqueueCartOp, replayCartQueue, cartQueueLength, isRetryableCartError } from '../infrastructure/cartQueue';
-import { PendingOnlinePaymentError, runCheckoutCart, type CartCheckoutOutcome } from '../domain/checkout';
+import { PendingOnlinePaymentError, InvalidServerOrderTotalError, runCheckoutCart, type CartCheckoutOutcome } from '../domain/checkout';
 import { matchesPendingCheckoutQuote } from '../utils/checkoutGate';
 import type { CheckoutOptions } from '../domain/checkout';
 
@@ -721,6 +721,24 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         const pendingKey = pendingOrderKeyForBuyer(buyerId);
         void AsyncStorage.setMany({ [pendingKey]: e.orderId, [pendingKey + ':quote']: opts.quoteId })
           .catch(() => undefined); // storage may already be unavailable; route to Orders
+        throw e;
+      }
+      if (e instanceof InvalidServerOrderTotalError) {
+        // Reconcile against the known server order instead of asking the buyer
+        // to retry the cart, which could create a duplicate order.
+        const orderId = e.orderId;
+        if (orderId) {
+          setCheckoutState({ phase: 'UNKNOWN', orderId, error: e.message });
+          setPendingOrderId(orderId);
+          pendingQuoteIdRef.current = opts.quoteId;
+          const pendingKey = pendingOrderKeyForBuyer(buyerId);
+          void AsyncStorage.setMany({ [pendingKey]: orderId, [pendingKey + ':quote']: opts.quoteId })
+            .catch(() => undefined);
+        } else {
+          setCheckoutState({ phase: 'FAILED', orderId: null, error: e.message });
+        }
+        void api.getCart().then((fresh) => { if (current()) setCart(fresh); })
+          .catch(() => { if (current()) setCart(null); });
         throw e;
       }
       const msg = e instanceof Error ? e.message : String(e);

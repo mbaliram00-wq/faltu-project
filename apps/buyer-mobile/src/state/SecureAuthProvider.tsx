@@ -235,6 +235,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
    * server says otherwise, so the session must survive.
    */
   async function refreshAccessToken(reason: 'proactive' | 'unauthorized'): Promise<void> {
+    const sessionAtStart = tokenRef.current;
     const rt = refreshTokenRef.current;
     if (rt) {
       try {
@@ -245,10 +246,15 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
         });
         if (!res.ok) throw new Error(`refresh ${res.status}`);
         const { token, refreshToken } = await res.json() as { token: string; refreshToken: string | null };
+        // Session fence: if the session changed (logout/account switch) while
+        // the refresh was in flight, do not persist or apply the new tokens.
+        if (tokenRef.current !== sessionAtStart && tokenRef.current !== null) return;
         // Refresh tokens are single-use: the server consumed rt and issued a
         // replacement, so save the new one — keeping rt strands the session.
         await saveTokens(token, refreshToken ?? rt);
-        parentSetToken(token);
+        if (tokenRef.current === sessionAtStart || tokenRef.current === null) {
+          parentSetToken(token);
+        }
         return;
       } catch {
         // refresh failed — fall through: clear tokens, require re-login
