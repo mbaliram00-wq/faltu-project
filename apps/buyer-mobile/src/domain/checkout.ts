@@ -52,7 +52,6 @@ function assertServerOrderTotal(order: Order): void {
 async function withRetry<T>(fn: () => Promise<T>, maxRetries = 1, signal?: AbortSignal): Promise<T> {
   let last: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    if (signal?.aborted) throw new Error('Checkout aborted before dispatch.');
     try {
       return await fn();
     } catch (e) {
@@ -122,7 +121,6 @@ export async function runCheckoutCart(
   if (online && !api.onlineSandboxEnabled) {
     throw new Error('Online payments are unavailable in this app. Choose Cash on Delivery.');
   }
-  if (signal?.aborted) throw new Error('Checkout aborted before dispatch.');
   const { order } = await withRetry(() => api.checkoutCart({ ...opts, signal }), 1, signal);
   assertServerOrderTotal(order);
   // The server already inserted the order. A local abort cannot roll it back;
