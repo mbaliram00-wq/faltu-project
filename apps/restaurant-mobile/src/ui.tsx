@@ -177,7 +177,7 @@ export function Btn({
       {loading ? (
         <ActivityIndicator size="small" color={fg} />
       ) : (
-        <Text style={[styles.btnText, { color: fg }, compact ? styles.btnTextCompact : null]} numberOfLines={1}>
+        <Text style={[styles.btnText, { color: fg, textAlign: 'center', flexShrink: 1 }, compact ? styles.btnTextCompact : null]}>
           {title}
         </Text>
       )}
@@ -380,7 +380,7 @@ export function Toast({ message, tone = 'neutral' }: { message: string; tone?: T
 
 const styles = StyleSheet.create({
   btn: {
-    minHeight: 44,
+    minHeight: 48,
     paddingHorizontal: 16,
     paddingVertical: 10,
     alignItems: 'center',
