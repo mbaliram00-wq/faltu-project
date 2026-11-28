@@ -38,6 +38,7 @@ vi.mock('../infrastructure/apiClient', () => ({
   setOnUnauthorized: (cb: null | (() => void | Promise<void>)) => {
     if (cb) hook.onUnauthorized = cb;
   },
+  setSessionGenerationGetter: vi.fn(),
   getApiClient: vi.fn(),
 }));
 

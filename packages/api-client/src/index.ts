@@ -8,6 +8,8 @@ export interface ApiClientOptions {
   baseUrl: string;
   /** Opaque bearer session credential; omit when using HttpOnly cookie auth or public routes. */
   getToken?: () => string | null | Promise<string | null>;
+  /** Logical session generation; changes on account switch/logout, stable across refresh. */
+  getSessionGeneration?: () => string | number | null;
   fetchImpl?: typeof fetch;
   /** Called on 401 — use to refresh token before retry. */
   onUnauthorized?: () => void | Promise<void>;
@@ -2871,28 +2873,34 @@ export interface DispatchQueueItem {
 export function createApiClient(options: ApiClientOptions): FaltuApiClient {
   const baseUrl = options.baseUrl.replace(/\/$/, '');
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
-  // Single-flight refresh: concurrent 401s share one refresh attempt so a
-  // burst of expired requests cannot trigger parallel session rotations.
-  interface RefreshResult { preSync: string | null; sync: string | null; post: string | null }
-  let refreshInFlight: Promise<RefreshResult> | null = null;
+  // Single-flight refresh keyed by logical session generation so a new account
+  // cannot inherit a retired account's recovery flight.
+  interface RefreshResult { sync: string | null; post: string | null }
+  interface RefreshFlight { generation: string | number | null; promise: Promise<RefreshResult> }
+  let refreshInFlight: RefreshFlight | null = null;
+  function currentGeneration(): string | number | null {
+    return options.getSessionGeneration ? options.getSessionGeneration() : null;
+  }
   function startRefresh(): Promise<RefreshResult> {
-    if (refreshInFlight) return refreshInFlight;
+    const gen = currentGeneration();
+    if (refreshInFlight && refreshInFlight.generation === gen) {
+      return refreshInFlight.promise;
+    }
     const p = (async (): Promise<RefreshResult> => {
-      const preSync = options.getToken ? await options.getToken() : null;
-      const userPromise = options.onUnauthorized!();
-      // Synchronous rotation performed by onUnauthorized lands here, before
-      // any await inside it; a later external mutation during the await is
-      // distinguishable by comparing `post` to `sync`.
+      const userPromise = options.onUnauthorized?.() ?? Promise.resolve();
+      // Capture synchronously after onUnauthorized is invoked but before its
+      // awaited work resolves: a synchronous rotation lands here, while an
+      // external/account mutation during the await shows up in `post`.
       const sync = options.getToken ? await options.getToken() : null;
       await userPromise;
       const post = options.getToken ? await options.getToken() : null;
-      return { preSync, sync, post };
+      return { sync, post };
     })();
-    refreshInFlight = p;
+    refreshInFlight = { generation: gen, promise: p };
     p.finally(() => {
-      refreshInFlight = null;
+      if (refreshInFlight?.generation === gen) refreshInFlight = null;
     }).catch(() => {
-      refreshInFlight = null;
+      if (refreshInFlight?.generation === gen) refreshInFlight = null;
     });
     return p;
   }
@@ -2990,11 +2998,17 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         throw new ApiError(res.status, code, message, err?.error?.details);
       }
       if (token) {
+        const genBefore = currentGeneration();
         const refresh = await startRefresh();
-        // Reject if the session was externally mutated while refresh was in
-        // flight (account switch / logout during recovery). A synchronous
-        // rotation performed by onUnauthorized itself is legitimate.
-        if (refresh.post !== refresh.sync) {
+        const genAfter = currentGeneration();
+        const hasGeneration = !!options.getSessionGeneration;
+        if (hasGeneration) {
+          // Reject if the logical session changed while refresh was in flight.
+          // Asynchronous rotation within the same session is legitimate.
+          if (genBefore !== null && genBefore !== genAfter) {
+            throw new ApiError(res.status, code, message, err?.error?.details);
+          }
+        } else if (refresh.sync !== refresh.post) {
           throw new ApiError(res.status, code, message, err?.error?.details);
         }
       }

@@ -10,7 +10,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { useAuth } from '../hooks/useAuth';
-import { initApiClient, setOnUnauthorized } from '../infrastructure/apiClient';
+import { initApiClient, setOnUnauthorized, setSessionGenerationGetter } from '../infrastructure/apiClient';
 import { apiBaseUrl } from '../config/apiBaseUrl';
 import { clearCachedOrders } from './recentOrdersCache';
 import { clearRecentSearches } from './recentSearches';
@@ -175,6 +175,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   const [loading, setLoading] = useState(true);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshTokenRef = useRef<string | null>(null);
+  const sessionGenerationRef = useRef<number>(0);
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
 
   // Stable getToken that reads the LATEST token via ref — a plain closure would
@@ -184,7 +185,8 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   const getToken = () => tokenRef.current;
 
   useEffect(() => {
-    initApiClient(getToken);
+    initApiClient(getToken, () => sessionGenerationRef.current);
+    setSessionGenerationGetter(() => sessionGenerationRef.current);
     setOnUnauthorized(() => {
       if (refreshInFlightRef.current) return refreshInFlightRef.current;
       const p = refreshAccessToken('unauthorized').finally(() => { refreshInFlightRef.current = null; });
@@ -293,6 +295,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     }
     await clearTokens();
     refreshTokenRef.current = null;
+    sessionGenerationRef.current += 1;
     parentSetToken('');
     clearCachedOrders();
     // Search history is device-global storage — never hand buyer A's queries
@@ -303,6 +306,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
 
   async function setToken(t: string, refreshToken?: string): Promise<void> {
     const previous = tokenRef.current;
+    if (previous && previous !== t) sessionGenerationRef.current += 1;
     if (previous && previous !== t) {
       const deviceToken = await SecureStore.getItemAsync(PUSH_TOKEN_KEY).catch(() => null);
       await queuePendingLogoutRevocation(
