@@ -19,12 +19,20 @@ import { DEFAULT_FILTERS } from '../utils/applyFilters';
 import { render, waitFor, act } from '@testing-library/react';
 
 // Provider behavior mocks — global search (no store resolution).
-const mocks = vi.hoisted(() => ({
-  searchGlobal: vi.fn(),
-  mode: 'grocery' as string,
-}));
+const mocks = vi.hoisted(() => {
+  const searchGlobal = vi.fn();
+  const checkServiceability = vi.fn();
+  return {
+    searchGlobal,
+    checkServiceability,
+    // Stable identity: SearchProvider's delivery effect depends on `api`, so a
+    // fresh object per render would loop setDeliveryByKey forever.
+    api: { searchGlobal, raw: { checkServiceability } },
+    mode: 'grocery' as string,
+  };
+});
 vi.mock('../hooks/useBuyerApi', () => ({
-  useBuyerApi: () => ({ searchGlobal: mocks.searchGlobal, raw: { checkServiceability: vi.fn() } }),
+  useBuyerApi: () => mocks.api,
   errorMessage: (e: unknown) => (e as Error)?.message ?? String(e),
 }));
 vi.mock('./ServiceContext', () => ({
