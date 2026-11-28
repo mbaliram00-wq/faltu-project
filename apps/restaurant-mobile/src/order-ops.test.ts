@@ -3,6 +3,8 @@ import {
   codOutstandingPaisa,
   handoverCodeDisplay,
   handoverEligible,
+  activeHandoverCode,
+  restaurantHandoverFlagEnabled,
   imagePreviewUri,
   inLane,
   laneOf,
@@ -183,5 +185,42 @@ describe('handoverCodeDisplay', () => {
   it('trims and uppercases, never logs', () => {
     expect(handoverCodeDisplay('  ab12  ')).toBe('AB12');
     expect(handoverCodeDisplay(null)).toBe('');
+  });
+});
+
+describe('restaurant pickup code display guard', () => {
+  const now = Date.parse('2026-11-28T00:00:00.000Z');
+  const code = { code: 'AB12CD', expiresAt: '2026-11-28T00:10:00.000Z' };
+  it('only displays a valid code before its server expiry', () => {
+    expect(activeHandoverCode(code, now)).toBe(true);
+    expect(activeHandoverCode(code, now + 600_000)).toBe(false);
+    expect(activeHandoverCode(code, now + 600_001)).toBe(false);
+    expect(activeHandoverCode(undefined, now)).toBe(false);
+  });
+  it('rejects invalid code or expiry values', () => {
+    expect(activeHandoverCode({ ...code, code: 'AB12' }, now)).toBe(false);
+    expect(activeHandoverCode({ ...code, expiresAt: 'invalid' }, now)).toBe(false);
+  });
+});
+
+describe('restaurant pickup handover rollout guard', () => {
+  it('allows only confirmed unconditional activation', () => {
+    expect(restaurantHandoverFlagEnabled({ enabled: true, rolloutPercentage: 100 })).toBe(true);
+    expect(restaurantHandoverFlagEnabled({ enabled: true, userIds: [] })).toBe(true);
+  });
+  it.each([
+    null,
+    {},
+    { enabled: false },
+    { enabled: true, killSwitch: true },
+    { enabled: true, rolloutPercentage: 50 },
+    { enabled: true, userIds: ['some-user'] },
+    { enabled: true, cohorts: ['some-cohort'] },
+    { enabled: true, devices: ['android'] },
+    { enabled: true, geoAreas: [{}] },
+    { enabled: true, afterDate: '2026-11-28T00:00:00.000Z' },
+    { enabled: true, userIds: 'invalid' },
+  ])('fails closed for unconfirmed or context-dependent activation: %j', (flag) => {
+    expect(restaurantHandoverFlagEnabled(flag)).toBe(false);
   });
 });
