@@ -1013,12 +1013,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
 
         if (sid) {
-          const menuRequest = ++menuReadId.current;
-          const currentMenu = () => isCurrentSession() && menuRequest === menuReadId.current && !menuFlight.current;
+          const menuRequest = menuFlight.current ? null : ++menuReadId.current;
+          const currentMenu = () => isCurrentSession() && menuRequest !== null && menuRequest === menuReadId.current && !menuFlight.current;
           try {
-            const result = await api.listStoreProducts(sid, { includeUnlisted: true });
+            const result = menuRequest === null ? null : await api.listStoreProducts(sid, { includeUnlisted: true });
             if (!isCurrentSession()) return;
-            if (currentMenu()) {
+            if (result !== null && currentMenu()) {
               setProducts(result);
               confirmMenu(true);
             }
@@ -1806,10 +1806,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       const message = await write(current);
       if (!current()) return;
       await reloadProducts();
-      if (current() && menuConfirmedRef.current) say(message, 'success');
+      if (current() && menuConfirmedRef.current && message) say(message, 'success');
     } catch {
       if (!current()) return;
-      say(t(lang, 'orders.actionUnconfirmed'), 'warning');
+      say(t(lang, 'menu.updateUnconfirmed'), 'warning');
       try {
         await reloadProducts();
       } catch {
@@ -1876,12 +1876,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     });
 
   const updateDish = (p: StoreProduct) =>
-    run(`edit:${String(p.id)}`, async () => {
+    runAvailability(`edit:${String(p.id)}`, async (current) => {
       const owner = dishEditorRef.current;
       if (!owner || owner.pid !== String(p.id) || owner.storeId !== storeId ||
           owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) throw new Error('Editor changed. Reopen the dish and retry.');
       const paisaVal = parsePaisaInput(editPriceValue);
-      if (paisaVal == null) return 'Enter whole rupees (≥ ₹1)';
+      if (paisaVal == null) { say('Enter whole rupees (≥ ₹1)', 'warning'); return ''; }
       const description = editDescriptionValue.trim();
       const imageUrl = editImageUrlValue.trim();
       // Phase 3 dish detail: nutrition, GST, spice, meat, serving.
@@ -1890,14 +1890,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         const raw = detailFields[field]?.trim() ?? '';
         if (!raw) continue;
         const n = Number(raw);
-        if (!Number.isFinite(n) || n < 0) return `${key} must be a number ≥ 0`;
+        if (!Number.isFinite(n) || n < 0) { say(`${key} must be a number ≥ 0`, 'warning'); return ''; }
         nutrition[key] = n;
       }
       const gstRaw = detailFields.gst?.trim() ?? '';
       let gstRate: number | null = null;
       if (gstRaw) {
         const n = Number(gstRaw);
-        if (!Number.isInteger(n) || n < 0 || n > 100) return 'GST % must be a whole number 0–100';
+        if (!Number.isInteger(n) || n < 0 || n > 100) { say('GST % must be a whole number 0–100', 'warning'); return ''; }
         gstRate = n;
       }
       await api.patchProduct(String(p.id), {
@@ -1911,8 +1911,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         meatType: detailFields.meat || null,
         veg: detailFields.veg === 'veg' ? true : detailFields.veg === 'nonveg' ? false : null,
       });
-      await reloadProducts();
-      if (dishEditorRef.current === owner && owner.generation === authGenerationRef.current) closeDishEditor();
+      if (current() && dishEditorRef.current === owner && owner.generation === authGenerationRef.current) closeDishEditor();
       return `Saved · ${p.name}`;
     });
 
@@ -1968,21 +1967,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   /** Zomato variants: sibling price line grouped under this dish (variantGroupId). */
   const addVariant = (p: StoreProduct) =>
-    run(`variant-add:${String(p.id)}`, async () => {
+    runAvailability(`variant-add:${String(p.id)}`, async (current) => {
       const owner = dishEditorRef.current;
       if (!owner || !storeId || owner.pid !== String(p.id) || owner.storeId !== storeId ||
           owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) throw new Error('Editor changed. Reopen the dish and retry.');
       const name = (detailFields['v-name'] ?? '').trim();
-      if (!name) return 'Variant name required';
+      if (!name) { say('Variant name required', 'warning'); return ''; }
       const priceRaw = (detailFields['v-price'] ?? '').trim();
       const rupees = Number(priceRaw);
-      if (!priceRaw || !Number.isFinite(rupees) || rupees < 0) return 'Variant price in ₹ required';
+      if (!priceRaw || !Number.isFinite(rupees) || rupees < 0) { say('Variant price in ₹ required', 'warning'); return ''; }
       await api.createProductVariant(storeId, String(p.id), {
         name,
         pricePaisa: Math.round(rupees * 100),
         variantLabel: (detailFields['v-label'] ?? '').trim() || undefined,
       });
-      if (dishEditorRef.current === owner && owner.generation === authGenerationRef.current) {
+      if (current() && dishEditorRef.current === owner && owner.generation === authGenerationRef.current) {
         setDetailFields((v) => ({ ...v, 'v-name': '', 'v-label': '', 'v-price': '' }));
       }
       return `Variant · ${name}`;
@@ -2078,9 +2077,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       if (!storeId) return 'No store';
       try {
         await api.createStoreSupportCase(storeId, { subject, message: bodyMsg });
-      } catch (e) {
-        if (current()) void loadRef.current?.({ quiet: true });
-        throw e;
+      } catch {
+        if (current()) {
+          say(t(lang, 'support.sendUnconfirmed'), 'warning');
+          void loadRef.current?.({ quiet: true });
+        }
+        return '';
       }
       if (!current()) return '';
       setOwnerForm((f) => f['case-topic'] === submitted['case-topic'] && f['case-subject'] === submitted['case-subject'] &&
@@ -2115,9 +2117,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       const submitted = ownerForm[key];
       try {
         await api.replyStoreSupportCase(storeId, c.id, { body: bodyMsg });
-      } catch (e) {
-        if (current()) void loadRef.current?.({ quiet: true });
-        throw e;
+      } catch {
+        if (current()) {
+          say(t(lang, 'support.sendUnconfirmed'), 'warning');
+          void loadRef.current?.({ quiet: true });
+        }
+        return '';
       }
       if (!current()) return '';
       setOwnerForm((f) => f[key] === submitted ? { ...f, [key]: '' } : f);
@@ -2131,28 +2136,32 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       const msg = (ownerForm[`rating-reply:${f.orderId}`] ?? '').trim();
       if (!msg) return 'Reply text required';
       if (!storeId) return 'No store';
+      const generation = loadGeneration;
+      const scope = productsScopeRef.current;
+      const key = `rating-reply:${f.orderId}`;
+      const submitted = ownerForm[key];
       const updated = await api.replyStoreRating(storeId, f.orderId, msg);
+      if (generation !== authGenerationRef.current || scope !== productsScopeRef.current) return '';
       setFeedback((rows) =>
         rows.map((r) =>
           r.orderId === f.orderId ? { ...r, reply: updated.reply ?? msg, repliedAt: updated.repliedAt ?? null } : r,
         ),
       );
-      setOwnerForm((form) => ({ ...form, [`rating-reply:${f.orderId}`]: '' }));
+      setOwnerForm((form) => form[key] === submitted ? { ...form, [key]: '' } : form);
       return 'Reply posted';
     });
 
   const addDish = () =>
-    run('add-dish', async () => {
+    runAvailability('add-dish', async (current) => {
       if (!storeId) return 'No store';
       const name = newDishName.trim();
-      if (!name) return 'Name required';
+      if (!name) { say('Name required', 'warning'); return ''; }
       const paisaVal = parsePaisaInput(newDishPrice);
-      if (paisaVal == null) return 'Enter whole rupees (≥ ₹1)';
+      if (paisaVal == null) { say('Enter whole rupees (≥ ₹1)', 'warning'); return ''; }
       await api.createStoreProduct(storeId, { name, pricePaisa: paisaVal, category: catFilter || undefined });
-      await reloadProducts();
-      setNewDishName('');
-      setNewDishPrice('');
-      setShowAddDish(false);
+      if (!current()) return '';
+      setNewDishName((value) => value === newDishName ? '' : value);
+      setNewDishPrice((value) => value === newDishPrice ? '' : value);
       return `Added · ${name}`;
     });
 
@@ -4020,7 +4029,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               accessibilityLabel="Price in rupees"
             />
             <View style={{ marginTop: space.sm }}>
-              <Btn title="Save dish" compact loading={busy === 'add-dish'} onPress={() => void addDish()} />
+              <Btn title="Save dish" compact loading={busy === 'add-dish'} disabled={!menuConfirmed} onPress={() => void addDish()} />
             </View>
           </Card>
         ) : null}
@@ -4332,7 +4341,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         accessibilityLabel="Variant price in rupees"
                         placeholderTextColor={colors.textMuted}
                       />
-                      <Btn title="Add" compact variant="soft" loading={busy === `variant-add:${String(p.id)}`} onPress={() => void addVariant(p)} accessibilityLabel="Add variant" />
+                      <Btn title="Add" compact variant="soft" loading={busy === `variant-add:${String(p.id)}`} disabled={!menuConfirmed} onPress={() => void addVariant(p)} accessibilityLabel="Add variant" />
                     </View>
                   </View>
                   <View style={{ gap: space.xs, marginTop: space.xs }}>
@@ -4376,7 +4385,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                       <Btn title="Add" compact variant="soft" loading={busy === `addon-add:${String(p.id)}`} onPress={() => void addAddon(p)} accessibilityLabel="Add add-on" />
                     </View>
                   </View>
-                  <Btn title="Save" compact loading={busy === `edit:${String(p.id)}`} onPress={() => void updateDish(p)} />
+                  <Btn title="Save" compact loading={busy === `edit:${String(p.id)}`} disabled={!menuConfirmed} onPress={() => void updateDish(p)} />
                 </View>
               ) : null}
             </Card>
