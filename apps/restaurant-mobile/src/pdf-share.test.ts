@@ -71,3 +71,22 @@ describe('sharePdf', () => {
     });
   });
 });
+
+describe('sharePdf account ownership', () => {
+  it('does not open a share sheet after the session changes during PDF generation', async () => {
+    let current = true;
+    vi.mocked(Sharing.isAvailableAsync).mockResolvedValue(true);
+    vi.mocked(Print.printToFileAsync).mockImplementation(async () => {
+      current = false;
+      return { uri: 'file:///statement.pdf' } as never;
+    });
+    await expect(sharePdf('<html>statement</html>', 'Statement', () => current)).resolves.toBe(false);
+    expect(Print.printToFileAsync).toHaveBeenCalledOnce();
+    expect(Sharing.shareAsync).not.toHaveBeenCalled();
+  });
+  it('does not generate a statement after the session has already changed', async () => {
+    await expect(sharePdf('<html>statement</html>', 'Statement', () => false)).resolves.toBe(false);
+    expect(Print.printToFileAsync).not.toHaveBeenCalled();
+    expect(Sharing.shareAsync).not.toHaveBeenCalled();
+  });
+});
