@@ -32,6 +32,6 @@ export async function sharePdf(html: string, dialogTitle: string, isCurrent: () 
 }
 
 /** Render the kitchen ticket to PDF and open the share sheet. */
-export async function shareTicket(html: string): Promise<boolean> {
-  return sharePdf(html, 'Order ticket');
+export async function shareTicket(html: string, isCurrent: () => boolean = () => true): Promise<boolean> {
+  return sharePdf(html, 'Order ticket', isCurrent);
 }
