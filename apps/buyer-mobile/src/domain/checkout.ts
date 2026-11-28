@@ -62,7 +62,7 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 1, signal?: Abort
         const t = setTimeout(r, 2 ** attempt * 300);
         signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
       });
-      if (signal?.aborted) throw new Error('Checkout aborted before dispatch.');
+      if (signal?.aborted) throw new Error('Checkout aborted before dispatch.', { cause: e });
     }
   }
   throw last;
