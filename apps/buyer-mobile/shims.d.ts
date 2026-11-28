@@ -1,6 +1,7 @@
 declare module 'react-native' {
   import type { ComponentType, ReactNode } from 'react';
   export const View: ComponentType<Record<string, unknown>>;
+  export type ViewStyle = { width?: number | string; height?: number | string; [key: string]: unknown };
   export const Image: ComponentType<Record<string, unknown>>;
   export const Text: ComponentType<Record<string, unknown>>;
   export const TextInput: ComponentType<Record<string, unknown>>;
@@ -44,7 +45,7 @@ declare module 'react-native' {
     openURL: (url: string) => Promise<unknown>;
     openSettings: () => Promise<void>;
   };
-  export const useWindowDimensions: () => { width: number; height: number };
+  export const useWindowDimensions: () => { width: number; height: number; fontScale: number };
   export const KeyboardAvoidingView: ComponentType<Record<string, unknown>>;
   export const Platform: { OS: 'ios' | 'android' | 'web' | 'windows' | 'macos' | 'native'; select: <T>(defs: Record<string, T>) => T };
   export const Alert: {
