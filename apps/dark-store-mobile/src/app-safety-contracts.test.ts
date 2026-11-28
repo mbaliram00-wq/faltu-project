@@ -83,7 +83,7 @@ describe('dark-store mobile data and mutation safety contracts', () => {
     expect(source).toContain('const activeApi = opts.api ?? api');
     expect(source).toContain('nextApi = createApiClient({');
     expect(source).toContain('getToken: () => nextToken');
-    expect(source).toContain('await load({ quiet: true, api: nextApi })');
+    expect(source).toContain('await load({ quiet: true, api: nextApi, scopeGeneration: generation })');
   });
 
   it('settles order and inventory reads independently and scopes mutations to their source data', async () => {

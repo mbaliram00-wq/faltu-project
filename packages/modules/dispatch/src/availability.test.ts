@@ -76,6 +76,36 @@ describe('availability store', () => {
     expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
   });
 
+  // Known regression: the existing endpoint cannot distinguish a delayed
+  // online heartbeat from an explicit online command. Marked `fails` so the
+  // gate stays honest; flip to `it` once the server-side renewal contract
+  // (heartbeat renewal vs explicit online intent) prevents resurrection.
+  it.fails('does not resurrect an offline rider when an earlier online heartbeat completes late', async () => {
+    let stored: string | null = null;
+    let holdOnline = false;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const kv: AvailabilityKv = {
+      get: async () => stored,
+      set: async (_key, value) => {
+        if (holdOnline && JSON.parse(value).online === true) await held;
+        stored = value;
+      },
+    };
+
+    await setRiderAvailability(kv, RIDER_A, true);
+    holdOnline = true;
+    const heartbeat = setRiderAvailability(kv, RIDER_A, true);
+    try {
+      await setRiderAvailability(kv, RIDER_A, false);
+      expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
+    } finally {
+      release();
+      await heartbeat;
+    }
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
+  });
+
   it('returns null for unknown or malformed records', async () => {
     const kv = freshKv();
     expect(await getRiderAvailability(kv, RIDER_A)).toBeNull();

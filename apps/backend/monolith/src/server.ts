@@ -126,6 +126,8 @@ import {
   reserveLines,
   promoteLines,
   reserveCheckoutLines,
+  reserveOrderLines,
+  swapOrderStockInTransaction,
   softReserveLines,
   releaseSoftLines,
   releaseLines,
@@ -146,7 +148,7 @@ import {
 } from '@faltu/modules/notification';
 import type { OrderServiceDeps } from '@faltu/modules/order';
 import { processRefundOrderSideEffects } from './refund-order-outbox-worker.js';
-import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, sweepOfflineDeliveries, createExotelLeadAssistAllocator, deallocateExotelLeadAssistAllocation, normalizeIndiaE164, isValidMaskedIndiaNumber, isMaskedContactOrderStatus } from '@faltu/modules/dispatch';
+import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, reconcileStalledAssignments, sweepOfflineDeliveries, createExotelLeadAssistAllocator, deallocateExotelLeadAssistAllocation, normalizeIndiaE164, isValidMaskedIndiaNumber, isMaskedContactOrderStatus } from '@faltu/modules/dispatch';
 import type { DispatchSignal } from '@faltu/modules/dispatch';
 import { latLngToCell, cellToLatLng } from 'h3-js';
 import { haversineKm } from '@faltu/utils/geo';
@@ -1187,7 +1189,7 @@ async function reserveStoreLines(
   holderKey?: string,
   operationKey?: string,
 ): Promise<boolean> {
-  return reserveWithFallback(promoteLines, reserveLines, storeId, lines, holderKey, operationKey);
+  return reserveWithFallback(promoteLines, reserveLines, reserveOrderLines, storeId, lines, holderKey, operationKey);
 }
 
 /**
@@ -1225,6 +1227,13 @@ const supportRefundGate: SupportRefundGate = {
 };
 
 const orderStock: OrderServiceDeps = {
+  swapOrderStockInTransaction: async (tx, storeId, fromProductId, toProductId, quantity, holderKey, operationKey) => {
+    const store = await tx.store.findUnique({ where: { id: storeId }, select: { cuisine: true } });
+    if (!store) throw new Error('Substitution store missing');
+    // Restaurant menu stores have no grocery stock ledger.
+    if (store.cuisine) return;
+    await swapOrderStockInTransaction(tx, storeId, fromProductId, toProductId, quantity, holderKey, operationKey);
+  },
   reserveLines: whenStocked(isMenuStore, reserveStoreLinesInstrumented),
   reserveCheckoutLines: async (storeId, lines, claim) => {
     if (await isMenuStore(storeId)) return true;
@@ -3917,6 +3926,12 @@ function startDispatchWatchdog() {
       30,
       'Dispatch watchdog sweep failed',
       async () => {
+        try {
+          const result = await reconcileStalledAssignments(dispatchDeps);
+          if (result.stalled > result.reconciled) logger.warn(result, 'Stalled dispatch assignments remain');
+        } catch (err) {
+          logger.warn({ err }, 'Dispatch assignment reconciliation failed');
+        }
         const reoffered = await reofferStuckOrders(dispatchDeps);
         if (reoffered > 0) logger.warn({ reoffered }, 'Re-offered stuck dispatch orders');
       },

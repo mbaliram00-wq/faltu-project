@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionImpact, shortTarget, type PickerActionKind } from './action-safety';
+import { actionImpact, shortTarget, substitutionRefreshMessage, type PickerActionKind } from './action-safety';
 
 const KINDS: PickerActionKind[] = [
   'START_PICK',
@@ -32,8 +32,8 @@ describe('actionImpact', () => {
     }
   });
 
-  it('states that a substitution changes the order total', () => {
-    expect(actionImpact('APPLY_SUBSTITUTE', 'x').message).toMatch(/total changes immediately/i);
+  it('states that a substitution leaves the customer total unchanged', () => {
+    expect(actionImpact('APPLY_SUBSTITUTE', 'x').message).toMatch(/total stays unchanged/i);
   });
 });
 
@@ -41,5 +41,20 @@ describe('shortTarget', () => {
   it('truncates long ids only', () => {
     expect(shortTarget('9872248e-c0ba')).toBe('9872248e…');
     expect(shortTarget('abc')).toBe('abc');
+  });
+});
+
+describe('substitution refresh guidance', () => {
+  it.each([true, false])('reports a recorded replacement without claiming replay success (%s)', sameTarget => {
+    expect(substitutionRefreshMessage({
+      status: 409, code: 'CONFLICT', details: { code: 'ALREADY_SUBSTITUTED', refreshRequired: true, sameTarget },
+    })).toMatch(sameTarget ? /Replacement already recorded/ : /different replacement is recorded/);
+  });
+
+  it.each([null, {}, { status: 500, code: 'CONFLICT', details: { code: 'ALREADY_SUBSTITUTED', refreshRequired: true, sameTarget: true } },
+    { status: 409, code: 'CONFLICT', details: { code: 'ALREADY_SUBSTITUTED', refreshRequired: false, sameTarget: true } },
+    { status: 409, code: 'CONFLICT', details: { code: 'ALREADY_SUBSTITUTED', refreshRequired: true } },
+  ])('does not reinterpret unverified errors: %j', error => {
+    expect(substitutionRefreshMessage(error)).toBeNull();
   });
 });

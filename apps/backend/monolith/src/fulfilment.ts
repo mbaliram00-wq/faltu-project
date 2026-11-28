@@ -36,20 +36,22 @@ export function whenStocked(isMenu: IsMenuStore, fn: StockLinesFn): StockLinesFn
 
 
 /**
- * Mode Q checkout reservation: promote the buyer's SOFT hold when it exists,
- * otherwise reserve fresh AVAILABLE stock. The two inventory operations have
- * different request hashes, so they must use distinct durable operation keys.
+ * Keyed order reservations must use one atomic inventory intent across both
+ * stock sources. Keep unkeyed legacy calls on the existing fallback path.
  */
 export async function reserveWithFallback(
   promote: StockLinesFn,
   reserve: StockLinesFn,
+  reserveAtomic: (storeId: string, lines: { productId: string; quantity: number }[], holderKey: string, operationKey: string) => Promise<boolean>,
   storeId: string,
   lines: { productId: string; quantity: number }[],
   holderKey?: string,
   operationKey?: string,
 ): Promise<boolean> {
-  const promoteKey = operationKey ? `${operationKey}:promote` : undefined;
-  const reserveKey = operationKey ? `${operationKey}:reserve` : undefined;
-  if (await promote(storeId, lines, holderKey, promoteKey)) return true;
-  return reserve(storeId, lines, undefined, reserveKey);
+  if (operationKey !== undefined) {
+    if (!holderKey || !operationKey) throw new Error('Keyed order stock reservation requires an intent and holder');
+    return reserveAtomic(storeId, lines, holderKey, operationKey);
+  }
+  if (await promote(storeId, lines, holderKey, undefined)) return true;
+  return reserve(storeId, lines, undefined, undefined);
 }
