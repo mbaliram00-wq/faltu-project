@@ -15,6 +15,8 @@ export interface CheckoutOptions {
   lng?: number;
   /** COD = pay at delivery; server confirms the order itself (no PSP capture). */
   paymentMethod?: 'PREPAID' | 'COD';
+  /** Request deadline signal; abort stops dispatch/retry but does not cancel committed order. */
+  signal?: AbortSignal;
 }
 
 const TRANSIENT_PATTERNS = [
@@ -28,24 +30,40 @@ function isTransient(err: unknown): boolean {
   return TRANSIENT_PATTERNS.some((p) => msg.toLowerCase().includes(p));
 }
 
-function assertServerOrderTotal(order: Order): void {
-  // The checkout endpoint creates the order using server-side catalog, stock,
-  // promotion and delivery-fee data. Treat that total as the sole payable
-  // amount; never fall back to a client-computed cart estimate.
-  if (!order?.id || !Number.isSafeInteger(order.totalPaisa) || order.totalPaisa < 0) {
-    throw new Error('Checkout returned an invalid server order total. Refresh your cart and try again.');
+export class InvalidServerOrderTotalError extends Error {
+  readonly orderId: string | null;
+  constructor(orderId: string | null) {
+    super('Checkout returned an invalid server order total. Refresh your cart and try again.');
+    this.name = 'InvalidServerOrderTotalError';
+    this.orderId = orderId;
   }
 }
 
-async function withRetry<T>(fn: () => Promise<T>, maxRetries = 1): Promise<T> {
+function assertServerOrderTotal(order: Order): void {
+  // The checkout endpoint creates the order using server-side catalog, stock,
+  // promotion and delivery-fee data. Treat that total as the sole payable
+  // amount; never fall back to a client-computed cart estimate. Preserve the
+  // known order identity so callers can reconcile instead of duplicating.
+  if (!order?.id || !Number.isSafeInteger(order.totalPaisa) || order.totalPaisa < 0) {
+    throw new InvalidServerOrderTotalError(order?.id ?? null);
+  }
+}
+
+async function withRetry<T>(fn: () => Promise<T>, maxRetries = 1, signal?: AbortSignal): Promise<T> {
   let last: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (signal?.aborted) throw new Error('Checkout aborted before dispatch.');
     try {
       return await fn();
     } catch (e) {
       last = e;
+      if (signal?.aborted) throw e;
       if (attempt === maxRetries || !isTransient(e)) throw e;
-      await new Promise<void>((r) => setTimeout(r, 2 ** attempt * 300));
+      await new Promise<void>((r) => {
+        const t = setTimeout(r, 2 ** attempt * 300);
+        signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
+      });
+      if (signal?.aborted) throw new Error('Checkout aborted before dispatch.');
     }
   }
   throw last;
@@ -104,7 +122,8 @@ export async function runCheckoutCart(
   if (online && !api.onlineSandboxEnabled) {
     throw new Error('Online payments are unavailable in this app. Choose Cash on Delivery.');
   }
-  const { order } = await withRetry(() => api.checkoutCart(opts));
+  if (signal?.aborted) throw new Error('Checkout aborted before dispatch.');
+  const { order } = await withRetry(() => api.checkoutCart({ ...opts, signal }), 1, signal);
   assertServerOrderTotal(order);
   // The server already inserted the order. A local abort cannot roll it back;
   // preserve its identity instead of allowing another checkout request.

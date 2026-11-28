@@ -1982,17 +1982,41 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     const subject = String(b.subject ?? b.title ?? '').trim().slice(0, 200);
     const message = typeof b.message === 'string' ? b.message.trim().slice(0, 1000) : '';
     if (!subject) throw badRequest('subject must be a non-empty string');
-    const supportCase = await prisma.supportCase.create({
-      data: {
-        storeId,
-        subject,
-        status: 'OPEN',
-        intent: 'other',
-        ...(message
-          ? { messages: { create: { authorId: user.sub, authorRole: user.role, body: message } } }
-          : {}),
-      },
-      include: { messages: true },
+    const idempotencyKey = String(
+      req.headers['idempotency-key'] ?? b.idempotencyKey ?? b.requestKey ?? '',
+    ).trim().slice(0, 128);
+    const { createHash } = await import('node:crypto');
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify({ subject, message }))
+      .digest('hex');
+    if (idempotencyKey) {
+      const existing = await prisma.supportCase.findFirst({
+        where: { storeId, idempotencyKey },
+        include: { messages: true },
+      });
+      if (existing) {
+        if (existing.idempotencyHash && existing.idempotencyHash !== fingerprint) {
+          throw conflict('Idempotency-Key already used with a different request');
+        }
+        res.status(200).json(existing);
+        return;
+      }
+    }
+    const supportCase = await prisma.$transaction(async (tx) => {
+      return tx.supportCase.create({
+        data: {
+          storeId,
+          subject,
+          status: 'OPEN',
+          intent: 'other',
+          idempotencyKey: idempotencyKey || null,
+          idempotencyHash: idempotencyKey ? fingerprint : null,
+          ...(message
+            ? { messages: { create: { authorId: user.sub, authorRole: user.role, body: message, idempotencyKey: idempotencyKey || null, idempotencyHash: idempotencyKey ? fingerprint : null } } }
+            : {}),
+        },
+        include: { messages: true },
+      });
     });
     res.status(201).json(supportCase);
   }));
@@ -2015,6 +2039,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     if (!service.isUuid(id)) throw badRequest('id must be a UUID');
     const supportCase = await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } });
     if (!supportCase) throw notFound('SupportCase');
+    if (supportCase.storeId && supportCase.storeId !== storeId) throw forbidden('Store mismatch');
     const allowed = user.role === 'admin' || user.role === 'support' || (await canManageCatalogStore(user, supportCase.storeId));
     if (!allowed) throw forbidden('Not allowed to reply on this support case');
     const message = typeof (req.body ?? {}).message === 'string'
@@ -2023,8 +2048,33 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         ? String((req.body as Record<string, unknown>).body).trim().slice(0, 1000)
         : '';
     if (!message) throw badRequest('message must be a non-empty string');
+    const idempotencyKey = String(
+      req.headers['idempotency-key'] ?? (req.body as Record<string, unknown>)?.idempotencyKey ?? '',
+    ).trim().slice(0, 128);
+    const { createHash } = await import('node:crypto');
+    const fingerprint = createHash('sha256').update(JSON.stringify({ message })).digest('hex');
+    if (idempotencyKey) {
+      const existing = await prisma.supportCaseMessage.findFirst({
+        where: { caseId: id, authorId: user.sub, idempotencyKey },
+      });
+      if (existing) {
+        if (existing.idempotencyHash && existing.idempotencyHash !== fingerprint) {
+          throw conflict('Idempotency-Key already used with a different request');
+        }
+        const refreshed = await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } });
+        res.status(200).json(refreshed);
+        return;
+      }
+    }
     await prisma.supportCaseMessage.create({
-      data: { caseId: id, authorId: user.sub, authorRole: user.role, body: message },
+      data: {
+        caseId: id,
+        authorId: user.sub,
+        authorRole: user.role,
+        body: message,
+        idempotencyKey: idempotencyKey || null,
+        idempotencyHash: idempotencyKey ? fingerprint : null,
+      },
     });
     res.status(201).json(
       await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } }),

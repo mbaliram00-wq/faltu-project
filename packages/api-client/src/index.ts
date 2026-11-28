@@ -1602,6 +1602,7 @@ export interface FaltuApiClient {
     paymentMethod?: 'PREPAID' | 'COD';
     /** Required short-lived server quote; revalidated before order creation. */
     quoteId: string;
+    signal?: AbortSignal;
   }) => Promise<{
     order: {
       id: string;
@@ -2470,9 +2471,9 @@ export interface FaltuApiClient {
   listStoreAddons: (storeId: string) => Promise<{
     addons: { name: string; count: number; pricePaisa: number; products: number }[];
   }>;
-  createStoreSupportCase: (storeId: string, input: { subject: string; message?: string }) => Promise<SupportCase>;
+  createStoreSupportCase: (storeId: string, input: { subject: string; message?: string; idempotencyKey?: string }) => Promise<SupportCase>;
   patchStoreSupportCase: (storeId: string, caseId: string, input: { status?: SupportCaseStatus; subject?: string }) => Promise<SupportCase>;
-  replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string }) => Promise<SupportCaseMessage>;
+  replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string; idempotencyKey?: string }) => Promise<SupportCaseMessage>;
   /** Zomato parity: category timings (PUT upserts the CategoryConfig). */
   putStoreCategoryConfig: (
     storeId: string,
@@ -2870,6 +2871,34 @@ export interface DispatchQueueItem {
 export function createApiClient(options: ApiClientOptions): FaltuApiClient {
   const baseUrl = options.baseUrl.replace(/\/$/, '');
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+  // Single-flight refresh: concurrent 401s share one refresh attempt so a
+  // burst of expired requests cannot trigger parallel session rotations.
+  type RefreshResult = { preSync: string | null; sync: string | null; post: string | null };
+  let refreshInFlight: Promise<RefreshResult> | null = null;
+  function startRefresh(): Promise<RefreshResult> {
+    if (refreshInFlight) return refreshInFlight;
+    const p = (async (): Promise<RefreshResult> => {
+      const preSync = options.getToken ? await options.getToken() : null;
+      const userPromise = options.onUnauthorized!();
+      // Synchronous rotation performed by onUnauthorized lands here, before
+      // any await inside it; a later external mutation during the await is
+      // distinguishable by comparing `post` to `sync`.
+      const sync = options.getToken ? await options.getToken() : null;
+      await userPromise;
+      const post = options.getToken ? await options.getToken() : null;
+      return { preSync, sync, post };
+    })();
+    refreshInFlight = p;
+    p.finally(() => {
+      refreshInFlight = null;
+    });
+    return p;
+  }
+  function readCsrfToken(): string | undefined {
+    const g = globalThis as { document?: { cookie: string } };
+    if (typeof globalThis === 'undefined' || typeof g.document === 'undefined') return undefined;
+    return g.document.cookie.split('; ').find((c: string) => c.startsWith('faltu_csrf='))?.split('=').slice(1).join('=');
+  }
   // Last 200 body per GET path. React Native's fetch revalidates with
   // If-None-Match, so a 304 arrives with an empty body; without this cache
   // every poll looks like "no data" and callers clear their lists (the rider
@@ -2943,22 +2972,37 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       // The retry still runs for anonymous 401s: it heals when the token
       // finished loading mid-flight.
       if (res.status === 401 && options.onUnauthorized) {
-      // A delayed 401 for a mutation whose active session has changed (account
-      // switch, logout) must not be retried under the new credentials: the
-      // original mutation belongs to the prior session and must be rejected.
-      // GET/HEAD requests still retry so an anonymous request can heal when a
-      // token becomes available mid-flight.
       const isMutation = method !== 'GET' && method !== 'HEAD';
-      if (isMutation) {
-        const tokenAtFailure = options.getToken ? await options.getToken() : null;
-        if (tokenAtFailure !== token) {
+      const tokenAtFailure = options.getToken ? await options.getToken() : null;
+      // A delayed 401 for a request whose active session has changed (account
+      // switch, logout) must not be retried under the new credentials: the
+      // original request belongs to the prior session and must be rejected.
+      // Anonymous requests (initial token null) may still heal when a token
+      // becomes available mid-flight, but only for reads.
+      if (token !== null && tokenAtFailure !== token) {
+        throw new ApiError(res.status, code, message, err?.error?.details);
+      }
+      // Anonymous mutations are never retried: there is no session to bind
+      // the mutation to and replaying could create a duplicate write.
+      if (isMutation && token === null) {
+        throw new ApiError(res.status, code, message, err?.error?.details);
+      }
+      if (token) {
+        const refresh = await startRefresh();
+        // Reject if the session was externally mutated while refresh was in
+        // flight (account switch / logout during recovery). A synchronous
+        // rotation performed by onUnauthorized itself is legitimate.
+        if (refresh.post !== refresh.sync) {
           throw new ApiError(res.status, code, message, err?.error?.details);
         }
       }
-      if (token) await options.onUnauthorized();
       const retryToken = options.getToken ? await options.getToken() : null;
         const retryHeaders: Record<string, string> = { ...allHeaders };
         if (retryToken) retryHeaders.Authorization = `Bearer ${retryToken}`;
+        // Never carry a stale CSRF token into the retry; re-read the cookie.
+        const freshCsrf = readCsrfToken();
+        if (freshCsrf) retryHeaders['x-csrf-token'] = freshCsrf;
+        else delete retryHeaders['x-csrf-token'];
         const retryRes = await fetchImpl(`${baseUrl}${path}`, {
           method,
           headers: retryHeaders,
@@ -3768,6 +3812,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         deliveryNote?: string;
         paymentMethod?: 'PREPAID' | 'COD';
         quoteId: string;
+        signal?: AbortSignal;
       } = { quoteId: opts.quoteId };
       if (opts.citySlug) body.citySlug = opts.citySlug;
       if (opts.lat !== undefined) body.lat = opts.lat;
@@ -3804,7 +3849,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
           lat?: number | null;
           lng?: number | null;
         };
-      }>('POST', '/cart/checkout', Object.keys(body).length ? body : {});
+      }>('POST', '/cart/checkout', Object.keys(body).length ? body : {}, undefined, opts.signal);
     },
     listPromos: (opts) => {
       const params = new URLSearchParams();
@@ -4432,16 +4477,23 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       ),
     getStoreSupportCases: (storeId: string) =>
       request<SupportCase[]>('GET', `/stores/${encodeURIComponent(storeId)}/support-cases`),
-    createStoreSupportCase: (storeId: string, input: { subject: string; message?: string }) =>
-      request<SupportCase>('POST', `/stores/${encodeURIComponent(storeId)}/support-cases`, input),
+    createStoreSupportCase: (storeId: string, input: { subject: string; message?: string; idempotencyKey?: string }) => {
+      const headers: Record<string, string> = {};
+      if (input.idempotencyKey) headers['Idempotency-Key'] = input.idempotencyKey;
+      return request<SupportCase>('POST', `/stores/${encodeURIComponent(storeId)}/support-cases`, input, Object.keys(headers).length ? headers : undefined);
+    },
     patchStoreSupportCase: (storeId: string, caseId: string, input: { status?: SupportCaseStatus; subject?: string }) =>
       request<SupportCase>('PATCH', `/stores/${encodeURIComponent(storeId)}/support-cases/${encodeURIComponent(caseId)}`, input),
-    replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string }) =>
-      request<SupportCaseMessage>(
+    replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string; idempotencyKey?: string }) => {
+      const headers: Record<string, string> = {};
+      if (input.idempotencyKey) headers['Idempotency-Key'] = input.idempotencyKey;
+      return request<SupportCaseMessage>(
         'POST',
         `/stores/${encodeURIComponent(storeId)}/support-cases/${encodeURIComponent(caseId)}/messages`,
         input,
-      ),
+        Object.keys(headers).length ? headers : undefined,
+      );
+    },
     /** Zomato parity: dish add-ons (Phase 3). */
     listProductAddons: (storeId: string, productId: string) =>
       request<Addon[]>(

@@ -942,12 +942,17 @@ model SupportCase {
   storeId    String?
   store      Store?               @relation(fields: [storeId], references: [id])
   agentId    String? // last-touching support agent
+  /** Durable idempotency key for case creation (scoped to store). */
+  idempotencyKey  String?
+  /** Fingerprint of the normalized create payload for conflict detection. */
+  idempotencyHash String?
   createdAt  DateTime             @default(now())
   updatedAt  DateTime             @updatedAt
   resolvedAt DateTime?
   messages   SupportCaseMessage[]
   refunds    Refund[]
 
+  @@unique([storeId, idempotencyKey])
   @@index([buyerId])
   @@index([riderId])
   @@index([storeId])
@@ -962,8 +967,13 @@ model SupportCaseMessage {
   authorId   String
   authorRole String // buyer | support | admin
   body       String
+  /** Durable idempotency key for a reply (scoped to case + author). */
+  idempotencyKey  String?
+  /** Fingerprint of the normalized reply payload for conflict detection. */
+  idempotencyHash String?
   createdAt  DateTime    @default(now())
 
+  @@unique([caseId, authorId, idempotencyKey])
   @@index([caseId])
 }
 
