@@ -525,6 +525,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [storeCases, setStoreCases] = useState<SupportCase[]>([]);
   const [storeCasesLoadError, setStoreCasesLoadError] = useState('');
   const storeCasesScopeRef = useRef('');
+  // Lost acknowledgement is not proof of failure. Block repeated submissions
+  // until a fresh scoped inbox read and explicit operator acknowledgement.
+  // This is an in-memory UI safeguard, not server idempotency.
+  const supportRetryRef = useRef<Record<string, 'refresh' | 'review'>>({});
+  const [supportRetry, setSupportRetry] = useState<Record<string, 'refresh' | 'review'>>({});
+  const publishSupportRetry = useCallback((next: Record<string, 'refresh' | 'review'>) => {
+    supportRetryRef.current = next;
+    setSupportRetry(next);
+  }, []);
+  const resetSupportRetry = useCallback(() => publishSupportRetry({}), [publishSupportRetry]);
   const [supportCaseFilter, setSupportCaseFilter] = useState<'all' | 'OPEN' | 'RESOLVED' | 'CLOSED'>('all');
   const [supportCaseSearch, setSupportCaseSearch] = useState('');
   const [categoryConfigs, setCategoryConfigs] = useState<CategoryConfig[]>([]);
@@ -659,6 +669,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setStoreStaff([]);
     setStoreLeaves([]);
     setStoreCases([]);
+    storeCasesScopeRef.current = '';
+    resetSupportRetry();
     setCategoryConfigs([]);
     setOwnerForm({});
     setStoreAddons([]);
@@ -680,7 +692,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setLoading(false);
     setRefreshing(false);
     setLive(false);
-  }, [clearTimeline, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu, confirmCategories]);
+  }, [clearTimeline, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu, confirmCategories, resetSupportRetry]);
 
   const api = useMemo(
     () =>
@@ -1118,6 +1130,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             const supportScopeKey = `${String(u.sub ?? '')}|${String(u.role ?? '')}|${sid}`;
             if (storeCasesScopeRef.current !== supportScopeKey) {
               storeCasesScopeRef.current = supportScopeKey;
+              resetSupportRetry();
               setStoreCases([]);
               setStoreCasesLoadError('');
               setSupportCaseFilter('all');
@@ -1142,11 +1155,15 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               if (!isCurrentSession()) return;
               setStoreLeaves([]);
             }
+            const retrySnapshot = supportRetryRef.current;
             try {
               const result = await api.getStoreSupportCases(sid);
-              if (!isCurrentSession()) return;
+              if (!isCurrentSession() || storeCasesScopeRef.current !== supportScopeKey) return;
               setStoreCases(result);
               setStoreCasesLoadError('');
+              if (retrySnapshot === supportRetryRef.current && Object.keys(retrySnapshot).length > 0) {
+                publishSupportRetry(Object.fromEntries(Object.keys(retrySnapshot).map((key) => [key, 'review' as const])));
+              }
             } catch {
               if (!isCurrentSession()) return;
               // Keep only the last confirmed snapshot for this authenticated subject/role/outlet.
@@ -1172,6 +1189,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setStoreCases([]);
             setStoreCasesLoadError('');
             storeCasesScopeRef.current = '';
+            resetSupportRetry();
             setSupportCaseFilter('all');
             setSupportCaseSearch('');
             setOwnerForm((form) => Object.fromEntries(
@@ -1200,6 +1218,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setStoreCases([]);
           setStoreCasesLoadError('');
           storeCasesScopeRef.current = '';
+          resetSupportRetry();
           setSupportCaseFilter('all');
           setSupportCaseSearch('');
           setOwnerForm((form) => Object.fromEntries(
@@ -1227,7 +1246,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
       }
     },
-    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu, confirmCategories],
+    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu, confirmCategories, publishSupportRetry, resetSupportRetry],
   );
   loadRef.current = load;
 
@@ -2170,11 +2189,20 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       return `Timings saved · ${name}`;
     });
 
+  const acknowledgeSupportRetry = (key: string) => {
+    if (loadGeneration !== authGenerationRef.current || storeCasesScopeRef.current !== productsScopeRef.current ||
+        supportRetryRef.current[key] !== 'review') return;
+    const next = { ...supportRetryRef.current };
+    delete next[key];
+    publishSupportRetry(next);
+  };
+
   const openSupportCase = () =>
     run('case-open', async () => {
       const generation = loadGeneration;
       const scope = productsScopeRef.current;
       const current = () => generation === authGenerationRef.current && scope === productsScopeRef.current;
+      if (supportRetryRef.current['case-open'] || storeCasesScopeRef.current !== scope) return '';
       const submitted = ownerForm;
       const topicId = ownerForm['case-topic'] ?? 'orders';
       const topic = getPartnerSupportTopic(topicId);
@@ -2186,7 +2214,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       try {
         await api.createStoreSupportCase(storeId, { subject, message: bodyMsg });
       } catch {
-        if (current()) {
+        if (current() && storeCasesScopeRef.current === scope) {
+          publishSupportRetry({ ...supportRetryRef.current, 'case-open': 'refresh' });
           say(t(lang, 'support.sendUnconfirmed'), 'warning');
           void loadRef.current?.({ quiet: true });
         }
@@ -2222,11 +2251,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       const scope = productsScopeRef.current;
       const current = () => generation === authGenerationRef.current && scope === productsScopeRef.current;
       const key = `case-reply:${c.id}`;
+      if (supportRetryRef.current[key] || storeCasesScopeRef.current !== scope) return '';
       const submitted = ownerForm[key];
       try {
         await api.replyStoreSupportCase(storeId, c.id, { body: bodyMsg });
       } catch {
-        if (current()) {
+        if (current() && storeCasesScopeRef.current === scope) {
+          publishSupportRetry({ ...supportRetryRef.current, [key]: 'refresh' });
           say(t(lang, 'support.sendUnconfirmed'), 'warning');
           void loadRef.current?.({ quiet: true });
         }
@@ -5314,11 +5345,19 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         maxLength={1000}
                         accessibilityLabel="Support reply"
                       />
-                      <Btn title="Send" compact variant="soft" loading={busy === `case-reply:${c.id}`} onPress={() => void replySupportCase(c)} accessibilityLabel="Send support reply" />
+                      <Btn title="Send" compact variant="soft" loading={busy === `case-reply:${c.id}`} disabled={!!supportRetry[`case-reply:${c.id}`]} onPress={() => void replySupportCase(c)} accessibilityLabel="Send support reply" />
                     </View>
                   ) : (
                     <Text style={{ color: colors.textMuted, fontSize: 11 }}>This case is {c.status.toLowerCase()}.</Text>
                   )}
+                  {supportRetry[`case-reply:${c.id}`] ? (
+                    <View accessibilityRole="alert" style={{ gap: space.xs }}>
+                      <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'support.sendUnconfirmed')}</Text>
+                      <Btn title={t(lang, supportRetry[`case-reply:${c.id}`] === 'review' ? 'support.reviewed' : 'common.retry')}
+                        compact variant="soft" onPress={supportRetry[`case-reply:${c.id}`] === 'review'
+                          ? () => acknowledgeSupportRetry(`case-reply:${c.id}`) : onRefresh} />
+                    </View>
+                  ) : null}
                 </View>
               );
             })}
@@ -5367,7 +5406,15 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             accessibilityLabel={t(lang, 'support.message')}
           />
           <Text style={{ color: colors.statusWarning, fontSize: 11 }}>{t(lang, 'support.privacy')}</Text>
-          <Btn title={t(lang, 'support.newCase')} compact variant="primary" loading={busy === 'case-open'} onPress={() => void openSupportCase()} accessibilityLabel={t(lang, 'support.newCase')} />
+          {supportRetry['case-open'] ? (
+            <View accessibilityRole="alert" style={{ gap: space.xs }}>
+              <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'support.sendUnconfirmed')}</Text>
+              <Btn title={t(lang, supportRetry['case-open'] === 'review' ? 'support.reviewed' : 'common.retry')}
+                compact variant="soft" onPress={supportRetry['case-open'] === 'review'
+                  ? () => acknowledgeSupportRetry('case-open') : onRefresh} />
+            </View>
+          ) : null}
+          <Btn title={t(lang, 'support.newCase')} compact variant="primary" loading={busy === 'case-open'} disabled={!!supportRetry['case-open']} onPress={() => void openSupportCase()} accessibilityLabel={t(lang, 'support.newCase')} />
         </View>
       </Card>
         </>
