@@ -8,9 +8,19 @@
       "version": "24"
     }
   },
-  "forwardPorts": [3000],
+  "forwardPorts": [
+    3000,
+    3001
+  ],
   "portsAttributes": {
-    "3000": { "label": "API Gateway / Monolith", "onAutoForward": "notify" }
+    "3000": {
+      "label": "HTTP monolith",
+      "onAutoForward": "notify"
+    },
+    "3001": {
+      "label": "WebSocket gateway",
+      "onAutoForward": "notify"
+    }
   },
   "postCreateCommand": "corepack enable && corepack prepare pnpm@10.33.0 --activate && pnpm install --frozen-lockfile && pnpm run build:packages",
   "customizations": {
@@ -29,9 +39,15 @@
         "typescript.enablePromptUseWorkspaceTsdk": true,
         "editor.formatOnSave": true,
         "editor.defaultFormatter": "esbenp.prettier-vscode",
-        "eslint.validate": ["typescript", "typescriptreact"]
+        "eslint.validate": [
+          "typescript",
+          "typescriptreact"
+        ]
       }
     }
   },
-  "remoteUser": "node"
+  "remoteUser": "node",
+  "otherPortsAttributes": {
+    "onAutoForward": "ignore"
+  }
 }

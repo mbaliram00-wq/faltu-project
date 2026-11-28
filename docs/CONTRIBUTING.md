@@ -336,13 +336,23 @@ template covers:
 
 ## Remote and multi-agent development
 
-- Inspect remote state with `git fetch` only. Never mutate a shared branch to inspect it.
-- Keep the main checkout clean; create an independent worktree per independent writer:
-  `git worktree add --no-track -b <branch> <path> origin/master`
-- Preserve dirty/untracked work in existing worktrees. No automated stash, reset or clean.
-- Fast-forward only (`git merge --ff-only`) for published/shared branches. Never force-push; publish a fresh replacement branch or merge instead.
-- Abort and recover on conflict; record base/head SHAs and PR ownership as evidence.
-- Each writer works in its own worktree; serialize overlapping writes on schema, lockfiles, HTTP contracts, canonical order state, payment/ledger and shared UI primitives.
+Inspect remote state without modifying a working branch. Stop on a failed fetch; do not treat stale remote refs as current evidence.
+
+```bash
+git fetch origin --prune && git status --short --branch && git rev-parse HEAD origin/master && git worktree list
+```
+
+Create an independent worktree for each independent writer using an unused path and branch name:
+
+```bash
+git worktree add --no-track -b fix/remote-task ../faltu-remote-task origin/master
+```
+
+Preserve dirty and untracked work; do not automatically stash, reset or clean. Worktrees isolate files, not database names, Redis, Compose services or host ports. Use disposable isolated services or serialize runtime work.
+
+On a clean branch, use `git merge --ff-only origin/master` when it can advance without divergence. Rebase only an exclusively owned, unpublished branch. For a published/shared divergent branch, coordinate an ordinary merge from the target branch or publish a fresh replacement branch and PR if policy requires linear history. Never force-push. Resolve conflicts with the owning specialist or abort the active merge/rebase; preserve unrelated work.
+
+Serialize overlapping writes as required by [AGENTS.md](../AGENTS.md). Run the required checks before explicitly pushing the feature branch (for example `git push -u origin fix/remote-task`). Record base and head SHA, actual tested revision (including PR event merge SHA where applicable), ownership, commands and exits. Re-fetch and reverify after a revision changes.
 
 ## Merge Requirements
 
@@ -354,7 +364,7 @@ All must be satisfied before merging:
 4. No new SonarQube blocker or critical issues
 5. PR targets `master` and is up-to-date with the current target branch before merge.
 
-> **Branch update:** Rebase from `origin/master` when the PR needs updating. Follow the merge method selected in the repository settings; do not assume a linear-history policy unless it is enforced there.
+> **Branch update:** Follow [remote and multi-agent development](#remote-and-multi-agent-development); do not rewrite published branch history.
 
 ---
 
@@ -531,7 +541,7 @@ Run `pnpm check:docs`, `pnpm check:api-contract` and `pnpm check:env-docs` as ap
 **Q: My PR was rejected because `pnpm verify` fails on an app I didn't touch. What do I do?**
 
 You own that regression. It means your change broke something downstream. Fix it before re-submitting. If the failure is
-pre-existing (not caused by your change), file a separate bug and rebase once it's fixed.
+pre-existing (not caused by your change), file a separate bug and update the branch using the documented remote collaboration workflow once it is fixed.
 
 **Q: Can I use `// @ts-ignore` for a quick workaround?**
 
@@ -539,7 +549,7 @@ No. Zero exceptions. If you need to bypass TypeScript, it means your types are w
 
 **Q: My branch is behind `master`. Do I merge or rebase?**
 
-Rebase. Linear history is required. `git fetch origin && git rebase origin/master`, then push the updated branch. Follow the repository's configured merge policy; do not assume merge commits are disabled.
+Follow [remote and multi-agent development](#remote-and-multi-agent-development). Fetch and inspect first; fast-forward when possible, and coordinate a divergent published branch without rewriting its history.
 
 **Q: How do I test a change that affects multiple services?**
 
