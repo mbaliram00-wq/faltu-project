@@ -1178,9 +1178,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               Object.entries(form).filter(([key]) => !key.startsWith('case-')),
             ));
             setCategoryConfigs([]);
+            confirmCategories(false);
           }
         } else {
           setProducts([]);
+          confirmMenu(false);
+          confirmCategories(false);
           setFeedback([]);
           setDishRatings([]);
           setStoreAddons([]);
@@ -2157,9 +2160,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   const saveCategoryTimings = (name: string) =>
     runCategoryMutation(`cat-timing:${name}`, async () => {
-      const from = (ownerForm[`cat-from:${name}`] ?? '').trim();
-      const to = (ownerForm[`cat-to:${name}`] ?? '').trim();
       const cfg = categoryConfigs.find((c) => c.name === name);
+      const timings = (cfg?.timings ?? {}) as Record<string, unknown>;
+      // Saving one edited endpoint must preserve the other displayed server value.
+      // An explicitly cleared draft is different from an untouched input.
+      const from = (ownerForm[`cat-from:${name}`] ?? (typeof timings.from === 'string' ? timings.from : '')).trim();
+      const to = (ownerForm[`cat-to:${name}`] ?? (typeof timings.to === 'string' ? timings.to : '')).trim();
       await api.putStoreCategoryConfig(storeId, name, { listed: cfg?.listed ?? true, sortOrder: cfg?.sortOrder ?? 0, timings: from || to ? { from: from || null, to: to || null } : null });
       return `Timings saved · ${name}`;
     });
@@ -5043,8 +5049,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
           <SectionTitle>Category timings</SectionTitle>
       <Card>
+        {!categoryConfirmed ? (
+          <View style={{ gap: space.xs }} accessibilityRole="alert">
+            <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'menu.updateUnconfirmed')}</Text>
+            <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={loading || refreshing} onPress={onRefresh} />
+          </View>
+        ) : null}
         {categoryConfigs.length === 0 && categories.length === 0 ? (
-          <Text style={{ color: colors.textMuted, fontSize: 12 }}>No categories yet</Text>
+          categoryConfirmed ? <Text style={{ color: colors.textMuted, fontSize: 12 }}>No categories yet</Text> : null
         ) : (
           (categoryConfigs.length > 0 ? categoryConfigs.map((c) => c.name) : categories).map((name) => {
             const cfg = categoryConfigs.find((x) => x.name === name);
