@@ -509,7 +509,7 @@ export function HomeScreen() {
         ) : null}
 
         {/* Service is the primary browsing context: choose Food/Grocery before search and its suggestions. */}
-        <View onLayout={(e) => {
+        <View onLayout={(e: { nativeEvent: { layout: { y: number; height: number } } }) => {
           const { y, height } = e.nativeEvent.layout;
           inlineSwitcherBottom.current = y + height;
           updateCompactSwitch(scrollOffset.current);

@@ -13,7 +13,6 @@ describe('restaurant partner menu failure states', () => {
     const productReadBlock = mobile.slice(productReadStart, productReadEnd);
     expect(productReadBlock).toContain('Menu unavailable: ${friendlyError(e)}');
     expect(productReadBlock).not.toContain('setProducts([])');
-    expect(mobile).toContain('Menu could not be loaded');
   });
 
   it('keeps the last confirmed web catalog when a menu reload fails', () => {

@@ -19,7 +19,7 @@ export function pricedSubtotalPaisa(
  * the authoritative price, including any customizations and fees.
  */
 export function completeHomeSubtotalPaisa(
-  cart: { storeId: string | number; items: readonly {
+  cart: { storeId: string | number | null; items: readonly {
     productId: string | number;
     quantity?: number;
     unitPricePaisa?: number | null;

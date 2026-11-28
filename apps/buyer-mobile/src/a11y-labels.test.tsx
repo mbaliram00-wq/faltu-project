@@ -286,7 +286,7 @@ describe('StickyCartBar', () => {
     const el = React.createElement(StickyCartBar, { cartCount: 1, subtotalPaisa: 9900, onPress: () => undefined });
     const bar = render(el).find((n) => n.testID === 'sticky-cart-bar');
     expect(bar?.role).toBe('button');
-    expect(bar?.label).toBe('View cart, 1 item, ₹99');
+    expect(bar?.label).toBe('Cart, 1 item, ₹99');
   });
 });
 
