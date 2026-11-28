@@ -175,6 +175,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   const [loading, setLoading] = useState(true);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshTokenRef = useRef<string | null>(null);
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
 
   // Stable getToken that reads the LATEST token via ref — a plain closure would
   // capture the first render's null token and keep every API call unauthenticated.
@@ -184,7 +185,12 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
 
   useEffect(() => {
     initApiClient(getToken);
-    setOnUnauthorized(() => refreshAccessToken('unauthorized'));
+    setOnUnauthorized(() => {
+      if (refreshInFlightRef.current) return refreshInFlightRef.current;
+      const p = refreshAccessToken('unauthorized').finally(() => { refreshInFlightRef.current = null; });
+      refreshInFlightRef.current = p;
+      return p;
+    });
     return () => { setOnUnauthorized(null); };
   }, []);
 
@@ -235,6 +241,8 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
    * server says otherwise, so the session must survive.
    */
   async function refreshAccessToken(reason: 'proactive' | 'unauthorized'): Promise<void> {
+    const sessionAtStart = tokenRef.current;
+    const refreshAtStart = refreshTokenRef.current;
     const rt = refreshTokenRef.current;
     if (rt) {
       try {
@@ -245,17 +253,28 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
         });
         if (!res.ok) throw new Error(`refresh ${res.status}`);
         const { token, refreshToken } = await res.json() as { token: string; refreshToken: string | null };
+        // Session fence: a refresh completion belongs to the initiating session.
+        // If the session changed (account switch / logout) while in flight, do
+        // not persist or apply the new tokens and do not end the new session.
+        if (tokenRef.current !== sessionAtStart) return;
         // Refresh tokens are single-use: the server consumed rt and issued a
         // replacement, so save the new one — keeping rt strands the session.
         await saveTokens(token, refreshToken ?? rt);
-        parentSetToken(token);
+        refreshTokenRef.current = refreshToken ?? rt;
+        if (tokenRef.current === sessionAtStart) parentSetToken(token);
         return;
       } catch {
-        // refresh failed — fall through: clear tokens, require re-login
+        // refresh failed — only end the session if it is still the original one
+        if (tokenRef.current === sessionAtStart && refreshTokenRef.current === refreshAtStart) {
+          // fall through to endSession below
+        } else {
+          return;
+        }
       }
     } else if (reason === 'proactive' || !tokenRef.current) {
       return;
     }
+    if (tokenRef.current !== sessionAtStart) return;
     await endSession('unauthorized');
   }
 
@@ -296,7 +315,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
       await flushPendingLogoutRevocations().catch(() => false);
     }
     await saveTokens(t, refreshToken);
-    if (refreshToken) refreshTokenRef.current = refreshToken;
+    refreshTokenRef.current = refreshToken ?? null;
     // No session-cookie teardown here: the server revokes the session id
     // carried by the presented token, so calling /auth/logout with the NEW
     // token killed the session this call just created (every API call after

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const source = readFileSync(new URL('./CartScreen.tsx', import.meta.url), 'utf8');
+const source = readFileSync(path.join(import.meta.dirname, './CartScreen.tsx'), 'utf8');
 
 describe('cart recommendation freshness', () => {
   it('hides recommendations from a previous buyer or outlet before effects run', () => {

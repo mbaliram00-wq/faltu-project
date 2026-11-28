@@ -1,8 +1,9 @@
 // Source-contract tests for checkout quote recovery and truthful disabled actions.
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync(new URL('./CheckoutScreen.tsx', import.meta.url), 'utf8');
+const source = readFileSync(path.join(import.meta.dirname, './CheckoutScreen.tsx'), 'utf8');
 
 describe('checkout quote recovery', () => {
   it('keeps quote refresh as an explicit retry action when a quote failed', () => {
