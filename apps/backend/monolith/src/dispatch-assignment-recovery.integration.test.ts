@@ -100,6 +100,43 @@ async function seedFixture() {
 type Fixture = Awaited<ReturnType<typeof seedFixture>>;
 
 describe('dispatch assignment fault injection (real PostgreSQL)', () => {
+  // Run this case alone with the root integration config to attribute recovery
+  // to the mounted monolith, rather than another test's direct global sweep.
+  it('mounted watchdog heals a persisted assignment without a direct recovery call', async () => {
+    const f = await seedFixture();
+    try {
+      const before = await prisma.order.findUniqueOrThrow({
+        where: { id: f.orderId }, select: { status: true, version: true },
+      });
+      expect(before.status).toBe('PACKED');
+      await f.wedge(f.riderA);
+
+      // Global setup starts the real monolith. Its watchdog ticks every 30s;
+      // allow two ticks and scheduling jitter, but fail if recovery is absent.
+      await expect.poll(async () => {
+        const current = await prisma.order.findUniqueOrThrow({
+          where: { id: f.orderId }, select: { status: true },
+        });
+        return current.status;
+      }, { timeout: 75_000, interval: 500 }).toBe('ASSIGNED');
+
+      const after = await prisma.order.findUniqueOrThrow({
+        where: { id: f.orderId }, select: { status: true, version: true },
+      });
+      expect(after.version).toBe(before.version + 1);
+      expect(await prisma.dispatchAssignment.findMany({
+        where: { orderId: f.orderId }, select: { riderId: true },
+      })).toEqual([{ riderId: f.riderA }]);
+      expect(await prisma.dispatchOffer.count({ where: { orderId: f.orderId } })).toBe(0);
+      expect(await prisma.orderEvent.count({
+        where: { orderId: f.orderId, toStatus: 'ASSIGNED' },
+      })).toBe(1);
+    } finally {
+      await f.cleanup();
+    }
+  }, 90_000);
+
+
   it('heals a crash after assignment creation: assignment-first wedge (accept path)', async () => {
     const f = await seedFixture();
     try {
