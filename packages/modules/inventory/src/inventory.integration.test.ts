@@ -1418,3 +1418,130 @@ describe('StockOperation journal (real PG)', () => {
   });
 
 });
+
+describe('transaction-scoped substitution stock effects (real PG)', () => {
+  it.each(['available', 'soft', 'caller-abort', 'replacement-shortage', 'original-shortage'] as const)(
+    'commits both journals or neither: %s', async (mode) => {
+      const { prisma, svc } = await load();
+      const storeId = randomUUID();
+      const ids = [randomUUID(), randomUUID()].sort();
+      // Force the first stock effect to succeed before the second shortage.
+      const productId = ids[mode === 'original-shortage' ? 1 : 0]!;
+      const replacement = ids[mode === 'original-shortage' ? 0 : 1]!;
+      const holder = randomUUID();
+      const key = randomUUID() + ':SUBSTITUTE:' + productId;
+      try {
+        await prisma.store.create({ data: { id: storeId, name: 'atomic-swap-' + storeId } });
+        await prisma.product.createMany({ data: [productId, replacement].map(id =>
+          ({ id, storeId, name: 'Milk', pricePaisa: 10000, category: 'Dairy' })) });
+        expect(await svc.restock(productId, storeId, 10)).toBe(true);
+        expect(await svc.restock(replacement, storeId, mode === 'replacement-shortage' ? 1 : 10)).toBe(true);
+        if (mode !== 'original-shortage') expect(await svc.reserveLines(storeId, [{ productId, quantity: 2 }])).toBe(true);
+        if (mode === 'soft') expect(await svc.softReserveLines(storeId, [{ productId: replacement, quantity: 2 }], 60_000, holder)).toBe(true);
+        const before = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
+        const run = () => prisma.$transaction(async tx => {
+          await svc.swapOrderStockInTransaction(tx, storeId, productId, replacement, 2, holder, key);
+          if (mode === 'caller-abort') throw new Error('simulated order write failure');
+        });
+        const journals = () => prisma.stockOperation.findMany({
+          where: { operationKey: { in: [key + ':reserve', key + ':promote', key + ':release'] } },
+          select: { operationKey: true, kind: true, status: true },
+          orderBy: { operationKey: 'asc' },
+        });
+        if (mode === 'caller-abort' || mode === 'replacement-shortage' || mode === 'original-shortage') {
+          await expect(run()).rejects.toThrow();
+          expect(await journals()).toEqual([]);
+          expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(before);
+        } else {
+          await run();
+          const reserveKind = mode === 'soft' ? 'promote' : 'reserve';
+          expect(await journals()).toEqual([
+            { operationKey: key + ':' + reserveKind, kind: reserveKind, status: 'committed' },
+            { operationKey: key + ':release', kind: 'release', status: 'committed' },
+          ].sort((a, b) => a.operationKey < b.operationKey ? -1 : 1));
+          expect(await svc.getLevel(storeId, productId)).toMatchObject({ available: 10, reserved: 0 });
+          expect(await svc.getLevel(storeId, replacement)).toMatchObject({ available: 8, reserved: 2 });
+          await expect(run()).rejects.toMatchObject({ details: { code: 'STOCK_OPERATION_JOURNAL_INVALID' } });
+          // Committed Order recovery uses the existing effect keys, not a new swap.
+          expect(await svc.reserveOrderLines(storeId, [{ productId: replacement, quantity: 2 }], holder, key)).toBe(true);
+          expect(await svc.releaseLines(storeId, [{ productId, quantity: 2 }], undefined, key + ':release')).toBe(true);
+          expect(await journals()).toHaveLength(2);
+          expect(await svc.getLevel(storeId, productId)).toMatchObject({ available: 10, reserved: 0 });
+          expect(await svc.getLevel(storeId, replacement)).toMatchObject({ available: 8, reserved: 2 });
+        }
+      } finally {
+        await prisma.stockOperation.deleteMany({ where: { storeId } });
+        await prisma.stockSlot.deleteMany({ where: { storeId } });
+        await prisma.product.deleteMany({ where: { storeId } });
+        await prisma.store.deleteMany({ where: { id: storeId } });
+      }
+    },
+  );
+});
+
+describe('atomic substitution expired replacement holds (real PG)', () => {
+  it.each(['expired-reclaim', 'live-shortage', 'abort-after-reclaim'] as const)(
+    'scopes expiry recovery to replacement and rolls back on failure: %s', async (mode) => {
+      const { prisma, svc } = await load();
+      const storeId = randomUUID();
+      const [original, replacement, unrelated] = [randomUUID(), randomUUID(), randomUUID()] as const;
+      const holder = randomUUID();
+      const liveHolder = randomUUID();
+      const key = randomUUID() + ':SUBSTITUTE:' + original;
+      try {
+        await prisma.store.create({ data: { id: storeId, name: 'expiry-swap-' + storeId } });
+        await prisma.product.createMany({ data: [original, replacement, unrelated].map(id =>
+          ({ id, storeId, name: 'Milk', pricePaisa: 5_000, category: 'Dairy' })) });
+        for (const productId of [original, replacement, unrelated]) {
+          expect(await svc.restock(productId, storeId, 4)).toBe(true);
+        }
+        expect(await svc.reserveLines(storeId, [{ productId: original, quantity: 2 }])).toBe(true);
+        // Set up holds while all are live; backdate only after creation so
+        // softReserveLines' normal sweep cannot consume the test fixture.
+        expect(await svc.softReserveLines(storeId, [{ productId: replacement, quantity: 2 }], 60_000, holder)).toBe(true);
+        expect(await svc.softReserveLines(storeId, [{ productId: replacement, quantity: 2 }], 60_000, liveHolder)).toBe(true);
+        expect(await svc.softReserveLines(storeId, [{ productId: unrelated, quantity: 2 }], 60_000, holder)).toBe(true);
+        const past = new Date(Date.now() - 60_000);
+        await prisma.stockSlot.updateMany({
+          where: { storeId, productId: { in: mode === 'live-shortage' ? [unrelated] : [replacement, unrelated] },
+            status: 'SOFT', holderKey: holder },
+          data: { reservedUntil: past },
+        });
+        const before = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
+        // Request under a different holder: neither live cart hold belongs
+        // to the substitution and must not be promoted.
+        const buyer = randomUUID();
+        const run = () => prisma.$transaction(async tx => {
+          await svc.swapOrderStockInTransaction(tx, storeId, original, replacement, 2, buyer, key);
+          if (mode === 'abort-after-reclaim') throw new Error('abort after expiry reclaim');
+        });
+        if (mode === 'expired-reclaim') {
+          await run();
+          const after = await prisma.stockSlot.findMany({ where: { storeId } });
+          expect(after.find(row => row.productId === replacement && row.status === 'HARD')?.quantity).toBe(2);
+          expect(after.find(row => row.productId === replacement && row.status === 'AVAILABLE')?.quantity).toBe(0);
+          expect(after.find(row => row.productId === replacement && row.status === 'SOFT' && row.holderKey === liveHolder))
+            .toEqual(before.find(row => row.productId === replacement && row.status === 'SOFT' && row.holderKey === liveHolder));
+          expect(after.find(row => row.productId === replacement && row.status === 'SOFT' && row.holderKey === holder)).toBeUndefined();
+          expect(after.filter(row => row.productId === unrelated).sort((a,b) => a.id.localeCompare(b.id)))
+            .toEqual(before.filter(row => row.productId === unrelated).sort((a,b) => a.id.localeCompare(b.id)));
+          expect(await svc.getLevel(storeId, original)).toMatchObject({ available: 4, reserved: 0 });
+          expect(await prisma.stockOperation.count({ where: { storeId, operationKey: { in: [key + ':reserve', key + ':release'] } } })).toBe(2);
+          expect(await svc.reserveOrderLines(storeId, [{ productId: replacement, quantity: 2 }], buyer, key)).toBe(true);
+          expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } }))
+            .toEqual([...after].sort((a,b) => a.id < b.id ? -1 : 1));
+        } else {
+          if (mode === 'live-shortage') await expect(run()).rejects.toMatchObject({ details: { code: 'SUBSTITUTE_OUT_OF_STOCK' } });
+          else await expect(run()).rejects.toThrow('abort after expiry reclaim');
+          expect(await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } })).toEqual(before);
+          expect(await prisma.stockOperation.count({ where: { storeId } })).toBe(0);
+        }
+      } finally {
+        await prisma.stockOperation.deleteMany({ where: { storeId } });
+        await prisma.stockSlot.deleteMany({ where: { storeId } });
+        await prisma.product.deleteMany({ where: { storeId } });
+        await prisma.store.deleteMany({ where: { id: storeId } });
+      }
+    },
+  );
+});
