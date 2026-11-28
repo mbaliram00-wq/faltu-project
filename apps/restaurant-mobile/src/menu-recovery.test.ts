@@ -14,7 +14,7 @@ describe('restaurant mobile menu recovery', () => {
   });
 
   it('does not clear the menu sync warning when unrelated refreshes succeed', () => {
-    expect(mobile).toContain("if (!menuReadFailed) setSyncIssue('');");
+    expect(mobile).toContain("if (!menuReadFailed && (!sid || menuConfirmedRef.current)) setSyncIssue('');");
     expect(mobile).toContain('setLastLoadedAt(Date.now());');
   });
 
@@ -25,5 +25,18 @@ describe('restaurant mobile menu recovery', () => {
     expect(end).toBeGreaterThan(start);
     expect(mobile.slice(start, end)).toContain('setProducts([]);');
     expect(mobile.slice(start, end)).toContain("productsScopeRef.current = '';");
+  });
+});
+
+describe('menu availability lifecycle wiring', () => {
+  it('invalidates old reads and gates repeated availability mutations until reconciliation', () => {
+    expect(mobile).toContain('menuRequest === menuReadId.current && !menuFlight.current');
+    expect(mobile).toContain('menuFlight.current || !menuConfirmedRef.current');
+    expect(mobile).toContain('menuReadId.current += 1;');
+    expect(mobile).toContain('confirmMenu(false);');
+    expect(mobile).toContain('if (current() && menuConfirmedRef.current) say(message');
+    const batch = mobile.slice(mobile.indexOf('const restockAll ='), mobile.indexOf('const toggleIntake ='));
+    expect(batch).toContain("if (!current()) return '';");
+    expect(batch).toContain('await api.patchProduct(id, { listed: true })');
   });
 });
