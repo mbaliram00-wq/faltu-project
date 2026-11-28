@@ -184,6 +184,20 @@ export interface CreateOrderInput {
   deliveryLng?: number;
 }
 
+export interface PaymentMethods {
+  cod: true;
+  upi: { available: boolean; provider: 'youpi'; mode: 'sandbox' };
+}
+
+/** Unknown or malformed responses must not enable online tender. */
+export function isYoupiSandboxAvailable(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const methods = value as { cod?: unknown; upi?: unknown };
+  if (methods.cod !== true || !methods.upi || typeof methods.upi !== 'object') return false;
+  const upi = methods.upi as { available?: unknown; provider?: unknown; mode?: unknown };
+  return upi.available === true && upi.provider === 'youpi' && upi.mode === 'sandbox';
+}
+
 export interface Payment {
   id: string;
   orderId: string;
@@ -825,6 +839,7 @@ export interface FaltuApiClient {
   >;
   /** Stage 11 lite: ops settle RETURNED/REFUNDED → SETTLED. */
   settleOrder: (orderId: string) => Promise<Order>;
+  getPaymentMethods: () => Promise<PaymentMethods>;
   createPaymentCheckout: (
     orderId: string,
     opts?: { amountPaisa?: number; provider?: string; idempotencyKey?: string },
@@ -2928,8 +2943,20 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       // The retry still runs for anonymous 401s: it heals when the token
       // finished loading mid-flight.
       if (res.status === 401 && options.onUnauthorized) {
-        if (token) await options.onUnauthorized();
-        const retryToken = options.getToken ? await options.getToken() : null;
+      // A delayed 401 for a mutation whose active session has changed (account
+      // switch, logout) must not be retried under the new credentials: the
+      // original mutation belongs to the prior session and must be rejected.
+      // GET/HEAD requests still retry so an anonymous request can heal when a
+      // token becomes available mid-flight.
+      const isMutation = method !== 'GET' && method !== 'HEAD';
+      if (isMutation) {
+        const tokenAtFailure = options.getToken ? await options.getToken() : null;
+        if (tokenAtFailure !== token) {
+          throw new ApiError(res.status, code, message, err?.error?.details);
+        }
+      }
+      if (token) await options.onUnauthorized();
+      const retryToken = options.getToken ? await options.getToken() : null;
         const retryHeaders: Record<string, string> = { ...allHeaders };
         if (retryToken) retryHeaders.Authorization = `Bearer ${retryToken}`;
         const retryRes = await fetchImpl(`${baseUrl}${path}`, {
@@ -3119,6 +3146,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       );
     },
     settleOrder: (orderId) => request<Order>('POST', `/orders/${orderId}/settle`),
+    getPaymentMethods: () => request<PaymentMethods>('GET', '/payments/methods'),
     createPaymentCheckout: (orderId, opts) =>
       request<Payment>(
         'POST',

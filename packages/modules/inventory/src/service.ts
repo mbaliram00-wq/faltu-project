@@ -189,6 +189,217 @@ async function recordOperation(
   });
 }
 
+/**
+ * Keyed order creation owns one HARD reservation across both fulfillment paths.
+ * Lock the existing claim row before inspecting journals or changing stock.
+ * This serializes same-intent retries with ownership rotation and claim deletion.
+ */
+export async function reserveCheckoutLines(
+  storeId: string,
+  lines: { productId: string; quantity: number }[],
+  claim: { buyerId: string; key: string; payloadHash: string; claimId: string },
+): Promise<boolean> {
+  const merged = mergeLines(lines);
+  if (!merged) return false;
+  const baseKey = 'order:create:reserve:' + sha256(JSON.stringify({ buyerId: claim.buyerId, key: claim.key }));
+  const reserveHash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()] }));
+  const promoteHash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()], holderKey: claim.buyerId }));
+  try {
+    return await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      // A conditional UPDATE acquires a row lock until commit. No Redis lease
+      // or pre-transaction ownership check can provide this guarantee.
+      const owned = await tx.orderCreationIdempotency.updateMany({
+        where: { id: claim.claimId, buyerId: claim.buyerId, key: claim.key, payloadHash: claim.payloadHash, orderId: null },
+        data: { updatedAt: new Date() },
+      });
+      if (owned.count !== 1) {
+        throw conflict('Checkout claim no longer owned', { code: 'ORDER_CREATION_CLAIM_LOST' });
+      }
+      const journals = await tx.stockOperation.findMany({
+        where: { operationKey: { in: [baseKey, baseKey + ':promote', baseKey + ':reserve'] } },
+      });
+      if (journals.length > 1) {
+        throw conflict('Multiple checkout stock effects require reconciliation', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
+      }
+      const existing = journals[0];
+      if (existing) {
+        const promoted = existing.operationKey === baseKey + ':promote';
+        if (existing.storeId !== storeId || existing.status !== 'committed' ||
+            existing.kind !== (promoted ? 'promote' : 'reserve') ||
+            existing.requestHash !== (promoted ? promoteHash : reserveHash) ||
+            !operationSucceeded(existing.response)) {
+          throw conflict('Checkout stock journal cannot be replayed', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
+        }
+        return true;
+      }
+
+      const now = new Date();
+      const ordered = stockLinesInLockOrder(merged);
+      const soft = await tx.stockSlot.findMany({
+        where: { storeId, productId: { in: ordered.map(([id]) => id) }, status: 'SOFT',
+          holderKey: claim.buyerId, reservedUntil: { gt: now } },
+        select: { productId: true, quantity: true },
+      });
+      const softByProduct = new Map(soft.map(row => [row.productId, row.quantity]));
+      const promote = ordered.every(([id, quantity]) => (softByProduct.get(id) ?? 0) >= quantity);
+      for (const [productId, quantity] of ordered) {
+        const dec = await tx.stockSlot.updateMany({
+          where: promote
+            ? { storeId, productId, status: 'SOFT', holderKey: claim.buyerId,
+                reservedUntil: { gt: new Date() }, quantity: { gte: quantity } }
+            : { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER, quantity: { gte: quantity } },
+          // Retain the expiry of any remaining SOFT quantity.
+          data: { quantity: { decrement: quantity } },
+        });
+        if (dec.count !== 1) {
+          if (promote) throw conflict('Checkout hold changed; retry', { code: 'CHECKOUT_IN_FLIGHT' });
+          throw new InsufficientAvailableStock();
+        }
+        await tx.stockSlot.upsert({
+          where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: SHARED_HOLDER } },
+          create: { storeId, productId, quantity, status: 'HARD', holderKey: SHARED_HOLDER },
+          update: { quantity: { increment: quantity } },
+        });
+      }
+      await recordOperation(tx, baseKey + (promote ? ':promote' : ':reserve'), storeId,
+        promote ? 'promote' : 'reserve', promote ? promoteHash : reserveHash,
+        [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
+      return true;
+    });
+  } catch (error) {
+    // Ambiguous transaction failures must remain retryable, not trigger fallback.
+    if (error instanceof InsufficientAvailableStock) return false;
+    throw error;
+  }
+}
+
+/**
+ * Keyed non-creation order reservation. Both historical journal suffixes
+ * represent one logical effect; serialize the decision before reading either.
+ * Callers must authenticate the order and derive its operation key server-side.
+ * Do not mix this protocol with unfenced writers for the same logical key.
+ */
+async function reserveOrderLinesInTransaction(
+  tx: Prisma.TransactionClient,
+  storeId: string,
+  merged: ReadonlyMap<string, number>,
+  holderKey: string,
+  operationKey: string,
+  reclaimExpiredReplacement = false,
+): Promise<boolean> {
+  const reserveHash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()] }));
+  const promoteHash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()], holderKey }));
+  const promoteKey = operationKey + ':promote';
+  const reserveKey = operationKey + ':reserve';
+  // Reuse the PostgreSQL transaction-lock pattern; a global key (not storeId)
+  // also serializes attempts to reuse the same intent across stores.
+  const lockKey = 'faltu:inventory:order-reservation:' + operationKey;
+  await tx.$queryRaw`SELECT 1 AS "locked" FROM (SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))) t`;
+  const journals = await tx.stockOperation.findMany({
+    where: { operationKey: { in: [promoteKey, reserveKey, operationKey + ':rollback'] } },
+  });
+  // A historical rollback can have undone the successful reservation.
+  // Never replay or recreate that intent until Order resolves it durably.
+  if (journals.some(row => row.operationKey === operationKey + ':rollback')) {
+    throw conflict('Order stock reservation requires compensation review', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
+  }
+  if (journals.length > 1) {
+    throw conflict('Multiple order stock effects require reconciliation', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
+  }
+  const existing = journals[0];
+  if (existing) {
+    const promoted = existing.operationKey === promoteKey;
+    if (existing.storeId !== storeId || existing.status !== 'committed' ||
+        existing.kind !== (promoted ? 'promote' : 'reserve') ||
+        existing.requestHash !== (promoted ? promoteHash : reserveHash) ||
+        !operationSucceeded(existing.response)) {
+      throw conflict('Order stock journal cannot be replayed', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
+    }
+    return true;
+  }
+  const ordered = stockLinesInLockOrder(merged);
+  const soft = await tx.stockSlot.findMany({
+    where: { storeId, productId: { in: ordered.map(([id]) => id) }, status: 'SOFT',
+      holderKey, reservedUntil: { gt: new Date() } },
+    select: { productId: true, quantity: true },
+  });
+  const softByProduct = new Map(soft.map(row => [row.productId, row.quantity]));
+  const promote = ordered.every(([id, quantity]) => (softByProduct.get(id) ?? 0) >= quantity);
+  for (const [productId, quantity] of ordered) {
+    if (!promote && reclaimExpiredReplacement) {
+      const available = await tx.stockSlot.findFirst({
+        where: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
+        select: { quantity: true },
+      });
+      if ((available?.quantity ?? 0) < quantity) {
+        // Only the replacement SKU is eligible for this bounded reclaim.
+        // Expiry CAS and both stock legs share the caller's transaction.
+        const now = new Date();
+        const expired = await tx.stockSlot.findMany({
+          where: { storeId, productId, status: 'SOFT', reservedUntil: { lt: now }, quantity: { gt: 0 } },
+          select: { id: true, productId: true, storeId: true, quantity: true, reservedUntil: true },
+          orderBy: { id: 'asc' },
+          take: 500,
+        });
+        await releaseExpiredSoftRows(tx, expired, now);
+      }
+    }
+    const dec = await tx.stockSlot.updateMany({
+      where: promote
+        ? { storeId, productId, status: 'SOFT', holderKey,
+            reservedUntil: { gt: new Date() }, quantity: { gte: quantity } }
+        : { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER, quantity: { gte: quantity } },
+      data: { quantity: { decrement: quantity } },
+    });
+    if (dec.count !== 1) {
+      if (promote) throw conflict('Order stock hold changed; retry', { code: 'CHECKOUT_IN_FLIGHT' });
+      throw new InsufficientAvailableStock();
+    }
+    await tx.stockSlot.upsert({
+      where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: SHARED_HOLDER } },
+      create: { storeId, productId, quantity, status: 'HARD', holderKey: SHARED_HOLDER },
+      update: { quantity: { increment: quantity } },
+    });
+  }
+  await recordOperation(tx, promote ? promoteKey : reserveKey, storeId,
+    promote ? 'promote' : 'reserve', promote ? promoteHash : reserveHash,
+    [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
+  return true;
+}
+
+export async function reserveOrderLines(
+  storeId: string,
+  lines: { productId: string; quantity: number }[],
+  holderKey: string,
+  operationKey: string,
+): Promise<boolean> {
+  const merged = mergeLines(lines);
+  if (!merged) return false;
+  if (!operationKey || !holderKey) throw conflict('Order stock reservation requires an intent and holder');
+  const attempt = async (): Promise<boolean> => {
+    try {
+      return await prisma.$transaction(
+        tx => reserveOrderLinesInTransaction(tx, storeId, merged, holderKey, operationKey),
+        { isolationLevel: 'ReadCommitted' },
+      );
+    } catch (error) {
+      if (error instanceof InsufficientAvailableStock) return false;
+      // Unknown commit outcomes remain retryable with the same logical key.
+      throw error;
+    }
+  };
+
+  if (await attempt()) return true;
+  // A confirmed shortage can be caused by expired holds not yet swept.
+  // Reclaim only requested SKUs, outside the reservation transaction, then
+  // retry once under the same durable intent fence. Never sweep on replay
+  // or turn an ambiguous transaction failure into a fresh reservation.
+  await expireSoftReservations(new Date(), { storeId, productIds: [...merged.keys()] });
+  // Another worker may already have reclaimed the hold or committed this
+  // same intent. Zero rows reclaimed by us is not proof of either shortage.
+  return attempt();
+}
+
 export async function reserve(productId: string, storeId: string, quantity: number, operationKey?: string): Promise<boolean> {
   return reserveLines(storeId, [{ productId, quantity }], undefined, operationKey);
 }
@@ -254,6 +465,27 @@ export async function release(productId: string, storeId: string, quantity: numb
   return releaseLines(storeId, [{ productId, quantity }], undefined, operationKey);
 }
 
+async function releaseStockInTransaction(
+  tx: Prisma.TransactionClient,
+  storeId: string,
+  merged: ReadonlyMap<string, number>,
+  hash: string,
+  operationKey?: string,
+): Promise<void> {
+  for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
+    const hard = await tx.stockSlot.findFirst({ where: { storeId, productId, status: 'HARD' } });
+    if (!hard || hard.quantity < quantity) throw new Error('Insufficient reserved stock');
+    const decHard = await tx.stockSlot.updateMany({ where: { id: hard.id, quantity: { gte: quantity } }, data: { quantity: { decrement: quantity } } });
+    if (decHard.count !== 1) throw new Error('Insufficient reserved stock');
+    await tx.stockSlot.upsert({
+      where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
+      create: { storeId, productId, quantity, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
+      update: { quantity: { increment: quantity } },
+    });
+  }
+  await recordOperation(tx, operationKey, storeId, 'release', hash, [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
+}
+
 export async function releaseLines(
   storeId: string,
   lines: { productId: string; quantity: number }[],
@@ -268,20 +500,7 @@ export async function releaseLines(
   if (replayed !== null) return replayed;
 
   try {
-    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
-        const hard = await tx.stockSlot.findFirst({ where: { storeId, productId, status: 'HARD' } });
-        if (!hard || hard.quantity < quantity) throw new Error('Insufficient reserved stock');
-        const decHard = await tx.stockSlot.updateMany({ where: { id: hard.id, quantity: { gte: quantity } }, data: { quantity: { decrement: quantity } } });
-        if (decHard.count !== 1) throw new Error('Insufficient reserved stock');
-        await tx.stockSlot.upsert({
-          where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
-          create: { storeId, productId, quantity, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
-          update: { quantity: { increment: quantity } },
-        });
-      }
-      await recordOperation(tx, operationKey, storeId, 'release', hash, [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
-    });
+    await prisma.$transaction(tx => releaseStockInTransaction(tx, storeId, merged, hash, operationKey));
     return true;
   } catch {
     // Any failure inside the transaction (domain error or unique violation)
@@ -293,6 +512,62 @@ export async function releaseLines(
       if (replayed !== null) return replayed;
     }
     return false;
+  }
+}
+
+/**
+ * Stage a fresh substitution's two stock effects in the caller's transaction.
+ * Order must lock and validate its own row first, then commit the item update
+ * in the same transaction. Never catch an error and commit a partial swap.
+ * Existing journals require explicit Order reconciliation, not a new swap.
+ * Keep historical reserve/promote/release keys for committed-effect replay.
+ */
+export async function swapOrderStockInTransaction(
+  tx: Prisma.TransactionClient,
+  storeId: string,
+  fromProductId: string,
+  toProductId: string,
+  quantity: number,
+  holderKey: string,
+  operationKey: string,
+): Promise<void> {
+  const original = mergeLines([{ productId: fromProductId, quantity }]);
+  const replacement = mergeLines([{ productId: toProductId, quantity }]);
+  if (!original || !replacement || fromProductId === toProductId || !holderKey || !operationKey) {
+    throw conflict('Invalid substitution stock intent', { code: 'STOCK_SUBSTITUTION_INTENT_INVALID' });
+  }
+  const lockKey = 'faltu:inventory:order-reservation:' + operationKey;
+  await tx.$queryRaw`SELECT 1 AS "locked" FROM (SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))) t`;
+  const prior = await tx.stockOperation.findMany({
+    where: { operationKey: { in: [operationKey, operationKey + ':reserve', operationKey + ':promote',
+      operationKey + ':release', operationKey + ':rollback'] } },
+    select: { operationKey: true },
+  });
+  if (prior.length !== 0) {
+    throw conflict('Existing substitution stock intent requires order reconciliation', {
+      code: 'STOCK_OPERATION_JOURNAL_INVALID',
+    });
+  }
+  const releaseOriginal = () => releaseStockInTransaction(tx, storeId, original,
+    sha256(JSON.stringify({ storeId, lines: [...original.entries()] })), operationKey + ':release');
+  const reserveReplacement = async () => {
+    try {
+      await reserveOrderLinesInTransaction(tx, storeId, replacement, holderKey, operationKey, true);
+    } catch (error) {
+      if (error instanceof InsufficientAvailableStock) {
+        throw conflict('Substitute out of stock', { code: 'SUBSTITUTE_OUT_OF_STOCK' });
+      }
+      throw error;
+    }
+  };
+  // Acquire product locks in consistent SKU order, regardless of swap direction.
+  // Both stock moves and journals are rolled back if either fails.
+  if (stockKeyCompare(fromProductId, toProductId) < 0) {
+    await releaseOriginal();
+    await reserveReplacement();
+  } else {
+    await reserveReplacement();
+    await releaseOriginal();
   }
 }
 
@@ -479,33 +754,47 @@ export const SOFT_HOLD_MS = 60_000;
 
 const SHARED_HOLDER = '';
 
-export async function expireSoftReservations(now: Date = new Date()): Promise<number> {
+async function releaseExpiredSoftRows(
+  tx: Prisma.TransactionClient,
+  expired: readonly { id: string; productId: string; storeId: string; quantity: number; reservedUntil: Date | null }[],
+  now: Date,
+): Promise<number> {
+  let released = 0;
+  for (const row of [...expired].sort((a, b) =>
+    stockKeyCompare(a.storeId, b.storeId) ||
+    stockKeyCompare(a.productId, b.productId) ||
+    stockKeyCompare(a.id, b.id)
+  )) {
+    const dec = await tx.stockSlot.updateMany({
+      // Recheck the scanned generation and exact quantity. A renewed or
+      // partially promoted hold must not be returned to AVAILABLE.
+      where: { id: row.id, status: 'SOFT', reservedUntil: { equals: row.reservedUntil, lt: now }, quantity: row.quantity },
+      data: { quantity: { decrement: row.quantity }, reservedUntil: null },
+    });
+    if (dec.count !== 1) continue;
+    released++;
+    await tx.stockSlot.deleteMany({ where: { id: row.id, quantity: 0 } });
+    await tx.stockSlot.upsert({
+      where: { storeId_productId_status_holderKey: { storeId: row.storeId, productId: row.productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
+      create: { storeId: row.storeId, productId: row.productId, quantity: row.quantity, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
+      update: { quantity: { increment: row.quantity } },
+    });
+  }
+  return released;
+}
+
+export async function expireSoftReservations(
+  now: Date = new Date(),
+  scope?: { storeId: string; productIds: string[] },
+): Promise<number> {
   const expired = await prisma.stockSlot.findMany({
-    where: { status: 'SOFT', reservedUntil: { lt: now } },
-    select: { id: true, productId: true, storeId: true, quantity: true },
+    where: { status: 'SOFT', reservedUntil: { lt: now },
+      ...(scope ? { storeId: scope.storeId, productId: { in: scope.productIds } } : {}) },
+    select: { id: true, productId: true, storeId: true, quantity: true, reservedUntil: true },
     take: 500,
   });
   if (expired.length === 0) return 0;
-  await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    for (const row of [...expired].sort((a, b) =>
-      stockKeyCompare(a.storeId, b.storeId) ||
-      stockKeyCompare(a.productId, b.productId) ||
-      stockKeyCompare(a.id, b.id)
-    )) {
-      const dec = await tx.stockSlot.updateMany({
-        where: { id: row.id, quantity: { gte: row.quantity } },
-        data: { quantity: { decrement: row.quantity }, reservedUntil: null },
-      });
-      if (dec.count !== 1) continue;
-      await tx.stockSlot.deleteMany({ where: { id: row.id, quantity: 0 } });
-      await tx.stockSlot.upsert({
-        where: { storeId_productId_status_holderKey: { storeId: row.storeId, productId: row.productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER } },
-        create: { storeId: row.storeId, productId: row.productId, quantity: row.quantity, status: 'AVAILABLE', holderKey: SHARED_HOLDER },
-        update: { quantity: { increment: row.quantity } },
-      });
-    }
-  });
-  return expired.length;
+  return prisma.$transaction(tx => releaseExpiredSoftRows(tx, expired, now));
 }
 
 export async function softReserveLines(
@@ -553,6 +842,8 @@ export async function softReserveLines(
   }
 }
 
+class NoLiveSoftHold extends Error {}
+
 export async function promoteLines(
   storeId: string,
   lines: { productId: string; quantity: number }[],
@@ -571,10 +862,10 @@ export async function promoteLines(
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
-          where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity } },
-          data: { quantity: { decrement: quantity }, reservedUntil: null },
+          where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity }, reservedUntil: { gt: new Date() } },
+          data: { quantity: { decrement: quantity } },
         });
-        if (dec.count !== 1) throw new Error('No soft hold');
+        if (dec.count !== 1) throw new NoLiveSoftHold('No soft hold');
         await tx.stockSlot.upsert({
           where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: SHARED_HOLDER } },
           create: { storeId, productId, quantity, status: 'HARD', holderKey: SHARED_HOLDER },
@@ -584,7 +875,7 @@ export async function promoteLines(
       await recordOperation(tx, operationKey, storeId, 'promote', hash, [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
     });
     return true;
-  } catch {
+  } catch (error) {
     // Any failure inside the transaction (domain error or unique violation)
     // may be the result of a concurrent commit that landed first. Re-check
     // the durable journal before reporting failure: a committed row with a
@@ -593,7 +884,8 @@ export async function promoteLines(
       const replayed = await replayCommittedOperation(operationKey, hash, 'promote');
       if (replayed !== null) return replayed;
     }
-    return false;
+    if (error instanceof NoLiveSoftHold) return false;
+    throw error;
   }
 }
 
@@ -615,7 +907,7 @@ export async function releaseSoftLines(
       for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
           where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity } },
-          data: { quantity: { decrement: quantity }, reservedUntil: null },
+          data: { quantity: { decrement: quantity } },
         });
         if (dec.count !== 1) throw new Error('No soft hold');
         await tx.stockSlot.upsert({
@@ -844,44 +1136,167 @@ async function inspectStaleCreateReservations(
   }
 
   for (const claim of pendingRows.slice(0, MAX_CREATE_RESERVATION_AUDIT_ROWS)) {
-    const operationKey = 'order:create:reserve:' + sha256(JSON.stringify({
+    const baseKey = 'order:create:reserve:' + sha256(JSON.stringify({
       buyerId: claim.buyerId,
       key: claim.key,
     }));
-    const operation = journalByKey.get(operationKey);
-    if (!operation) continue;
+    // The legacy reserve hook writes the base key; the monolith fulfilment
+    // adapter writes distinct promotion and fallback reservation keys.
+    const candidates = [
+      { operationKey: baseKey, kind: 'reserve' },
+      { operationKey: baseKey + ':promote', kind: 'promote' },
+      { operationKey: baseKey + ':reserve', kind: 'reserve' },
+    ];
+    let verifiedEffects = 0;
+    for (const { operationKey, kind } of candidates) {
+      const operation = journalByKey.get(operationKey);
+      if (!operation) continue;
 
-    if (operation.kind !== 'reserve' || operation.status !== 'committed') {
+      if (operation.kind !== kind || operation.status !== 'committed') {
+        discrepancies.push({
+          kind: 'unlinked_create_reservation_journal_invalid',
+          detail: operationKey + ': aged unlinked claim has journal kind=' +
+            operation.kind + ', status=' + operation.status +
+            '; operator must verify actual stock effect',
+        });
+        continue;
+      }
+      const lines = readEffectSnapshot(operation.response);
+      if (!lines || operation.requestHash !== sha256(JSON.stringify({
+        storeId,
+        lines: [...lines.entries()],
+        ...(kind === 'promote' ? { holderKey: claim.buyerId } : {}),
+      }))) {
+        discrepancies.push({
+          kind: 'unlinked_create_reservation_effect_unverifiable',
+          detail: operationKey +
+            ': committed reservation journal effect snapshot or hash is unverifiable; inspect ledger and physical stock',
+        });
+        continue;
+      }
+      verifiedEffects++;
+      stuckOperations.push({
+        operationKey,
+        kind: 'potential_unlinked_create_reservation',
+        createdAt: claim.createdAt.toISOString(),
+      });
       discrepancies.push({
-        kind: 'unlinked_create_reservation_journal_invalid',
-        detail: operationKey + ': aged unlinked claim has journal kind=' +
-          operation.kind + ', status=' + operation.status +
-          '; operator must verify actual stock effect',
+        kind: 'potential_unlinked_create_reservation',
+        detail: operationKey + ': aged pending claim and mature committed HARD reservation journal; ' +
+          'this is a read-only snapshot, not proof the claim is still unlinked or the stock can be released. ' +
+          'Review the Order, claim, journal and physical stock before manual intervention',
+      });
+    }
+    if (verifiedEffects > 1) {
+      discrepancies.push({
+        kind: 'multiple_unlinked_create_reservation_effects',
+        detail: baseKey + ': multiple mature committed reservation effects match one checkout intent; ' +
+          'inspect all journal rows before any manual intervention',
+      });
+    }
+  }
+}
+
+/**
+ * Reverse correlation: a reservation can commit before any substituted
+ * OrderItem exists. Mature store-local journals are only review evidence,
+ * never authorization to release stock (an order retry may still be active).
+ */
+const MAX_SUBSTITUTION_RESERVATION_AUDIT_ROWS = 500;
+async function inspectUnlinkedSubstitutionReservations(
+  storeId: string,
+  checkedAt: Date,
+  discrepancies: ReconciliationDiscrepancy[],
+  stuckOperations: ReconciliationReport['stuckOperations'],
+): Promise<void> {
+  const cutoff = new Date(checkedAt.getTime() - 15 * 60_000);
+  const rows = await prisma.stockOperation.findMany({
+    where: {
+      storeId, createdAt: { lt: cutoff },
+      AND: [
+        { operationKey: { contains: ':SUBSTITUTE:' } },
+        { OR: [{ operationKey: { endsWith: ':reserve' } }, { operationKey: { endsWith: ':promote' } }] },
+      ],
+    },
+    select: { operationKey: true, kind: true, status: true, requestHash: true, response: true, createdAt: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: MAX_SUBSTITUTION_RESERVATION_AUDIT_ROWS + 1,
+  });
+  if (rows.length > MAX_SUBSTITUTION_RESERVATION_AUDIT_ROWS) {
+    discrepancies.push({
+      kind: 'unlinked_substitution_reservation_scan_capped',
+      detail: 'Store ' + storeId + ': only the newest 500 mature substitution reservation journals were inspected; older effects need a paged audit',
+    });
+  }
+  const candidates = rows.slice(0, MAX_SUBSTITUTION_RESERVATION_AUDIT_ROWS).flatMap((row) => {
+    const parts = row.operationKey.split(':');
+    const [orderId, marker, fromProductId, kind] = parts;
+    if (parts.length !== 4 || !orderId || marker !== 'SUBSTITUTE' || !fromProductId ||
+        (kind !== 'reserve' && kind !== 'promote')) {
+      discrepancies.push({
+        kind: 'unlinked_substitution_journal_invalid',
+        detail: row.operationKey + ': unrecognized substitution journal identity; inspect manually',
+      });
+      return [];
+    }
+    return [{ row, orderId, fromProductId, kind, base: orderId + ':SUBSTITUTE:' + fromProductId }];
+  });
+  if (candidates.length === 0) return;
+
+  // Include every order status, but never read another store's order.
+  const orders = await prisma.order.findMany({
+    where: { storeId, id: { in: [...new Set(candidates.map((candidate) => candidate.orderId))] } },
+    select: { id: true, buyerId: true, items: { select: { substituteOfProductId: true } } },
+  });
+  const orderById = new Map(orders.map((order) => [order.id, order]));
+  const relatedKeys = [...new Set(candidates.flatMap(({ base }) =>
+    [base + ':reserve', base + ':promote', base + ':release', base + ':rollback']))];
+  // A newer journal may already exist; do not filter the related rows by age.
+  const related = await prisma.stockOperation.findMany({
+    where: { storeId, operationKey: { in: relatedKeys } },
+    select: { operationKey: true },
+  });
+  const existingKeys = new Set(related.map((row) => row.operationKey));
+
+  for (const { row, orderId, fromProductId, kind, base } of candidates) {
+    const order = orderById.get(orderId);
+    if (!order) {
+      discrepancies.push({
+        kind: 'unlinked_substitution_order_unverifiable',
+        detail: row.operationKey + ': no matching order in this store; verify journal ownership manually',
       });
       continue;
     }
-    const lines = readEffectSnapshot(operation.response);
-    if (!lines || operation.requestHash !== sha256(JSON.stringify({
-      storeId,
-      lines: [...lines.entries()],
-    }))) {
+    // Forward reconciliation already inspects committed substitution lines.
+    if (order.items.some((item) => item.substituteOfProductId === fromProductId)) continue;
+    const lines = readEffectSnapshot(row.response);
+    if (row.kind !== kind || row.status !== 'committed' || !lines || lines.size !== 1 ||
+        lines.has(fromProductId) || row.requestHash !== sha256(JSON.stringify({
+          storeId, lines: [...lines.entries()],
+          ...(kind === 'promote' ? { holderKey: order.buyerId } : {}),
+        }))) {
       discrepancies.push({
-        kind: 'unlinked_create_reservation_effect_unverifiable',
-        detail: operationKey +
-          ': committed reserve journal effect snapshot or hash is unverifiable; inspect ledger and physical stock',
+        kind: 'unlinked_substitution_journal_invalid',
+        detail: row.operationKey + ': reservation kind, status, effect or hash is unverifiable; inspect manually',
+      });
+      continue;
+    }
+    if (existingKeys.has(base + ':release') || existingKeys.has(base + ':rollback') ||
+        (existingKeys.has(base + ':reserve') && existingKeys.has(base + ':promote'))) {
+      discrepancies.push({
+        kind: 'unlinked_substitution_conflicting_journals',
+        detail: row.operationKey + ': another reservation, release or rollback journal exists without a persisted substitution; inspect all effects manually',
       });
       continue;
     }
     stuckOperations.push({
-      operationKey,
-      kind: 'potential_unlinked_create_reservation',
-      createdAt: claim.createdAt.toISOString(),
+      operationKey: row.operationKey,
+      kind: 'potential_unlinked_substitution_reservation',
+      createdAt: row.createdAt.toISOString(),
     });
     discrepancies.push({
-      kind: 'potential_unlinked_create_reservation',
-      detail: operationKey + ': aged pending claim and mature committed HARD reservation journal; ' +
-        'this is a read-only snapshot, not proof the claim is still unlinked or the stock can be released. ' +
-        'Review the Order, claim, journal and physical stock before manual intervention',
+      kind: 'potential_unlinked_substitution_reservation',
+      detail: row.operationKey + ': mature replacement reservation without a matching persisted substitution in this snapshot; verify order, journals and physical stock before intervention',
     });
   }
 }
@@ -1107,9 +1522,8 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
     for (const mutation of addItemsMutations) {
       operationKeys.add(mutation.stockOperationKey + ':promote');
       operationKeys.add(mutation.stockOperationKey + ':reserve');
-      if (mutation.state === 'COMPENSATING' || mutation.state === 'FAILED') {
-        operationKeys.add(mutation.stockOperationKey + ':rollback');
-      }
+      // Include unexpected compensation journals, not only required ones.
+      operationKeys.add(mutation.stockOperationKey + ':rollback');
     }
     for (const order of orders) {
       if (order.status === 'CANCELLED') operationKeys.add(order.id + ':CANCELLED');
@@ -1128,6 +1542,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         operationKeys.add(base + ':promote');
         operationKeys.add(base + ':reserve');
         operationKeys.add(base + ':release');
+        operationKeys.add(base + ':rollback');
       }
     }
 
@@ -1391,6 +1806,7 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
     }
 
     await inspectStaleCreateReservations(storeId, reconciliationNow, discrepancies, stuckOperations);
+    await inspectUnlinkedSubstitutionReservations(storeId, reconciliationNow, discrepancies, stuckOperations);
 
     // Current OrderItem rows preserve the original product after substitution.
     // The Order substitution service updates all commercial lines for a source
@@ -1413,7 +1829,19 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         const promoteKey = base + ':promote';
         const reserveKey = base + ':reserve';
         const releaseKey = base + ':release';
+        const rollbackKey = base + ':rollback';
         const totalQuantity = [...targets.values()].reduce((total, quantity) => total + quantity, 0);
+
+        // A successful reserve journal does not prove the stock is still
+        // reserved when a rollback also exists for the committed substitution.
+        const rollbackOperation = operationByKey.get(rollbackKey);
+        if (rollbackOperation) {
+          discrepancies.push({
+            kind: 'unexpected_substitution_compensation_operation',
+            detail: 'order ' + order.id + ': committed substitution for ' + fromProductId +
+              ' has rollback journal ' + rollbackKey + '; verify replacement stock before repair',
+          });
+        }
 
         if (targets.size !== 1) {
           discrepancies.push({
@@ -1425,6 +1853,9 @@ export async function reconcileStore(storeId: string): Promise<ReconciliationRep
         } else {
           const [toProductId, quantity] = [...targets.entries()][0]!;
           const replacementLines = new Map([[toProductId, quantity]]);
+          if (rollbackOperation) {
+            inspectExpected(rollbackKey, 'release', replacementLines, null);
+          }
           const promoteOperation = operationByKey.get(promoteKey);
           const reserveOperation = operationByKey.get(reserveKey);
           const reserveCandidates = [

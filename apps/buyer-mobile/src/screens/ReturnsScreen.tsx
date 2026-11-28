@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
@@ -26,51 +26,71 @@ const REASON_KEYS: Record<(typeof REASONS)[number], string> = {
 };
 
 export function ReturnsScreen() {
+  const route = useRoute<any>();
+  const orderId = String(route.params?.orderId ?? '');
+  return <ReturnsContent key={orderId} orderId={orderId} />;
+}
+
+function ReturnsContent({ orderId }: { orderId: string }) {
   const { colors, radius } = useTheme();
   const { t } = useLocale();
   const navigation = useNavigation();
-  const route = useRoute<any>();
   const api = useBuyerApi();
-  const [orderId, setOrderId] = useState(String(route.params?.orderId ?? ''));
   const [reason, setReason] = useState<(typeof REASONS)[number]>('DAMAGED');
   const [note, setNote] = useState('');
   const [items, setItems] = useState<any[]>([]);
   const [lines, setLines] = useState<{ id: string; name: string; quantity: number }[]>([]);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [loadedOrderId, setLoadedOrderId] = useState<string | null>(null);
+  const [linesError, setLinesError] = useState(false);
+  const [linesRetry, setLinesRetry] = useState(0);
+  const linesReady = loadedOrderId === orderId && lines.length > 0;
+  const listRequestId = useRef(0);
+  const submittingRef = useRef(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
+    const requestId = ++listRequestId.current;
     try {
       const r = await api.raw.listReturnRequests({ limit: 50 });
+      if (requestId !== listRequestId.current) return;
       setItems(Array.isArray(r) ? r : []);
       setError('');
     } catch (e) {
+      if (requestId !== listRequestId.current) return;
       setError(errorMessage(e));
       setItems([]);
     }
   }, [api]);
 
   useEffect(() => {
-    if (!orderId) { setLines([]); setPicked(new Set()); return; }
+    setLoadedOrderId(null);
+    setLines([]);
+    setPicked(new Set());
+    setLinesError(false);
+    if (!orderId) return;
     let cancelled = false;
     api.getOrderById(orderId)
       .then((o) => {
         if (cancelled) return;
+        if (String(o.id) !== orderId) { setLinesError(true); return; }
         const next = (o.items ?? []).map((it: any) => ({
           id: String(it.id),
           name: String(it.name ?? it.productId),
           quantity: it.quantity ?? 1,
-        })).filter((it: { id: string }) => it.id && it.id !== 'undefined');
+        })).filter((it: { id: string }) => it.id && it.id !== 'undefined' && it.id !== 'null');
+        if (!next.length || next.length !== (o.items ?? []).length || new Set(next.map((it: { id: string }) => it.id)).size !== next.length) { setLinesError(true); return; }
         setLines(next);
         setPicked(new Set(next.map((it: { id: string }) => it.id)));
+        setLoadedOrderId(orderId);
       })
-      .catch(() => { if (!cancelled) setLines([]); });
+      .catch(() => { if (!cancelled) setLinesError(true); });
     return () => { cancelled = true; };
-  }, [api, orderId]);
+  }, [api, orderId, linesRetry]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); return () => { listRequestId.current += 1; }; }, [load]);
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   // One open return per order (backend enforces with a unique conflict).
@@ -79,12 +99,14 @@ export function ReturnsScreen() {
   );
 
   const submit = async () => {
-    if (submitting) return;
+    if (submittingRef.current) return;
     if (!orderId.trim()) { toast('info', t('returns.needOrderId')); return; }
-    if (lines.length > 0 && picked.size === 0) { toast('info', t('returns.selectItem')); return; }
+    if (!linesReady || picked.size === 0) { toast('info', t('returns.selectItem')); return; }
+    const ids = lines.filter((line) => picked.has(line.id)).map((line) => line.id);
+    if (ids.length !== picked.size || ids.length === 0) return;
+    submittingRef.current = true;
     setSubmitting(true);
     try {
-      const ids = [...picked];
       await api.requestReturn(orderId.trim(), reason, {
         ...(note.trim() ? { description: note.trim() } : {}),
         ...(ids.length && ids.length < lines.length ? { orderItemIds: ids } : {}),
@@ -101,6 +123,7 @@ export function ReturnsScreen() {
         toast('error', errorMessage(e));
       }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -146,7 +169,8 @@ export function ReturnsScreen() {
           </TouchableOpacity>
         ))}
       </View>
-      {lines.length > 0 ? (
+      {linesError ? <EmptyStateView kind="offline" onCTA={() => setLinesRetry((n) => n + 1)} /> : !linesReady ? <Text accessibilityLiveRegion="polite" style={[type.caption, { color: colors.textMuted }]}>{t('profile.loading')}</Text> : null}
+      {linesReady ? (
         <View style={{ marginTop: 12, gap: 4 }} accessibilityRole="list" accessibilityLabel={t('returns.itemsLabel')}>
           <Text style={[type.caption, { color: colors.textMuted }]}>{t('returns.items')}</Text>
           {lines.map((line) => {
@@ -182,7 +206,7 @@ export function ReturnsScreen() {
         accessibilityLabel={t('returns.description')}
       />
       <View style={{ marginTop: 8 }}>
-         <AppButton title={t('returns.submit')} onPress={() => void submit()} disabled={submitting} />
+         <AppButton title={t('returns.submit')} onPress={() => void submit()} disabled={submitting || !linesReady || picked.size === 0} />
       </View>
         </>
         )
@@ -223,7 +247,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
     back: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', marginLeft: -12 },
     input: { borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8, minHeight: 44, marginTop: 8, backgroundColor: colors.surface, color: colors.text },
-    chip: { minHeight: 40, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1 },
+    chip: { minHeight: MIN_TAP_TARGET, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1 },
     banner: { padding: 12, borderWidth: 1, marginTop: 8 },
     line: { minHeight: MIN_TAP_TARGET, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderWidth: 1, borderRadius: 8 },
     card: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },

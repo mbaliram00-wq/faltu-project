@@ -48,6 +48,12 @@ import { useLocale } from '../i18n/LocaleProvider';
 import { resolveSearchOutletAvailability, type SearchOutletAvailability } from '../utils/searchOutletAvailability';
 
 export function ProductDetailScreen() {
+  const route = useRoute<any>();
+  const productId = String(route.params?.productId ?? '');
+  return <ProductDetailContent key={productId} productId={productId} />;
+}
+
+function ProductDetailContent({ productId }: { productId: string }) {
   const { colors, radius, space, isDark } = useTheme();
   const { t } = useLocale();
   const navigation = useNavigation();
@@ -55,7 +61,6 @@ export function ProductDetailScreen() {
   const insets = useSafeAreaInsets();
   const network = useNetworkStatus();
 
-  const productId = String(route.params?.productId ?? '');
   const routeProduct = (route.params?.product ?? null) as StoreProduct | null;
   const routeStoreId = String(route.params?.storeId ?? '');
 
@@ -68,7 +73,7 @@ export function ProductDetailScreen() {
   const { serviceable, delivery, lat, lng } = useLocation();
   const hasDeliveryPin = lat != null && lng != null;
 
-  const [product, setProduct] = useState<StoreProduct | null>(routeProduct);
+  const [product, setProduct] = useState<StoreProduct | null>(routeProduct && String(routeProduct.id) === productId ? routeProduct : null);
   const [fetching, setFetching] = useState(true);
   const [fetchFailed, setFetchFailed] = useState(false);
   const [siblings, setSiblings] = useState<StoreProduct[]>([]);
@@ -83,6 +88,7 @@ export function ProductDetailScreen() {
   // product itself (source of truth), never the route alone.
   const storeId: string = product?.storeId ?? routeStoreId ?? '';
   const outletProbeKey = storeId + ':' + (hasDeliveryPin ? String(lat) + ':' + String(lng) : 'no-pin');
+  const [deliveryRetry, setDeliveryRetry] = useState(0);
   const [outletProbe, setOutletProbe] = useState<{ key: string; state: SearchOutletAvailability }>({ key: '', state: 'unknown' });
   const outletDeliveryState = outletProbe.key === outletProbeKey
     ? outletProbe.state
@@ -169,7 +175,7 @@ export function ProductDetailScreen() {
     getApiClient()
       .listStoreProducts(storeId, { variantGroupId, limit: 20 })
       .then((rows) => {
-        if (!cancelled) setSiblings(rows);
+        if (!cancelled) setSiblings(rows.filter((row) => String(row.storeId) === storeId && row.variantGroupId === variantGroupId));
       })
       .catch(() => {
         /* chips degrade to single-pack display */
@@ -223,7 +229,7 @@ export function ProductDetailScreen() {
     getApiClient()
       .listStoreRecommendations(storeId, { productId: currentId, limit: 8 })
       .then((rows) => {
-        if (!cancelled) setRelated(rows.filter((r) => String(r.id) !== currentId));
+        if (!cancelled) setRelated(rows.filter((r) => String(r.storeId) === storeId && String(r.id) !== currentId));
       })
       .catch(() => {
         /* best-effort rail */
@@ -275,13 +281,15 @@ export function ProductDetailScreen() {
     return () => {
       cancelled = true;
     };
-  }, [storeId, lat, lng, hasDeliveryPin, outletProbeKey]);
+  }, [storeId, lat, lng, hasDeliveryPin, outletProbeKey, deliveryRetry]);
 
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
+    if (String(cart?.storeId ?? '') === storeId) {
+      for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
+    }
     return map;
-  }, [cart]);
+  }, [cart, storeId]);
 
   const cartQty = currentId ? cartItems[currentId] ?? 0 : 0;
   const serviceableForOutlet = outletDeliveryState === 'available'
@@ -426,6 +434,8 @@ export function ProductDetailScreen() {
         <EmptyStateView
           kind={network === 'api_unreachable' ? 'offline' : 'browse'}
           onCTA={() => void refresh()}
+          title={t('aux.loadFailed')}
+          body={t('aux.loadFailedBody')}
           ctaLabel={t('product.retry')}
         />
       </View>
@@ -483,13 +493,13 @@ export function ProductDetailScreen() {
           <View style={styles.priceRow}>
             <Text
               style={[type.display, { color: colors.price }]}
-              accessibilityLabel={`Price ${formatPaisa(product.pricePaisa)}`}
+              accessibilityLabel={t('product.priceLabel').replace('{amount}', formatPaisa(product.pricePaisa))}
             >
               {formatPaisa(product.pricePaisa)}
             </Text>
             {disc ? (
               <Text style={[type.caption, styles.strike, { color: colors.textSecondary }]}>
-                MRP {formatPaisa(disc.mrpPaisa)}
+                {t('product.mrp')} {formatPaisa(disc.mrpPaisa)}
               </Text>
             ) : null}
             {disc ? (
@@ -528,6 +538,34 @@ export function ProductDetailScreen() {
             )}
           </View>
 
+          {hasDeliveryPin && outletDeliveryState === 'unknown' ? (
+            <TouchableOpacity
+              onPress={() => setDeliveryRetry((n) => n + 1)}
+              style={styles.recoveryAction}
+              accessibilityRole="button"
+              testID="product-retry-delivery"
+            >
+              <Text style={[type.label, { color: colors.accent }]}>{t('search.retryDeliveryCheck')}</Text>
+            </TouchableOpacity>
+          ) : !hasDeliveryPin || outletDeliveryState === 'unavailable' ? (
+            <TouchableOpacity
+              onPress={() => (navigation as any).navigate('addressPicker')}
+              style={styles.recoveryAction}
+              accessibilityRole="button"
+              testID="product-change-address"
+            >
+              <Text style={[type.label, { color: colors.accent }]}>{t('detail.changeAddress')}</Text>
+            </TouchableOpacity>
+          ) : null}
+          {fetchFailed && !fetching ? (
+            <View style={{ gap: space.xs }} testID="product-refresh-failed">
+              <Text style={[type.body, { color: colors.statusWarning }]} accessibilityLiveRegion="polite">{t('product.refreshFailed')}</Text>
+              <TouchableOpacity onPress={() => void refresh()} style={styles.recoveryAction} accessibilityRole="button" testID="product-refresh-retry">
+                <Text style={[type.label, { color: colors.accent }]}>{t('product.refreshDetails')}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
           {siblings.length > 1 ? (
             <View style={{ marginTop: space.sm }}>
               <Text style={[type.label, { color: colors.text, marginBottom: space.xs }]}>
@@ -557,6 +595,7 @@ export function ProductDetailScreen() {
                       ]}
                     >
                       <Text style={[type.label, { color: selected ? colors.accent : colors.text }]}>{label}</Text>
+                      {s.available === 0 ? <Text style={[type.caption, { color: colors.textSecondary }]}>{t('product.outOfStock')}</Text> : null}
                     </TouchableOpacity>
                   );
                 })}
@@ -704,7 +743,7 @@ export function ProductDetailScreen() {
         <View style={{ flex: 1 }}>
           <Text
             style={[type.section, { color: colors.price }]}
-            accessibilityLabel={`Price ${formatPaisa(stickyPricePaisa)}${addonTotalPaisa ? ' including add-ons' : ''}`}
+            accessibilityLabel={t(addonTotalPaisa ? 'product.priceWithExtras' : 'product.priceLabel').replace('{amount}', formatPaisa(stickyPricePaisa))}
           >
             {formatPaisa(stickyPricePaisa)}
           </Text>
@@ -753,7 +792,8 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     scrollContent: {},
     heroPlaceholder: { alignItems: 'center', justifyContent: 'center' },
     heroMonogram: { fontSize: 72, fontWeight: '800' },
-    chip: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8, minHeight: 36, justifyContent: 'center' },
+    chip: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8, minHeight: MIN_TAP_TARGET, justifyContent: 'center' },
+    recoveryAction: { alignSelf: 'flex-start', minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, justifyContent: 'center' },
     stickyBar: {
       alignSelf: 'center',
       width: '100%',

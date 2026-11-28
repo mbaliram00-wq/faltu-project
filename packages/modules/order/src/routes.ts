@@ -708,6 +708,7 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
     // index in Postgres is the authority; Redis is no longer on this path.
     // X-Idempotency-Key accepted as legacy alias (architecture §12.1).
     let claimedKey: string | null = null;
+    let claimId: string | null = null;
     let payloadHash: string | null = null;
     if (idemKey !== undefined) {
       const key = String(idemKey);
@@ -717,57 +718,60 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       claimedKey = key;
       payloadHash = canonicalOrderPayloadHash(input);
       // Reclaim a stale in-flight claim left by a crashed request.
-      await repo.reclaimStaleOrderCreationIdempotency(user.sub, key, 30_000);
-      const existing = await repo.findOrderCreationIdempotency(user.sub, key);
-      if (existing) {
-        if (existing.payloadHash !== payloadHash) {
-          throw conflict('Idempotency-Key reused with a different payload', {
-            code: 'IDEMPOTENCY_KEY_CONFLICT',
-            idempotencyKey: key,
-          });
-        }
-        if (existing.orderId) {
-          const order = await service.getOrder(existing.orderId);
-          if (order && order.buyerId === user.sub) {
-            res.status(200).json(order);
+      claimId = await repo.reclaimStaleOrderCreationIdempotency(user.sub, key, 30_000, payloadHash);
+      if (!claimId) {
+        const existing = await repo.findOrderCreationIdempotency(user.sub, key);
+        if (existing) {
+          if (existing.payloadHash !== payloadHash) {
+            throw conflict('Idempotency-Key reused with a different payload', {
+              code: 'IDEMPOTENCY_KEY_CONFLICT',
+              idempotencyKey: key,
+            });
+          }
+          if (existing.orderId) {
+            const order = await service.getOrder(existing.orderId);
+            if (order && order.buyerId === user.sub) {
+              res.status(200).json(order);
+              return;
+            }
+          }
+          // In flight (or just committed) — wait briefly for the winner.
+          const winner = await awaitDurableOrderWinner(user.sub, key, payloadHash);
+          if (winner) {
+            res.status(200).json(winner);
             return;
           }
-        }
-        // In flight (or just committed) — wait briefly for the winner.
-        const winner = await awaitDurableOrderWinner(user.sub, key, payloadHash);
-        if (winner) {
-          res.status(200).json(winner);
-          return;
-        }
-        throw conflict('Concurrent same-key create still in flight — retry', {
-          code: 'IDEMPOTENCY_IN_FLIGHT',
-        });
-      }
-      const claim = await repo.claimOrderCreationIdempotency(user.sub, key, payloadHash);
-      if (!claim.claimed) {
-        // Lost the race — treat the winner's row like an existing record.
-        const row = claim.record;
-        if (row.payloadHash !== payloadHash) {
-          throw conflict('Idempotency-Key reused with a different payload', {
-            code: 'IDEMPOTENCY_KEY_CONFLICT',
-            idempotencyKey: key,
+          throw conflict('Concurrent same-key create still in flight — retry', {
+            code: 'IDEMPOTENCY_IN_FLIGHT',
           });
         }
-        if (row.orderId) {
-          const order = await service.getOrder(row.orderId);
-          if (order && order.buyerId === user.sub) {
-            res.status(200).json(order);
+        const claim = await repo.claimOrderCreationIdempotency(user.sub, key, payloadHash);
+        if (!claim.claimed) {
+          // Lost the race — treat the winner's row like an existing record.
+          const row = claim.record;
+          if (row.payloadHash !== payloadHash) {
+            throw conflict('Idempotency-Key reused with a different payload', {
+              code: 'IDEMPOTENCY_KEY_CONFLICT',
+              idempotencyKey: key,
+            });
+          }
+          if (row.orderId) {
+            const order = await service.getOrder(row.orderId);
+            if (order && order.buyerId === user.sub) {
+              res.status(200).json(order);
+              return;
+            }
+          }
+          const winner = await awaitDurableOrderWinner(user.sub, key, payloadHash);
+          if (winner) {
+            res.status(200).json(winner);
             return;
           }
+          throw conflict('Concurrent same-key create still in flight — retry', {
+            code: 'IDEMPOTENCY_IN_FLIGHT',
+          });
         }
-        const winner = await awaitDurableOrderWinner(user.sub, key, payloadHash);
-        if (winner) {
-          res.status(200).json(winner);
-          return;
-        }
-        throw conflict('Concurrent same-key create still in flight — retry', {
-          code: 'IDEMPOTENCY_IN_FLIGHT',
-        });
+        claimId = claim.record.id;
       }
     }
 
@@ -787,16 +791,16 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
       orderCreationStarted = true;
       // The Order INSERT and buyer/key pointer must commit in ONE transaction.
       // Calling commitOrderCreationIdempotency after INSERT loses this property.
-      order = claimedKey && payloadHash
-        ? await service.createOrder(pricedInput, deps, undefined, { key: claimedKey, payloadHash })
+      order = claimedKey && payloadHash && claimId
+        ? await service.createOrder(pricedInput, deps, undefined, { key: claimedKey, payloadHash, claimId })
         : await service.createOrder(pricedInput, deps);
     } catch (err) {
       // Only pre-creation policy/pricing failures are safe to free immediately.
       // Once stock/order work starts, a failed response can hide a COMMIT;
       // preserve the original key for recovery, never blindly release stock.
-      if (claimedKey && !orderCreationStarted) {
+      if (claimedKey && claimId && !orderCreationStarted) {
         try {
-          await repo.releaseOrderCreationIdempotency(user.sub, claimedKey);
+          await repo.releaseOrderCreationIdempotency(user.sub, claimedKey, claimId);
         } catch {
           /* best-effort; stale claim reclaims after 30s */
         }
@@ -1640,6 +1644,23 @@ export function createOrderRoutes(deps: OrderRouteDeps = {}): ReturnType<typeof 
         throw badRequest('Idempotency-Key must be 8–128 chars of [A-Za-z0-9._:-]');
       }
       const body = codCollectSchema.parse(req.body);
+      // New self-reported UPI cannot clear debt without approved bank evidence.
+      // Historical committed receipts remain recoverable by their exact key.
+      if (body.method === 'UPI') {
+        const receipt = await repo.findCodCollectionAttempt(id, idempotencyKey);
+        if (!receipt) {
+          throw conflict('UPI at delivery requires approved bank reconciliation', {
+            code: 'DELIVERY_UPI_UNAVAILABLE',
+          });
+        }
+        if (receipt.method !== 'UPI' || receipt.amountPaisa !== body.amountPaisa) {
+          throw conflict('Idempotency-Key reused with a different amount or tender method', {
+            code: 'IDEMPOTENCY_CONFLICT',
+          });
+        }
+        res.json(await getCod(id));
+        return;
+      }
       res.json(await collectCod(id, body.amountPaisa, {
         idempotencyKey,
         actorId: user.sub,

@@ -1,7 +1,7 @@
 /**
  * Checkout — confirmation mode: address, promo, tip, note, pay.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Linking,
@@ -13,16 +13,16 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Feather } from '@expo/vector-icons';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
-import type { CheckoutQuote } from '@faltu/api-client';
+import { getAlreadyPlacedCheckoutOrderId, isYoupiSandboxAvailable, type CheckoutQuote } from '@faltu/api-client';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useCart } from '../state/CartProvider';
 import { useCatalog } from '../state/CatalogContext';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { useCartMenu } from '../hooks/useCartMenu';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { useLocation } from '../state/LocationContext';
 import { requireBiometric } from '../infrastructure/biometric';
@@ -38,14 +38,14 @@ import { checkoutBlocked, isCheckoutSubmissionBusy, serviceabilityLabel } from '
 import { usePromoPreview } from '../hooks/usePromoPreview';
 import { checkoutErrorCopy } from '../utils/checkoutError';
 import { useLocale } from '../i18n/LocaleProvider';
-import { resolveCheckoutLocation } from '../utils/resolveCheckoutLocation';
+import { resolveCheckoutLocation, type CheckoutSavedPin } from '../utils/resolveCheckoutLocation';
 import { PendingOnlinePaymentError } from '../domain/checkout';
 
-const METHODS = ['UPI', 'CARD', 'COD'] as const;
+const METHODS = ['COD', 'UPI'] as const;
+const EMPTY_SAVED_PINS: CheckoutSavedPin[] = [];
 // Tip presets in rupees — '0' clears the field (no tip), custom stays in the
 // input below.
 const TIP_PRESETS = ['0', '10', '20', '30'];
-const PAY_METHOD_KEY = 'faltu_last_pay_method';
 // One-tap presets over free text (Amazon Fresh / DoorDash pattern); tapping a
 // chip writes the note, tapping again clears it — no extra state to sync.
 const INSTRUCTION_CHIPS = [
@@ -67,26 +67,7 @@ export function CheckoutScreen() {
 
   // Cart lines are thin (id + qty); restaurant menus miss the grocery home
   // catalog, so fetch the cart's store menu once — same merge CartScreen uses.
-  const [menuProducts, setMenuProducts] = useState<any[]>([]);
-  const menuKeyRef = useRef<string | null>(null);
-  useEffect(() => {
-    const storeId = cart?.storeId ? String(cart.storeId) : null;
-    const items = cart?.items ?? [];
-    if (!storeId || items.length === 0) {
-      menuKeyRef.current = null;
-      setMenuProducts([]);
-      return;
-    }
-    const missing = items.some((i: any) => !products.some((p: any) => String(p.id) === String(i.productId)));
-    if (!missing || menuKeyRef.current === storeId) return;
-    menuKeyRef.current = storeId;
-    api
-      .searchCatalog(storeId, {})
-      .then((r) => setMenuProducts(r.products ?? []))
-      .catch(() => {
-        menuKeyRef.current = null;
-      });
-  }, [cart, products, api]);
+  const menuProducts = useCartMenu(cart, products, api.searchCatalog);
   const { token, loading: authLoading } = useSecureAuth();
   const { citySlug, lat: locLat, lng: locLng, label: locLabel } = useLocation();
 
@@ -98,21 +79,48 @@ export function CheckoutScreen() {
   const [tipRupees, setTipRupees] = useState(String(route.params?.tipRupees ?? ''));
   const selectedTipPaisa = Math.min(Math.max(Math.round(Number(tipRupees) * 100) || 0, 0), 50_000);
   const [method, setMethod] = useState<(typeof METHODS)[number]>('COD');
-  // A tap before AsyncStorage resolves must win (ServiceContext pattern) —
-  // late hydration must not flip the chip the buyer just chose.
-  const methodChosen = useRef(false);
-  const [addresses, setAddresses] = useState<any[]>([]);
-  const [pinsLoaded, setPinsLoaded] = useState(false);
-  const [pinsChecking, setPinsChecking] = useState(false);
-  const [pinsLoadError, setPinsLoadError] = useState('');
-  const [eta, setEta] = useState<number | null>(null);
-  const [serviceable, setServiceable] = useState<boolean | null>(null);
-  const [rangeLabel, setRangeLabel] = useState<string | null>(null);
+  const [upiAvailable, setUpiAvailable] = useState(false);
+  const [upiChecking, setUpiChecking] = useState(__DEV__);
+  const [upiRetry, setUpiRetry] = useState(0);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setUpiAvailable(false);
+    if (!__DEV__) return () => { active = false; };
+    setUpiChecking(true);
+    void api.raw.getPaymentMethods()
+      .then((methods) => { if (active) setUpiAvailable(isYoupiSandboxAvailable(methods)); })
+      .catch(() => { if (active) setUpiAvailable(false); })
+      .finally(() => { if (active) setUpiChecking(false); });
+    return () => { active = false; };
+  }, [api, upiRetry]));
+  // A previous address check must not authorize a new buyer, outlet or pin.
+  // Scope identity is in-memory only and changes before the next effect runs.
+  const addressScope = useMemo(() => ({
+    token, authLoading, userId: cart?.userId, storeId: cart?.storeId,
+    lat: locLat, lng: locLng, label: locLabel,
+  }), [token, authLoading, cart?.userId, cart?.storeId, locLat, locLng, locLabel]);
+  const [addressReadScope, setAddressReadScope] = useState<typeof addressScope | null>(null);
+  const [addressResults, setAddresses] = useState<CheckoutSavedPin[]>([]);
+  const [pinsLoadedResult, setPinsLoaded] = useState(false);
+  const [pinsCheckingResult, setPinsChecking] = useState(false);
+  const [pinsLoadErrorResult, setPinsLoadError] = useState('');
+  const [etaResult, setEta] = useState<number | null>(null);
+  const [serviceableResult, setServiceable] = useState<boolean | null>(null);
+  const [rangeLabelResult, setRangeLabel] = useState<string | null>(null);
+  const addressReadCurrent = addressReadScope === addressScope;
+  const addresses = addressReadCurrent ? addressResults : EMPTY_SAVED_PINS;
+  const pinsLoaded = addressReadCurrent && pinsLoadedResult;
+  const pinsChecking = addressReadCurrent ? pinsCheckingResult : Boolean(token && !authLoading && cart?.storeId);
+  const pinsLoadError = addressReadCurrent ? pinsLoadErrorResult : '';
+  const eta = addressReadCurrent ? etaResult : null;
+  const serviceable = addressReadCurrent ? serviceableResult : null;
+  const rangeLabel = addressReadCurrent ? rangeLabelResult : null;
   const [error, setError] = useState('');
-  const [checkoutQuote, setCheckoutQuote] = useState<CheckoutQuote | null>(null);
+  const [quoteResult, setCheckoutQuote] = useState<{ scope: object; value: CheckoutQuote } | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState('');
   const quoteRequestId = useRef(0);
+  const quotedTender = useRef<'COD' | 'UPI' | null>(null);
   const inFlight = useRef(false);
   const [payStarting, setPayStarting] = useState(false);
 
@@ -120,7 +128,7 @@ export function CheckoutScreen() {
     () =>
       (cart?.items ?? []).map((line: any) => {
         const p =
-          products.find((x: any) => String(x.id) === String(line.productId)) ??
+          products.find((x: any) => String(x.storeId) === String(cart?.storeId) && String(x.id) === String(line.productId)) ??
           menuProducts.find((x: any) => String(x.id) === String(line.productId));
         const unitPrice = line.unitPricePaisa ?? p?.pricePaisa ?? 0;
         return {
@@ -177,14 +185,30 @@ export function CheckoutScreen() {
     })),
   }), [cart?.storeId, cart?.items]);
 
+  const quoteEligible = Boolean(token && !authLoading && cart?.items?.length && pinsLoaded && pin && serviceable === true);
+  const quoteScope = useMemo(() => ({}), [addressScope, pinsLoaded, serviceable, cartQuoteKey, quoteOptions, quoteEligible]);
+  const checkoutQuote = quoteEligible && quoteResult?.scope === quoteScope ? quoteResult.value : null;
+  const activeQuoteScope = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    activeQuoteScope.current = quoteEligible ? quoteScope : null;
+    return () => {
+      activeQuoteScope.current = null;
+      quoteRequestId.current += 1;
+    };
+  }, [quoteEligible, quoteScope]);
+
   const refreshQuote = useCallback(async (): Promise<CheckoutQuote | null> => {
+    if (activeQuoteScope.current !== quoteScope) return null;
     const requestId = ++quoteRequestId.current;
+    quotedTender.current = null;
+    setCheckoutQuote(null);
     setQuoteLoading(true);
     setQuoteError('');
     try {
       const next = await api.quoteCartCheckout(quoteOptions);
-      if (requestId !== quoteRequestId.current) return null;
-      setCheckoutQuote(next);
+      if (requestId !== quoteRequestId.current || activeQuoteScope.current !== quoteScope) return null;
+      quotedTender.current = method;
+      setCheckoutQuote({ scope: quoteScope, value: next });
       return next;
     } catch (e) {
       if (requestId === quoteRequestId.current) {
@@ -195,12 +219,13 @@ export function CheckoutScreen() {
     } finally {
       if (requestId === quoteRequestId.current) setQuoteLoading(false);
     }
-  }, [api, quoteOptions, t]);
+  }, [api, quoteOptions, method, quoteScope]);
 
   useEffect(() => {
+    quotedTender.current = null;
     setCheckoutQuote(null);
     setQuoteError('');
-    if (!token || !cart?.items?.length || !pinsLoaded || !pin || serviceable !== true) {
+    if (!quoteEligible) {
       setQuoteLoading(false);
       return;
     }
@@ -210,10 +235,11 @@ export function CheckoutScreen() {
       clearTimeout(timer);
       quoteRequestId.current += 1;
     };
-  }, [token, cartQuoteKey, pinsLoaded, pin?.lat, pin?.lng, serviceable, refreshQuote]);
+  }, [quoteEligible, quoteScope, refreshQuote]);
 
   useEffect(() => {
     if (!checkoutQuote) return;
+    const requestId = quoteRequestId.current;
     const remaining = Date.parse(checkoutQuote.expiresAt) - Date.now();
     if (remaining <= 0) {
       setCheckoutQuote(null);
@@ -221,15 +247,19 @@ export function CheckoutScreen() {
       return;
     }
     const timer = setTimeout(() => {
+      if (requestId !== quoteRequestId.current || activeQuoteScope.current !== quoteScope) return;
       setCheckoutQuote(null);
-      setQuoteError('Your price quote expired. Refresh the total before paying.');
+      setQuoteError(t('checkout.quoteExpired'));
     }, remaining);
     return () => clearTimeout(timer);
-  }, [checkoutQuote?.quoteId, t]);
+  }, [checkoutQuote, quoteScope, t]);
 
   const pinsRequestId = useRef(0);
   const loadPins = useCallback(async () => {
+    if (!token || authLoading || !cart?.storeId) return;
     const requestId = ++pinsRequestId.current;
+    setAddressReadScope(addressScope);
+    setAddresses([]);
     setPinsLoaded(false);
     setPinsChecking(true);
     setPinsLoadError('');
@@ -291,27 +321,21 @@ export function CheckoutScreen() {
       setPinsLoaded(true);
       setPinsChecking(false);
     }
-  }, [api, locLat, locLng, locLabel, cart?.storeId]);
-
+  }, [api, token, authLoading, addressScope, locLat, locLng, locLabel, cart?.storeId]);
 
   useFocusEffect(
     useCallback(() => {
       void loadPins();
+      return () => {
+        pinsRequestId.current += 1;
+        setAddressReadScope(null);
+      };
     }, [loadPins]),
   );
   useEffect(() => {
     if (route.params?.promoCode) setPromoCode(String(route.params.promoCode));
   }, [route.params?.promoCode]);
-  // Preselect the method that last placed an order (Blinkit pattern); COD is
-  // never hidden, only pre-tapped.
-  useEffect(() => {
-    void AsyncStorage.getItem(PAY_METHOD_KEY).then((stored) => {
-      if (methodChosen.current) return;
-      // UPI is sandbox-only in development builds; never restore card/online
-      // selections in a release build where payment cannot be initiated.
-      if (stored === 'COD' || (__DEV__ && stored === 'UPI')) setMethod(stored);
-    });
-  }, []);
+  // Start on COD; UPI must be an explicit choice in each sandbox checkout.
 
   const pay = useCallback(async () => {
     // Lock before biometric auth so rapid taps cannot open concurrent prompts
@@ -338,16 +362,22 @@ export function CheckoutScreen() {
         toast('error', 'Not serviceable at this pin');
         return;
       }
-      if (method === 'CARD' || (method === 'UPI' && !__DEV__)) {
-        setError('Card payments are unavailable. YouPI UPI test checkout works only in development builds; choose Cash on Delivery.');
+      if (method === 'UPI' && (!__DEV__ || !upiAvailable || upiChecking)) {
+        setError(t('checkout.payment.upiRetryNote'));
         return;
       }
+      if (activeQuoteScope.current !== quoteScope) return;
+      const reviewedRequestId = quoteRequestId.current;
       const authed = await requireBiometric('Authenticate to checkout');
       if (!authed) {
         toast('info', 'Checkout cancelled');
         return;
       }
-      if (!checkoutQuote || Date.parse(checkoutQuote.expiresAt) <= Date.now()) {
+      if (activeQuoteScope.current !== quoteScope || quoteRequestId.current !== reviewedRequestId) {
+        toast('info', t('checkout.refreshTotal'));
+        return;
+      }
+      if (!checkoutQuote || quotedTender.current !== method || Date.parse(checkoutQuote.expiresAt) <= Date.now()) {
         const refreshed = await refreshQuote();
         toast('info', refreshed ? 'Updated total loaded. Review it before paying.' : 'Unable to refresh the total. Try again.');
         return;
@@ -365,29 +395,36 @@ export function CheckoutScreen() {
       });
       // CartProvider owns background cart reconciliation. Never delay a
       // hosted UPI handoff on another HTTP request after order creation.
-      void AsyncStorage.setItem(PAY_METHOD_KEY, method).catch(() => undefined);
       if (hostedCheckoutUrl || paymentPending || method === 'UPI') {
         if (hostedCheckoutUrl) {
           // External browser only: never trust a browser callback as paid.
           try {
             await Linking.openURL(hostedCheckoutUrl);
-            toast('info', 'YouPI test payment opened. Your order is pending bank reconciliation.');
+            toast('info', t('checkout.payment.upiOpened'));
           } catch {
-            toast('error', 'Cannot open test payment page. The order exists; check Orders before retrying.');
+            toast('error', t('checkout.payment.upiOpenFailed'));
           }
         } else {
           toast('info', paymentPending
-            ? 'Online payment is still pending. Open tracking to review the order.'
-            : 'Existing order found. Verify its payment status in Orders.');
+            ? t('checkout.payment.upiPending')
+            : t('checkout.payment.existingOrder'));
         }
         const nav = navigation as any;
         nav.navigate('orders');
         setTimeout(() => nav.navigate('orders', { screen: 'orderTracking', params: { orderId: order.id } }), 0);
         return;
       }
-      toast('success', 'Order placed · pay Cash on Delivery');
+      toast('success', t('checkout.payment.cashPlaced'));
       (navigation as any).navigate('orderSuccess', { orderId: order.id, totalPaisa: order.totalPaisa ?? subtotalPaisa, eta });
     } catch (e) {
+      const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);
+      if (existingOrderId) {
+        toast('info', 'Order already placed. Check its order and payment status in Orders.');
+        const nav = navigation as any;
+        nav.navigate('orders');
+        setTimeout(() => nav.navigate('orders', { screen: 'orderTracking', params: { orderId: existingOrderId } }), 0);
+        return;
+      }
       if (e instanceof PendingOnlinePaymentError) {
         // Order insertion succeeded, but a hosted session was not obtained.
         // Never retry cart checkout or simulate a successful payment.
@@ -400,6 +437,7 @@ export function CheckoutScreen() {
       const err = e as { code?: string; details?: { code?: string } } | null;
       const code = err?.details?.code ?? err?.code;
       if (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED') {
+        if (activeQuoteScope.current !== quoteScope) return;
         setCheckoutQuote(null);
         const refreshed = await refreshQuote();
         toast('info', refreshed ? 'The total changed. Review the updated bill and tap Pay again.' : 'The total changed. Refresh the quote before paying.');
@@ -411,7 +449,7 @@ export function CheckoutScreen() {
       inFlight.current = false;
       setPayStarting(false);
     }
-  }, [token, serviceable, doCheckout, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa, checkoutQuote, refreshQuote, cookingNote, noCutlery]);
+  }, [token, serviceable, doCheckout, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa, checkoutQuote, refreshQuote, cookingNote, noCutlery, upiAvailable, upiChecking, quoteScope, t]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   // Same O(n)-per-render lookup the cart had — indexed once instead.
@@ -427,8 +465,8 @@ export function CheckoutScreen() {
   const promo = usePromoPreview(promoCode, subtotalPaisa);
   const toPayPaisa = checkoutQuote?.pricing.totalPaisa ?? 0;
   const checkoutActionLabel = method === 'UPI'
-    ? `Open UPI test · ${formatPaisa(toPayPaisa)}`
-    : `Place COD order · ${formatPaisa(toPayPaisa)}`;
+    ? t('checkout.payment.continueUpi').replace('{amount}', formatPaisa(toPayPaisa))
+    : t('checkout.payment.placeCash').replace('{amount}', formatPaisa(toPayPaisa));
   const needMore = Math.max(minOrderGap, checkoutQuote ? 0 : promo.missingPaisa);
   const blocked = checkoutBlocked({
     placing: submitting,
@@ -437,7 +475,7 @@ export function CheckoutScreen() {
     serviceable,
     pinsLoaded,
     hasPin: pin != null,
-  }) || quoteLoading || !checkoutQuote || Date.parse(checkoutQuote.expiresAt) <= Date.now();
+  }) || (method === 'UPI' && (!__DEV__ || !upiAvailable || upiChecking)) || quoteLoading || !checkoutQuote || quotedTender.current !== method || Date.parse(checkoutQuote.expiresAt) <= Date.now();
   const pinCoords =
     pin && pin.lat != null && pin.lng != null ? `${Number(pin.lat).toFixed(3)}, ${Number(pin.lng).toFixed(3)}` : null;
   // AddressPicker stores "Label — line1"; show the line as the subtitle and
@@ -446,6 +484,9 @@ export function CheckoutScreen() {
   const pinSplit = pinRaw.indexOf(' — ');
   const pinTitle = pinSplit > 0 ? pinRaw.slice(0, pinSplit) : pinRaw;
   const pinLine = pinSplit > 0 ? pinRaw.slice(pinSplit + 3) : '';
+
+  // Share the visible action label with TalkBack; do not alter the pay gate.
+  const payActionText = placing ? t('checkout.placing') : payStarting ? t('checkout.authenticating') : quoteLoading ? t('checkout.calculating') : checkoutQuote ? checkoutActionLabel : quoteError ? t('checkout.totalUnavailable') : !pinsLoaded || pinsChecking ? t('checkout.checkingAddress') : !pin ? t('checkout.chooseAddress') : serviceable === false ? t('checkout.notServiceable') : t('checkout.waitingTotal');
 
   if (lines.length === 0) {
     return (
@@ -467,7 +508,7 @@ export function CheckoutScreen() {
           testID="checkout-address"
           onPress={() => (navigation as any).navigate('addressPicker')}
           accessibilityRole="button"
-          accessibilityLabel={t('checkout.changeAddress')}
+          accessibilityLabel={pinTitle ? t('checkout.selectedAddress').replace('{address}', [pinTitle, pinLine].filter(Boolean).join(', ')) : t('checkout.changeAddress')}
         >
           <Feather name="map-pin" size={16} color={colors.accent} />
           <View style={{ flex: 1 }}>
@@ -522,10 +563,10 @@ export function CheckoutScreen() {
           const quoted = checkoutQuote?.pricing.lines.find((line) => line.productId === String(it.productId));
           return (
             <View key={String(it.productId)} style={styles.row}>
-              <Text style={[type.body, { color: colors.text, flex: 1, flexShrink: 1 }]} numberOfLines={2}>
-                {String(it.name ?? it.productId).slice(0, 40)} × {it.quantity}
+              <Text style={[type.body, { color: colors.text, flex: 1, flexShrink: 1 }]}>
+                {String(it.name ?? it.productId)} × {it.quantity}
               </Text>
-              <Text style={[type.caption, { color: colors.textSecondary }]}>{quoted ? formatPaisa(quoted.lineTotalPaisa) : 'Updating price…'}</Text>
+              <Text style={[type.caption, { color: colors.textSecondary }]}>{quoted ? formatPaisa(quoted.lineTotalPaisa) : t('checkout.priceUpdating')}</Text>
             </View>
           );
         })}
@@ -540,7 +581,13 @@ export function CheckoutScreen() {
             placeholderTextColor={colors.textMuted}
             accessibilityLabel={t('checkout.promoCode')}
             testID="checkout-coupon"
+            autoCorrect={false}
           />
+          {promoCode.length > 0 ? (
+            <TouchableOpacity onPress={() => setPromoCode('')} style={styles.clearPromo} accessibilityRole="button" accessibilityLabel={t('cart.clearPromo')} testID="checkout-promo-clear">
+              <Feather name="x" size={18} color={colors.textMuted} />
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity
             onPress={() => (navigation as any).navigate('offers')}
             style={[styles.linkBtn, { borderColor: colors.border, borderRadius: radius.sm }]}
@@ -569,7 +616,7 @@ export function CheckoutScreen() {
                 ]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
-                accessibilityLabel={`${instruction}${on ? ', selected' : ''}`}
+                accessibilityLabel={instruction}
               >
                 <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>{instruction}</Text>
               </TouchableOpacity>
@@ -620,9 +667,9 @@ export function CheckoutScreen() {
                 ]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
-                accessibilityLabel={`${t('checkout.tipPreset').replace('{amount}', amount)}${on ? ', selected' : ''}`}
+                accessibilityLabel={amount === '0' ? t('checkout.noTip') : t('checkout.tipPreset').replace('{amount}', amount)}
               >
-                <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>₹{amount}</Text>
+                <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>{amount === '0' ? t('checkout.noTip') : `₹${amount}`}</Text>
               </TouchableOpacity>
             );
           })}
@@ -638,36 +685,56 @@ export function CheckoutScreen() {
         />
 
         <Text style={styles.section}>{t('checkout.payWith')}</Text>
-        <View style={styles.row} testID="checkout-payment">
-          {METHODS.map((m) => (
-            <TouchableOpacity
-              key={m}
-              disabled={m === 'CARD' || (m === 'UPI' && !__DEV__)}
-              onPress={() => {
-                if (m === 'CARD' || (m === 'UPI' && !__DEV__)) return;
-                methodChosen.current = true;
-                setMethod(m);
-              }}
-              style={[
-                styles.chip,
-                {
-                  borderColor: method === m ? colors.accent : colors.border,
-                  backgroundColor: method === m ? colors.accentPale : colors.surface,
-                  opacity: m === 'COD' || (__DEV__ && m === 'UPI') ? 1 : 0.45,
-                  borderRadius: radius.full,
-                },
-              ]}
-              accessibilityRole="button"
-              accessibilityState={{ selected: method === m, disabled: m === 'CARD' || (m === 'UPI' && !__DEV__) }}
-              accessibilityLabel={m === 'UPI' ? 'UPI test payment, development only' : m}
-            >
-              <Text style={[type.label, { color: method === m ? colors.accentDeep : colors.text }]}>{m === 'UPI' ? 'UPI test' : m}</Text>
-            </TouchableOpacity>
-          ))}
+        <View style={styles.paymentOptions} testID="checkout-payment">
+          {METHODS.filter((m) => __DEV__ || m === 'COD').map((m) => {
+            const selected = method === m;
+            const disabled = submitting || (m === 'UPI' && (!upiAvailable || upiChecking));
+            return (
+              <TouchableOpacity
+                key={m}
+                disabled={disabled}
+                onPress={() => {
+                  if (inFlight.current || disabled || selected) return;
+                  quoteRequestId.current += 1;
+                  quotedTender.current = null;
+                  setCheckoutQuote(null);
+                  setQuoteError('');
+                  setError('');
+                  setMethod(m);
+                }}
+                style={[styles.paymentOption, {
+                  borderColor: selected ? colors.accent : colors.border,
+                  backgroundColor: selected ? colors.accentPale : colors.surface,
+                  borderRadius: radius.lg,
+                  opacity: disabled && !selected ? DISABLED_OPACITY : 1,
+                }]}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected, disabled }}
+                accessibilityLabel={m === 'UPI' ? t('checkout.payment.upiTest') : t('checkout.payment.cash')}
+                accessibilityHint={m === 'UPI' ? t('checkout.payment.upiHint') : t('checkout.payment.cashHint')}
+              >
+                <Feather name={m === 'COD' ? 'dollar-sign' : 'smartphone'} size={22} color={colors.text} />
+                <View style={styles.paymentCopy}>
+                  <Text style={[type.bodyStrong, { color: colors.text }]}>{m === 'UPI' ? t('checkout.payment.upiTest') : t('checkout.payment.cash')}</Text>
+                  <Text style={[type.caption, { color: colors.textMuted }]}>{m === 'COD'
+                    ? t('checkout.payment.cashDetail')
+                    : upiChecking ? t('checkout.payment.upiChecking') : upiAvailable ? t('checkout.payment.upiHosted') : t('checkout.payment.upiUnavailable')}</Text>
+                </View>
+                <Feather name={selected ? 'check-circle' : 'circle'} size={20} color={selected ? colors.accentDeep : colors.textMuted} />
+              </TouchableOpacity>
+            );
+          })}
         </View>
         <Text style={[type.caption, { color: colors.textMuted }]} accessibilityLiveRegion="polite">
-          {__DEV__ ? 'YouPI UPI is a sandbox test only. Do not send real money. A test payment does not confirm an order; Cash on Delivery remains available.' : 'Online payments are unavailable in this release. Cash on Delivery is available.'}
+          {method === 'COD' ? t('checkout.payment.cashNote') : upiAvailable
+            ? t('checkout.payment.upiWarning')
+            : t('checkout.payment.upiRetryNote')}
         </Text>
+        {__DEV__ && !upiAvailable && !upiChecking ? (
+          <TouchableOpacity accessibilityRole="button" disabled={submitting} onPress={() => setUpiRetry(n => n + 1)} style={styles.linkBtn}>
+            <Text style={[type.label, { color: colors.accentDeep }]} >{t('checkout.payment.upiRetry')}</Text>
+          </TouchableOpacity>
+        ) : null}
 
         {promoCode.trim() ? (
           <Text
@@ -675,43 +742,51 @@ export function CheckoutScreen() {
               type.caption,
               {
                 marginTop: 4,
-                color: promo.error ? colors.statusError : promo.checking ? colors.textMuted : colors.priceSavings,
+                color: promo.error ? colors.statusError : colors.textMuted,
               },
             ]}
             testID="checkout-promo-status"
             accessibilityLiveRegion="polite"
           >
             {promo.checking
-              ? 'Checking code…'
+              ? t('cart.promoChecking')
               : promo.error
                 ? promo.error
                 : promo.missingPaisa > 0
-                  ? `Add ${formatPaisa(promo.missingPaisa)} more for this promo`
-                  : `Promo ${promo.preview?.code ?? promoCode.trim().toUpperCase()} applies at checkout`}
+                  ? t('cart.promoMissing').replace('{amount}', formatPaisa(promo.missingPaisa))
+                  : t('checkout.promoFinal')}
           </Text>
         ) : null}
 
+        {checkoutQuote && !quoteLoading ? (
         <BillSummary
           subtotalPaisa={checkoutQuote?.pricing.subtotalPaisa ?? 0}
           savingsPaisa={0}
           deliveryPaisa={checkoutQuote ? checkoutQuote.pricing.appliedDeliveryFeePaisa : null}
+          quotedTotalPaisa={checkoutQuote?.pricing.totalPaisa ?? null}
+          unknownTotalLabel={t('checkout.waitingTotal')}
           discountPaisa={checkoutQuote?.pricing.discountPaisa ?? 0}
           tipPaisa={checkoutQuote?.pricing.tipPaisa ?? 0}
-          discountLabel={promoCode.trim() ? `Promo (${promoCode.trim()})` : undefined}
+          discountLabel={promoCode.trim() ? t('cart.promoLabel').replace('{code}', promoCode.trim()) : undefined}
           deliveryHint={
             checkoutQuote?.pricing.surgeFeePaisa
-              ? `Includes ${formatPaisa(checkoutQuote.pricing.surgeFeePaisa)} peak-demand fee`
+              ? t('checkout.peakFee').replace('{amount}', formatPaisa(checkoutQuote.pricing.surgeFeePaisa))
               : checkoutQuote && !checkoutQuote.pricing.freeDeliveryApplied && checkoutQuote.pricing.freeDeliveryAbovePaisa > checkoutQuote.pricing.subtotalPaisa
-                ? `Add ${formatPaisa(checkoutQuote.pricing.freeDeliveryAbovePaisa - checkoutQuote.pricing.subtotalPaisa)} more for free delivery`
+                ? t('cart.freeDelivery').replace('{amount}', formatPaisa(checkoutQuote.pricing.freeDeliveryAbovePaisa - checkoutQuote.pricing.subtotalPaisa))
                 : null
           }
         />
-        {needMore > 0 ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>Add {formatPaisa(needMore)} more to meet minimum.</Text> : null}
+        ) : (
+          <View testID="checkout-bill-pending" style={{ marginTop: 8, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface }}>
+            <Text style={[type.body, { color: colors.textSecondary }]} accessibilityLiveRegion="polite">{t('checkout.billPending')}</Text>
+          </View>
+        )}
+        {needMore > 0 ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>{t('cart.minimum').replace('{amount}', formatPaisa(needMore))}</Text> : null}
         {quoteLoading ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 8 }]} accessibilityLiveRegion="polite">{t('checkout.calculating')}</Text> : null}
         {quoteError ? (
           <View style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <Text style={[type.caption, { color: colors.statusError, flex: 1 }]} testID="checkout-quote-error" accessibilityRole="alert">{quoteError}</Text>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('checkout.refreshTotal')} onPress={() => void refreshQuote()} disabled={quoteLoading}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('checkout.refreshTotal')} onPress={() => void refreshQuote()} disabled={quoteLoading} accessibilityState={{ disabled: quoteLoading, busy: quoteLoading }} style={styles.clearPromo} testID="checkout-quote-retry">
               <Text style={[type.label, { color: colors.accent }]}>{t('checkout.refreshTotal')}</Text>
             </TouchableOpacity>
           </View>
@@ -726,7 +801,7 @@ export function CheckoutScreen() {
       <View style={[styles.bar, { backgroundColor: colors.surface, borderTopColor: colors.border, paddingBottom: 16 + Math.max(insets.bottom, 0) }, elevation(colors.shadow, 'sticky')]}>
         <View style={{ flex: 1 }}>
           <Text style={[type.caption, { color: colors.textMuted }]}>{t('checkout.toPay')}</Text>
-          <Text style={[type.section, { color: colors.price }]}>{checkoutQuote ? formatPaisa(toPayPaisa) : quoteLoading ? t('checkout.calculating') : '—'}</Text>
+          <Text style={[type.section, { color: colors.price }]}>{quoteLoading ? t('checkout.calculating') : checkoutQuote ? formatPaisa(toPayPaisa) : '—'}</Text>
         </View>
         <TouchableOpacity
           style={[styles.payBtn, { backgroundColor: colors.accent, opacity: blocked ? DISABLED_OPACITY : 1, borderRadius: radius.sm }]}
@@ -735,9 +810,9 @@ export function CheckoutScreen() {
           onPress={() => void pay()}
           accessibilityRole="button"
           accessibilityState={{ disabled: blocked, busy: submitting }}
-          accessibilityLabel={checkoutQuote ? checkoutActionLabel : t('checkout.waitingTotal')}
+          accessibilityLabel={payActionText}
         >
-          <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{placing ? t('checkout.placing') : payStarting ? t('checkout.authenticating') : quoteLoading ? t('checkout.calculating') : checkoutQuote ? checkoutActionLabel : quoteError ? t('checkout.totalUnavailable') : !pinsLoaded || pinsChecking ? t('checkout.checkingAddress') : !pin ? t('checkout.chooseAddress') : serviceable === false ? t('checkout.notServiceable') : t('checkout.waitingTotal')}</Text>
+          <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary }]}>{payActionText}</Text>
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>
@@ -751,10 +826,14 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     muted: { color: colors.textMuted, fontSize: 13 },
     card: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
     row: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
-    input: { borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8, minHeight: 44, marginTop: 8, backgroundColor: colors.surface, color: colors.text, fontSize: 14, flex: 1 },
-    chip: { minHeight: 40, paddingHorizontal: 14, justifyContent: 'center', borderWidth: 1 },
+    input: { borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8, minHeight: MIN_TAP_TARGET, marginTop: 8, backgroundColor: colors.surface, color: colors.text, fontSize: 14, flex: 1 },
+    chip: { minHeight: MIN_TAP_TARGET, paddingHorizontal: 14, justifyContent: 'center', borderWidth: 1 },
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
-    linkBtn: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, marginTop: 8 },
+    paymentOptions: { gap: 8, marginBottom: 8 },
+    paymentOption: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, padding: 12, borderWidth: 1 },
+    paymentCopy: { flex: 1, gap: 4 },
+    clearPromo: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+    linkBtn: { minHeight: MIN_TAP_TARGET, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, marginTop: 8 },
     bar: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderTopWidth: 1, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
     payBtn: { minHeight: MIN_TAP_TARGET + 4, paddingHorizontal: 22, justifyContent: 'center' },
   });

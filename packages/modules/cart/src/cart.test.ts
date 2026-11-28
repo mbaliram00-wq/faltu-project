@@ -361,7 +361,7 @@ describe('cart store', () => {
       quoteOrderPricing,
       checkoutQuoteKv: kv,
       createOrder,
-      claimCheckoutOrder: vi.fn(async () => ({ claimed: true })),
+      claimCheckoutOrder: vi.fn(async () => ({ claimed: true, claimId: 'claim-1' })),
       releaseCheckoutOrder: vi.fn(async () => undefined),
       getCityDeliveryFees: async () => ({ deliveryFeePaisa: 300, freeDeliveryAbovePaisa: 10_000 }),
     };
@@ -376,6 +376,7 @@ describe('cart store', () => {
     }), 'pricing-v1', {
       key: quote.quoteId,
       payloadHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      claimId: 'claim-1',
     });
     expect(result.order.id).toBe('o-quoted');
     expect((await getCart('u1')).items).toHaveLength(0);
@@ -405,7 +406,7 @@ describe('cart store', () => {
       quoteOrderPricing: vi.fn(fakeOrderQuote()),
       checkoutQuoteKv: kv,
       createOrder,
-      claimCheckoutOrder: vi.fn(async () => ({ claimed: true })),
+      claimCheckoutOrder: vi.fn(async () => ({ claimed: true, claimId: 'claim-1' })),
       releaseCheckoutOrder: vi.fn(async () => undefined),
       getCityDeliveryFees: async () => ({ deliveryFeePaisa: 300, freeDeliveryAbovePaisa: 10_000 }),
     };
@@ -972,7 +973,7 @@ describe('cart store', () => {
       await addItem('u1', storeId, '33333333-3333-4333-8333-333333333333', 1);
       const resolveStoreCity = vi.fn(async () => 'patna');
       const assertStoreCityMatches = vi.fn(async () => undefined);
-      const claimCheckoutOrder = vi.fn(async () => ({ claimed: true as const }));
+      const claimCheckoutOrder = vi.fn(async () => ({ claimed: true as const, claimId: 'claim-1' }));
       const createOrder = vi.fn(async () => ({
         id: 'placed-order', status: 'PAYMENT_CONFIRMED', totalPaisa: 4_900,
         appliedDeliveryFeePaisa: 300, subtotalPaisa: 4_500, tipPaisa: 100,
@@ -1983,7 +1984,7 @@ describe('durable order claims (checkout quote idempotency)', () => {
     const deps = {
       ...baseDeps(),
       createOrder,
-      claimCheckoutOrder: vi.fn(async () => ({ claimed: true })),
+      claimCheckoutOrder: vi.fn(async () => ({ claimed: true, claimId: 'claim-1' })),
       commitCheckoutOrder: vi.fn(async () => undefined),
       releaseCheckoutOrder: vi.fn(async () => undefined),
     };
@@ -1992,6 +1993,7 @@ describe('durable order claims (checkout quote idempotency)', () => {
     expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ buyerId: 'u1' }), 'pricing-v1', {
       key: quote.quoteId,
       payloadHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      claimId: 'claim-1',
     });
     expect(deps.commitCheckoutOrder).not.toHaveBeenCalled();
     expect(deps.releaseCheckoutOrder).not.toHaveBeenCalled();
@@ -2028,7 +2030,7 @@ describe('durable order claims (checkout quote idempotency)', () => {
     const deps = {
       ...baseDeps(),
       createOrder: vi.fn().mockRejectedValue(new Error('insufficient stock')),
-      claimCheckoutOrder: vi.fn(async () => ({ claimed: true })),
+      claimCheckoutOrder: vi.fn(async () => ({ claimed: true, claimId: 'claim-1' })),
       commitCheckoutOrder: vi.fn(async () => undefined),
       releaseCheckoutOrder: vi.fn(async () => undefined),
     };
@@ -2128,7 +2130,7 @@ describe('durable order claims (checkout quote idempotency)', () => {
     const deps = {
       ...baseDeps(),
       createOrder: vi.fn(),
-      claimCheckoutOrder: vi.fn(async () => ({ claimed: true })),
+      claimCheckoutOrder: vi.fn(async () => ({ claimed: true, claimId: 'claim-1' })),
       commitCheckoutOrder: vi.fn(async () => undefined),
       releaseCheckoutOrder: vi.fn(async () => undefined),
     };
@@ -2138,7 +2140,7 @@ describe('durable order claims (checkout quote idempotency)', () => {
     await expect(checkout('u1', deps, { ...opts, quoteId: quote.quoteId })).rejects.toMatchObject({
       statusCode: 409,
     });
-    expect(deps.releaseCheckoutOrder).toHaveBeenCalledWith('u1', quote.quoteId);
+    expect(deps.releaseCheckoutOrder).toHaveBeenCalledWith('u1', quote.quoteId, 'claim-1');
     expect(deps.createOrder).not.toHaveBeenCalled();
   });
 });

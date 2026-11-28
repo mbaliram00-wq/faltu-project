@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import { assertIsolatedTestDatabase, readRootEnv, resolveOtpHmacSecret } from './scripts/test-db-guard.js';
+import { resolveIntegrationRedis } from './scripts/test-redis-guard.js';
 
 /**
  * Integration suite config.
@@ -16,6 +17,11 @@ const testDbUrl = readRootEnv('TEST_DATABASE_URL');
 // Capture the working DB before worker env overrides DATABASE_URL with the
 // disposable test DB. Integration test files use this only for the guard.
 const devDbUrl = readRootEnv('DATABASE_URL');
+const testRedisUrl = resolveIntegrationRedis(
+  readRootEnv('TEST_REDIS_URL'),
+  readRootEnv('REDIS_URL'),
+  readRootEnv('REDIS_FALLBACK_URL'),
+);
 
 // Fail early (before any container or database work) when the isolation
 // contract is not met.
@@ -41,8 +47,11 @@ export default defineConfig({
       DEV_DATABASE_URL: devDbUrl ?? '',
       // Refund suites re-check isolation via process.env.TEST_DATABASE_URL.
       TEST_DATABASE_URL: testDbUrl ?? '',
-      // Isolated Redis (logical DB 1) — matches the monolith the setup spawns.
-      REDIS_URL: 'redis://localhost:6379/1',
+      // The worker, seed and monolith use the same separately provisioned Redis.
+      TEST_REDIS_URL: testRedisUrl,
+      REDIS_URL: testRedisUrl,
+      REDIS_FALLBACK_URL: '',
+      TYPESENSE_URL: '',
       // Same resolver the spawned monolith uses — OTP HMAC digests and
       // signature checks must agree on the secret.
       OTP_HMAC_SECRET: resolveOtpHmacSecret(),

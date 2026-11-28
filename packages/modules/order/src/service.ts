@@ -136,7 +136,11 @@ export type StockLines = (
 export type ReserveLines = StockLines;
 
 export interface OrderServiceDeps {
+  /** Composition injects stock work into Order's own transaction. */
+  swapOrderStockInTransaction?: repo.SubstitutionStockSwap;
   reserveLines?: StockLines;
+  /** Keyed checkout reservation: ownership and both stock paths share a transaction. */
+  reserveCheckoutLines?: (storeId: string, lines: { productId: string; quantity: number }[], claim: { buyerId: string; key: string; payloadHash: string; claimId: string }) => Promise<boolean>;
   releaseLines?: StockLines;
   consumeLines?: StockLines;
   /**
@@ -498,7 +502,9 @@ export async function quoteOrderPricing(input: CreateOrderInput): Promise<OrderP
       const price = await repo.lookupProductPrice(item.productId, input.storeId);
       if (price === null) throw badRequest(`Product not found in store: ${item.productId}`);
       // Client add-on prices are never trusted. Resolve active add-ons from DB.
-      const addonPrices = await repo.lookupAddonPrices(input.storeId, item.productId);
+      const addonPrices = item.customizations?.length
+        ? await repo.lookupAddonPrices(input.storeId, item.productId)
+        : new Map<string, number>();
       const customizations = (item.customizations ?? []).map((c) => {
         const pricePaisa = addonPrices.get(c.name);
         // Unknown/inactive add-ons are not free kitchen requests. Use the
@@ -602,7 +608,7 @@ export async function createOrder(
   input: CreateOrderInput,
   deps: CreateOrderDeps = {},
   expectedPricingFingerprint?: string,
-  creationIdempotency?: { key: string; payloadHash: string },
+  creationIdempotency?: { key: string; payloadHash: string; claimId: string },
 ): Promise<CreatedOrder> {
   const pricing = await quoteOrderPricing(input);
   if (expectedPricingFingerprint && pricing.pricingFingerprint !== expectedPricingFingerprint) {
@@ -646,7 +652,11 @@ export async function createOrder(
         key: creationIdempotency.key,
       })).digest('hex')}`
     : undefined;
-  if (deps.reserveLines) {
+  if (creationIdempotency && deps.reserveCheckoutLines) {
+    const ok = await deps.reserveCheckoutLines(input.storeId, lines, { buyerId: input.buyerId, ...creationIdempotency });
+    if (!ok) throw conflict('Insufficient stock', { code: 'INSUFFICIENT_STOCK', storeId: input.storeId });
+    reserved = true;
+  } else if (deps.reserveLines) {
     const ok = reservationOperationKey
       ? await deps.reserveLines(input.storeId, lines, input.buyerId, reservationOperationKey)
       : await deps.reserveLines(input.storeId, lines, input.buyerId);
@@ -794,10 +804,27 @@ export async function substituteOrderItem(
   // The repository substitution updates every matching source-product line, so
   // stock reserve/release and the reported delta must cover the same aggregate.
   const items = order.items.filter((item) => item.productId === fromProductId);
+  const existingSubstitutionConflict = (snapshot: Order) => {
+    const replacements = snapshot.items.filter(item => item.substituteOfProductId === fromProductId);
+    if (!replacements.length) return null;
+    const sameTarget = replacements.every(item => item.productId === toProductId);
+    // OrderItem proves the commercial line, not historical stock ownership
+    // or the original price delta. Never synthesize a successful replay.
+    return conflict(sameTarget
+      ? 'Replacement is already on the order. Refresh before continuing.'
+      : 'A different replacement is already on the order. Refresh before continuing.', {
+      code: 'ALREADY_SUBSTITUTED', refreshRequired: true, sameTarget,
+    });
+  };
+  if (deps.swapOrderStockInTransaction) {
+    const existing = existingSubstitutionConflict(order);
+    if (existing) throw existing;
+  }
   if (items.length === 0) throw notFound('Order item');
   if (items.some((item) => item.substituteOfProductId)) {
     throw conflict('Item already substituted', { code: 'ALREADY_SUBSTITUTED' });
   }
+  if (fromProductId === toProductId) throw badRequest('Replacement product must differ from source');
   const sourceQuantity = items.reduce((total, item) => total + item.quantity, 0);
   const orig = await repo.lookupProductForSubstitute(fromProductId, order.storeId);
   const sub = await repo.lookupProductForSubstitute(toProductId, order.storeId);
@@ -816,7 +843,7 @@ export async function substituteOrderItem(
       actualPaisa: sub.pricePaisa,
     });
   }
-  if (deps.reserveLines) {
+  if (!deps.swapOrderStockInTransaction && deps.reserveLines) {
     const ok = await deps.reserveLines(
       order.storeId,
       [{ productId: toProductId, quantity: sourceQuantity }],
@@ -828,26 +855,54 @@ export async function substituteOrderItem(
     }
   }
   try {
-    await repo.applySubstitution(orderId, fromProductId, toProductId, sub.pricePaisa);
+    await repo.applySubstitution(orderId, fromProductId, toProductId, sub.pricePaisa, {
+      storeId: order.storeId, buyerId: order.buyerId, pickerId: actor.sub, items,
+    }, deps.swapOrderStockInTransaction ? {
+      swap: deps.swapOrderStockInTransaction, originalPricePaisa: orig.pricePaisa, category: orig.category,
+    } : undefined);
   } catch (err) {
-    // roll the reserved substitute stock back before surfacing
-    try {
-      await deps.releaseLines?.(order.storeId, [{ productId: toProductId, quantity: sourceQuantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:rollback`);
-    } catch {
-      // double failure — original item untouched, reserved qty leaks to re-seed
+    // The atomic path has no separately committed stock leg to compensate.
+    // Read only after an uncertain result. Even a matching commercial line
+    // is not evidence of a safe historical stock effect or original delta.
+    if (deps.swapOrderStockInTransaction) {
+      const fresh = await repo.findOrderById(orderId).catch(() => null);
+      if (fresh && fresh.storeId === order.storeId && fresh.buyerId === order.buyerId &&
+          fresh.pickerId === actor.sub && fresh.status === 'PICKING') {
+        const existing = existingSubstitutionConflict(fresh);
+        if (existing) throw existing;
+      }
+      throw err;
     }
-    throw err;
+    // A failed acknowledgement is not proof that the order-item write rolled
+    // back. Releasing the replacement here can undo a committed substitution,
+    // and the durable reservation key cannot safely be reused after rollback.
+    // Keep the reservation on unknown/uncommitted outcomes for same-intent retry.
+    const fresh = await repo.findOrderById(orderId).catch(() => null);
+    const replacements = fresh?.items.filter((item) => item.substituteOfProductId === fromProductId) ?? [];
+    const committed = fresh !== null && fresh.storeId === order.storeId && fresh.buyerId === order.buyerId &&
+      fresh.status === 'PICKING' && fresh.pickerId === actor.sub &&
+      !fresh.items.some((item) => item.productId === fromProductId) &&
+      replacements.length === items.length &&
+      replacements.every((item) => item.productId === toProductId && item.unitPricePaisa === sub.pricePaisa) &&
+      replacements.reduce((total, item) => total + item.quantity, 0) === sourceQuantity;
+    if (!committed) throw err;
+    // The persisted replacement agrees with this intent. Finish only the
+    // original-stock release using its existing idempotent journal identity.
   }
-  try {
-    await deps.releaseLines?.(order.storeId, [{ productId: fromProductId, quantity: sourceQuantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:release`);
-  } catch (err) {
-    // item swapped; unreserved original stock is best-effort (reseed handles drift)
+  if (!deps.swapOrderStockInTransaction && deps.releaseLines) {
+    const released = await deps.releaseLines(order.storeId, [{ productId: fromProductId, quantity: sourceQuantity }], undefined, `${orderId}:SUBSTITUTE:${fromProductId}:release`);
+    if (!released) {
+      throw conflict('Committed substitution still has the original product reserved', {
+        code: 'STOCK_SUBSTITUTION_RELEASE_RECOVERY_FAILED',
+        orderId, storeId: order.storeId, fromProductId, toProductId, quantity: sourceQuantity,
+      });
+    }
   }
   const deltaPaisa = items.reduce(
     (total, item) => total + (sub.pricePaisa - item.unitPricePaisa) * item.quantity,
     0,
   );
-  try {
+  if (!deps.swapOrderStockInTransaction) try {
     await repo.recordOrderEvent(
       orderId,
       order.status,
@@ -2700,13 +2755,16 @@ export async function transitionOrder(
 
   // CANCELLED (pre-ship) or RTO RETURNED (from FAILED_DELIVERY / RE_ATTEMPT) → HARD → AVAILABLE.
   // Post-delivery RETURNED (from RETURN_REQUESTED) uses restockLines instead (HARD already consumed).
-  if (status === 'CANCELLED' && deps.releaseLines && current.items.length > 0) {
-    const ok = await deps.releaseLines(current.storeId, lineItems(current), undefined, `${id}:CANCELLED`);
-  if (!ok) {
+  // updateOrderStatus returns the item snapshot read under the Order row lock.
+  // A substitution can commit after the initial service read but before that
+  // lock is acquired. The cancellation journal must use the committed SKUs.
+  if (status === 'CANCELLED' && deps.releaseLines && updated.items.length > 0) {
+    const ok = await deps.releaseLines(updated.storeId, lineItems(updated), undefined, `${id}:CANCELLED`);
+    if (!ok) {
       throw conflict('Order cancelled but stock release failed', {
         code: 'STOCK_RELEASE_FAILED',
         orderId: id,
-        storeId: current.storeId,
+        storeId: updated.storeId,
       });
     }
   }

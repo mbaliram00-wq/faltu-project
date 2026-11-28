@@ -70,7 +70,7 @@ describe('YouPI sandbox integration invariants', () => {
       id: 'order-1',
       buyerId: 'buyer-1',
       totalPaisa: 9000,
-      status: 'PENDING_PAYMENT',
+      status: 'PENDING_PAYMENT', paymentMethod: 'PREPAID',
     });
     const result = await createCheckout(
       { orderId: 'order-1', userId: 'buyer-1' },
@@ -90,6 +90,105 @@ describe('YouPI sandbox integration invariants', () => {
       data: { youpiPaymentId: 'external-session' },
     });
     expect(result.payment.youpiPaymentId).toBe('external-session');
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
+  it('rejects COD even in a nominally payable order state before writing or contacting YouPI', async () => {
+    const createPayment = vi.fn();
+    await expect(createCheckout({ orderId: 'order-1', userId: 'buyer-1' }, {
+      youpi: { createPayment, verifyWebhook: vi.fn() } as any,
+      getOrder: vi.fn().mockResolvedValue({ id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'CREATED', paymentMethod: 'COD' }),
+    })).rejects.toMatchObject({ details: { code: 'DELIVERY_TENDER_NOT_PREPAID' } });
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, null, '', 'UNKNOWN', 'UPI', 'prepaid'])(
+    'refuses an absent or unsupported authoritative tender (%s) before payment or provider creation',
+    async (paymentMethod) => {
+      const createPayment = vi.fn();
+      const getOrder = vi.fn().mockResolvedValue({
+        id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000,
+        status: 'CREATED', paymentMethod,
+      });
+      await expect(createCheckout({ orderId: 'order-1', userId: 'buyer-1' }, {
+        youpi: { createPayment, verifyWebhook: vi.fn() }, getOrder,
+      })).rejects.toMatchObject({
+        statusCode: 409, details: { code: 'DELIVERY_TENDER_NOT_PREPAID' },
+      });
+      expect(prisma.payment.create).not.toHaveBeenCalled();
+      expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+      expect(createPayment).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects a tender change during order revalidation before payment insertion', async () => {
+    const createPayment = vi.fn();
+    const base = { id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'CREATED', paymentMethod: 'PREPAID' };
+    await expect(createCheckout({ orderId: 'order-1', userId: 'buyer-1' }, {
+      youpi: { createPayment, verifyWebhook: vi.fn() } as any,
+      getOrder: vi.fn().mockResolvedValueOnce({ ...base, paymentMethod: 'PREPAID' }).mockResolvedValueOnce({ ...base, paymentMethod: 'COD' }),
+    })).rejects.toMatchObject({ details: { code: 'DELIVERY_TENDER_NOT_PREPAID' } });
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it.each(['COD', undefined, 'UNKNOWN'])('refuses a pending checkout replay if the authoritative tender becomes %s', async (paymentMethod) => {
+    const original = {
+      id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000,
+      status: 'PENDING_PAYMENT', paymentMethod: 'PREPAID',
+    };
+    const key = 'checkout-replay-key';
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+      ...paymentRow, idempotencyKey: key,
+    } as never);
+    const getOrder = vi.fn()
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce({ ...original, paymentMethod });
+    const createPayment = vi.fn();
+    const onConfirmed = vi.fn();
+
+    await expect(createCheckout(
+      { orderId: 'order-1', userId: 'buyer-1', amountPaisa: 9000, idempotencyKey: key },
+      { getOrder, youpi: { createPayment, verifyWebhook: vi.fn() }, onConfirmed },
+    )).rejects.toMatchObject({
+      statusCode: 409, details: { code: 'DELIVERY_TENDER_NOT_PREPAID' },
+    });
+    expect(getOrder).toHaveBeenCalledTimes(2);
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+    expect(createPayment).not.toHaveBeenCalled();
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
+  it.each(['COD', undefined, 'UNKNOWN'])('keeps remote session correlation but withholds its URL if tender becomes %s during gateway I/O', async (paymentMethod) => {
+    const original = {
+      id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000,
+      status: 'PENDING_PAYMENT', paymentMethod: 'PREPAID',
+    };
+    const getOrder = vi.fn()
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce({ ...original, paymentMethod });
+    const createPayment = vi.fn().mockResolvedValue({
+      paymentId: 'external-session',
+      checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session',
+    });
+    const onConfirmed = vi.fn();
+
+    await expect(createCheckout(
+      { orderId: 'order-1', userId: 'buyer-1', amountPaisa: 9000 },
+      { getOrder, youpi: { createPayment, verifyWebhook: vi.fn() }, onConfirmed },
+    )).rejects.toMatchObject({
+      statusCode: 409, details: { code: 'DELIVERY_TENDER_NOT_PREPAID' },
+    });
+    expect(getOrder).toHaveBeenCalledTimes(4);
+    expect(createPayment).toHaveBeenCalledOnce();
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'pay-1', provider: 'youpi', status: 'PENDING', youpiPaymentId: null },
+      data: { youpiPaymentId: 'external-session' },
+    });
     expect(onConfirmed).not.toHaveBeenCalled();
   });
 
@@ -123,7 +222,7 @@ describe('YouPI sandbox integration invariants', () => {
       {
         youpi: { createPayment, verifyWebhook: vi.fn() } as any,
         getOrder: vi.fn().mockResolvedValue({
-          id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'PENDING_PAYMENT',
+          id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'PENDING_PAYMENT', paymentMethod: 'PREPAID',
         }),
       },
     )).rejects.toThrow('PostgreSQL unavailable');
@@ -143,7 +242,7 @@ describe('YouPI sandbox integration invariants', () => {
       {
         youpi: { createPayment, verifyWebhook: vi.fn() } as any,
         getOrder: vi.fn().mockResolvedValue({
-          id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'PENDING_PAYMENT',
+          id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'PENDING_PAYMENT', paymentMethod: 'PREPAID',
         }),
       },
     )).rejects.toMatchObject({
@@ -152,11 +251,11 @@ describe('YouPI sandbox integration invariants', () => {
   });
 
   it.each([
-    ['cancelled', { id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'CANCELLED' }, 'ORDER_NOT_PAYABLE'],
-    ['repriced', { id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9001, status: 'PENDING_PAYMENT' }, 'PAYMENT_AMOUNT_MISMATCH'],
+    ['cancelled', { id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'CANCELLED', paymentMethod: 'PREPAID' }, 'ORDER_NOT_PAYABLE'],
+    ['repriced', { id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9001, status: 'PENDING_PAYMENT', paymentMethod: 'PREPAID' }, 'PAYMENT_AMOUNT_MISMATCH'],
   ])('does not return a checkout URL if the order becomes %s during remote gateway I/O', async (_reason, after, code) => {
     const original = {
-      id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'PENDING_PAYMENT',
+      id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'PENDING_PAYMENT', paymentMethod: 'PREPAID',
     };
     // Initial lookup, pre-insert guard and pre-gateway guard all see the
     // original order. Only the post-gateway guard sees cancellation/reprice.
@@ -192,7 +291,7 @@ describe('YouPI sandbox integration invariants', () => {
 
   it('refuses to expose a linked provider session if the order lookup switches identity after gateway I/O', async () => {
     const original = {
-      id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'PENDING_PAYMENT',
+      id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'PENDING_PAYMENT', paymentMethod: 'PREPAID',
     };
     const getOrder = vi.fn()
       .mockResolvedValueOnce(original)
@@ -237,7 +336,7 @@ describe('YouPI sandbox integration invariants', () => {
     ['a cancelled order', { buyerId: 'buyer-1', status: 'CANCELLED' }, 409],
   ])('refuses checkout for %s before any provider or payment creation', async (_reason, change, statusCode) => {
     const getOrder = vi.fn().mockResolvedValue({
-      ...{ id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'CREATED' },
+      ...{ id: 'order-1', buyerId: 'buyer-1', totalPaisa: 9000, status: 'CREATED', paymentMethod: 'PREPAID' },
       ...change,
     });
     const createPayment = vi.fn();
@@ -255,7 +354,7 @@ describe('YouPI sandbox integration invariants', () => {
       id: 'order-1',
       buyerId: 'buyer-1',
       totalPaisa: 9000,
-      status: 'CREATED',
+      status: 'CREATED', paymentMethod: 'PREPAID',
     });
     await expect(createCheckout(
       { orderId: 'order-1', userId: 'buyer-1', provider: 'youpi', amountPaisa: 1 },

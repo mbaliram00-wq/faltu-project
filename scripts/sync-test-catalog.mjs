@@ -95,7 +95,7 @@ export function render() {
   const files = [];
   collectTests(join(ROOT, 'packages'), files);
   collectTests(join(ROOT, 'apps'), files);
-  collectTests(join(ROOT, 'scripts'), files);
+  collectTests(join(ROOT, 'scripts'), files, 0, true);
   collectTests(join(ROOT, 'docs', 'scripts'), files, 0, true);
   const rels = files
     .map((f) => relative(ROOT, f).replaceAll('\\', '/'))

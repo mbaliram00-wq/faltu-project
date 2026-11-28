@@ -20,7 +20,7 @@ Collect: `X-Request-Id`, HTTP status, response body `error.code`, recent deploy 
 
 | Symptom | Checks | Fix |
 | --- | --- | --- |
-| `pnpm install` fails | Node ≥24, pnpm 10.33 via Corepack | `corepack enable && corepack prepare pnpm@10.33.0 --activate` |
+| `pnpm install` fails | Check the local Node pin and exact pnpm 10.33.0; Corepack is not bundled with Node 26 | Follow [SETUP.md](./SETUP.md); install `pnpm@10.33.0` with npm in a user-owned Node 26 environment |
 | Docker services down | `docker compose ps` | `docker compose up -d` / `make setup` |
 | Port in use 3000/3001/5434/6379 | `ss -lptn \| grep -E '3000\|3001\|5434\|6379'` | Stop conflicting process or change env ports |
 | Packages not built | Import errors for `@faltu/*` | `pnpm build` or `pnpm eco dev` |

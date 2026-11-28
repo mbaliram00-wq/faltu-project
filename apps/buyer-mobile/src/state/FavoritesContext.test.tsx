@@ -4,13 +4,13 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, cleanup, waitFor } from '@testing-library/react';
+import { render, cleanup, waitFor, act } from '@testing-library/react';
 
 // Stable mock identities: a fresh object per call would re-create load()'s
 // useCallback every render → effect loop → OOM (hit exactly once, here).
 const m = vi.hoisted(() => ({
   auth: { token: 'tok-1' },
-  api: { listFavorites: vi.fn() },
+  api: { listFavorites: vi.fn(), addFavorite: vi.fn(), removeFavorite: vi.fn() },
 }));
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => m.auth }));
 vi.mock('../hooks/useBuyerApi', () => ({ useBuyerApi: () => m.api }));
@@ -36,6 +36,8 @@ describe('FavoritesContext — account isolation', () => {
 
   beforeEach(() => {
     m.auth.token = 'tok-1';
+    m.api.addFavorite.mockReset();
+    m.api.removeFavorite.mockReset();
     m.api.listFavorites.mockReset().mockResolvedValue({ items: [{ productId: 'p1' }] });
   });
 
@@ -59,4 +61,104 @@ describe('FavoritesContext — account isolation', () => {
     await waitFor(() => expect(snap.favorites.size).toBe(0));
     expect(m.api.listFavorites).toHaveBeenCalledTimes(1); // never refetches while signed out
   });
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason: Error) => void;
+    const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
+  }
+  const list = (...ids: string[]) => ({ items: ids.map((productId) => ({ productId })) });
+
+  it('ignores a previous-account read after switching tokens', async () => {
+    const old = deferred<ReturnType<typeof list>>();
+    m.api.listFavorites.mockReset().mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce(list('account-b'));
+    const ui = render(<FavoritesProvider><Probe /></FavoritesProvider>);
+    await waitFor(() => expect(m.api.listFavorites).toHaveBeenCalledTimes(1));
+    m.auth.token = 'tok-2';
+    ui.rerender(<FavoritesProvider><Probe /></FavoritesProvider>);
+    await waitFor(() => expect(snap.favorites.has('account-b')).toBe(true));
+    await act(async () => { old.resolve(list('account-a')); });
+    expect([...snap.favorites]).toEqual(['account-b']);
+  });
+
+  it('does not revive hearts after logout or send signed-out writes', async () => {
+    const old = deferred<ReturnType<typeof list>>();
+    m.api.listFavorites.mockReset().mockReturnValueOnce(old.promise);
+    const ui = render(<FavoritesProvider><Probe /></FavoritesProvider>);
+    await waitFor(() => expect(m.api.listFavorites).toHaveBeenCalledTimes(1));
+    m.auth.token = '';
+    ui.rerender(<FavoritesProvider><Probe /></FavoritesProvider>);
+    await act(async () => {
+      old.resolve(list('private'));
+      await snap.toggleFavorite('store', 'p1');
+    });
+    expect(snap.favorites.size).toBe(0);
+    expect(m.api.addFavorite).not.toHaveBeenCalled();
+    expect(m.api.removeFavorite).not.toHaveBeenCalled();
+  });
+
+  it('coalesces duplicate taps and serializes distinct mutations', async () => {
+    const first = deferred<ReturnType<typeof list>>();
+    const second = deferred<ReturnType<typeof list>>();
+    m.api.addFavorite.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    render(<FavoritesProvider><Probe /></FavoritesProvider>);
+    await waitFor(() => expect(snap.favorites.has('p1')).toBe(true));
+    let a!: Promise<void>;
+    let b!: Promise<void>;
+    let duplicate!: Promise<void>;
+    act(() => {
+      a = snap.toggleFavorite('store', 'p2');
+      duplicate = snap.toggleFavorite('store', 'p2');
+      b = snap.toggleFavorite('store', 'p3');
+    });
+    expect(a).toBe(duplicate);
+    await waitFor(() => expect(m.api.addFavorite).toHaveBeenCalledTimes(1));
+    await act(async () => { first.resolve(list('p2', 'p1')); await a; });
+    await waitFor(() => expect(m.api.addFavorite).toHaveBeenCalledTimes(2));
+    await act(async () => { second.resolve(list('p3', 'p2')); await b; });
+    expect([...snap.favorites]).toEqual(['p3', 'p2']);
+  });
+
+  it('does not roll back into a new account or dispatch queued old writes', async () => {
+    const removal = deferred<ReturnType<typeof list>>();
+    m.api.removeFavorite.mockReturnValueOnce(removal.promise);
+    const ui = render(<FavoritesProvider><Probe /></FavoritesProvider>);
+    await waitFor(() => expect(snap.favorites.has('p1')).toBe(true));
+    let a!: Promise<void>;
+    let b!: Promise<void>;
+    act(() => {
+      a = snap.toggleFavorite('store', 'p1');
+      b = snap.toggleFavorite('store', 'queued');
+    });
+    await waitFor(() => expect(m.api.removeFavorite).toHaveBeenCalledTimes(1));
+    m.api.listFavorites.mockResolvedValue(list('account-b'));
+    m.auth.token = 'tok-2';
+    ui.rerender(<FavoritesProvider><Probe /></FavoritesProvider>);
+    await waitFor(() => expect(snap.favorites.has('account-b')).toBe(true));
+    await act(async () => { removal.reject(new Error('old failure')); await Promise.all([a, b]); });
+    expect([...snap.favorites]).toEqual(['account-b']);
+    expect(m.api.addFavorite).not.toHaveBeenCalled();
+  });
+
+  it('preserves confirmed hearts when a refresh or mutation fails', async () => {
+    render(<FavoritesProvider><Probe /></FavoritesProvider>);
+    await waitFor(() => expect(snap.favorites.has('p1')).toBe(true));
+    m.api.listFavorites.mockRejectedValue(new Error('offline'));
+    m.api.removeFavorite.mockRejectedValue(new Error('offline'));
+    await act(async () => { await snap.refresh(); await snap.toggleFavorite('store', 'p1'); });
+    expect([...snap.favorites]).toEqual(['p1']);
+    expect(snap.loading).toBe(false);
+  });
+
+  it('explicit remove cannot accidentally add a missing favorite', async () => {
+    m.api.removeFavorite.mockResolvedValue(list('p1'));
+    render(<FavoritesProvider><Probe /></FavoritesProvider>);
+    await waitFor(() => expect(snap.favorites.has('p1')).toBe(true));
+    await act(async () => { await snap.removeFavorite('missing'); });
+    expect(m.api.removeFavorite).toHaveBeenCalledWith('missing');
+    expect(m.api.addFavorite).not.toHaveBeenCalled();
+  });
+
 });

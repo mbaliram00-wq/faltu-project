@@ -15,11 +15,13 @@ import {
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import type { StoreProduct } from '@faltu/api-client';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useCart } from '../state/CartProvider';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { useCartMenu } from '../hooks/useCartMenu';
 import { CartItemRow } from '../components/CartItemRow';
 import { BillSummary } from '../components/BillSummary';
 import { EmptyStateView } from '../components/EmptyStateView';
@@ -83,49 +85,36 @@ export function CartScreen() {
 
   // Home feed only carries grocery products, so restaurant cart lines have no
   // name/price match there. Fetch the cart's store menu once and merge it.
-  const [menuProducts, setMenuProducts] = useState<any[]>([]);
-  const [recs, setRecs] = useState<any[]>([]);
-  const menuKeyRef = useRef<string | null>(null);
-  useEffect(() => {
-    const items = cart?.items ?? [];
-    const storeId = cart?.storeId ? String(cart.storeId) : null;
-    if (!storeId || items.length === 0) {
-      menuKeyRef.current = null;
-      setMenuProducts([]);
-      setRecs([]);
-      return;
-    }
-    const missing = items.some((i: any) => !products.some((p: any) => String(p.id) === String(i.productId)));
-    if (!missing || menuKeyRef.current === storeId) return;
-    menuKeyRef.current = storeId;
-    api
-      .searchCatalog(storeId, {})
-      .then((r) => setMenuProducts(r.products ?? []))
-      .catch(() => {
-        menuKeyRef.current = null;
-      });
-  }, [cart, products, api]);
+  const menuProducts = useCartMenu(cart, products, api.searchCatalog);
+  // Store-level recommendations do not depend on the quantity of each item.
+  // Filter against the live basket at render time, and never reuse another
+  // buyer/outlet's response even for the render before effect cleanup.
+  const recommendationStoreId = cart?.items.length && cart.storeId ? String(cart.storeId) : null;
+  const recommendationScope = useMemo(() => ({}), [token, cart?.userId, recommendationStoreId]);
+  const [recommendationResult, setRecommendationResult] = useState<{ scope: object; rows: StoreProduct[] } | null>(null);
+  const cartProductIds = new Set((cart?.items ?? []).map((item) => String(item.productId)));
+  const recs = token && recommendationStoreId && recommendationResult?.scope === recommendationScope
+    ? recommendationResult.rows.filter((row) => !cartProductIds.has(String(row.id)))
+    : [];
 
   useEffect(() => {
-    const storeId = cart?.storeId ? String(cart.storeId) : '';
-    const ids = new Set((cart?.items ?? []).map((i: any) => String(i.productId)));
-    if (!storeId || ids.size === 0) {
-      setRecs([]);
-      return;
-    }
+    setRecommendationResult(null);
+    if (!token || !recommendationStoreId) return;
     let cancelled = false;
-    api.raw
-      .listStoreRecommendations(storeId, { limit: 8 })
+    void api.raw
+      .listStoreRecommendations(recommendationStoreId, { limit: 8 })
       .then((rows) => {
-        if (!cancelled) setRecs((rows ?? []).filter((r) => !ids.has(String(r.id))));
+        if (!cancelled) setRecommendationResult({ scope: recommendationScope,
+          rows: (rows ?? []).filter((row) => String(row.storeId) === recommendationStoreId),
+        });
       })
       .catch(() => {
-        if (!cancelled) setRecs([]);
+        if (!cancelled) setRecommendationResult(null);
       });
     return () => {
       cancelled = true;
     };
-  }, [api, cart?.storeId, cart?.items]);
+  }, [api, recommendationScope, recommendationStoreId, token]);
 
   // Authoritative per-line stock: catalog availability is not a stock check.
   // Preserve checking/verified/error states and reject stale responses for a
@@ -250,7 +239,7 @@ export function CartScreen() {
     () =>
       (cart?.items ?? []).map((line: any) => {
         const p =
-          products.find((x: any) => String(x.id) === String(line.productId)) ??
+          products.find((x: any) => String(x.storeId) === String(cart?.storeId) && String(x.id) === String(line.productId)) ??
           menuProducts.find((x: any) => String(x.id) === String(line.productId));
         const unitPrice = line.unitPricePaisa ?? line.pricePaisa ?? p?.pricePaisa;
         // Catalog lines carry no savings field — derive it from MRP with the
@@ -291,7 +280,12 @@ export function CartScreen() {
   const fee = cityFee(city);
   const configFeePaisa = effectiveDeliveryFeePaisa(subtotalPaisa, fee);
   const deliveryPaisa = promo.freeDelivery && configFeePaisa != null ? 0 : configFeePaisa;
-  const toPayPaisa = Math.max(0, subtotalPaisa + (deliveryPaisa ?? 0) - promo.discountPaisa);
+  // Unknown city pricing must not be shown as a payable total with a guessed
+  // zero delivery fee. The server checkout quote is the final authority.
+  const toPayPaisa = deliveryPaisa === null
+    ? null
+    : Math.max(0, subtotalPaisa + deliveryPaisa - promo.discountPaisa);
+  const toPayLabel = toPayPaisa === null ? t('checkout.waitingTotal') : formatPaisa(toPayPaisa);
   const freeDeliveryGap = freeDeliveryGapPaisa(subtotalPaisa, fee);
   // Goal-gradient progress toward the free-delivery threshold (Blinkit-style
   // track under the bill hint). null when there is no gap to close.
@@ -446,7 +440,7 @@ export function CartScreen() {
         />
       ) : cartLines.length === 0 ? (
         loadError ? (
-          <EmptyStateView kind="offline" onCTA={() => void loadCart()} />
+          <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void loadCart()} />
         ) : (
           <EmptyStateView
             kind="cart"
@@ -501,6 +495,7 @@ export function CartScreen() {
         subtotalPaisa={subtotalPaisa}
         savingsPaisa={savingsPaisa}
         deliveryPaisa={deliveryPaisa}
+        unknownTotalLabel={t('checkout.waitingTotal')}
         discountPaisa={promo.discountPaisa}
         discountLabel={promoCode.trim() ? t('cart.promoLabel').replace('{code}', promoCode.trim()) : undefined}
         deliveryHint={
@@ -511,8 +506,10 @@ export function CartScreen() {
         freeDeliveryProgress={freeDeliveryProgress}
       />
 
+      <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>{t('cart.estimateNote')}</Text>
+      <View style={styles.row}>
       <TextInput
-        style={styles.input}
+        style={[styles.input, { flex: 1 }]}
         placeholder={t('cart.promoCode')}
         value={promoCode}
         onChangeText={setPromoCode}
@@ -520,7 +517,14 @@ export function CartScreen() {
         placeholderTextColor={colors.textMuted}
         accessibilityLabel={t('cart.promoCode')}
         testID="cart-promo"
+        autoCorrect={false}
       />
+      {promoCode.length > 0 ? (
+        <TouchableOpacity onPress={() => setPromoCode('')} style={styles.clearPromo} accessibilityRole="button" accessibilityLabel={t('cart.clearPromo')} testID="cart-promo-clear">
+          <Feather name="x" size={18} color={colors.textMuted} />
+        </TouchableOpacity>
+      ) : null}
+      </View>
       {promoCode.trim() ? (
         <Text
           style={[
@@ -531,7 +535,7 @@ export function CartScreen() {
                 ? colors.statusError
                 : promo.checking
                   ? colors.textMuted
-                  : colors.priceSavings,
+                  : colors.textMuted,
             },
           ]}
           testID="cart-promo-status"
@@ -543,7 +547,7 @@ export function CartScreen() {
               ? promo.error
               : promo.missingPaisa > 0
                 ? t('cart.promoMissing').replace('{amount}', formatPaisa(promo.missingPaisa))
-                : t('cart.promoApplies').replace('{code}', promo.preview?.code ?? promoCode.trim().toUpperCase())}
+                : t('cart.promoReview')}
         </Text>
       ) : null}
         </>
@@ -609,9 +613,9 @@ export function CartScreen() {
         ]}
       >
         <View style={{ flex: 1 }}>
-          <Text style={[type.caption, { color: colors.textMuted }]}>{t('cart.toPay')}</Text>
+          <Text style={[type.caption, { color: colors.textMuted }]}>{t('cart.estimatedTotal')}</Text>
           <Text style={[type.section, { color: colors.price }]} testID="cart-to-pay">
-            {formatPaisa(toPayPaisa)}
+            {toPayLabel}
           </Text>
         </View>
         <TouchableOpacity
@@ -627,7 +631,7 @@ export function CartScreen() {
           accessibilityRole="button"
           accessibilityState={{ disabled: ctaDisabled, busy: placing }}
           accessibilityLabel={
-            ctaDisabled ? `${ctaLabel}, ${formatPaisa(toPayPaisa)}` : `${t('cart.proceed')}, ${formatPaisa(toPayPaisa)}`
+            ctaDisabled ? `${ctaLabel}, ${toPayLabel}` : `${t('cart.proceed')}, ${toPayLabel}`
           }
           onPress={goCheckout}
         >
@@ -647,7 +651,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     storeLine: { fontSize: 13, color: colors.textMuted, marginTop: -6, marginBottom: 4 },
     input: {
       borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 8,
-      minHeight: 40, marginTop: 4, backgroundColor: colors.surface, color: colors.text, fontSize: 12,
+      minHeight: MIN_TAP_TARGET, marginTop: 4, backgroundColor: colors.surface, color: colors.text, fontSize: 12,
     },
     row: { marginTop: 8, flexDirection: 'row', gap: 8, alignItems: 'center' },
     status: { marginTop: 8, color: colors.statusInfo, fontSize: 12 },
@@ -656,6 +660,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       borderWidth: 1, borderColor: colors.statusWarning, borderRadius: 8,
       paddingVertical: 6, paddingHorizontal: 10,
     },
+    clearPromo: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center' },
     textBtn: { minHeight: MIN_TAP_TARGET, justifyContent: 'center', paddingHorizontal: 4 },
     checkoutBar: {
       alignSelf: 'center',

@@ -1,14 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
-import { type } from '../theme/type';
+import { MIN_TAP_TARGET, type } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { formatPaisa } from '../components/PriceText';
-import { toast } from '../components/ToastContainer';
 import { useCart } from '../state/CartProvider';
 import { maxContentWidth } from '../theme/adaptive';
 import type { PromoCode } from '@faltu/api-client';
@@ -27,41 +26,61 @@ export function OffersScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = useCallback(async () => {
+  const requestId = useRef(0);
+  const load = useCallback(async (refresh = false) => {
+    const id = ++requestId.current;
+    setError('');
+    if (refresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+      setRefreshing(false);
+    }
     try {
       const r = await api.raw.listPromos({ limit: 50 });
+      if (id !== requestId.current) return;
       setPromos((Array.isArray(r) ? r : (r as any).items ?? []) as PromoCode[]);
       setError('');
     } catch (e) {
+      if (id !== requestId.current) return;
       setError(errorMessage(e));
       setPromos([]);
     } finally {
-      setLoading(false);
+      if (id === requestId.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [api]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { requestId.current += 1; };
+  }, [load]);
+  const enabledPromos = useMemo(() => promos.filter((p) => p.enabled !== false), [promos]);
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
+  const hasCartItems = Boolean(cart?.items?.length);
   const apply = (code: string) => {
-    toast('success', t('offers.ready').replace('{code}', code));
-    if (cart?.items?.length) {
-      (navigation as any).navigate('cart', { screen: 'checkout', params: { promoCode: code } });
+    if (!hasCartItems) {
+      (navigation as any).navigate('home');
+      return;
     }
+    // Prefill the checkout field only; the server determines eligibility.
+    (navigation as any).navigate('cart', { screen: 'checkout', params: { promoCode: code } });
   };
 
   return (
     <View style={styles.root}>
       <ScreenHeader title={t('offers.title')} onBack={() => navigation.goBack()} />
-      {error ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : null}
       <FlatList
         style={{ flex: 1 }}
-        data={promos.filter((p: PromoCode) => p.enabled !== false)}
+        data={enabledPromos}
         keyExtractor={(p: PromoCode) => p.code}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
         contentContainerStyle={{ flexGrow: 1 }}
         ListEmptyComponent={
-          error ? null : loading ? (
+          error ? <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void load()} /> : loading || refreshing ? (
             <SkeletonView
               count={3}
               blocks={[
@@ -86,13 +105,16 @@ export function OffersScreen() {
             {item.discountPaisa && !item.description?.includes(formatPaisa(item.discountPaisa)) ? (
               <Text style={[type.caption, { color: colors.priceSavings, marginTop: 4 }]}>{formatPaisa(item.discountPaisa)} {t('offers.off')}</Text>
             ) : null}
+            {!hasCartItems ? (
+              <Text style={[type.caption, { color: colors.textMuted, marginTop: 8 }]}>{t('offers.emptyCartHint')}</Text>
+            ) : null}
             <TouchableOpacity
               onPress={() => apply(item.code)}
               style={[styles.apply, { backgroundColor: colors.accent, borderRadius: radius.sm }]}
               accessibilityRole="button"
-              accessibilityLabel={t('offers.applyLabel').replace('{code}', item.code)}
+              accessibilityLabel={t(hasCartItems ? 'offers.applyLabel' : 'offers.shopLabel').replace('{code}', item.code)}
             >
-              <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>{t('offers.apply')}</Text>
+              <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>{t(hasCartItems ? 'offers.apply' : 'offers.shop')}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -106,6 +128,6 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     root: { flex: 1, padding: 16, backgroundColor: colors.bgRaised, maxWidth: maxContentWidth(), alignSelf: 'center', width: '100%' },
     card: { padding: 14, borderWidth: 1, borderStyle: 'dashed', marginBottom: 10 },
     code: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4 },
-    apply: { marginTop: 12, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
+    apply: { marginTop: 12, minHeight: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center' },
   });
 }

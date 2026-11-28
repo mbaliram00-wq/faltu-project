@@ -30,6 +30,7 @@ import { useCartConflict } from '../hooks/useCartConflict';
 import { ProductCard } from '../components/ProductCard';
 import { VegMark } from '../components/VegMark';
 import { EmptyStateView } from '../components/EmptyStateView';
+import { ScreenHeader } from '../components/ScreenHeader';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { formatPaisa } from '../components/PriceText';
@@ -64,11 +65,15 @@ const RAIL_AFTER_Y = 140;
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 5 };
 
 export function RestaurantDetailScreen() {
+  const route = useRoute<any>();
+  const storeId = String(route.params?.storeId ?? '');
+  return <RestaurantDetailContent key={storeId} storeId={storeId} />;
+}
+
+function RestaurantDetailContent({ storeId }: { storeId: string }) {
   const { colors, radius, space, isDark } = useTheme();
   const { t } = useLocale();
   const navigation = useNavigation();
-  const route = useRoute<any>();
-  const storeId: string = route.params?.storeId ?? '';
   const api = useBuyerApi();
   const { cart, setQty, adjustQty } = useCart();
   const { favorites, toggleFavorite } = useFavorites();
@@ -262,9 +267,11 @@ export function RestaurantDetailScreen() {
 
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
+    if (String(cart?.storeId ?? '') === storeId) {
+      for (const item of cart?.items ?? []) map[item.productId] = item.quantity ?? 0;
+    }
     return map;
-  }, [cart]);
+  }, [cart, storeId]);
 
   const { sections, originalCount } = useMemo(
     () => buildMenuSections(vegOnly ? products.filter(isVegItem) : products, categories, query),
@@ -314,6 +321,7 @@ export function RestaurantDetailScreen() {
   if (loading && !storeMatchesRoute) {
     return (
       <View style={styles.root}>
+        <ScreenHeader title={t('detail.restaurantTitle')} onBack={() => navigation.goBack()} />
         <SkeletonView blocks={STORE_SKELETON} />
       </View>
     );
@@ -322,7 +330,8 @@ export function RestaurantDetailScreen() {
   if (storeError && !storeMatchesRoute) {
     return (
       <View style={styles.root}>
-        <EmptyStateView kind="offline" onCTA={() => void load()} />
+        <ScreenHeader title={t('detail.restaurantTitle')} onBack={() => navigation.goBack()} />
+        <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void load()} />
       </View>
     );
   }
@@ -330,6 +339,7 @@ export function RestaurantDetailScreen() {
   if (serviceable === false) {
     return (
       <View style={styles.root}>
+        <ScreenHeader title={t('detail.restaurantTitle')} onBack={() => navigation.goBack()} />
         <EmptyStateView
           kind="serviceable"
           onCTA={() => (navigation as any).navigate('addressPicker')}
@@ -376,7 +386,7 @@ export function RestaurantDetailScreen() {
       </View>
 
       <View style={styles.headerInfo}>
-        <Text style={[type.title, { color: colors.text }]}>{store?.name ?? 'Restaurant'}</Text>
+        <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">{store?.name ?? t('detail.restaurantTitle')}</Text>
         {store?.cuisine ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]}>{store.cuisine}</Text> : null}
         <View style={styles.metaRow}>
           {store?.rating?.average != null ? (
@@ -487,7 +497,7 @@ export function RestaurantDetailScreen() {
         <View style={[styles.menuNotice, { borderColor: colors.border, backgroundColor: colors.surface }]} testID="restaurant-menu-refreshing">
           <ActivityIndicator size="small" color={colors.accent} />
           <Text style={[type.caption, styles.menuNoticeText, { color: colors.textSecondary }]} accessibilityLiveRegion="polite">
-            Updating menu…
+            {t('detail.updatingMenu')}
           </Text>
         </View>
       ) : null}
@@ -498,7 +508,7 @@ export function RestaurantDetailScreen() {
           accessibilityRole="alert"
         >
           <Text style={[type.caption, styles.menuNoticeText, { color: colors.statusWarning }]}>
-            Couldn’t refresh this menu. Showing the last loaded dishes. Adding is paused until the menu refreshes.
+            {t('detail.staleMenu')}
           </Text>
           <TouchableOpacity
             onPress={retryMenu}
@@ -506,6 +516,7 @@ export function RestaurantDetailScreen() {
             testID="restaurant-menu-retry"
             accessibilityRole="button"
             accessibilityLabel={t('detail.retryMenu')}
+            accessibilityState={{ disabled: menuRefreshing, busy: menuRefreshing }}
             style={styles.menuNoticeAction}
           >
             <Text style={[type.label, { color: colors.statusWarning }]}>{t('detail.retryMenu')}</Text>
@@ -658,15 +669,15 @@ export function RestaurantDetailScreen() {
         scrollEventThrottle={120}
         onScrollToIndexFailed={() => { /* section jump beyond loaded range — sticky headers cover it */ }}
         ListEmptyComponent={
-          menuError ? (
-            <EmptyStateView kind="offline" onCTA={retryMenu} />
+          loading || menuRefreshing || refreshing ? (
+            <SkeletonView blocks={STORE_SKELETON} />
+          ) : menuError ? (
+            <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} ctaLabel={t('detail.retryMenu')} onCTA={retryMenu} />
+          ) : query.trim() || vegOnly ? (
+            <EmptyStateView kind="search" ctaLabel={t(query.trim() ? 'detail.clearSearch' : 'category.clearFilters')}
+              onCTA={() => { setQuery(''); setVegOnly(false); void loadMenu(''); }} />
           ) : (
-            // vegOnly can empty the list on its own — the CTA has to clear the
-            // toggle too, or "Nothing matched that" is unactionable.
-            <EmptyStateView
-              kind="search"
-              onCTA={() => { setQuery(''); setVegOnly(false); void loadMenu(''); }}
-            />
+            <EmptyStateView kind="catalog" title={t('detail.noDishesTitle')} body={t('detail.noDishesBody')} ctaLabel={t('detail.retryMenu')} onCTA={retryMenu} />
           )
         }
       />
@@ -692,7 +703,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4, flexWrap: 'wrap' },
     rating: { flexDirection: 'row', alignItems: 'center', gap: 3 },
     statusPill: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 14, marginTop: 8 },
-    searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, padding: 8, marginBottom: 8, minHeight: 44 },
+    searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, padding: 8, marginBottom: 8, minHeight: MIN_TAP_TARGET },
     searchInput: { flex: 1, fontSize: 15 },
     menuNotice: {
       flexDirection: 'row',
@@ -733,7 +744,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       paddingVertical: 8,
     },
     catContent: { alignItems: 'center' },
-    catTab: { paddingHorizontal: 12, paddingVertical: 8, minHeight: 44, justifyContent: 'center', borderRadius: 22, borderWidth: StyleSheet.hairlineWidth },
+    catTab: { paddingHorizontal: 12, paddingVertical: 8, minHeight: MIN_TAP_TARGET, justifyContent: 'center', borderRadius: 22, borderWidth: StyleSheet.hairlineWidth },
     sectionHeader: { paddingVertical: 8, paddingHorizontal: 2 },
     aboutWrap: { marginTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12 },
     aboutRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: MIN_TAP_TARGET },

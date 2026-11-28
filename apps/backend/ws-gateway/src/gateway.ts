@@ -178,10 +178,17 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
     }
   }
 
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let closing = false;
+  let closePromise: Promise<void> | undefined;
   if (heartbeatMs > 0) {
-    const hb = setInterval(() => {
+    heartbeat = setInterval(() => {
       for (const set of subs.values()) {
         for (const conn of set) {
+          if (conn.ws.readyState !== WebSocket.OPEN) {
+            dropConnection(conn);
+            continue;
+          }
           const state = liveness.get(conn.ws) ?? { missedPongs: 0 };
           if (state.missedPongs >= HEARTBEAT_MISS_LIMIT) {
             // ponytail: direct cleanup + terminate — no close handshake wait,
@@ -196,12 +203,12 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
         }
       }
     }, heartbeatMs);
-    hb.unref();
+    heartbeat.unref();
   }
 
   const authorizationTimer = setInterval(() => {
     void (async () => {
-      if (authorizationCheckRunning) return;
+      if (closing || authorizationCheckRunning) return;
       authorizationCheckRunning = true;
       try {
         // One DB/Redis check per opaque session, not per browser tab/socket.
@@ -220,6 +227,7 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
               conn.auth.role,
               conn.auth.storeId ?? null,
               conn.auth.jti ?? null,
+              conn.auth.restricted === true,
             ]);
             const group = sessions.get(identityKey) ?? [];
             group.push(conn);
@@ -247,9 +255,10 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
   authorizationTimer.unref?.();
 
   function fanout(payload: EventPayload): void {
+    if (closing) return;
     for (const s of subs.values()) {
       for (const conn of s) {
-        if (canReceive(payload, conn)) {
+        if (conn.ws.readyState === WebSocket.OPEN && canReceive(payload, conn)) {
           conn.ws.send(JSON.stringify(payload));
         }
       }
@@ -266,18 +275,20 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
     } catch {
       return; // malformed pub/sub payload — skip, never crash the fan-out
     }
+    if (!payload || typeof payload.channel !== 'string' || typeof payload.event !== 'string') return;
     fanout(payload);
   });
 
   if (opts.kafkaBrokers?.length) {
     // Kafka mirror (Redpanda): consume faltu.events in addition to Redis.
     void import('@faltu/modules/event-bus').then(({ createBusConsumer, BUS_TOPIC }) => {
+      if (closing) return;
       const testGroupId =
         opts.kafkaConsumerGroupId ?? process.env.KAFKA_CONSUMER_GROUP_ID ?? 'faltu-ws-gateway';
       kafkaConsumers.add(
         createBusConsumer(opts.kafkaBrokers!, testGroupId, BUS_TOPIC, (value) => {
           const payload = value as EventPayload;
-          if (payload && typeof payload.channel === 'string') {
+          if (payload && typeof payload.channel === 'string' && typeof payload.event === 'string') {
             fanout(payload);
             return;
           }
@@ -350,12 +361,14 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
       } catch {
         return; // malformed client message — ignore, keep the socket
       }
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
+      if (typeof msg.type !== 'string' || typeof msg.channel !== 'string') return;
       if (authed && subState) applyMessage(subState, msg);
       else if (pending.length < 32) pending.push(msg);
     });
 
     void authenticate(req, verify, authorize).then((user) => {
-      if (!user || ws.readyState !== WebSocket.OPEN) {
+      if (closing || !user || ws.readyState !== WebSocket.OPEN) {
         ws.close(4001, 'unauthorized');
         return;
       }
@@ -382,15 +395,26 @@ export function createWsGateway(opts: WsGatewayOptions): WsGateway {
       void redis.publish(WS_BROADCAST_CHANNEL, JSON.stringify(payload));
     },
     sendToUser(userId: string, payload: EventPayload): void {
+      if (closing) return;
       for (const conn of subs.get(userId) ?? []) {
-        conn.ws.send(JSON.stringify(payload));
+        if (conn.ws.readyState === WebSocket.OPEN) conn.ws.send(JSON.stringify(payload));
       }
     },
-    async close(): Promise<void> {
-      if (authorizationTimer) clearInterval(authorizationTimer);
-      wss.close();
-      await Promise.all([...kafkaConsumers].map((c) => c.close()));
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+    close(): Promise<void> {
+      if (closePromise) return closePromise;
+      closing = true;
+      clearInterval(authorizationTimer);
+      if (heartbeat) clearInterval(heartbeat);
+      // Stop accepting sockets and terminate upgraded connections; closing the
+      // HTTP listener alone does not close WebSocket clients.
+      closePromise = (async () => {
+        const wsClosed = new Promise<void>((resolve) => wss.close(() => resolve()));
+        for (const socket of wss.clients) socket.terminate();
+        subs.clear();
+        const httpClosed = new Promise<void>((resolve) => server.close(() => resolve()));
+        await Promise.all([wsClosed, httpClosed, ...[...kafkaConsumers].map((c) => c.close())]);
+      })();
+      return closePromise;
     },
   };
 }
@@ -422,10 +446,10 @@ async function authenticate(
   const proto = String(req.headers['sec-websocket-protocol'] ?? '');
   const parts = proto.split(',').map((p) => p.trim()).filter(Boolean);
   // `faltu-auth,<token>` — the token itself rides as the second subprotocol.
-  const token =
-    parts[0] === 'faltu-auth' && parts[1] ? parts[1]! : parseQuery(req.url ?? '', 'token');
-  if (!token) return null;
   try {
+    const token =
+      parts[0] === 'faltu-auth' && parts[1] ? parts[1]! : parseQuery(req.url ?? '', 'token');
+    if (!token) return null;
     const user = await verify(token);
     if (!user || !user.sub) return null;
     if (!(await authorize(user))) return null;

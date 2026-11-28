@@ -403,7 +403,10 @@ function main() {
   }
 
   for (const id of profileIds) {
-    const mentions = index.split(id).length - 1;
+    // Count only agent-list entries (lines like "- `id`: ..."), not
+    // incidental mentions of an agent ID inside other sections (e.g. skill
+    // tables). Those sections legitimately reference agents by ID.
+    const mentions = index.split(/\r?\n/).filter((line) => line.startsWith('- `' + id + '`')).length;
     if (mentions !== 1) {
       fail('directory index must list ' + id + ' exactly once (found ' + mentions + ')');
     }

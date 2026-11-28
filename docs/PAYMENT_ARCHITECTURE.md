@@ -1,293 +1,93 @@
-# Payment Architecture & Multi-PSP Resilience
+# Payment Architecture — Current Monolith Contract
 
-**Last Updated:** 2026-07-25
-**Status: Partial**
+**Last Updated:** 2026-11-26  
+**Status: Partial** — code-backed checkout and ledger boundaries; production online settlement, refunds and end-to-end acceptance are not certified.  
+**Historical source baseline:** `4bf93c72975cdbcdf3b4c26f5a6f738525b24f3b` (PR #340). Payment-method discovery, prepaid tender enforcement and doorstep collection restrictions reconciled against master `9f8be765c08ef9e860189560902a1f6e431c3e21` on 2026-11-26; source inspection only.
 
-> **Stage 1 (implemented):** TypeScript module `@faltu/modules/payment` mounted at `/payments` on the monolith.
-> Endpoints: `POST /payments/checkout`, `GET /payments/:id`, `POST /payments/:id/confirm`.
-> Confirm is idempotent on `gatewayTxId` (and `ProcessedWebhook` table). Money in **paisa** integers.
-> Live HTTP contract: [API.md](./API.md). Code: `packages/modules/payment/`.
-> Webhooks catalog: [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
->
-> **Below:** Target multi-PSP / Rust trait / circuit-breaker design is **Planned** unless cross-checked against Stage 1.
+> **Decision:** New production orders use **Cash on Delivery (COD)**. YouPI checkout is an explicitly enabled **non-production experiment**. Neither a hosted checkout, signed callback nor claimed bank reference authorizes delivery or financial settlement.
 
-## Stage 1 — Live payment flow
+## Authority and scope
+
+The current runtime boundary is the Express/TypeScript modular monolith. It mounts the payment module at `/payments` and injects order lookups and lifecycle callbacks from `apps/backend/monolith/src/server.ts`. This document describes that composition, not a proposed Rust or multi-PSP system.
+
+| Source | Responsibility |
+| --- | --- |
+| `packages/modules/payment/src/routes.ts` | Request validation, HTTP endpoint behavior, callback authentication, disabled legacy entry points |
+| `packages/modules/payment/src/service.ts` | Payment creation, provider restrictions, replay semantics, financial safety |
+| `packages/modules/payment/src/repository.ts` | Durable payment/refund/inbox updates and database constraints |
+| `apps/backend/monolith/src/server.ts` | Runtime flags, PSP wiring, disabled endpoints, injected order hooks |
+| `packages/db/prisma/schema.prisma` | `Payment`, `Refund`, `ProcessedWebhook`, `YoupiWebhookDelivery` and `RefundOrderOutbox` persistence |
+| [API.md](./API.md) · [OpenAPI](./openapi.yml) · [contract matrix](./API_CONTRACT_MATRIX.md) | Public API contract; source wins if they diverge |
+
+Money is stored as **integer paisa**. `Payment.status` is separate from the canonical order graph in `packages/modules/order/src/state-machine.ts`. An advisory provider event must never change either state machine.
+
+## Currently composed payment paths
+
+| Operation | Current behavior | Release status |
+| --- | --- | --- |
+| COD order tender | The order workflow accepts COD without initiating a new online PSP checkout | Available in source; operational cash collection still requires separate acceptance |
+| `GET /payments/methods` | Public, read-only, `Cache-Control: no-store`; exposes COD and sandbox UPI availability, no credentials or settlement authority | Source available |
+| `POST /payments/checkout` | Authenticated, YouPI-only hosted session; requires explicit PREPAID tender, rejects COD or absent tender (`DELIVERY_TENDER_NOT_PREPAID`), new Razorpay/mock checkout and card tokens; requires an explicitly configured sandbox | **Not available for production prepaid** |
+| `POST /orders/:id/cod/collect` | Existing COD obligation: cash collection remains available; new self-reported UPI is rejected (`409 DELIVERY_UPI_UNAVAILABLE`); exact historical UPI receipt recovery remains read-only | No new payable doorstep QR or approved bank-credit mechanism |
+| `POST /payments/:id/confirm` | `disableClientConfirm: true` → **403** in composed monolith | Disabled |
+| `POST /payments/webhook` | `disableLegacyWebhook: true` → **404** in composed monolith | Disabled |
+| `POST /payments/youpi/webhook` | Only when isolated YouPI provider is configured; signature/session/currency/amount checked; receipt durably deduplicated; returns **202** with `confirmed: false` | Advisory, **not** settlement |
+| Refund operations | Historical provider liabilities retained; YouPI refunds and disconnected Razorpay refund execution refuse rather than inventing success | Not evidence of live refund capability |
+
+In `server.ts`, `razorpayProvider` is explicitly `undefined`. Enabling `YOUPI_SANDBOX_ENABLED=1` is rejected for `NODE_ENV=production`. Production readiness cannot be inferred from the existence of route implementations or test files.
+
+### Isolated YouPI checkout sequence
 
 ```mermaid
 sequenceDiagram
-  participant Client
-  participant API as Monolith /payments
+  participant Buyer
+  participant API as Payment module
   participant DB as PostgreSQL
-  Client->>API: POST /checkout (JWT)
-  API->>DB: INSERT Payment PENDING
-  API-->>Client: payment id
-  Note over Client: External PSP (out of band)
-  Client->>API: POST /:id/confirm { gatewayTxId }
-  alt new gatewayTxId
-    API->>DB: CONFIRMED + record processed id
-  else duplicate gatewayTxId
-    API->>DB: idempotent no-op / same result
-  end
-  API-->>Client: Payment CONFIRMED
+  participant PSP as YouPI sandbox
+  Buyer->>API: POST /payments/checkout (authenticated)
+  API->>DB: Verify owner, order total and payable state
+  API->>DB: Create/reuse PENDING payment
+  API->>PSP: Create sandbox hosted session
+  API->>DB: Persist unique provider session correlation
+  API-->>Buyer: Return URL only if order still payable
+  PSP->>API: Signed advisory callback
+  API->>DB: Verify session + persist/deduplicate receipt
+  API-->>PSP: 202 confirmed=false
+  Note over API,DB: No payment confirmation, order advance or stock mutation
 ```
 
-```text
-Client (JWT)
-  → POST /payments/checkout { orderId, amountPaisa, provider }
-  → Payment row status=PENDING
-  → (PSP out of band; sim webhook POST /payments/webhook or POST /payments/:id/confirm { gatewayTxId })
-  → POST /payments/:id/confirm { gatewayTxId }
-  → Payment status=CONFIRMED (idempotent if gatewayTxId already seen)
-```
+The buyer must not see a successful-payment claim based on a hosted redirect alone. A callback containing `SUCCESS` or `RECONCILED` is still an *observation*, not independent bank evidence.
 
-| Topic | Stage 1 reality |
+## Checkout and financial invariants
+
+1. **Authoritative order:** verify authenticated buyer ownership, amount matching `Order.totalPaisa`, positive integer paisa and a payable order state. Recheck after provider I/O so a canceled or repriced order cannot receive an unbound checkout URL.
+2. **Idempotent intent:** optional `Idempotency-Key` (8–128 allowed characters) is stored uniquely. Same key plus identical resolved buyer/order/amount/provider reuses the payment/session; changed intent is rejected. Database uniqueness also prevents concurrent duplicate payment creation for one order.
+3. **Bound provider identity:** persist the unique `Payment.youpiPaymentId` before returning checkout. Signed callbacks must match the internal payment, provider session, INR currency and amount. A missing link is retryable; a mismatched ID is rejected.
+4. **No callback financial authority:** `YoupiWebhookDelivery` records authenticated advisory receipts, not settled funds. A browser callback, signature, `202`, claimed UTR or provider label cannot confirm payment, advance order status, consume inventory, issue a refund or pay a rider.
+5. **Provider-scoped historical liability:** preserve `Payment.razorpayOrderId`, `ProcessedWebhook`, refund rows, reconciliation helpers and migrations. Disabling new Razorpay checkout does **not** erase historical captures or liabilities. A disconnected PSP executor must not produce a false `PROCESSED` refund.
+6. **Domain isolation:** the order state machine and `OrderEvent` remain authoritative for order transitions; grocery stock and restaurant menu availability have different truth sources. Payment callbacks cannot bypass the monolith's injected domain boundaries.
+
+## Failure handling
+
+| Scenario | Safe response |
 | --- | --- |
-| Language | TypeScript (not Rust payment-rs) |
-| Providers | Free-form `provider` string on checkout (e.g. `razorpay`) |
-| Webhook HTTP | Mounted on monolith: `POST /payments/webhook` (`x-webhook-secret` shared secret **or** `x-razorpay-signature` HMAC) |
-| Multi-PSP failover | Not implemented |
+| Buyer selects online payment with sandbox disabled | Return `ONLINE_PAYMENT_UNAVAILABLE`; offer a deliberate COD choice, never a silent tender switch |
+| Provider network timeout or malformed URL | Keep the attempt unresolved; retry using the same intent key; do not issue a second charge |
+| Order canceled/repriced during gateway request | Withhold hosted URL and reject stale payment initiation |
+| Callback arrives before `youpiPaymentId` is persisted | Retryable `YOUPI_SESSION_NOT_LINKED` (503); do not mark paid |
+| Callback provider session mismatches the stored ID | Reject `YOUPI_SESSION_MISMATCH` (409) |
+| Same signed delivery is replayed | Deduplicate; changed payload with reused ID is a conflict |
+| Historical refund cannot be executed | Preserve ledger status; escalate to Finance with independently verified original-provider/bank evidence |
+| CI reports zero executed steps | Verification is blocked, not passed |
 
-## Design Principles (target)
+For operator diagnostics and separate outbound partner-webhook delivery, see [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md) and [RUNBOOK.md](./RUNBOOK.md). The outbound `/webhooks` domain does **not** settle PSP transactions.
 
-1. **Multi-PSP by default** — No single provider is a single point of failure.
-2. **Idempotence is absolute** — Every payment event is idempotent at the application and database level.
-3. **Circuit breakers prevent cascading failure** — A failing PSP is isolated within seconds.
-4. **Reconciliation is automated** — Daily diff between PSP settlement reports and local ledger.
+## What is not implemented or approved
 
-> **Circuit breaker override:** Payment Service overrides the default count-based circuit breaker (ARCHITECTURE.md) with
-> a percentage-based threshold (5% error in 30s) for finer-grained PSP failover.
+There is no production YouPI settlement/independent bank reconciliation workflow, live YouPI refund executor, automated multi-PSP switching, Rust `PaymentProvider` trait, universal 3DS state graph, BNPL product, Redpanda payment reconciliation service or automatic Razorpay-to-NEFT payout failover established by this source. Historical proposals formerly embedded in this page are available through Git history; they are **not** operational instructions.
 
-## Provider Architecture
+Doorstep UPI requires a separately approved recipient and bank-credit mechanism, a distinct delivery-payment intent and an atomic cash/UPI obligation fence; never reuse the prepaid payment row. See [doorstep reconciliation gate](./audit/YOUPI_DOORSTEP_RECONCILIATION_GATE_2026-11-24.md).
 
-### PaymentProvider Trait (Rust)
+Before enabling production online payment, require independent bank evidence, audited settlement/refund/reversal design, Finance and Security approval, guarded PostgreSQL/Redis integration, buyer web and low-end Android negative/retry acceptance and exact-head CI execution. Do not approve based on authored tests or old PR reports.
 
-```rust
-#[async_trait]
-pub trait PaymentProvider: Send + Sync {
-    async fn create_checkout(&self, amount: Paisa, currency: &str, metadata: HashMap<String, String>) -> Result<CheckoutSession, PaymentError>;
-    async fn verify_webhook(&self, payload: &[u8], signature: &str) -> Result<WebhookEvent, PaymentError>;
-    async fn process_refund(&self, transaction_id: &str, amount: Paisa) -> Result<RefundResult, PaymentError>;
-    async fn health(&self) -> Result<ProviderHealth, PaymentError>;
-}
-```
-
-Note: `Paisa` is the canonical integer currency unit (₹1 = 100 paisa) enforced at the type level — amount confusion
-between currencies is a compile-time error, not a runtime incident.
-
-### Provider Registry
-
-| Provider | Role | Geography | Circuit Breaker Threshold | | --- |
-----------|------|-----------|--------------------------| | Razorpay | Primary | India (cards, UPI, netbanking) | 5%
-error rate over 30s window | | PhonePe | Fallback PG | India (UPI-first) | 5% error rate over 30s window | | Stripe |
-International fallback | Global (cards, wallets) | 5% error rate over 30s window |
-
-### Circuit Breaker States
-
-```
-CLOSED (normal) → OPEN (5xx > 5% in 30s) → HALF_OPEN (probe after 15s) → CLOSED or OPEN
-```
-
-- State persisted in Redis per provider.
-- On OPEN: all new checkout requests route to the next healthy provider in the registry.
-- On recovery (HALF_OPEN → CLOSED): traffic gradually shifts back to primary.
-
-### PSP Timeout Configuration (per PaymentProvider)
-
-| Provider | Session Creation | Status Poll | Webhook Idle |
-|---|---|---|---|
-| Razorpay (primary) | 8s | 10s | 10 min |
-| PhonePe (failover) | 10s | 15s | 10 min |
-| Stripe (backup) | 6s | 8s | 10 min |
-
-If session creation exceeds timeout → circuit breaker opens → failover to next provider. Poll timeout opens per-provider circuit breaker.
-
-## Transaction Lifecycle
-
-### State Machine
-
-> **Target design.** Live Payment statuses are only `PENDING | CONFIRMED | FAILED | REFUNDED`
-> (`packages/modules/payment/src/types.ts`) — no separate capture step.
-
-```
-INITIATED → PENDING → CAPTURED → SETTLED
-              └→ FAILED
-              └→ REFUNDED
-```
-
-- **INITIATED:** Checkout session created with provider.
-- **PENDING:** User redirected to provider's payment page.
-- **CAPTURED:** Webhook received, payment confirmed by provider.
-- **SETTLED:** Funds transferred to Faltu's merchant account (async, tracked via reconciliation).
-- **FAILED:** Payment declined, expired, or errored.
-- **REFUNDED:** Full or partial refund processed.
-
-### 3DS / SCA Authentication
-
-RBI mandates Strong Customer Authentication (SCA) for card payments above ₹5,000 and all first-time card uses. The PSP SDK handles the 3DS challenge UI, but the backend must handle timeouts and fallbacks:
-
-| Scenario | Handling |
-|---|---|
-| 3DS challenge completes successfully | PSP webhook `payment.captured` → complete order as normal |
-| 3DS challenge times out (user abandons) | PSP webhook `payment.failed` with reason `authentication_failed` → cancel order, release inventory |
-| 3DS challenge fails (wrong OTP, expired) | Same as timeout — cancel order, release inventory |
-| Card not enrolled in 3DS | PSP falls back to non-3DS capture (liability shift to merchant) |
-
-**Timeout:** If 3DS challenge page is displayed and no webhook received within 10 minutes, the Payment Service cancels the payment session and releases inventory. The buyer sees "Payment timed out — please try again."
-
-**State machine:** Add `AWAITING_AUTHENTICATION` as a transient state between `PENDING_PAYMENT` and `CAPTURED`. If 3DS is required, transition: `PENDING_PAYMENT → AWAITING_AUTHENTICATION → CAPTURED`. If no 3DS: `PENDING_PAYMENT → CAPTURED`.
-
-### Idempotency Key Strategy
-
-> **Stage 1 reality:** dedup is keyed by `gatewayTxId` — `ProcessedWebhook.gatewayTxId` and
-> `Payment.gatewayTxId` are `@unique`; confirm uses an atomic `PENDING → CONFIRMED` conditional
-> update, so concurrent duplicate webhooks cannot double-confirm (side effects fire once).
-
-| Operation | Idempotency Key | Scope |
-| --- | ----------- | --- |
-| Checkout creation | `userId:vendorId:amount` | Application-level dedup |
-| Webhook/confirm processing | `gatewayTxId` | `ProcessedWebhook` upsert (`@unique`) |
-| Refund | `transactionId:attempt` | Upsert on refund table |
-
-## Webhook Processing Flow
-
-```
-Provider Webhook
-    │
-    ▼
-Payment Service
-    ├─ Verify signature (provider-specific HMAC)
-    ├─ Dedup check via processed_webhooks (INSERT ON CONFLICT DO NOTHING)
-    ├─ If duplicate → return 200 (idempotent)
-    ├─ Update Transaction status
-    ├─ On CAPTURED:
-    │     ├─ PATCH Order status → Confirmed (via REST, idempotent)
-    │     └─ Publish payment.captured event (Redpanda)
-    └─ On FAILED:
-          └─ PATCH Order status → Failed (via REST)
-```
-
-## Reconciliation
-
-### Daily Settlement Reconciliation
-
-1. Fetch settlement report from each PSP (Razorpay settlement API, PhonePe report, Stripe balance transactions).
-2. Diff against local `Transaction` table for the same period.
-3. Flag mismatches:
-   - **Missing local transaction** → PSP has a payment we don't know about. Investigate webhook delivery failure.
-   - **Missing PSP transaction** → We recorded a payment the PSP doesn't have. Could be test data or race condition.
-   - **Amount mismatch** → Provider fees changed or partial settlement. Investigate.
-
-### Weekly Payout Reconciliation
-
-1. Aggregate settled payments per Partner/rider.
-2. Cross-reference with payout jobs.
-3. Flag any Partner/rider with pending settlements > 7 days.
-
-### Settlement Discrepancy Resolution
-
-| Discrepancy | Owner | SLA | Resolution |
-|---|---|---|---|
-| PSP under-report | Finance | 48h | File dispute with PSP, adjust in next batch |
-| PSP over-report | Finance | 48h | Credit hold — do not release excess until verified |
-| Missing payout entry | Engineering | 24h | Check Temporal workflow, re-run if safe |
-| Amount > 5% variance | Finance | 4h | Escalate to CFO — possible systemic error |
-
-All discrepancies logged to `settlement.discrepancy` Redpanda topic. Monthly reconciliation report generated for audit.
-
-### Automated Reconciliation Rules
-
-**Automated reconciliation rules (run daily):**
-
-| Mismatch Type | Auto-Resolution |
-|---|---|
-| Missing local txn (PSP has it, DB doesn't) | Create Transaction record from PSP webhook data, flag for audit |
-| Missing PSP txn (DB has it, PSP doesn't) | If created > 24h ago and no PSP response → cancel order, flag for manual review |
-| Amount mismatch < ₹10 | Adjust local record to match PSP (rounding differences) |
-| Amount mismatch > ₹10 | Flag for manual review, escalate to finance team within 24h |
-
-All auto-resolutions are logged to `payment.reconciliation` events in Redpanda.
-
-## Failure Modes & Mitigations
-
-| Failure Mode | Detection | Mitigation | | --- | -------------|-----------|------------| | PSP 5xx errors | Circuit
-breaker trips (5% error in 30s) | Auto-failover to next healthy provider | | Webhook delivery failure | No webhook
-received within 5 min of checkout | Poll PSP order status API (cron job every 5 min) | | Duplicate webhook |
-`processed_webhooks` unique constraint | Return 200, no side effects | | Partial payment | Amount mismatch in
-reconciliation | Flag for manual review, auto-refund excess | | Refund failure | PSP returns error on refund | Retry
-with exponential backoff (max 3), escalate to Ops |
-
-## Database Schema (Key Tables)
-
-> **Stage 1 reality:** there is **no** `transactions`, `reconciliation_log`, or `processed_webhooks`
-> with the columns below. Live models (`packages/db/prisma/schema.prisma`): `Payment`
-> (orderId, status `PENDING|CONFIRMED|FAILED|REFUNDED`, gatewayTxId, amountPaisa, provider) and
-> `ProcessedWebhook` (`id`, `gatewayTxId @unique`, `processedAt`). Tables below are target design.
-
-### `transactions`
-
-| Column | Type | Notes | | --- | --------|------|-------| | id | UUID | PK | | provider_id | VARCHAR | `razorpay`,
-`phonepe`, `stripe` | | provider_tx_id | VARCHAR | PSP's transaction ID | | provider_session_id | VARCHAR | PSP's
-checkout session ID | | amount | INTEGER | In paisa | | currency | VARCHAR | `INR` | | status | ENUM |
-`initiated → pending → captured → settled → failed → refunded` | | idempotency_key | VARCHAR | Unique, composite with
-provider | | metadata | JSONB | Store-specific metadata | | created_at | TIMESTAMPTZ | | | updated_at | TIMESTAMPTZ | |
-
-### `processed_webhooks`
-
-| Column | Type | Notes | | --- | --------|------|-------| | id | UUID | PK | | provider_id | VARCHAR | | |
-provider_event_id | VARCHAR | Unique per provider | | raw_payload | JSONB | Full webhook body for audit | | status |
-VARCHAR | `processed`, `skipped_duplicate`, `failed` | | created_at | TIMESTAMPTZ | |
-
-### `reconciliation_log`
-
-| Column | Type | Notes | | --- | --------|------|-------| | id | UUID | PK | | provider_id | VARCHAR | | |
-reconciliation_date | DATE | | | local_count | INTEGER | | | psp_count | INTEGER | | | mismatches | JSONB | Array of
-mismatch records | | status | ENUM | `matched`, `mismatch`, `investigating` | | created_at | TIMESTAMPTZ | |
-
-## Dispute / Chargeback Lifecycle
-
-| State | Description | Owner |
-|---|---|---|
-| `DISPUTE_OPENED` | Buyer filed dispute with their bank/PSP | System |
-| `DISPUTE_EVIDENCE_PENDING` | Platform has 7 days to submit evidence | Finance/Support |
-| `DISPUTE_UNDER_REVIEW` | Evidence submitted, PSP/bank reviewing | PSP |
-| `DISPUTE_WON` | Platform prevails — funds returned | System |
-| `DISPUTE_LOST` | Platform loses — funds debited | System |
-| `DISPUTE_ESCALATED` | Over ₹25K — escalated to legal | Legal |
-
-**Flow:**
-1. PSP webhook `chargeback.opened` → Payment Service creates Dispute record (dispute_id, order_id, amount, reason_code)
-2. Support Agent receives notification in support-agent-app
-3. Agent gathers evidence (delivery proof, rider GPS trail, buyer communication) and submits via PSP dashboard
-4. Payment Service records evidence submission timestamp
-5. PSP webhook `chargeback.resolved` → Dispute status updated to WON or LOST
-6. If LOST: order marked as refunded, amount deducted from next settlement batch
-7. If WON: no financial impact, dispute closed
-
-## Future Payment Methods (Phase 4+)
-
-### COD (Cash on Delivery)
-
-- **PaymentProvider trait extension:** new `CODProvider` implements `PaymentProvider` with `capture()` = rider collects cash at delivery
-- **Reconciliation:** Rider deposits cash at store → store confirms → amount credited to platform
-- **State machine:** `PENDING_PAYMENT → PICKED_UP → PAYMENT_PENDING_COLLECTION → PAYMENT_CONFIRMED` (when rider confirms cash received) or `PAYMENT_FAILED` (rider reports non-payment → order marked RETURNED)
-- **Risk:** COD has higher fraud rate — require pre-approval (buyer credit score, order value limit)
-- ponytail: full COD design needs ADR — add when COD becomes a priority feature
-
-### BNPL (Buy Now Pay Later)
-
-- **PaymentProvider trait extension:** new `BNPLProvider` integrates with third-party BNPL (Simpl, LazyPay, ZestMoney)
-- **Credit check:** BNPL provider returns approval/decline at checkout
-- **Settlement:** BNPL provider settles within T+2 (faster than cards)
-- **State machine:** `PENDING_PAYMENT → BNPL_CHECK → BNPL_APPROVED → PAYMENT_CONFIRMED` or `BNPL_DECLINED → select alternative payment`
-- **Return/refund:** BNPL refund goes back to the BNPL provider, not directly to buyer
-
-## Payout PSP Failover
-
-| Priority | Provider | Coverage | Fallback Condition |
-|---|---|---|---|
-| Primary | Razorpay Payout API | All India banks | N/A |
-| Failover | Manual CSV export + NEFT | Partner/rider bank accounts | Razorpay API down > 2h |
-
-If Razorpay Payout API is unavailable for > 2 hours, the system exports a CSV of pending payouts for manual NEFT processing (admin-app dashboard). Revert to Razorpay when API is restored — any payouts processed manually are marked `PAYOUT_MANUAL` in the database to prevent double payment.
-
-## Security
+**Verification runbook:** [YouPI sandbox](./YOUPI_SANDBOX_TESTING.md) · [historical verification and blockers](./qa/YOUPI_PAYMENT_VERIFICATION_REPORT.md) · [release gates](./audit/RELEASE_VERIFICATION_GATES_2026-11-23.md).

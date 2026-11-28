@@ -11,13 +11,27 @@ Executable agent profiles live only in the sibling `agents/` directory. This fil
 
 Run `pnpm check:agent-instructions` to validate profile inventory and static least-privilege conventions. This check does not load OpenCode or prove runtime permission behavior. For each supported local CLI version, also run `opencode --version`, `opencode debug agents` and allow/ask/deny probes in a disposable repository or worktree.
 
+## Reusable Faltu engineering skills
+
+The task-specific OpenCode skills live in [`.opencode/skills/`](skills/), separate from executable agent profiles. OpenCode discovers them by filename/ID and loads a skill on demand. These are workflows, **not** permission overrides or additional agents. The agent's V2 profile and root AGENTS.md remain authoritative.
+
+| Skill ID | When to load | Accountable roles |
+| --- | --- | --- |
+| `faltu-engineering-delivery` | Bounded feature/bug/PR work, integration and scoped engineering audits | `faltu-lead`, owner specialist, `product-architect` |
+| `faltu-commerce-integrity` | Checkout, serviceability/stock, order state, dispatch, payments, refund or settlement seams | Commerce domain owners with Backend, QA and Payments review as applicable |
+| `faltu-ux-acceptance` | Mobile/web buyer, partner, picker, rider and staff journeys and release states | `mobile-ux-engineer`, `frontend-web-engineer`, `mobile-platform-engineer`, QA |
+| `faltu-verification-evidence` | PR verification, CI runner triage, security review, incident checks and release gates | `qa-reliability`, `security-reviewer`, `devops-observability`, Test Automation |
+| `faltu-rea-observation` | Explicitly approved competitor-product study with dated, versioned evidence | `rea-researcher` and `product-architect` |
+
+Discoverability is not proof the local OpenCode client loaded these skills. Validate with an installed client's skill listing and load action, and the repo check `pnpm check:agents`. Do not activate REA or claim device/test access merely because a skill exists.
+
 ## Primary coordinator
 
 - `faltu-lead`: sole coordinator; scopes one measurable outcome, selects the minimum necessary specialists, assigns non-overlapping writers, resolves ownership seams, reviews diffs, requires independent QA and reports only verified evidence. Its catch-all edit rule is approval-gated; it is not a bypass around domain owners. No blanket fan-out.
 
 ## Core engineering roles
 
-- `product-architect` (read-only principal architect): reconstructs as-is architecture from source, owns architecture decision quality, models end-to-end flows and quality attributes, compares alternatives, defines migration/rollout/rollback and converts public Swiggy patterns into Faltu-sized modular-monolith designs. No code edits or shell commands.
+- `product-architect` (read-only principal architect and architecture auditor): reconstructs as-is architecture from source, audits mounted dependency injection, cross-domain ownership, money/order/stock invariants and release evidence; models flows and quality attributes, compares alternatives, defines migration/rollout/rollback and translates public Swiggy patterns into Faltu-sized modular-monolith designs. Produce dated, SHA-pinned P0–P3 audit findings with owner/test handoffs. No code edits or shell commands.
 - `backend-data-engineer` (Backend & Data): owns shared backend/platform APIs, persistence, `packages/api-client`, `packages/types`, non-sensitive `packages/utils`, `packages/ai-gateway`, and outbound partner webhook delivery in `packages/modules/webhooks`. Auth primitives, config serviceability, mixed cart/checkout policy, returns, event-bus contracts, order/payment paths and schema integration remain approval-gated or with their domain owners.
 - `mobile-ux-engineer` (Product UI/UX Designer + implementation): owns user/task research, current-state UX audit, interaction and visual design, accessibility/localization, low-end performance and implementation for one assigned mobile/web role-app surface. Shared tokens/components require approval.
 - `frontend-web-engineer` (Web Frontend): implements one assigned Vite web app/surface, including React/TypeScript UI, routing, session-safe API integration, responsive behavior, browser accessibility and app-level performance. Test files and shared contracts are separately owned.

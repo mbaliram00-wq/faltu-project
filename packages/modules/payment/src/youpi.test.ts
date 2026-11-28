@@ -128,6 +128,38 @@ describe('YouPI experimental adapter', () => {
     }
   });
 
+  it('rejects non-scalar checkout amounts and statuses rather than coercing them', async () => {
+    const base = {
+      paymentId: 'external-session-1',
+      orderId: 'internal-payment-1',
+      amountPaise: '9000',
+      currency: 'INR',
+      status: 'ACTIVE',
+      checkoutUrl: 'http://127.0.0.1:7000/checkout/external-session-1',
+    };
+    const mockFetch = vi.fn();
+    vi.stubGlobal('fetch', mockFetch);
+    try {
+      const input = { paymentId: 'internal-payment-1', orderId: 'order-1', amountPaisa: 9000 };
+      for (const change of [
+        { amountPaise: ['9000'] },
+        { amountPaise: [9000] },
+        { amountPaise: null },
+        { status: ['ACTIVE'] },
+        { status: null },
+        { currency: ['INR'] },
+        { paymentId: 'a'.repeat(129), checkoutUrl: 'http://127.0.0.1:7000/checkout/' + 'a'.repeat(129) },
+      ]) {
+        mockFetch.mockResolvedValueOnce(gatewayReply({ ...base, ...change }));
+        await expect(gateway().createPayment(input)).rejects.toThrow('does not match');
+      }
+      mockFetch.mockResolvedValueOnce(gatewayReply({ ...base, amountPaise: 9000 }));
+      await expect(gateway().createPayment(input)).resolves.toMatchObject({ paymentId: base.paymentId });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('rejects oversized gateway HTTP JSON bodies and malformed response JSON before parsing checkout', async () => {
     const valid = {
       paymentId: 'external-session-1',
@@ -205,6 +237,41 @@ describe('YouPI experimental adapter', () => {
     expect(() => gateway().verifyWebhook(raw, v1, {
       ...headers, timestamp: lateTimestamp, signatureV2: lateV2,
     })).toThrow('Expired YouPI webhook timestamp');
+  });
+
+  it('rejects non-canonical signed webhook timestamps without coercion', () => {
+    const timestamp = Date.now();
+    const deliveryId = 'timestamp-test-delivery';
+    const base = {
+      event: 'OBSERVED_SUCCESS',
+      orderId: 'internal-payment-1',
+      paymentId: 'external-session-1',
+      amountPaise: 9000,
+      currency: 'INR',
+      deliveryId,
+    };
+    for (const value of [[timestamp], [String(timestamp)], ' ' + timestamp,
+      timestamp + ' ', timestamp + '.0', timestamp + 'e0', null, true]) {
+      const raw = JSON.stringify({ ...base, timestamp: value });
+      const v1 = 'sha256=' + createHmac('sha256', 'sandbox-signed-secret')
+        .update(raw).digest('hex');
+      expect(() => gateway().verifyWebhook(raw, v1)).toThrow('Invalid YouPI webhook timestamp');
+    }
+    // A signed array must not become a valid V2 timestamp via String(array).
+    const raw = JSON.stringify({ ...base, timestamp: [timestamp] });
+    const v1 = 'sha256=' + createHmac('sha256', 'sandbox-signed-secret').update(raw).digest('hex');
+    const v2 = 'sha256=' + createHmac('sha256', 'sandbox-signed-secret')
+      .update(String(timestamp) + '.' + raw).digest('hex');
+    expect(() => gateway().verifyWebhook(raw, v1, {
+      signatureV2: v2, timestamp: String(timestamp), deliveryId,
+    })).toThrow('Invalid YouPI webhook timestamp');
+
+    for (const value of [timestamp, String(timestamp)]) {
+      const valid = JSON.stringify({ ...base, timestamp: value });
+      const signature = 'sha256=' + createHmac('sha256', 'sandbox-signed-secret')
+        .update(valid).digest('hex');
+      expect(gateway().verifyWebhook(valid, signature).timestamp).toBe(value);
+    }
   });
 
   it('rejects non-integer and non-positive webhook paise', () => {

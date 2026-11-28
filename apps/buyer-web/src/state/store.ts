@@ -91,6 +91,10 @@ export interface AppState {
   selectedCheckoutAddressId: string;
   addressSelectionBusy?: boolean;
   checkoutPaymentMethod: string;
+  youpiUpiAvailable?: boolean;
+  paymentMethodsChecking?: boolean;
+  checkoutBusy?: boolean;
+  refreshPaymentMethods?: () => Promise<void>;
   paymentStatus: PaymentUiStatus;
   orderTimeline: unknown;
   productQuery: string;
@@ -190,6 +194,7 @@ let state: Partial<AppState> = {
   addressBookLoading: false,
   selectedCheckoutAddressId: '',
   checkoutPaymentMethod: 'cod',
+  youpiUpiAvailable: false,
   paymentStatus: 'idle',
   orderTimeline: null,
   productQuery: '',

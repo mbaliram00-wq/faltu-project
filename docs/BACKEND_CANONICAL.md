@@ -132,7 +132,7 @@ Order of application (simplified):
 7. Routes
 8. Error middleware (`AppError` → `{ error: { code, message, details? } }`)
 
-Auth implementation: HS256 JWT via `OTP_HMAC_SECRET` (`packages/utils/src/auth.ts`). Not Firebase on the monolith today.
+Auth implementation: random opaque bearer sessions resolved from Redis by SHA-256 token digest (`packages/utils/src/auth.ts`), not JWTs or Firebase. `OTP_HMAC_SECRET` protects OTP digests; it is not a JWT signing key. See [AUTHENTICATION.md](./AUTHENTICATION.md) for browser-cookie, CSRF, current-account and session-revocation rules.
 
 ---
 
@@ -150,7 +150,7 @@ Auth implementation: HS256 JWT via `OTP_HMAC_SECRET` (`packages/utils/src/auth.t
 | Topic | Stage 1 reality |
 | --- | --- |
 | Base URL | Monolith origin (`http://localhost:3000`) |
-| Auth header | `Authorization: Bearer <JWT>` |
+| Auth header | `Authorization: Bearer <opaque-session-token>`; browser session cookie where supported |
 | Success body | Bare resource / array (no `{ data }` envelope) |
 | Errors | `{ error: { code, message, details? } }` |
 | Money | Integer paisa fields |

@@ -22,5 +22,18 @@ describe('checkout destination consistency', () => {
   it('fences stale address/serviceability responses', () => {
     expect(source).toContain('if (requestId !== pinsRequestId.current) return;');
   });
+  it('hides prior verification immediately on address, store or session change', () => {
+    expect(source).toContain('addressReadScope === addressScope');
+    expect(source).toContain('const pinsLoaded = addressReadCurrent && pinsLoadedResult');
+    expect(source).toContain('const serviceable = addressReadCurrent ? serviceableResult : null');
+    expect(source).toContain('const addresses = addressReadCurrent ? addressResults : EMPTY_SAVED_PINS');
+    expect(source).toContain('[token, authLoading, cart?.userId, cart?.storeId, locLat, locLng, locLabel]');
+  });
+  it('invalidates pending address reads on blur or unmount and refuses unauthenticated reads', () => {
+    expect(source).toContain('if (!token || authLoading || !cart?.storeId) return;');
+    expect(source).toContain('pinsRequestId.current += 1;');
+    expect(source).toContain('setAddressReadScope(null);');
+    expect(source).toContain('setAddressReadScope(addressScope);');
+  });
 });
 

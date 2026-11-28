@@ -1,4 +1,4 @@
-import { prisma } from '@faltu/db';
+import { prisma, type Prisma } from '@faltu/db';
 import { badRequest, conflict, notFound } from '@faltu/utils/error';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Order, CreateOrderInput, OrderItemCustomization } from './types.js';
@@ -269,15 +269,73 @@ export async function recordOrderEvent(
   });
 }
 
+export type SubstitutionStockSwap = (
+  tx: Prisma.TransactionClient, storeId: string, fromProductId: string,
+  toProductId: string, quantity: number, holderKey: string, operationKey: string,
+) => Promise<void>;
+
 export async function applySubstitution(
   orderId: string,
   fromProductId: string,
   toProductId: string,
   unitPricePaisa: number,
+  expected: {
+    storeId: string;
+    buyerId: string;
+    pickerId: string;
+    items: Pick<Order['items'][number], 'id' | 'quantity' | 'unitPricePaisa'>[];
+  },
+  atomic?: { swap: SubstitutionStockSwap; originalPricePaisa: number; category: string | null },
 ): Promise<void> {
-  await prisma.orderItem.updateMany({
-    where: { orderId, productId: fromProductId },
-    data: { productId: toProductId, unitPricePaisa, substituteOfProductId: fromProductId },
+  // Use the same Order row lock as updateOrderStatus. The initial service
+  // snapshot predates inventory reservation; it cannot authorize a late write.
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
+    const current = await tx.order.findUnique({ where: { id: orderId }, include: ORDER_INCLUDE });
+    if (!current) throw notFound('Order');
+    const stale = () => conflict('Order changed before substitution', {
+      code: 'STALE_ORDER_VERSION', orderId,
+    });
+    if (current.storeId !== expected.storeId || current.buyerId !== expected.buyerId ||
+        current.status !== 'PICKING' || current.pickerId !== expected.pickerId) throw stale();
+    const source = current.items.filter((item) => item.productId === fromProductId);
+    if (source.length !== expected.items.length || source.length === 0 ||
+        source.some((item) => item.substituteOfProductId !== null && item.substituteOfProductId !== undefined)) {
+      throw stale();
+    }
+    const snapshot = (items: Pick<Order['items'][number], 'id' | 'quantity' | 'unitPricePaisa'>[]) =>
+      items.map(({ id, quantity, unitPricePaisa }) => JSON.stringify([id, quantity, unitPricePaisa])).sort();
+    if (JSON.stringify(snapshot(source)) !== JSON.stringify(snapshot(expected.items))) throw stale();
+    if (atomic) {
+      // Revalidate catalog facts under row locks before any stock movement.
+      await tx.$queryRaw`SELECT "id" FROM "Product"
+        WHERE "storeId" = ${current.storeId} AND "id" IN (${fromProductId}, ${toProductId})
+        ORDER BY "id" FOR UPDATE`;
+      const products = await tx.product.findMany({
+        where: { storeId: current.storeId, id: { in: [fromProductId, toProductId] } },
+        select: { id: true, pricePaisa: true, category: true },
+      });
+      const original = products.find(product => product.id === fromProductId);
+      const replacement = products.find(product => product.id === toProductId);
+      if (fromProductId === toProductId || !original || !replacement ||
+          original.pricePaisa !== atomic.originalPricePaisa || replacement.pricePaisa !== unitPricePaisa ||
+          original.category !== atomic.category || replacement.category !== atomic.category) throw stale();
+      const quantity = source.reduce((sum, item) => sum + item.quantity, 0);
+      await atomic.swap(tx, current.storeId, fromProductId, toProductId, quantity,
+        current.buyerId, `${orderId}:SUBSTITUTE:${fromProductId}`);
+    }
+    const updated = await tx.orderItem.updateMany({
+      where: { orderId, productId: fromProductId, substituteOfProductId: null },
+      data: { productId: toProductId, unitPricePaisa, substituteOfProductId: fromProductId },
+    });
+    if (updated.count !== source.length) throw stale();
+    if (atomic) {
+      const delta = source.reduce((sum, item) => sum + (unitPricePaisa - item.unitPricePaisa) * item.quantity, 0);
+      await tx.orderEvent.create({
+        data: { orderId, fromStatus: current.status, toStatus: current.status, actorId: expected.pickerId,
+          note: `Substituted ${fromProductId.slice(0, 8)} → ${toProductId.slice(0, 8)} (${delta >= 0 ? '+' : ''}${delta}p)` },
+      });
+    }
   });
 }
 
@@ -664,7 +722,7 @@ export async function createOrder(
   items: { productId: string; quantity: number; unitPricePaisa: number }[],
   totalPaisa: number,
   appliedDeliveryFeePaisa: number,
-  idempotency?: { key: string; payloadHash: string },
+  idempotency?: { key: string; payloadHash: string; claimId: string },
 ): Promise<Order> {
   const method = input.paymentMethod === 'COD' ? 'COD' : 'PREPAID';
   const data = {
@@ -699,6 +757,7 @@ export async function createOrder(
             buyerId: input.buyerId,
             key: idempotency.key,
             payloadHash: idempotency.payloadHash,
+            id: idempotency.claimId,
             orderId: null,
           },
           data: { orderId: created.id },
@@ -1943,9 +2002,27 @@ export async function commitOrderCreationIdempotency(
 export async function releaseOrderCreationIdempotency(
   buyerId: string,
   key: string,
+  claimId: string,
 ): Promise<void> {
-  await prisma.orderCreationIdempotency.deleteMany({
-    where: { buyerId, key, orderId: null },
+  // A reclaimed owner may encounter an expired quote or pricing failure
+  // after the previous owner committed stock. Do not erase that intent.
+  // Acquire the same claim lock as reserveCheckoutLines before reading the
+  // journal, so release cannot race a new reservation on the current owner.
+  const baseKey = 'order:create:reserve:' + createHash('sha256').update(JSON.stringify({ buyerId, key })).digest('hex');
+  await prisma.$transaction(async (tx) => {
+    const where = { buyerId, key, id: claimId, orderId: null };
+    const owned = await tx.orderCreationIdempotency.updateMany({
+      where,
+      data: { updatedAt: new Date() },
+    });
+    if (owned.count !== 1) return;
+    const effect = await tx.stockOperation.findFirst({
+      where: { operationKey: { in: [baseKey, baseKey + ':promote', baseKey + ':reserve'] } },
+      select: { id: true },
+    });
+    // Even an invalid/incomplete journal is evidence requiring investigation.
+    if (effect) return;
+    await tx.orderCreationIdempotency.deleteMany({ where });
   });
 }
 
@@ -1953,12 +2030,17 @@ export async function reclaimStaleOrderCreationIdempotency(
   buyerId: string,
   key: string,
   olderThanMs: number,
-): Promise<boolean> {
+  payloadHash: string,
+): Promise<string | null> {
   const cutoff = new Date(Date.now() - olderThanMs);
-  const res = await prisma.orderCreationIdempotency.deleteMany({
-    where: { buyerId, key, orderId: null, createdAt: { lt: cutoff } },
+  // Rotate ownership in place: the unique buyer/key and immutable intent
+  // remain present throughout takeover. No delete/create admission gap.
+  const generation = randomBytes(16).toString('hex');
+  const res = await prisma.orderCreationIdempotency.updateMany({
+    where: { buyerId, key, payloadHash, orderId: null, createdAt: { lt: cutoff } },
+    data: { id: generation, createdAt: new Date() },
   });
-  return (res.count ?? 0) > 0;
+  return res.count === 1 ? generation : null;
 }
 
 

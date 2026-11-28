@@ -66,7 +66,11 @@ describe('live repository test catalog discovery', () => {
   it('includes Vitest tooling suites but excludes separately executed agent-skill tests', { timeout: 60_000 }, () => {
     const catalog = render();
     expect(catalog).toContain('| `docs/scripts/app-portfolio.test.mjs` | repo-checks | 4 tests |');
-    expect(catalog).toContain('| `docs/scripts/check-repo-hygiene.test.mjs` | repo-checks | 4 tests |');
+    expect(catalog).toContain('| `docs/scripts/check-repo-hygiene.test.mjs` | repo-checks | 5 tests |');
+    expect(catalog).toContain('| `scripts/backup-postgres.test.mjs` | repo-tooling | 6 tests |');
+    expect(catalog).toContain('| `scripts/diagnose-actions-run.test.mjs` | repo-tooling | 11 tests |');
+    expect(catalog).toContain('| `scripts/eco.test.mjs` | repo-tooling | 4 tests |');
+    expect(catalog).toContain('| `scripts/guard-local-maintenance.test.mjs` | repo-tooling | 5 tests |');
     expect(catalog).toContain('| `scripts/db-deploy.test.ts` | repo-tooling | 65 tests |');
     expect(catalog).toContain('| `scripts/db-deploy.integration.test.ts` | repo-tooling | 16 tests |');
     expect(catalog).not.toContain('.agents/skills/archify/test/');

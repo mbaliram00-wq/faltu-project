@@ -167,6 +167,27 @@ describe('serviceability check failure ≠ out of delivery range', () => {
     expect(apiMock.checkServiceability).toHaveBeenCalledTimes(2);
   });
 
+  it('does not reuse a cached city when a positive response has no authoritative slug', async () => {
+    store['faltu_location'] = CACHED;
+    apiMock.checkServiceability.mockResolvedValueOnce({ serviceable: true, hits: [], best: null });
+    render(tree());
+    await waitFor(() => expect(ctx.serviceable).toBe(true));
+    expect(ctx.citySlug).toBeNull();
+  });
+
+  it('ignores a late serviceability response after clearing the active pin', async () => {
+    store['faltu_location'] = CACHED;
+    let resolve!: (value: { serviceable: boolean; hits: never[]; best: null }) => void;
+    apiMock.checkServiceability.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    render(tree());
+    await waitFor(() => expect(apiMock.checkServiceability).toHaveBeenCalledTimes(1));
+    await act(async () => { await ctx.clearLocation(); });
+    await act(async () => { resolve({ serviceable: true, hits: [], best: null }); });
+    expect(ctx.lat).toBeNull();
+    expect(ctx.citySlug).toBeNull();
+    expect(ctx.serviceable).toBeNull();
+  });
+
   it('recheckServiceability is a no-op without a fix to check', async () => {
     render(tree());
     await act(async () => {

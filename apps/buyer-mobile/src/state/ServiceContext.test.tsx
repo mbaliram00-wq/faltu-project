@@ -2,7 +2,7 @@
  * ServiceContext tests — mode persistence, config lookup, setMode.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render } from '@testing-library/react';
+import { act, render, waitFor } from '@testing-library/react';
 import type { ServiceMode } from '../components/ServiceSwitcher';
 
 // Mock AsyncStorage
@@ -69,6 +69,42 @@ describe('ServiceContext', () => {
       await pending;
     });
     expect(mode).toBe('grocery');
+  });
+
+  it('keeps the selected mode usable when storage fails', async () => {
+    const storage = (await import('@react-native-async-storage/async-storage')).default;
+    vi.mocked(storage.getItem).mockRejectedValueOnce(new Error('read unavailable'));
+    vi.mocked(storage.setItem).mockRejectedValueOnce(new Error('write unavailable'));
+    const { ServiceProvider, useService } = await import('./ServiceContext');
+    let current!: ReturnType<typeof useService>;
+    function Probe() { current = useService(); return null; }
+    render(<ServiceProvider><Probe /></ServiceProvider>);
+    await act(async () => { await Promise.resolve(); });
+    expect(current.mode).toBe('grocery');
+    await act(async () => { current.setMode('food'); });
+    expect(current.mode).toBe('food');
+    await act(async () => { current.setMode('grocery'); });
+    await waitFor(() => expect(store.faltu_service_mode).toBe('grocery'));
+  });
+
+  it('serializes rapid mode writes and persists the last selection', async () => {
+    const storage = (await import('@react-native-async-storage/async-storage')).default;
+    const setItem = vi.mocked(storage.setItem);
+    let finishFirst!: () => void;
+    setItem.mockImplementationOnce((key, value) => new Promise<void>((resolve) => {
+      finishFirst = () => { store[key] = value; resolve(); };
+    }));
+    const { ServiceProvider, useService } = await import('./ServiceContext');
+    let current!: ReturnType<typeof useService>;
+    function Probe() { current = useService(); return null; }
+    render(<ServiceProvider><Probe /></ServiceProvider>);
+    await act(async () => { await Promise.resolve(); });
+    act(() => { current.setMode('food'); current.setMode('grocery'); });
+    expect(current.mode).toBe('grocery');
+    await waitFor(() => expect(typeof finishFirst).toBe('function'));
+    expect(store.faltu_service_mode).toBeUndefined();
+    await act(async () => finishFirst());
+    await waitFor(() => expect(store.faltu_service_mode).toBe('grocery'));
   });
 
   it('CONFIGS has entries for both food and grocery', async () => {
