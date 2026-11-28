@@ -1088,15 +1088,24 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
     vi.mocked(prisma.order.updateMany).mockResolvedValue({ count: 1 });
   });
 
-  it('releases stock on CANCELLED', async () => {
-    vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('CREATED') as never);
+  it.each([false, true])('releases locked stock snapshot on CANCELLED (substituted=%s)', async (substituted) => {
+    const target = substituted ? crypto.randomUUID() : productId;
+    const status = substituted ? 'PICKING' : 'CREATED';
+    const initial = orderRow(status);
+    const locked = { ...initial, items: [{ productId: target, quantity: 1, unitPricePaisa: 100,
+      substituteOfProductId: substituted ? productId : null }] };
+    vi.mocked(prisma.order.findUnique)
+      .mockResolvedValue(locked as never)
+      .mockResolvedValueOnce(initial as never);
     vi.mocked(prisma.order.update).mockResolvedValue(orderRow('CANCELLED') as never);
     vi.mocked(prisma.orderEvent.create).mockResolvedValue({} as never);
     const releaseLines = vi.fn().mockResolvedValue(true);
 
     const order = await transitionOrder(orderId, 'CANCELLED', buyerId, { releaseLines });
     expect(order?.status).toBe('CANCELLED');
-    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], undefined, expect.stringContaining(':CANCELLED'));
+    expect(order?.items[0]?.productId).toBe(target);
+    expect(releaseLines).toHaveBeenCalledOnce();
+    expect(releaseLines).toHaveBeenCalledWith(storeId, [{ productId: target, quantity: 1 }], undefined, `${orderId}:CANCELLED`);
   });
 
   it('blocks order transitions while an add-items mutation is incomplete', async () => {
@@ -2525,7 +2534,8 @@ describe('substituteOrderItem', () => {
   });
 
   it('swaps item in place and reports delta', async () => {
-    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce(pickingOrder() as never);
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce(pickingOrder() as never)
+      .mockResolvedValueOnce(pickingOrder() as never);
     vi.mocked(prisma.product.findFirst)
       .mockResolvedValueOnce({ pricePaisa: 1000, category: 'Dairy' } as never)
       .mockResolvedValueOnce({ pricePaisa: 1200, category: 'Dairy' } as never);
@@ -2590,6 +2600,13 @@ describe('substituteOrderItem', () => {
       .mockResolvedValueOnce({
         ...pickingOrder(),
         items: [
+          { productId: fromProductId, quantity: 2, unitPricePaisa: 1000, customizations: [{ name: 'Size', value: 'Small' }] },
+          { productId: fromProductId, quantity: 3, unitPricePaisa: 1100, customizations: [{ name: 'Size', value: 'Large' }] },
+        ],
+      } as never)
+      .mockResolvedValueOnce({
+        ...pickingOrder(),
+        items: [
           { productId: toProductId, quantity: 2, unitPricePaisa: 1200, substituteOfProductId: fromProductId },
           { productId: toProductId, quantity: 3, unitPricePaisa: 1200, substituteOfProductId: fromProductId },
         ],
@@ -2633,6 +2650,178 @@ describe('substituteOrderItem', () => {
       ]) }),
       expect.objectContaining({ quantity: 5, deltaPaisa: 700 }),
     );
+  });
+
+  it.each(['same-target', 'different-target', 'unchanged', 'read-failure', 'other-store'] as const)(
+    'atomic acknowledgement failure does not replay effects: %s', async (mode) => {
+      const initial = { ...pickingOrder(), items: [{ id: 'line-1', productId: fromProductId, quantity: 2, unitPricePaisa: 1000 }] };
+      const committed = { ...initial, storeId: mode === 'other-store' ? 'other-store' : storeId,
+        items: [{ id: 'line-1', productId: mode === 'different-target' ? 'other-target' : toProductId,
+          quantity: 2, unitPricePaisa: 1200, substituteOfProductId: fromProductId }] };
+      const read = vi.mocked(prisma.order.findUnique);
+      read.mockResolvedValueOnce(initial as never);
+      if (mode === 'read-failure') read.mockRejectedValueOnce(new Error('read unavailable'));
+      else read.mockResolvedValueOnce((mode === 'unchanged' ? initial : committed) as never);
+      vi.mocked(prisma.product.findFirst)
+        .mockResolvedValueOnce({ pricePaisa: 1000, category: 'Dairy' } as never)
+        .mockResolvedValueOnce({ pricePaisa: 1200, category: 'Dairy' } as never);
+      vi.mocked(prisma.$transaction).mockRejectedValueOnce(new Error('commit acknowledgement unavailable'));
+      const atomic = vi.fn().mockResolvedValue(undefined);
+      const reserveLines = vi.fn().mockResolvedValue(true);
+      const releaseLines = vi.fn().mockResolvedValue(true);
+      const onSubstituted = vi.fn();
+      const run = substituteOrderItem(orderId, fromProductId, toProductId, { storeId, sub: 'picker-1' }, {
+        swapOrderStockInTransaction: atomic, reserveLines, releaseLines, onSubstituted,
+      });
+      if (mode === 'same-target' || mode === 'different-target') {
+        await expect(run).rejects.toMatchObject({ statusCode: 409, details: {
+          code: 'ALREADY_SUBSTITUTED', refreshRequired: true, sameTarget: mode === 'same-target',
+        } });
+      } else {
+        await expect(run).rejects.toThrow('commit acknowledgement unavailable');
+      }
+      expect(prisma.$transaction).toHaveBeenCalledOnce();
+      expect(reserveLines).not.toHaveBeenCalled();
+      expect(releaseLines).not.toHaveBeenCalled();
+      expect(onSubstituted).not.toHaveBeenCalled();
+    },
+  );
+
+  // Stock journal simulation: a lost acknowledgement must not compensate a
+  // committed intent or make the reservation identity unusable on retry.
+  it.each(['before-commit', 'lost-commit-ack', 'read-failure', 'different-target', 'release-false'] as const)(
+    'keeps replacement stock consistent when substitution fails %s',
+    async (failureMode) => {
+      let current = pickingOrder();
+      let failedOnce = false;
+      let reads = 0;
+      let replacementHard = 0;
+      let originalHard = 2;
+      const journal = new Set<string>();
+      const reserveLines = vi.fn(async (
+        _storeId: string, lines: { productId: string; quantity: number }[],
+        _holderKey?: string, key?: string,
+      ) => {
+        if (!key) throw new Error('expected durable reserve key');
+        if (journal.has(key)) return true;
+        replacementHard += lines.reduce((sum, line) => sum + line.quantity, 0);
+        journal.add(key);
+        return true;
+      });
+      const releaseLines = vi.fn(async (
+        _storeId: string, lines: { productId: string; quantity: number }[],
+        _holderKey?: string, key?: string,
+      ) => {
+        if (!key) throw new Error('expected durable release key');
+        if (failureMode === 'release-false') return false;
+        if (journal.has(key)) return true;
+        for (const line of lines) {
+          if (line.productId === toProductId) replacementHard -= line.quantity;
+          if (line.productId === fromProductId) originalHard -= line.quantity;
+        }
+        journal.add(key);
+        return true;
+      });
+      const readOrder = vi.mocked(prisma.order.findUnique);
+      const readProduct = vi.mocked(prisma.product.findFirst);
+      const writeItems = vi.mocked(prisma.orderItem.updateMany);
+      (readOrder as any).mockImplementation(async () => {
+        reads += 1;
+        if (failureMode === 'read-failure' && reads === 3) throw new Error('verification read unavailable');
+        return current as never;
+      });
+      readProduct.mockResolvedValue({ pricePaisa: 1000, category: 'Dairy' } as never);
+      (writeItems as any).mockImplementation(async () => {
+        if (!failedOnce && (failureMode === 'before-commit' || failureMode === 'read-failure')) {
+          failedOnce = true;
+          throw new Error('write failed before commit');
+        }
+        current = {
+          ...current,
+          items: [{
+            productId: failureMode === 'different-target' ? 'other-target' : toProductId,
+            quantity: 2, unitPricePaisa: 1000, substituteOfProductId: fromProductId,
+          }],
+        } as never;
+        if (!failedOnce && (failureMode === 'lost-commit-ack' || failureMode === 'different-target')) {
+          failedOnce = true;
+          throw new Error('write commit acknowledgement lost');
+        }
+        return { count: 1 };
+      });
+      const run = () => substituteOrderItem(
+        orderId, fromProductId, toProductId, { storeId, sub: 'picker-1' },
+        { reserveLines, releaseLines },
+      );
+      try {
+        if (failureMode === 'before-commit') {
+          await expect(run()).rejects.toThrow('write failed before commit');
+          expect({ originalHard, replacementHard }).toEqual({ originalHard: 2, replacementHard: 2 });
+          expect(releaseLines).not.toHaveBeenCalled();
+          await expect(run()).resolves.toMatchObject({ items: [{ productId: toProductId }] });
+        } else if (failureMode === 'lost-commit-ack') {
+          await expect(run()).resolves.toMatchObject({ items: [{ productId: toProductId }] });
+        } else {
+          if (failureMode === 'release-false') {
+            await expect(run()).rejects.toMatchObject({ details: { code: 'STOCK_SUBSTITUTION_RELEASE_RECOVERY_FAILED' } });
+          } else {
+            await expect(run()).rejects.toThrow();
+            expect(releaseLines).not.toHaveBeenCalled();
+          }
+          // Unknown or incomplete effects are deliberately retained for
+          // reconciliation, not reported as a completed substitution.
+          expect({ originalHard, replacementHard }).toEqual({ originalHard: 2, replacementHard: 2 });
+        }
+        if (failureMode === 'before-commit' || failureMode === 'lost-commit-ack') {
+          expect(failedOnce).toBe(true);
+          expect((current as any).items[0]?.productId).toBe(toProductId);
+          expect({ originalHard, replacementHard }).toEqual({ originalHard: 0, replacementHard: 2 });
+          expect(journal.size).toBe(2);
+        }
+        expect(releaseLines.mock.calls.some((call) => call[3]?.endsWith(':rollback'))).toBe(false);
+      } finally {
+        readOrder.mockReset();
+        readProduct.mockReset();
+        writeItems.mockReset();
+      }
+    },
+  );
+
+  it.each(['PACKED', 'CANCELLED', 'picker-changed', 'store-changed', 'buyer-changed', 'quantity-changed', 'price-changed', 'line-id-changed', 'zero-count'] as const)(
+    'rejects stale substitution after reservation: %s',
+    async (mode) => {
+      const initial = { ...pickingOrder(), items: [{ id: 'line-1', productId: fromProductId, quantity: 2, unitPricePaisa: 1000 }] } as never;
+      const fresh = { ...pickingOrder(), items: [{ id: mode === 'line-id-changed' ? 'line-2' : 'line-1', productId: fromProductId,
+        quantity: mode === 'quantity-changed' ? 3 : 2, unitPricePaisa: mode === 'price-changed' ? 999 : 1000 }],
+        status: mode === 'PACKED' || mode === 'CANCELLED' ? mode : 'PICKING',
+        pickerId: mode === 'picker-changed' ? 'picker-2' : 'picker-1',
+        storeId: mode === 'store-changed' ? 'other-store' : storeId,
+        buyerId: mode === 'buyer-changed' ? 'other-buyer' : buyerId,
+      } as never;
+      vi.mocked(prisma.order.findUnique).mockResolvedValueOnce(initial).mockResolvedValueOnce(fresh).mockResolvedValueOnce(fresh);
+      vi.mocked(prisma.product.findFirst).mockResolvedValueOnce({ pricePaisa: 1000, category: 'Dairy' } as never)
+        .mockResolvedValueOnce({ pricePaisa: 1000, category: 'Dairy' } as never);
+      vi.mocked(prisma.orderItem.updateMany).mockResolvedValue({ count: 0 } as never);
+      const reserveLines = vi.fn().mockResolvedValue(true);
+      const releaseLines = vi.fn().mockResolvedValue(true);
+      await expect(substituteOrderItem(orderId, fromProductId, toProductId, { storeId, sub: 'picker-1' }, {
+        reserveLines, releaseLines,
+      })).rejects.toMatchObject({ statusCode: 409, details: { code: 'STALE_ORDER_VERSION' } });
+      expect(reserveLines).toHaveBeenCalledOnce();
+      expect(releaseLines).not.toHaveBeenCalled();
+      if (mode === 'zero-count') expect(prisma.orderItem.updateMany).toHaveBeenCalledOnce();
+      else expect(prisma.orderItem.updateMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects same-SKU substitution before moving inventory', async () => {
+    vi.mocked(prisma.order.findUnique).mockResolvedValueOnce(pickingOrder() as never);
+    const reserveLines = vi.fn().mockResolvedValue(true);
+    await expect(substituteOrderItem(orderId, fromProductId, fromProductId, { storeId, sub: 'picker-1' }, {
+      reserveLines,
+    })).rejects.toMatchObject({ statusCode: 400 });
+    expect(reserveLines).not.toHaveBeenCalled();
+    expect(prisma.orderItem.updateMany).not.toHaveBeenCalled();
   });
 
   it('rejects a same-store picker who did not claim this order', async () => {
