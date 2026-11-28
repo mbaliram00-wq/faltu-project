@@ -29,7 +29,7 @@ describe('buyer profile data trust', () => {
     expect(source).toContain('profile-orders-retry');
     expect(source).toContain('ordersHasMore ?');
     expect(ordersSource).toContain('setLoading(true)');
-    expect(ordersSource).toContain('Preserve the last server-confirmed page');
+    expect(ordersSource).toContain("logEvent('orders.load_error')");
   });
 
   it('keeps Customer Support first and does not expose an unbacked wallet row', () => {

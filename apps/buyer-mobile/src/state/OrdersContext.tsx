@@ -94,7 +94,6 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
     } catch (e: unknown) {
       if (!current()) return;
       logEvent('orders.load_error');
-      // Preserve the last server-confirmed page; only surface the error.
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       if (current()) {
