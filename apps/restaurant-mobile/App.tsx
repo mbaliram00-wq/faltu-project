@@ -282,12 +282,15 @@ const SPARK_SUGGESTIONS = [
   'Were there many cancellations?',
 ];
 
-function useNow(intervalMs: number): number {
+function useNow(intervalMs: number, enabled: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    if (!enabled) return;
+    // Resume from wall-clock truth, not from a paused countdown.
+    setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), intervalMs);
     return () => clearInterval(id);
-  }, [intervalMs]);
+  }, [intervalMs, enabled]);
   return now;
 }
 
@@ -576,7 +579,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const pendingLoadRef = useRef(false);
   const loadRef = useRef<((opts?: { quiet?: boolean }) => Promise<void>) | null>(null);
 
-  const now = useNow(Object.keys(handoverCode).length > 0 || orders.some((o) => primaryCta(String(o.status)) !== null) ? 1_000 : 30_000);
+  const hasHandoverCode = Object.keys(handoverCode).length > 0;
+  const fastClock = hasHandoverCode || orders.some((o) => primaryCta(String(o.status)) !== null);
+  // No UI countdown work while signed out or backgrounded. Server polling,
+  // sockets and notification registration have their own independent lifecycles.
+  const now = useNow(fastClock ? 1_000 : 30_000, Boolean(token) && appActive);
+  useEffect(() => {
+    if (!hasHandoverCode) return;
+    const clock = Math.max(now, Date.now());
+    setHandoverCode((previous) => {
+      const valid = Object.entries(previous).filter(([, value]) => activeHandoverCode(value, clock));
+      // Keep the same object when nothing changed; don't extend fast ticks
+      // merely because an expired code remains in the in-memory map.
+      return valid.length === Object.keys(previous).length ? previous : Object.fromEntries(valid);
+    });
+  }, [now, hasHandoverCode, appActive]);
 
   const say = useCallback((msg: string, tone: Tone = 'neutral') => {
     setToast({ msg, tone });
