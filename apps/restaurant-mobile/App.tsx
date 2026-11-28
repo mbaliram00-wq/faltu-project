@@ -133,6 +133,9 @@ import {
   codOutstandingPaisa,
   handoverCodeDisplay,
   handoverEligible,
+  activeHandoverCode,
+  restaurantHandoverFlagEnabled,
+  type HandoverDisplayCode,
   imagePreviewUri,
   inLane,
   laneOf,
@@ -362,8 +365,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [acceptFor, setAcceptFor] = useState('');
   const [prepDraft, setPrepDraft] = useState('');
   /** Pickup handover code issued for the currently expanded order (in-memory only). */
-  const [handoverCode, setHandoverCode] = useState<Record<string, string>>({});
+  const [handoverCode, setHandoverCode] = useState<Record<string, HandoverDisplayCode>>({});
   const [handoverBusy, setHandoverBusy] = useState('');
+  const [handoverEnabled, setHandoverEnabled] = useState(false);
+  const handoverFlight = useRef<object | null>(null);
+  const handoverDetailVersion = useRef(0);
+  const handoverFlagVersion = useRef(0);
+  const expandedRef = useRef<string | null>(null);
+  const clearHandover = useCallback(() => {
+    handoverDetailVersion.current += 1;
+    setHandoverCode({});
+  }, []);
   const inFlight = useRef<Set<string>>(new Set());
 
   const [me, setMe] = useState<AuthUser | null>(null);
@@ -452,10 +464,18 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const publishBoardState = useCallback((state: typeof boardReadState) => {
     boardReadStateRef.current = state;
     setBoardReadState(state);
+    if (state !== 'confirmed') {
+      handoverDetailVersion.current += 1;
+      setHandoverCode({});
+    }
   }, []);
   const publishBoardRows = useCallback((rows: Order[]) => {
     boardRowsRef.current = rows;
     setOrders(rows);
+    setHandoverCode((previous) => Object.fromEntries(
+      Object.entries(previous).filter(([id, value]) =>
+        activeHandoverCode(value) && rows.some((row) => String(row.id) === id && handoverEligible(row.status))),
+    ));
   }, []);
   /** Add-outlet form (Swiggy owner app: register another restaurant). */
   const [addOutletOpen, setAddOutletOpen] = useState(false);
@@ -524,7 +544,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const pendingLoadRef = useRef(false);
   const loadRef = useRef<((opts?: { quiet?: boolean }) => Promise<void>) | null>(null);
 
-  const now = useNow(orders.some((o) => primaryCta(String(o.status)) !== null) ? 1_000 : 30_000);
+  const now = useNow(Object.keys(handoverCode).length > 0 || orders.some((o) => primaryCta(String(o.status)) !== null) ? 1_000 : 30_000);
 
   const say = useCallback((msg: string, tone: Tone = 'neutral') => {
     setToast({ msg, tone });
@@ -574,7 +594,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setRiderInfo({});
     setAcceptFor('');
     setPrepDraft('');
+    handoverDetailVersion.current += 1;
+    handoverFlagVersion.current += 1;
+    handoverFlight.current = null;
+    expandedRef.current = null;
     setHandoverCode({});
+    setHandoverEnabled(false);
     setHandoverBusy('');
     setPushSetup('pending');
     ackedRef.current.clear();
@@ -1540,25 +1565,80 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     };
   }, [token, api, loadGeneration]);
 
+  // Flag truth is checked after identity is available and again before issuance.
+  useEffect(() => {
+    const version = ++handoverFlagVersion.current;
+    let active = true;
+    setHandoverEnabled(false);
+    clearHandover();
+    if (token && me && appActive && RESTAURANT_ROLES.has(String(me.role))) {
+      void api.getFlag('pickup_handover_verification').then((flag) => {
+        if (active && version === handoverFlagVersion.current && loadGeneration === authGenerationRef.current) {
+          setHandoverEnabled(restaurantHandoverFlagEnabled(flag));
+        }
+      }).catch(() => {
+        if (active && version === handoverFlagVersion.current) setHandoverEnabled(false);
+      });
+    }
+    return () => { active = false; };
+  }, [api, token, me?.sub, me?.role, storeId, appActive, loadGeneration, clearHandover]);
+
+  const canIssueHandover = (orderId: string) => {
+    const row = boardRowsRef.current.find((order) => String(order.id) === orderId);
+    return !!row && handoverEligible(row.status) && !!me &&
+      RESTAURANT_ROLES.has(String(me.role)) &&
+      (me.role === 'admin' || (!!storeId && String(row.storeId) === storeId)) &&
+      loadGeneration === authGenerationRef.current &&
+      actionBoardVersion === boardVersionRef.current &&
+      boardReadStateRef.current === 'confirmed' && !kitchenFlight.current &&
+      expandedRef.current === orderId && AppState.currentState === 'active';
+  };
+
   /** Issue a pickup handover code (explicit user action only). */
-  const issueHandover = useCallback(
-    async (orderId: string) => {
-      const generation = loadGeneration;
-      if (generation !== authGenerationRef.current || handoverBusy) return;
-      setHandoverBusy(orderId);
-      try {
-        const result = await api.issuePickupHandover(orderId);
-        if (generation !== authGenerationRef.current) return;
-        setHandoverCode((prev) => ({ ...prev, [orderId]: result.handoverCode }));
-        say(t(lang, 'handover.issued'));
-      } catch (e) {
-        if (generation === authGenerationRef.current) say(friendlyError(e), 'error');
-      } finally {
-        if (generation === authGenerationRef.current) setHandoverBusy('');
+  const issueHandover = async (orderId: string) => {
+    if (!handoverEnabled || handoverFlight.current || !canIssueHandover(orderId)) return;
+    const flight = {};
+    handoverFlight.current = flight;
+    const detail = handoverDetailVersion.current;
+    const flagVersion = ++handoverFlagVersion.current;
+    const current = () => handoverFlight.current === flight &&
+      detail === handoverDetailVersion.current && canIssueHandover(orderId);
+    setHandoverBusy(orderId);
+    setHandoverCode({});
+    let issuedRequest = false;
+    try {
+      const flag = await api.getFlag('pickup_handover_verification');
+      if (!current() || flagVersion !== handoverFlagVersion.current) return;
+      if (!restaurantHandoverFlagEnabled(flag)) {
+        setHandoverEnabled(false);
+        return;
       }
-    },
-    [api, handoverBusy, lang, loadGeneration, say],
-  );
+      issuedRequest = true;
+      const result = await api.issuePickupHandover(orderId);
+      if (!current()) return;
+      const value = { code: String(result.handoverCode ?? ''), expiresAt: result.expiresAt };
+      if (String(result.orderId) !== orderId || !activeHandoverCode(value)) {
+        throw new Error('Invalid or expired pickup code');
+      }
+      setHandoverCode({ [orderId]: value });
+      say(t(lang, 'handover.issued'));
+    } catch {
+      if (current()) {
+        if (!issuedRequest) setHandoverEnabled(false);
+        say(t(lang, 'orders.actionUnconfirmed'), 'warning');
+      }
+      if (issuedRequest && loadGeneration === authGenerationRef.current && actionBoardVersion === boardVersionRef.current) {
+        boardReadRevision.current += 1;
+        publishBoardState('unknown');
+        void loadRef.current?.({ quiet: true });
+      }
+    } finally {
+      if (handoverFlight.current === flight) {
+        handoverFlight.current = null;
+        if (loadGeneration === authGenerationRef.current) setHandoverBusy('');
+      }
+    }
+  };
 
   /** Open the merchant refusal panel (reason codes; IOOS picks items to 86). */
   const openReject = (o: Order) => {
@@ -2311,10 +2391,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           <View style={{ flex: 1 }}>
             <Press
               onPress={() => {
-                setExpanded(isExpanded ? null : id);
+                expandedRef.current = isExpanded ? null : id;
+                clearHandover();
+                setExpanded(expandedRef.current);
                 if (isExpanded) {
                   clearTimeline();
-                  setHandoverCode({});
                 } else {
                   void loadTimeline(id);
                   void loadRider(id);
@@ -2647,12 +2728,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   {t(lang, 'card.codOutstanding', { amount: paisa(codOutstanding) })}
                 </Text>
               ) : null}
-              {handoverEligible(st) ? (
+              {handoverEnabled && handoverEligible(st) && boardReadState === 'confirmed' && appActive && (me?.role === 'admin' || (!!storeId && String(o.storeId) === storeId)) ? (
                 <View style={{ marginTop: 6, gap: 4 }}>
-                  {handoverCode[id] ? (
+                  {activeHandoverCode(handoverCode[id], Math.max(now, Date.now())) ? (
                     <>
                       <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700', letterSpacing: 2 }}>
-                        {handoverCodeDisplay(handoverCode[id])}
+                        {handoverCodeDisplay(handoverCode[id]?.code)}
                       </Text>
                       <Text style={{ color: colors.textMuted, fontSize: 11 }}>
                         {t(lang, 'handover.instruction')}
@@ -2663,6 +2744,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                       title={t(lang, 'handover.generate')}
                       compact
                       loading={handoverBusy === id}
+                      disabled={!!handoverBusy}
                       onPress={() => void issueHandover(id)}
                       accessibilityLabel={t(lang, 'handover.generate')}
                     />
@@ -5292,9 +5374,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                       setBusiness(null);
                       setRealCounts(null);
                       setRiderInfo({});
+                      expandedRef.current = null;
                       setExpanded(null);
                       clearTimeline();
-                      setHandoverCode({});
+                      clearHandover();
                       setLoading(true);
                       void load();
                     }}
