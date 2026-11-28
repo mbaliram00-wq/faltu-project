@@ -76,3 +76,38 @@ describe('detailed eta provider', () => {
     expect(answer.mode).toBe('straight-line');
   });
 });
+
+describe('invalid road duration recovery', () => {
+  const from = { lat: 25.50, lng: 85.00 };
+  const to = { lat: 25.52, lng: 85.02 };
+  const baseUrl = 'https://routing.example.test';
+
+  it.each([-60, null, '120', undefined, Infinity, NaN])(
+    'rejects invalid routing duration %s and preserves fallback provenance',
+    async (time) => {
+      // Non-finite values are injected directly to exercise parser admission;
+      // they cannot normally be encoded as JSON numbers on the wire.
+      const fetchImpl = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ sources_to_targets: [[{ time }]] }),
+      });
+      await expect(valhallaEtaMin(from, to, { baseUrl, fetchImpl })).rejects.toThrow();
+      const expected = await createEtaProvider({ citySpeedKmh: 24 })(from, to);
+      const simple = createEtaProvider({ valhallaUrl: baseUrl, fetchImpl, citySpeedKmh: 24 });
+      const detailed = createDetailedEtaProvider({ valhallaUrl: baseUrl, fetchImpl, citySpeedKmh: 24 });
+      expect(await simple(from, to)).toBeCloseTo(expected);
+      expect(await detailed(from, to)).toEqual({ minutes: expected, mode: 'straight-line' });
+      expect(expected).toBeGreaterThan(0);
+    },
+  );
+
+  it('keeps a valid zero-duration route distinct from a failed route', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ sources_to_targets: [[{ time: 0 }]] }),
+    });
+    const point = { lat: 25.5, lng: 85.0 };
+    expect(await createDetailedEtaProvider({ valhallaUrl: baseUrl, fetchImpl })(point, point))
+      .toEqual({ minutes: 0, mode: 'road' });
+  });
+});

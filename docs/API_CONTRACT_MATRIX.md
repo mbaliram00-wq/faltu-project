@@ -59,7 +59,7 @@ Older Stage 1 / multi-service architecture prose is historical and must not be u
 | `auth-logout` | POST | `/auth/logout` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `logout` | Revokes the session id server-side (deny-list), drops the presented refresh token, clears session+csrf cookies |
 | `auth-dev-login` | POST | `/auth/dev-login` | `apps/backend/monolith/src/server.ts` | None (IP rate limit) | `devLogin` | JWT mint for any userId; 404 dead in production or without `AUTH_DEV_LOGIN=1` (audit H1); sets session+csrf cookies |
 | `auth-me` | GET | `/auth/me` | `apps/backend/monolith/src/server.ts` | JWT or cookie | `getAuthMe` | ADR-024 principal `{ sub, role, restricted? }` |
-| `auth-me-delete` | DELETE | `/auth/me` | `apps/backend/monolith/src/server.ts` | JWT or cookie (+CSRF for cookie) | `deleteAccount` | Play/DPDP buyer self-deletion; contact data anonymized, orders/payments retained; `deleteBuyerAccount`; then refresh rejects `deletedAt` |
+| `auth-me-delete` | DELETE | `/auth/me` | `apps/backend/monolith/src/server.ts` | JWT or cookie (+CSRF for cookie) | `deleteAuthMe` | Play/DPDP buyer self-deletion; contact data anonymized, orders/payments retained; `deleteBuyerAccount`; then refresh rejects `deletedAt` |
 | `policy-decide` | GET | `/policy/decide` | `apps/backend/monolith/src/server.ts` | admin | `policyDecide` | ROADMAP 150 enforcer probe: `?resource=&action=&role?` → `{ decision }` |
 | `ops-metrics` | GET | `/ops/metrics` | `apps/backend/monolith/src/server.ts` + `ops-dashboard.ts` | admin | `getOpsMetrics` | Dashboard snapshot: active orders by status, order velocity (5-min rolling), fleet idle/pool/surge, top 3 surge zones, 5-minute error ring |
 | `ops-alerts` | GET | `/ops/alerts` | `apps/backend/monolith/src/server.ts` + `ops-dashboard.ts` | admin | `getOpsAlerts` | SLA breach list — open actives stuck > 45 min, worst first, cap 100 |
@@ -108,12 +108,12 @@ Mount prefix: `/orders`
 | `order-rating-get` | GET | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | same as get | `getOrderRating` | Stage 17 read rating |
 | `order-rating-patch` | PATCH | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | buyer owner | `updateOrderRating` | Stage 51 edit stars/comment |
 | `order-rating-delete` | DELETE | `/orders/:id/rating` | `packages/modules/order/src/routes.ts` | buyer owner | `deleteOrderRating` | Stage 37 delete + re-rate |
-| `order-note-patch` | PATCH | `/orders/:id/note` | `packages/modules/order/src/routes.ts` | buyer owner | `updateDeliveryNote` | Stage 33/38 pre-dispatch note edit |
+| `order-note-patch` | PATCH | `/orders/:id/note` | `packages/modules/order/src/routes.ts` | buyer owner | `updateOrderNote` | Stage 33/38 pre-dispatch note edit |
 | `order-tip-extra` | POST | `/orders/:id/tip` | `packages/modules/order/src/routes.ts` | buyer owner | `addOrderTipExtra` | Stage 40 post-delivery tip (Redis) |
 | `order-tip-edit` | PATCH | `/orders/:id/tip` | `packages/modules/order/src/routes.ts` | buyer owner | `updateOrderTipExtra` | Stage 55 edit tip (must exist) |
 | `order-tip-delete` | DELETE | `/orders/:id/tip` | `packages/modules/order/src/routes.ts` | buyer owner | `deleteOrderTipExtra` | Stage 56 remove tip |
 | `order-add-items` | POST | `/orders/:id/items` | `packages/modules/order/src/routes.ts` | buyer owner | `addOrderItems` | Required `Idempotency-Key` (8–128 `[A-Za-z0-9._:-]`); durable buyer+order+key mutation journal and per-order lease; same key/same payload resumes or replays, different payload conflicts, new key allows a deliberate identical add; server-priced product and active add-on customizations (client `pricePaisa` ignored); stock reserve/rollback and payment/order append recovery; real PSP increases or confirmed-payment decreases are refused with safe stock compensation; mock increases use confirmed-state monotonic CAS; non-integer or out-of-PostgreSQL-Int32 order/COD amounts reject as `409 ADD_ITEMS_TOTAL_OUT_OF_RANGE` before effects; status transitions blocked while saga incomplete |
-| `order-return` | POST | `/orders/:id/return` | `packages/modules/order/src/routes.ts` | buyer owner | — (legacy; returns module `/returns` supersedes, no client method) | Stage 6 + 32 `{ reason?, code?, evidence? }` (evidence requires code or reason) |
+| `order-return` | POST | `/orders/:id/return` | `packages/modules/order/src/routes.ts` | buyer owner | `requestOrderReturn` | Legacy order-return route; separate `/returns` module also exists. Stage 6 + 32 `{ reason?, code?, evidence? }` (evidence requires code or reason) |
 | `order-return-complete` | POST | `/orders/:id/return/complete` | `packages/modules/order/src/routes.ts` | ops | `completeOrderReturn` | RETURNED + restock + Stage 9 refund meta |
 | `order-cancel` | POST | `/orders/:id/cancel` | `packages/modules/order/src/routes.ts` | ACL; support refunds require linked OPEN/RESOLVED refund-intent case | `cancelOrder` | `{ reason?, code?, caseId? }`; case rechecked at auto-refund callback |
 | `order-merchant-reject` | POST | `/orders/:id/merchant-reject` | `packages/modules/order/src/routes.ts` | kitchen/partner/manager/admin | `merchantRejectOrder` | Mode F refuse; `{ code, reason?, productIds? }`; IOOS unlists items |
@@ -204,12 +204,12 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `cart-pin-get` | GET | `/cart/pin` | `packages/modules/cart/src/routes.ts` | JWT | `getDeliveryPin` | Stage 27/49 pin + label |
 | `cart-pin-set` | PUT | `/cart/pin` | `packages/modules/cart/src/routes.ts` | JWT | `setDeliveryPin` | Stage 27/49 save pin + label |
 | `cart-pin-clear` | DELETE | `/cart/pin` | `packages/modules/cart/src/routes.ts` | JWT | `clearDeliveryPin` | Stage 27 clear pin |
-| `cart-pins-list` | GET | `/cart/pins` | `packages/modules/cart/src/routes.ts` | JWT | `listAddresses` | Stage 54 address book |
-| `cart-pins-add` | POST | `/cart/pins` | `packages/modules/cart/src/routes.ts` | JWT | `addAddress` | Stage 54 add (max 5) |
-| `cart-pins-clear` | DELETE | `/cart/pins` | `packages/modules/cart/src/routes.ts` | JWT | `clearAddresses` | Stage 68 clear book |
-| `cart-pins-remove` | DELETE | `/cart/pins/:addressId` | `packages/modules/cart/src/routes.ts` | JWT | `removeAddress` | Stage 54 remove |
-| `cart-pins-update` | PATCH | `/cart/pins/:addressId` | `packages/modules/cart/src/routes.ts` | JWT | `updateAddress` | Stage 57 edit fields |
-| `cart-pins-use` | POST | `/cart/pins/:addressId/use` | `packages/modules/cart/src/routes.ts` | JWT | `useAddress` | Stage 54 → primary pin |
+| `cart-pins-list` | GET | `/cart/pins` | `packages/modules/cart/src/routes.ts` | JWT | `listDeliveryPins` | Stage 54 address book |
+| `cart-pins-add` | POST | `/cart/pins` | `packages/modules/cart/src/routes.ts` | JWT | `addDeliveryPin` | Stage 54 add (max 5) |
+| `cart-pins-clear` | DELETE | `/cart/pins` | `packages/modules/cart/src/routes.ts` | JWT | `clearDeliveryPins` | Stage 68 clear book |
+| `cart-pins-remove` | DELETE | `/cart/pins/:addressId` | `packages/modules/cart/src/routes.ts` | JWT | `removeDeliveryPin` | Stage 54 remove |
+| `cart-pins-update` | PATCH | `/cart/pins/:addressId` | `packages/modules/cart/src/routes.ts` | JWT | `updateDeliveryPin` | Stage 57 edit fields |
+| `cart-pins-use` | POST | `/cart/pins/:addressId/use` | `packages/modules/cart/src/routes.ts` | JWT | `useDeliveryPin` | Stage 54 → primary pin |
 | `cart-replace` | PUT | `/cart` | `packages/modules/cart/src/routes.ts` | JWT | `replaceCart` | Replace lines |
 | `cart-clear` | DELETE | `/cart` | `packages/modules/cart/src/routes.ts` | JWT | `clearCart` | Empty |
 | `cart-add` | POST | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `addCartItem` | Merge qty; rejects cross-store add with 409 `CART_STORE_MISMATCH`; customizations supported |
@@ -267,7 +267,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
-| `favorites-list` | GET | `/favorites` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `listFavoritesWithNames` | Stage 19/36/47/61/69 + storeId/limit/offset |
+| `favorites-list` | GET | `/favorites` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `listFavorites` | Stage 19/36/47/61/69 + storeId/limit/offset |
 | `favorites-add` | POST | `/favorites` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `addFavorite` | Stage 19 save product |
 | `favorites-clear` | DELETE | `/favorites` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `clearFavorites` | Stage 30 clear all |
 | `favorites-to-cart` | POST | `/favorites/to-cart` | `packages/modules/cart/src/favorites-routes.ts` | JWT | `favoritesToCart` | Stage 23/42/45/48 clear + storeId + qty |
@@ -345,17 +345,17 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `support-create` | POST | `/support` | `packages/modules/support/src/routes.ts` | buyer | `createSupportCase` | initial message + classified intent |
 | `support-list` | GET | `/support` | `packages/modules/support/src/routes.ts` | buyer (own) / admin/support | `listSupportCases` | filters status/limit |
 | `support-get` | GET | `/support/:id` | `packages/modules/support/src/routes.ts` | owner / admin/support | `getSupportCase` | one row + messages |
-| `getSupportCaseTimeline` | GET | `/support/:id/timeline` | `packages/modules/support/src/routes.ts` | owner / admin/support | `getCaseTimeline` | case messages merged with the order's authoritative event trail, ordered by time (W7) |
+| `getSupportCaseTimeline` | GET | `/support/:id/timeline` | `packages/modules/support/src/routes.ts` | owner / admin/support | `getSupportCaseTimeline` | case messages merged with the order's authoritative event trail, ordered by time (W7) |
 | `support-reply` | POST | `/support/:id/replies` | `packages/modules/support/src/routes.ts` | buyer (own, OPEN) / admin/support | `replySupportCase` | CLOSED rejected; buyer only while OPEN |
 | `support-update` | PATCH | `/support/:id` | `packages/modules/support/src/routes.ts` | admin/support | `updateSupportCase` | status/intent; CLOSED terminal |
 | `supplier-replenishments-list` | GET | `/supplier/replenishments` | `packages/modules/supplier/src/routes.ts` | partner/admin | `listReplenishments` | filters storeId/status |
 | `supplier-replenishments-create` | POST | `/supplier/replenishments` | `packages/modules/supplier/src/routes.ts` | partner/admin | `createReplenishment` | raises a reorder request |
 | `supplier-receipts-create` | POST | `/supplier/receipts` | `packages/modules/supplier/src/routes.ts` | authenticated; intended store-scoped access is tracked separately in #124 / PR #125 | `receiveReplenishment` | body `receiptId` or `Idempotency-Key` header; cumulative PENDING+COMMITTED quantity claim + PG row lock; durable stock-operation replay; no StockSlot for cuisine stores |
-| `ads-campaigns-list` | GET | `/ads/campaigns` | `packages/modules/ads/src/routes.ts` | partner/admin | `listCampaigns` | filters storeId/status |
-| `ads-campaigns-create` | POST | `/ads/campaigns` | `packages/modules/ads/src/routes.ts` | partner/admin | `createCampaign` | integer paisa bid (ADR-005) |
-| `ads-campaigns-status` | PATCH | `/ads/campaigns/:id` | `packages/modules/ads/src/routes.ts` | partner/admin | `setCampaignStatus` | DRAFT/ACTIVE/PAUSED |
+| `ads-campaigns-list` | GET | `/ads/campaigns` | `packages/modules/ads/src/routes.ts` | partner/admin | `listAdCampaigns` | filters storeId/status |
+| `ads-campaigns-create` | POST | `/ads/campaigns` | `packages/modules/ads/src/routes.ts` | partner/admin | `createAdCampaign` | integer paisa bid (ADR-005) |
+| `ads-campaigns-status` | PATCH | `/ads/campaigns/:id` | `packages/modules/ads/src/routes.ts` | partner/admin | `setAdCampaignStatus` | DRAFT/ACTIVE/PAUSED |
 | `ads-events-ingest` | POST | `/ads/events` | `packages/modules/ads/src/routes.ts` | buyer | `ingestAdEvent` | impression/click → `ads:*` analytics topic; fire-and-forget |
-| `ads-rank` | GET | `/ads/rank` | `packages/modules/ads/src/routes.ts` | partner/admin | `rankCampaigns` | relevance-capped; bid-only when Redis is down |
+| `ads-rank` | GET | `/ads/rank` | `packages/modules/ads/src/routes.ts` | buyer/admin; entitled partner | `rankAdCampaigns` | relevance-capped; bid-only when Redis is down |
 
 ---
 
@@ -364,9 +364,9 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
 | `notification-list` | GET | `/notifications` | `packages/modules/notification/src/routes.ts` | JWT | `listNotifications` | Own inbox; admin/support global; `?limit=` + Stage 34 `?unreadOnly=` + Stage 53 `?type=` |
-| `notification-delete` | DELETE | `/notifications/:id` | `packages/modules/notification/src/routes.ts` | JWT owner | `deleteForUser` | Stage 59 hard-delete |
-| `notification-clear-all` | DELETE | `/notifications` | `packages/modules/notification/src/routes.ts` | JWT | `deleteAllForUser` | Stage 65 clear inbox |
-| `notification-unread` | PATCH | `/notifications/:id/unread` | `packages/modules/notification/src/routes.ts` | JWT owner | `markUnread` | Stage 60 reverse read |
+| `notification-delete` | DELETE | `/notifications/:id` | `packages/modules/notification/src/routes.ts` | JWT owner | `deleteNotification` | Stage 59 hard-delete |
+| `notification-clear-all` | DELETE | `/notifications` | `packages/modules/notification/src/routes.ts` | JWT | `clearAllNotifications` | Stage 65 clear inbox |
+| `notification-unread` | PATCH | `/notifications/:id/unread` | `packages/modules/notification/src/routes.ts` | JWT owner | `markNotificationUnread` | Stage 60 reverse read |
 | `notification-unread` | GET | `/notifications/unread-count` | `packages/modules/notification/src/routes.ts` | JWT | `getNotificationUnreadCount` | Stage 21 unread count |
 | `notification-read-all` | POST | `/notifications/read-all` | `packages/modules/notification/src/routes.ts` | JWT | `markAllNotificationsRead` | Stage 21 mark all read |
 | `notification-get` | GET | `/notifications/:id` | `packages/modules/notification/src/routes.ts` | JWT | `getNotification` | Owner or admin/support |
@@ -425,7 +425,7 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | `store-support-case-create` | POST | `/stores/:storeId/support-cases` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `createStoreSupportCase` | `{ subject, message? }` → 201 OPEN case; first message stored as SupportCaseMessage |
 | `store-support-case-update` | PATCH | `/stores/:storeId/support-cases/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `patchStoreSupportCase` | Status limited to `OPEN\|RESOLVED\|CLOSED` |
 | `store-support-case-reply` | POST | `/stores/:storeId/support-cases/:id/messages` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `replyStoreSupportCase` | `{ body \| message }` appends a SupportCaseMessage (`authorId` = `sub`) |
-| `store-category-config` | PUT | `/stores/:storeId/categories/:name` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `putStoreCategoryConfig` | `{ listed?: boolean, sortOrder?: integer (-10000..10000), timings? }` upsert |
+| `store-category-config` | PUT | `/stores/:storeId/categories/:name` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `upsertCategoryConfig` | `{ listed?: boolean, sortOrder?: integer (-10000..10000), timings? }` upsert |
 
 ---
 

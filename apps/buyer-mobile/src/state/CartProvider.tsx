@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { getAlreadyPlacedCheckoutOrderId, isYoupiSandboxAvailable, type Cart, type Order } from '@faltu/api-client';
 import { buyerIdFromAccessToken, cartCacheKeyForBuyer, pendingOrderKeyForBuyer } from '../utils/buyerIdentity';
 import { AppState } from 'react-native';
@@ -92,6 +92,24 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // before it can submit the next queued operation with the new buyer's token.
   const tokenRef = useRef(token);
   tokenRef.current = token;
+  // A token rotation (including A -> B -> A) retires old UI continuations.
+  // Buyer-scoped persisted recovery data survives; this is not an auth policy.
+  const cartSession = useMemo(() => ({}), [token]);
+  const activeCartSession = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    activeCartSession.current = cartSession;
+    setLoading(false);
+    // A retired checkout may still settle remotely. Do not leave the new
+    // screen indefinitely in a submitting phase or claim the order failed.
+    setCheckoutState(prev => prev.phase === 'CHECKING_OUT' || prev.phase === 'CONFIRMING'
+      ? { ...prev, phase: 'UNKNOWN', error: 'Checkout session changed. Check Orders before retrying.' }
+      : prev);
+    return () => { activeCartSession.current = null; };
+  }, [cartSession]);
+  const isCurrentCartSession = useCallback(
+    () => activeCartSession.current === cartSession && tokenRef.current === token,
+    [cartSession, token],
+  );
   const replayPromiseRef = useRef<{ scope: string; promise: Promise<void> } | null>(null);
   const replayQueueRef = useRef<(() => Promise<void>) | null>(null);
   const replayQueue = useCallback((): Promise<void> => {
@@ -186,28 +204,31 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // AD-04: stale-response guard
   const loadCartReqId = useRef(0);
   const loadCart = useCallback(async () => {
+    if (!isCurrentCartSession()) return;
     const reqId = ++loadCartReqId.current;
+    const current = () => reqId === loadCartReqId.current && isCurrentCartSession() && isCurrentBuyer();
     setLoading(true);
     try {
       const c = await api.getCart();
-      if (reqId === loadCartReqId.current && isCurrentBuyer()) {
+      if (current()) {
         setCart(c);
         setLoadError('');
         // P2-07: persist to cache after successful fetch
         if (buyerId) {
           try { await AsyncStorage.setItem(cartCacheKeyForBuyer(buyerId), JSON.stringify(c)); } catch { /* non-fatal */ }
         }
-        void replayQueue();
+        if (current()) void replayQueue();
       }
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
+      if (!current()) return;
       logEvent('cart.load_error', { error: msg });
       // Keep whatever cart we already show: a failed refresh must not wipe it
-      if (reqId === loadCartReqId.current) setLoadError(msg);
+      setLoadError(msg);
     } finally {
-      if (reqId === loadCartReqId.current) setLoading(false);
+      if (current()) setLoading(false);
     }
-  }, [api, buyerId, replayQueue, isCurrentBuyer]);
+  }, [api, buyerId, replayQueue, isCurrentBuyer, isCurrentCartSession]);
 
   // Cache and pending checkout recovery are namespaced by buyer subject.
   // While auth is still hydrating, render guest state rather than showing a
@@ -570,6 +591,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const checkout = useCallback(async (opts: CheckoutOptions): Promise<CartCheckoutOutcome> => {
     if (!buyerId) throw new Error('Sign in before placing an order.');
+    const current = () => isCurrentCartSession() && isCurrentBuyer(buyerId);
+    const assertCurrent = () => {
+      if (!current()) throw new Error('Checkout session changed. Check Orders in the original account.');
+    };
+    assertCurrent();
     if (checkoutRef.current) throw new Error('checkout already in flight');
     // Acquire the lock before awaiting queue replay so two rapid taps cannot
     // both pass the synchronization gate and create parallel orders.
@@ -580,10 +606,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
     try {
       await replayQueue();
-      if (!isCurrentBuyer(buyerId)) throw new Error('Account changed while checkout was in progress.');
+      assertCurrent();
       if (await cartQueueLength(queueScope) > 0) {
         throw new Error('Your cart still has offline changes syncing. Reconnect and retry checkout.');
       }
+
+      // The queue length read also yields; recheck before any remote stage.
+      assertCurrent();
 
       // A legacy/missing quote association is NOT evidence that a different
       // checkout request created this order. Require an exact quote match.
@@ -591,7 +620,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         // A failed lookup is not proof that the committed order disappeared.
         // Keep the recovery pointer and never start another order for this quote.
         const existing = await api.getOrder(pendingOrderId);
-        if (!isCurrentBuyer(buyerId)) throw new Error('Account changed while recovering checkout.');
+        assertCurrent();
         if (existing) {
           const paymentPending = existing.status === 'PENDING_PAYMENT' ||
             (existing.paymentMethod === 'PREPAID' && existing.status === 'CREATED');
@@ -613,15 +642,23 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       // COD needs no capability request.
       const onlineSandboxEnabled = opts.paymentMethod === 'PREPAID' && __DEV__ &&
         isYoupiSandboxAvailable(await api.getPaymentMethods().catch(() => null));
-      if (!isCurrentBuyer(buyerId)) throw new Error('Account changed while checkout was in progress.');
+      assertCurrent();
       const { order, hostedCheckoutUrl } = await runCheckoutCart(
         {
           checkoutCart: async (o) => {
+            // runCheckoutCart may retry this adapter after a transient failure.
+            assertCurrent();
             const result = await api.checkoutCart(o);
             return { order: result.order as Order };
           },
-          createPaymentCheckout: api.createPaymentCheckout.bind(api),
-          confirmPayment: api.confirmPayment.bind(api),
+          createPaymentCheckout: (orderId, options) => {
+            assertCurrent();
+            return api.createPaymentCheckout(orderId, options);
+          },
+          confirmPayment: (paymentId, gatewayTxId) => {
+            assertCurrent();
+            return api.confirmPayment(paymentId, gatewayTxId);
+          },
           onlineSandboxEnabled,
         },
         opts,
@@ -629,9 +666,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       );
       // Account changes during remote payment I/O must not expose the old
       // buyer's order in the new buyer's context.
-      if (!isCurrentBuyer(buyerId)) {
-        throw new Error('Account changed while checkout was in progress. Reopen Orders in the original account.');
-      }
+      assertCurrent();
       // Persist the order/quote identity before sending the buyer out to an
       // external payment page. A process death must never erase the recovery
       // pointer or trigger another cart checkout for the same quoted order.
@@ -645,22 +680,20 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         // A confirmed COD order is already durable server-side. Storage failure
         // must not turn its successful order into an ambiguous payment retry.
       }
-      if (!isCurrentBuyer(buyerId)) {
-        throw new Error('Account changed after order creation. Check Orders in the original account.');
-      }
+      assertCurrent();
       setCheckoutState({ phase: hostedCheckoutUrl ? 'PAYMENT_PENDING' : 'SUCCESS', orderId: order.id, error: null });
       // Cart refresh must not delay the hosted UPI handoff on a slow network.
       void api.getCart().then((refreshedCart) => {
-        if (isCurrentBuyer(buyerId)) setCart(refreshedCart);
+        if (current()) setCart(refreshedCart);
       }).catch(() => {
         // Preserve the prior fail-closed empty-cart behavior if reconciliation
         // fails rather than showing the old cart as ready for a second order.
-        if (isCurrentBuyer(buyerId)) setCart(null);
+        if (current()) setCart(null);
       });
       logEvent('cart.checkout_success', { orderId: order.id, status: order.status, durationMs: Date.now() - startTime });
       return { order, ...(hostedCheckoutUrl ? { hostedCheckoutUrl } : {}) };
     } catch (e) {
-      if (!isCurrentBuyer(buyerId)) {
+      if (!current()) {
         // Do not propagate an old buyer's order identity into a new session.
         throw new Error('Account changed while checkout was in progress. Check Orders in the original account.', { cause: e });
       }
@@ -672,11 +705,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         const pendingKey = pendingOrderKeyForBuyer(buyerId);
         await AsyncStorage.setMany({ [pendingKey]: existingOrderId, [pendingKey + ':quote']: opts.quoteId })
           .catch(() => undefined);
-        if (!isCurrentBuyer(buyerId)) throw new Error('Account changed while recovering checkout.', { cause: e });
+        assertCurrent();
         void api.getCart().then((fresh) => {
-          if (isCurrentBuyer(buyerId)) setCart(fresh);
+          if (current()) setCart(fresh);
         }).catch(() => {
-          if (isCurrentBuyer(buyerId)) setCart(null);
+          if (current()) setCart(null);
         });
         throw e;
       }
@@ -702,7 +735,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       checkoutAbortRef.current = null;
       checkoutRef.current = false;
     }
-  }, [api, pendingOrderId, replayQueue, queueScope, buyerId, isCurrentBuyer]);
+  }, [api, pendingOrderId, replayQueue, queueScope, buyerId, isCurrentBuyer, isCurrentCartSession]);
 
   return (
     <CartCtx.Provider value={{ cart, cartCount, cartItems, cartSubtotalPaisa, pendingOrderId, checkoutState, loadError, hydrated, loading, loadCart, addToCart, setQty, adjustQty, removeFromCart, clearCart, reorder, checkout }}>

@@ -20,6 +20,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -106,8 +107,9 @@ export function SearchScreen() {
   const hasDeliveryPin = lat != null && lng != null;
   const { products: catalogProducts } = useCatalog();
   const { recentOrders } = useHome();
-  const tileW = productTileWidth();
-  const cols = productGridColumns();
+  const { width: viewportWidth } = useWindowDimensions();
+  const tileW = useMemo(() => productTileWidth(), [viewportWidth]);
+  const cols = useMemo(() => productGridColumns(), [viewportWidth]);
 
   // Deep link / Home chip: prefill the query and run the search.
   // `voice` = nonce from the Home mic entry — each tap changes it so the
@@ -687,6 +689,9 @@ export function SearchScreen() {
         data={products}
         key={`search-${cols}`}
         numColumns={cols}
+        initialNumToRender={4}
+        maxToRenderPerBatch={4}
+        windowSize={7}
         columnWrapperStyle={cols > 1 ? { gap: 8 } : undefined}
         keyExtractor={(p: any) => String(p.id)}
         keyboardShouldPersistTaps="handled"

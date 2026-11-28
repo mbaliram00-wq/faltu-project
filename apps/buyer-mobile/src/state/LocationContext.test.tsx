@@ -1,5 +1,5 @@
 /**
- * LocationContext tests — load cached, requestLocation, serviceability, clearLocation.
+ * LocationContext tests — session ownership, requestLocation, serviceability, clearLocation.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, waitFor, act } from '@testing-library/react';
@@ -103,7 +103,6 @@ describe('serviceability check failure ≠ out of delivery range', () => {
     ctx = useLocation();
     return null;
   }
-  const CACHED = JSON.stringify({ lat: 28.46, lng: 77.01, label: 'Home', citySlug: 'gurgaon' });
   const tree = () => (
     <LocationProvider>
       <Probe />
@@ -119,9 +118,9 @@ describe('serviceability check failure ≠ out of delivery range', () => {
   });
 
   it('rejected check → serviceable stays null, serviceError carries the reason', async () => {
-    store['faltu_location'] = CACHED;
     apiMock.checkServiceability.mockRejectedValueOnce(new Error('network down'));
     render(tree());
+    await act(async () => { await ctx.setLocation(28.46, 77.01, 'Home'); });
     await waitFor(() => expect(ctx.serviceError).not.toBeNull());
     expect(ctx.serviceError).toContain('network down');
     expect(ctx.serviceable).toBeNull();
@@ -130,17 +129,17 @@ describe('serviceability check failure ≠ out of delivery range', () => {
   });
 
   it('a real "we do not deliver here" answer → serviceable=false, no serviceError', async () => {
-    store['faltu_location'] = CACHED;
     apiMock.checkServiceability.mockResolvedValueOnce({ serviceable: false, hits: [], best: null });
     render(tree());
+    await act(async () => { await ctx.setLocation(28.46, 77.01, 'Home'); });
     await waitFor(() => expect(ctx.serviceable).toBe(false));
     expect(ctx.serviceError).toBeNull();
   });
 
   it('recheckServiceability retries in place and clears the error', async () => {
-    store['faltu_location'] = CACHED;
     apiMock.checkServiceability.mockRejectedValueOnce(new Error('boom'));
     render(tree());
+    await act(async () => { await ctx.setLocation(28.46, 77.01, 'Home'); });
     await waitFor(() => expect(ctx.serviceError).not.toBeNull());
 
     apiMock.checkServiceability.mockResolvedValueOnce({ serviceable: true, hits: [], best: null });
@@ -152,40 +151,62 @@ describe('serviceability check failure ≠ out of delivery range', () => {
     expect(ctx.serviceable).toBe(true);
   });
 
-  it('retries a failed check once the session token arrives', async () => {
-    store['faltu_location'] = CACHED;
-    apiMock.checkServiceability.mockRejectedValueOnce(new Error('Authentication required'));
-    const { rerender } = render(tree());
-    await waitFor(() => expect(ctx.serviceError).not.toBeNull());
+  it('discards the previous session pin on direct credential replacement', async () => {
+    authState.token = 'buyer-a';
+    const view = render(tree());
+    await act(async () => { await ctx.setLocation(28.46, 77.01, 'Private home'); });
+    await waitFor(() => expect(ctx.serviceable).toBe(true));
+    const retired = ctx.setLocation;
+    authState.token = 'buyer-b';
+    view.rerender(tree());
+    expect(ctx.lat).toBeNull();
+    expect(ctx.label).toBeNull();
+    await act(async () => { await retired(28.46, 77.01, 'Private home'); });
+    expect(ctx.lat).toBeNull();
     expect(apiMock.checkServiceability).toHaveBeenCalledTimes(1);
-
-    apiMock.checkServiceability.mockResolvedValueOnce({ serviceable: true, hits: [], best: null });
-    authState.token = 'tok';
-    rerender(tree());
-    await waitFor(() => expect(ctx.serviceError).toBeNull());
-    expect(ctx.serviceable).toBe(true);
-    expect(apiMock.checkServiceability).toHaveBeenCalledTimes(2);
   });
 
-  it('does not reuse a cached city when a positive response has no authoritative slug', async () => {
-    store['faltu_location'] = CACHED;
+  it('never restores a legacy device-global pin', async () => {
+    store['faltu_location'] = JSON.stringify({ lat: 28.46, lng: 77.01, label: 'Private home' });
+    render(tree());
+    await waitFor(() => expect(store['faltu_location']).toBeUndefined());
+    expect(ctx.lat).toBeNull();
+    expect(apiMock.checkServiceability).not.toHaveBeenCalled();
+  });
+
+  it('does not invent a city when a positive response has no authoritative slug', async () => {
     apiMock.checkServiceability.mockResolvedValueOnce({ serviceable: true, hits: [], best: null });
     render(tree());
+    await act(async () => { await ctx.setLocation(28.46, 77.01, 'Home'); });
     await waitFor(() => expect(ctx.serviceable).toBe(true));
     expect(ctx.citySlug).toBeNull();
   });
 
   it('ignores a late serviceability response after clearing the active pin', async () => {
-    store['faltu_location'] = CACHED;
     let resolve!: (value: { serviceable: boolean; hits: never[]; best: null }) => void;
     apiMock.checkServiceability.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
     render(tree());
+    await act(async () => { await ctx.setLocation(28.46, 77.01, 'Home'); });
     await waitFor(() => expect(apiMock.checkServiceability).toHaveBeenCalledTimes(1));
     await act(async () => { await ctx.clearLocation(); });
     await act(async () => { resolve({ serviceable: true, hits: [], best: null }); });
     expect(ctx.lat).toBeNull();
     expect(ctx.citySlug).toBeNull();
     expect(ctx.serviceable).toBeNull();
+  });
+
+  it('rejects an old serviceability result after a direct account switch', async () => {
+    let resolve!: (value: { serviceable: boolean; hits: never[]; best: null }) => void;
+    apiMock.checkServiceability.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    authState.token = 'buyer-a';
+    const view = render(tree());
+    await act(async () => { await ctx.setLocation(28.46, 77.01, 'Private home'); });
+    authState.token = 'buyer-b';
+    view.rerender(tree());
+    await act(async () => { resolve({ serviceable: true, hits: [], best: null }); });
+    expect(ctx.lat).toBeNull();
+    expect(ctx.serviceable).toBeNull();
+    expect(store['faltu_location']).toBeUndefined();
   });
 
   it('recheckServiceability is a no-op without a fix to check', async () => {
@@ -204,7 +225,6 @@ describe('independent food/grocery serviceability', () => {
     ctx = useLocation();
     return null;
   }
-  const CACHED = JSON.stringify({ lat: 28.46, lng: 77.01, label: 'Home', citySlug: 'gurgaon' });
   const tree = () => (
     <LocationProvider>
       <Probe />
@@ -232,7 +252,6 @@ describe('independent food/grocery serviceability', () => {
   });
 
   it('food only when a restaurant hit is serviceable', async () => {
-    store['faltu_location'] = CACHED;
     apiMock.checkServiceability.mockResolvedValueOnce({
       scope: 'store',
       serviceable: true,
@@ -240,13 +259,13 @@ describe('independent food/grocery serviceability', () => {
       best: hit(true, 'Biryani'),
     } as any);
     render(tree());
+    await act(async () => { await ctx.setLocation(28.46, 77.01, 'Home'); });
     await waitFor(() => expect(ctx.serviceable).toBe(true));
     expect(ctx.serviceModes).toEqual(['food']);
     expect(ctx.serviceableStoreIds).toEqual(['restaurant-1']);
   });
 
   it('grocery only when a dark store hit is serviceable', async () => {
-    store['faltu_location'] = CACHED;
     apiMock.checkServiceability.mockResolvedValueOnce({
       scope: 'store',
       serviceable: true,
@@ -254,13 +273,13 @@ describe('independent food/grocery serviceability', () => {
       best: hit(true, null),
     } as any);
     render(tree());
+    await act(async () => { await ctx.setLocation(28.46, 77.01, 'Home'); });
     await waitFor(() => expect(ctx.serviceable).toBe(true));
     expect(ctx.serviceModes).toEqual(['grocery']);
     expect(ctx.serviceableStoreIds).toEqual(['dark-store-1']);
   });
 
   it('both when both hit types are serviceable', async () => {
-    store['faltu_location'] = CACHED;
     apiMock.checkServiceability.mockResolvedValueOnce({
       scope: 'store',
       serviceable: true,
@@ -268,13 +287,13 @@ describe('independent food/grocery serviceability', () => {
       best: hit(true, 'Biryani'),
     } as any);
     render(tree());
+    await act(async () => { await ctx.setLocation(28.46, 77.01, 'Home'); });
     await waitFor(() => expect(ctx.serviceable).toBe(true));
     expect(ctx.serviceModes).toEqual(['food', 'grocery']);
     expect(ctx.serviceableStoreIds).toEqual(['restaurant-1', 'dark-store-1']);
   });
 
   it('city-anchor fallback does not pretend every outlet is geocoded', async () => {
-    store['faltu_location'] = CACHED;
     apiMock.checkServiceability.mockResolvedValueOnce({
       scope: 'city',
       serviceable: true,
@@ -282,6 +301,7 @@ describe('independent food/grocery serviceability', () => {
       best: hit(true, 'Biryani'),
     } as any);
     render(tree());
+    await act(async () => { await ctx.setLocation(28.46, 77.01, 'Home'); });
     await waitFor(() => expect(ctx.serviceable).toBe(true));
     expect(ctx.serviceableStoreIds).toBeNull();
   });

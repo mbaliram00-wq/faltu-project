@@ -3,8 +3,8 @@
  * Shows: image, name, rating, cuisine, ETA, price range, offer.
  */
 import React from 'react';
-import { Image } from 'expo-image';
-import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { CatalogPhoto } from './CatalogPhoto';
+import { Text, TouchableOpacity, View, StyleSheet, useWindowDimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { formatPaisa } from './PriceText';
@@ -32,6 +32,8 @@ interface RestaurantCardProps {
 
 export const RestaurantCard = React.memo(function RestaurantCard({ store, onPress, imageUrl, testID = 'restaurant-card', layout = 'card', deliveryState, deliveryLabel }: RestaurantCardProps) {
   const { colors, radius, isDark } = useTheme();
+  const { fontScale } = useWindowDimensions();
+  const largeText = fontScale >= 1.3;
 
   const availability = restaurantAvailability(store.openNow);
   const isOpen = availability === 'open';
@@ -48,6 +50,20 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
   const isRow = layout === 'row';
   // Placeholder URLs render as a tinted monogram tile — see mediaTint.ts.
   const hasPhoto = !isPlaceholderImage(imageUrl);
+  const photoFallback = (
+    <View
+            style={[
+              styles.image,
+              isRow && styles.imageRow,
+              styles.monogram,
+              { backgroundColor: mediaTint(`${store.name}${store.cuisine ?? ''}`, isDark) },
+            ]}
+          >
+            <Text style={[styles.monogramText, isRow && styles.monogramTextRow, { color: colors.textMuted }]}>
+              {store.name.charAt(0).toUpperCase()}
+            </Text>
+          </View>
+  );
 
   return (
     <TouchableOpacity
@@ -64,25 +80,12 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
     >
       <View style={isRow ? styles.mediaRow : undefined}>
         {hasPhoto ? (
-          <Image
-            source={{ uri: apiBaseUrl() + imageUrl }}
+          <CatalogPhoto
+            uri={apiBaseUrl() + imageUrl}
             style={[styles.image, isRow && styles.imageRow, { backgroundColor: colors.skeletonBase }]}
-            contentFit="cover"
+            fallback={photoFallback}
           />
-        ) : (
-          <View
-            style={[
-              styles.image,
-              isRow && styles.imageRow,
-              styles.monogram,
-              { backgroundColor: mediaTint(`${store.name}${store.cuisine ?? ''}`, isDark) },
-            ]}
-          >
-            <Text style={[styles.monogramText, isRow && styles.monogramTextRow, { color: colors.textMuted }]}>
-              {store.name.charAt(0).toUpperCase()}
-            </Text>
-          </View>
-        )}
+        ) : photoFallback}
         {isClosed ? <View style={styles.closedDim} pointerEvents="none" /> : null}
         {!isRow && store.freeDeliveryAbovePaisa ? (
           <View style={[styles.offerRibbon, { backgroundColor: colors.offer }]} pointerEvents="none">
@@ -107,12 +110,12 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
       </View>
 
       <View style={[styles.info, isRow && styles.infoRow]}>
-        <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
+        <Text style={[styles.name, { color: colors.text }]} numberOfLines={largeText ? undefined : 2}>
           {store.name}
         </Text>
 
         {store.cuisine ? (
-          <Text style={[styles.cuisine, { color: colors.textMuted }]} numberOfLines={1}>
+          <Text style={[styles.cuisine, { color: colors.textMuted }]} numberOfLines={largeText ? undefined : 2}>
             {store.cuisine}
           </Text>
         ) : null}
@@ -207,7 +210,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
                   styles.pillText,
                   { color: deliveryState === 'available' ? colors.statusSuccess : deliveryState === 'unavailable' ? colors.statusError : colors.textSecondary },
                 ]}
-                numberOfLines={2}
+                numberOfLines={largeText ? undefined : 2}
               >
                 {deliveryLabel}
               </Text>
@@ -231,17 +234,18 @@ const styles = StyleSheet.create({
   cardRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    height: 108,
+    minHeight: 108,
   },
   mediaRow: {
     width: 108,
+    alignSelf: 'flex-start',
   },
   image: {
     width: '100%',
     height: 160,
   },
   imageRow: {
-    height: '100%',
+    height: 108,
   },
   closedDim: {
     position: 'absolute',
@@ -293,6 +297,7 @@ const styles = StyleSheet.create({
   },
   infoRow: {
     flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
   },
   name: {

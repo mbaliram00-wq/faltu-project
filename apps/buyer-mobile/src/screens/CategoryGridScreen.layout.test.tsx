@@ -24,6 +24,21 @@ describe('grocery category discovery', () => {
     expect(source).toContain('key={`category-products-${cols}`}');
   });
 
+  it('isolates store and category read ownership', () => {
+    expect(source).toContain('<CategoryGridContent key={storeId} storeId={storeId}');
+    expect(source).toContain('categoryRequestId.current !== requestId');
+    expect(source).toContain('productRequestId.current !== requestId');
+    expect(source).toContain('String(p.storeId) === storeId');
+    expect(source).toContain("String(cart?.storeId ?? '') === storeId");
+  });
+
+  it('invalidates a pending category read when returning to the directory', () => {
+    expect(source).toContain('const leaveCategory = useCallback');
+    expect(source).toContain('productRequestId.current += 1');
+    expect(source).toContain('setProductError(\'\')');
+    expect(source).toContain("backBtn(leaveCategory, t('category.back')");
+  });
+
   it('provides a recovery action when active filters hide every product', () => {
     const unfilteredEmpty = source.indexOf('products.length === 0');
     const filteredEmpty = source.indexOf('shownProducts.length === 0');

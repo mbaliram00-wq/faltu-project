@@ -1713,7 +1713,7 @@ audit but no stock is added.
 | **Name** | Ad campaigns, event ingest, ranking |
 | **Purpose** | Zomato-shaped retail media — sponsored slots for store products |
 | **Method / URL** | `GET/POST /ads/campaigns` · `PATCH /ads/campaigns/:id` · `POST /ads/events` · `GET /ads/rank` |
-| **Auth** | Bearer session; `partner` or `admin` for campaign CRUD, any authenticated caller for ingest |
+| **Auth** | Bearer session; `partner` (store entitlement required) or `admin` for campaign management; buyer only for event ingest; buyer/admin or entitled partner for ranking |
 
 **Campaigns** carry `storeId`, `productId` and `bidPaisa` — integer paisa only
 (ADR-005). `status` is `DRAFT | ACTIVE | PAUSED`; only ACTIVE campaigns rank.

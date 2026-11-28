@@ -4,11 +4,12 @@
  * ADD button that morphs into a stepper once in cart.
  */
 import React from 'react';
-import { Image } from 'expo-image';
+import { CatalogPhoto } from './CatalogPhoto';
 import { Text, View, StyleSheet, TouchableOpacity } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
-import { type } from '../theme/type';
+import { type, MIN_TAP_TARGET } from '../theme/type';
+import { useLocale } from '../i18n/LocaleProvider';
 import { elevation } from '../theme/elevation';
 import { CartStepper, productStepTestIds } from './CartStepper';
 import { StockBadge } from './StockBadge';
@@ -51,9 +52,20 @@ export function ProductTile({
   orderabilityLabel,
 }: ProductTileProps) {
   const { colors, radius, space, isDark } = useTheme();
+  const { t } = useLocale();
   // Placeholder URLs have no photo — monogram tile instead of a letterboxed
   // SVG (see mediaTint.ts).
   const showImg = !isPlaceholderImage(product.imageUrl);
+  const photoFallback = (
+    <View
+            style={[
+              styles.image,
+              { backgroundColor: mediaTint(product.name, isDark), borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+            ]}
+          >
+            <Text style={[type.title, { color: colors.textMuted }]}>{product.name.slice(0, 1)}</Text>
+          </View>
+  );
   // packSize is the catalogued field; weight is the legacy alias some feeds use.
   const pack = product.packSize ?? product.weight ?? null;
   // Same discount truth as PDP so a shelf tile never disagrees with the product.
@@ -92,22 +104,13 @@ export function ProductTile({
     >
       <View>
         {showImg ? (
-          <Image
-            source={{ uri: apiBaseUrl() + product.imageUrl }}
+          <CatalogPhoto
+            uri={apiBaseUrl() + product.imageUrl}
             style={[styles.image, { backgroundColor: colors.skeletonBase, borderRadius: radius.md }]}
-            contentFit="cover"
+            fallback={photoFallback}
             transition={200}
           />
-        ) : (
-          <View
-            style={[
-              styles.image,
-              { backgroundColor: mediaTint(product.name, isDark), borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
-            ]}
-          >
-            <Text style={[type.title, { color: colors.textMuted }]}>{product.name.slice(0, 1)}</Text>
-          </View>
-        )}
+        ) : photoFallback}
 
         {offerPct > 0 ? (
           <View style={[styles.offerBadge, { backgroundColor: colors.offer, borderBottomRightRadius: radius.sm }]}>
@@ -119,7 +122,7 @@ export function ProductTile({
           style={styles.favBtn}
           onPress={onToggleFavorite}
           accessibilityRole="button"
-          accessibilityLabel={isFavorite ? `Unsave ${product.name}` : `Save ${product.name}`}
+          accessibilityLabel={t(isFavorite ? 'product.unsaveName' : 'product.saveName').replace('{name}', product.name)}
           accessibilityState={{ selected: isFavorite }}
           hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
         >
@@ -129,7 +132,7 @@ export function ProductTile({
         </TouchableOpacity>
 
         {outOfStock ? (
-          <View style={[styles.soldOut, { backgroundColor: colors.imageScrim, borderRadius: radius.md }]}>
+          <View pointerEvents="none" style={[styles.soldOut, { backgroundColor: colors.imageScrim, borderRadius: radius.md }]}>
             <Text style={[styles.soldOutText, { color: colors.textOnAccent }]}>SOLD OUT</Text>
           </View>
         ) : null}
@@ -225,8 +228,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     right: 0,
-    width: 44,
-    height: 44,
+    width: MIN_TAP_TARGET,
+    height: MIN_TAP_TARGET,
     alignItems: 'center',
     justifyContent: 'center',
   },
