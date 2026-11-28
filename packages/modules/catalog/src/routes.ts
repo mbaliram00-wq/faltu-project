@@ -2109,16 +2109,33 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         return;
       }
     }
-    await prisma.supportCaseMessage.create({
-      data: {
-        caseId: id,
-        authorId: user.sub,
-        authorRole: user.role,
-        body: message,
-        idempotencyKey: idempotencyKey || null,
-        idempotencyHash: idempotencyKey ? fingerprint : null,
-      },
-    });
+    try {
+      await prisma.supportCaseMessage.create({
+        data: {
+          caseId: id,
+          authorId: user.sub,
+          authorRole: user.role,
+          body: message,
+          idempotencyKey: idempotencyKey || null,
+          idempotencyHash: idempotencyKey ? fingerprint : null,
+        },
+      });
+    } catch (e) {
+      if (idempotencyKey && (e as { code?: string })?.code === 'P2002') {
+        const existing = await prisma.supportCaseMessage.findFirst({
+          where: { caseId: id, authorId: user.sub, idempotencyKey },
+        });
+        if (existing) {
+          if (existing.idempotencyHash && existing.idempotencyHash !== fingerprint) {
+            throw conflict('Idempotency-Key already used with a different request');
+          }
+          const refreshed = await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } });
+          res.status(200).json(projectSupportCase(refreshed));
+          return;
+        }
+      }
+      throw e;
+    }
     res.status(201).json(
       projectSupportCase(await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } })),
     );
