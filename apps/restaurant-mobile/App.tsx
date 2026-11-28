@@ -508,10 +508,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [productAddons, setProductAddons] = useState<Addon[]>([]);
   const [addonsLoadState, setAddonsLoadState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const addonFlight = useRef<object | null>(null);
+  const addonConfirmedOwner = useRef<object | null>(null);
   const dishEditorRef = useRef<{ generation: number; storeId: string; pid: string } | null>(null);
   const addonReadId = useRef(0);
   const closeDishEditor = useCallback(() => {
     dishEditorRef.current = null;
+    addonConfirmedOwner.current = null;
     addonReadId.current += 1;
     setEditPriceFor('');
     setProductAddons([]);
@@ -526,6 +528,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [supportCaseFilter, setSupportCaseFilter] = useState<'all' | 'OPEN' | 'RESOLVED' | 'CLOSED'>('all');
   const [supportCaseSearch, setSupportCaseSearch] = useState('');
   const [categoryConfigs, setCategoryConfigs] = useState<CategoryConfig[]>([]);
+  const categoryReadId = useRef(0);
+  const categoryFlight = useRef<object | null>(null);
+  const categoryConfirmedRef = useRef(false);
+  const [categoryConfirmed, setCategoryConfirmed] = useState(false);
+  const confirmCategories = useCallback((confirmed: boolean) => {
+    categoryConfirmedRef.current = confirmed;
+    setCategoryConfirmed(confirmed);
+  }, []);
   /** Small keyed form store for the owner screens (staff/leaves/cases/timings). */
   const [ownerForm, setOwnerForm] = useState<Record<string, string>>({});
   /** Swiggy's menu screen tabs: Menu Items | Add-ons. */
@@ -575,6 +585,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     intakeFlight.current = null;
     menuFlight.current = null;
     addonFlight.current = null;
+    categoryReadId.current += 1;
+    categoryFlight.current = null;
+    confirmCategories(false);
     settlementFlight.current = null;
     confirmMenu(false);
     boardReadRevision.current += 1;
@@ -667,7 +680,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setLoading(false);
     setRefreshing(false);
     setLive(false);
-  }, [clearTimeline, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu]);
+  }, [clearTimeline, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu, confirmCategories]);
 
   const api = useMemo(
     () =>
@@ -890,6 +903,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           closeDishEditor();
           menuReadId.current += 1;
           storeReadId.current += 1;
+          categoryReadId.current += 1;
+          confirmCategories(false);
+          setCategoryConfigs([]);
           confirmMenu(false);
           setProducts([]);
           setStore(null);
@@ -1136,13 +1152,19 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               // Keep only the last confirmed snapshot for this authenticated subject/role/outlet.
               setStoreCasesLoadError('Support cases could not be refreshed. Pull down to retry; showing the last confirmed cases.');
             }
+            const categoryRequest = categoryFlight.current ? null : ++categoryReadId.current;
+            const currentCategory = () => isCurrentSession() && categoryRequest !== null &&
+              categoryRequest === categoryReadId.current && !categoryFlight.current;
             try {
-              const result = await api.getStoreCategories(sid);
+              const result = categoryRequest === null ? null : await api.getStoreCategories(sid);
               if (!isCurrentSession()) return;
-              setCategoryConfigs(result);
+              if (result !== null && currentCategory()) {
+                setCategoryConfigs(result);
+                confirmCategories(true);
+              }
             } catch {
               if (!isCurrentSession()) return;
-              setCategoryConfigs([]);
+              if (currentCategory()) confirmCategories(false);
             }
           } else {
             setStoreStaff([]);
@@ -1202,7 +1224,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
       }
     },
-    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu],
+    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu, confirmCategories],
   );
   loadRef.current = load;
 
@@ -1918,10 +1940,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     });
 
   /** Load the open dish's add-on list (Phase 3 Zomato add-ons). */
-  const fetchAddons = async (pid: string) => {
+  const fetchAddons = async (pid: string, mutationOwner?: object): Promise<boolean> => {
     const owner = dishEditorRef.current;
     if (!owner || !storeId || owner.pid !== pid || owner.storeId !== storeId ||
-        owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) return;
+        owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) return false;
+    addonConfirmedOwner.current = null;
+    if (addonFlight.current && addonFlight.current !== mutationOwner) {
+      setProductAddons([]);
+      setAddonsLoadState('error');
+      return false;
+    }
     const request = ++addonReadId.current;
     const current = () => dishEditorRef.current === owner &&
       owner.generation === authGenerationRef.current && request === addonReadId.current;
@@ -1929,13 +1957,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setAddonsLoadState('loading');
     try {
       const rows = await api.listProductAddons(storeId, pid);
-      if (!current()) return;
+      if (!current()) return false;
+      addonConfirmedOwner.current = owner;
       setProductAddons(rows);
       setAddonsLoadState('ready');
+      return true;
     } catch {
-      if (!current()) return;
+      if (!current()) return false;
       setProductAddons([]);
       setAddonsLoadState('error');
+      return false;
     }
   };
 
@@ -1946,9 +1977,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       const owner = dishEditorRef.current;
       if (!owner || owner.pid !== pid || owner.storeId !== storeId ||
           owner.generation !== authGenerationRef.current || owner.generation !== loadGeneration ||
-          addonFlight.current || addonsLoadState !== 'ready') return '';
+          addonFlight.current || addonConfirmedOwner.current !== owner) return '';
       const flight = {};
       addonFlight.current = flight;
+      addonConfirmedOwner.current = null;
       addonReadId.current += 1;
       const current = () => dishEditorRef.current === owner && owner.generation === authGenerationRef.current &&
         addonFlight.current === flight;
@@ -1956,12 +1988,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       try {
         const message = await write();
         if (!current()) return '';
-        await fetchAddons(pid);
-        return current() ? message : '';
+        const confirmed = await fetchAddons(pid, flight);
+        if (!confirmed && current()) say(t(lang, 'menu.updateUnconfirmed'), 'warning');
+        return current() && confirmed ? message : '';
       } catch {
         if (current()) {
           say(t(lang, 'menu.updateUnconfirmed'), 'warning');
-          await fetchAddons(pid);
+          await fetchAddons(pid, flight);
         }
         return '';
       } finally {
@@ -2083,13 +2116,51 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       return 'Leave removed';
     });
 
+  const runCategoryMutation = (key: string, write: (current: () => boolean) => Promise<string>) =>
+    run(key, async () => {
+      const generation = loadGeneration;
+      const scope = productsScopeRef.current;
+      if (!storeId || !scope.endsWith(`|${storeId}`) || generation !== authGenerationRef.current ||
+          categoryFlight.current || !categoryConfirmedRef.current) return '';
+      const owner = {};
+      categoryFlight.current = owner;
+      categoryReadId.current += 1;
+      confirmCategories(false);
+      const current = () => generation === authGenerationRef.current && scope === productsScopeRef.current &&
+        categoryFlight.current === owner;
+      const reconcile = async () => {
+        const rows = await api.getStoreCategories(storeId);
+        if (!current()) return false;
+        setCategoryConfigs(rows);
+        confirmCategories(true);
+        return true;
+      };
+      try {
+        const message = await write(current);
+        if (!current()) return '';
+        return await reconcile() ? message : '';
+      } catch {
+        if (current()) {
+          say(t(lang, 'menu.updateUnconfirmed'), 'warning');
+          try { await reconcile(); } catch { /* remain unconfirmed */ }
+        }
+        return '';
+      } finally {
+        if (categoryFlight.current === owner) {
+          categoryFlight.current = null;
+          if (generation === authGenerationRef.current && !categoryConfirmedRef.current) {
+            void loadRef.current?.({ quiet: true });
+          }
+        }
+      }
+    });
+
   const saveCategoryTimings = (name: string) =>
-    run(`cat-timing:${name}`, async () => {
+    runCategoryMutation(`cat-timing:${name}`, async () => {
       const from = (ownerForm[`cat-from:${name}`] ?? '').trim();
       const to = (ownerForm[`cat-to:${name}`] ?? '').trim();
       const cfg = categoryConfigs.find((c) => c.name === name);
       await api.putStoreCategoryConfig(storeId, name, { listed: cfg?.listed ?? true, sortOrder: cfg?.sortOrder ?? 0, timings: from || to ? { from: from || null, to: to || null } : null });
-      await load({ quiet: true });
       return `Timings saved · ${name}`;
     });
 
@@ -3438,30 +3509,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   /** "+ Create Category" — the category config upsert (Swiggy's menu header). */
   const createCategory = () =>
-    run('create-category', async () => {
+    runCategoryMutation('create-category', async (current) => {
       const name = newCategoryName.trim();
-      const generation = loadGeneration;
-      const scope = productsScopeRef.current;
-      const current = () => generation === authGenerationRef.current && scope === productsScopeRef.current;
-      if (!name || !storeId || !scope.endsWith(`|${storeId}`)) {
+      if (!name) {
         say('Category name is required', 'warning');
         return '';
       }
-      try {
-        await api.putStoreCategoryConfig(storeId, name, { listed: true });
-        if (!current()) return '';
-        const categories = await api.getStoreCategories(storeId);
-        if (!current()) return '';
-        setCategoryConfigs(categories);
-        setNewCategoryName((value) => value.trim() === name ? '' : value);
-        return `Category "${name}" created`;
-      } catch {
-        if (current()) {
-          say(t(lang, 'menu.updateUnconfirmed'), 'warning');
-          void loadRef.current?.({ quiet: true });
-        }
-        return '';
-      }
+      await api.putStoreCategoryConfig(storeId, name, { listed: true });
+      if (!current()) return '';
+      setNewCategoryName((value) => value.trim() === name ? '' : value);
+      return `Category "${name}" created`;
     });
 
   /** Faltu business shortcuts — only surfaces backed by real workflows. */
@@ -4008,6 +4065,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               title="Create"
               compact
               loading={busy === 'create-category'}
+              disabled={!categoryConfirmed}
               onPress={() => void createCategory()}
               accessibilityLabel="Create the category"
             />
@@ -4996,7 +5054,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 <View style={styles.rowBetween}>
                   <Text style={{ color: colors.text, fontSize: 12, flex: 1 }} numberOfLines={1}>{name}</Text>
                   {cfg ? <Pill label={cfg.listed ? 'listed' : 'hidden'} tone={cfg.listed ? 'success' : 'neutral'} /> : null}
-                  <Btn title="Save" compact variant="soft" loading={busy === `cat-timing:${name}`} onPress={() => void saveCategoryTimings(name)} accessibilityLabel={`Save timings for ${name}`} />
+                  <Btn title="Save" compact variant="soft" loading={busy === `cat-timing:${name}`} disabled={!categoryConfirmed} onPress={() => void saveCategoryTimings(name)} accessibilityLabel={`Save timings for ${name}`} />
                 </View>
                 <View style={{ flexDirection: 'row', gap: space.xs }}>
                   <TextInput
