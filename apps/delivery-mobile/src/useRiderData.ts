@@ -438,7 +438,7 @@ export function useRiderData(): RiderData {
 
   // All offer reads share an identity. A successful bounded server page
   // replaces the previous page; failure retains rows but makes them unconfirmed.
-  const readOffers = useCallback(async (session: string, allowed = () => true) => {
+  const readOffers = useCallback(async (session: string, allowed: () => boolean = () => true) => {
     if (!session || tokenRef.current !== session || offerAction.current || availabilityTogglePending.current || !allowed()) return;
     const epoch = availabilityEpoch.current;
     const request = ++offerReadId.current;

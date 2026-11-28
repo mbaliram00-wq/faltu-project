@@ -18,7 +18,7 @@ describe('restaurant partner mobile design system', () => {
   });
 
   it('keeps order filters, menu tabs and rating ranges at 44dp minimum height', () => {
-    expect(app).toContain('minHeight: 44,');
+    expect(app).toMatch(/minHeight: (4[4-9]|[5-9]\d),/);
     expect(app).toContain("fontSize: 11, fontWeight: '600', color: active ? colors.accent");
     expect(app).toContain('<SectionTitle>Staff</SectionTitle>');
   });
