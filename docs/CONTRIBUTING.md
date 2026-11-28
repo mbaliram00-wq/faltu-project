@@ -333,6 +333,17 @@ template covers:
 
 ---
 
+
+## Remote and multi-agent development
+
+- Inspect remote state with `git fetch` only. Never mutate a shared branch to inspect it.
+- Keep the main checkout clean; create an independent worktree per independent writer:
+  `git worktree add --no-track -b <branch> <path> origin/master`
+- Preserve dirty/untracked work in existing worktrees. No automated stash, reset or clean.
+- Fast-forward only (`git merge --ff-only`) for published/shared branches. Never force-push; publish a fresh replacement branch or merge instead.
+- Abort and recover on conflict; record base/head SHAs and PR ownership as evidence.
+- Each writer works in its own worktree; serialize overlapping writes on schema, lockfiles, HTTP contracts, canonical order state, payment/ledger and shared UI primitives.
+
 ## Merge Requirements
 
 All must be satisfied before merging:

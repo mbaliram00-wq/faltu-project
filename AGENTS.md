@@ -166,6 +166,15 @@ Use the profiles as the permission and task contracts; this file is the reposito
 - All relevant clients: loading, empty, stale, error, offline, permission denied, session expiry, retry, duplicate action, process death, accessibility, localization and low-end device behavior.
 - Never fabricate stock, price, discount, rating, serviceability, delivery ETA, payment/refund state, rider location or operational completion.
 
+## Remote and multi-agent development
+
+- Inspect remote state with `git fetch` only; never mutate shared branches to inspect them.
+- Create an independent worktree per independent writer: `git worktree add --no-track -b <branch> <path> origin/master`.
+- Preserve dirty/untracked work; no automated stash, reset or clean.
+- Fast-forward only for published/shared branches; never force-push. Publish a fresh replacement branch or merge instead.
+- Abort and recover on conflict; record base/head SHAs and PR ownership as evidence.
+- Serialize overlapping writes on schema, lockfiles, HTTP contracts, canonical order state, payment/ledger and shared UI primitives.
+
 ## Final verification and reporting
 
 Before calling work complete:

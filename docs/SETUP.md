@@ -68,6 +68,8 @@ See [ENV.md](./ENV.md) for the full variable inventory. Do not copy production c
 make setup
 ```
 
+`make setup` uses `pnpm install --frozen-lockfile`. The devcontainer bootstrap is code-only: it installs dependencies and builds packages; database schema push and seeding remain explicit, guarded local steps (`make setup` or documented commands) and are not run automatically.
+
 The target uses explicit local safeguards for database initialization and demo seeding. Review `Makefile` before adapting it for a remote environment. Do not use demo seeds against production or shared databases.
 
 To inspect the containers:
