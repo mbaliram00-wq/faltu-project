@@ -1,9 +1,9 @@
 # Security Architecture
 
-**Last Updated:** 2026-11-16
+**Last Updated:** 2026-11-23
 **Status: Partial — static source review and remediation branch; production deployment is not certified.**
 
-> **Live Stage 1 summary (verified against the current source tree):** Express monolith on `:3000`; Helmet; exact CORS allowlist (`API_URL` + `CORS_ORIGINS`); JSON body cap 7 MB for base64 image upload; global and endpoint rate limits using Redis with an in-process memory fallback; random opaque bearer sessions resolved from Redis; keyed HMAC-SHA256 OTP digests; database-backed account, ownership and Staff/store entitlement checks; cookie-authenticated unsafe requests use a CSRF double-submit guard; payment webhooks use shared-secret and/or provider HMAC verification.
+> **Live Stage 1 summary (verified against the current source tree):** Express monolith on `:3000`; Helmet; exact CORS allowlist (`API_URL` + `CORS_ORIGINS`); JSON body cap 7 MB for base64 image upload; global and endpoint rate limits using Redis with an in-process memory fallback; random opaque bearer sessions resolved from Redis; keyed HMAC-SHA256 OTP digests; database-backed account, ownership and Staff/store entitlement checks; cookie-authenticated unsafe requests use a CSRF double-submit guard; legacy PSP callback and direct buyer confirmation are disabled; sandbox-only YouPI HMAC receipts cannot prove bank settlement.
 >
 > **Credential semantics:** `OTP_HMAC_SECRET` is an OTP digest key, **not** a JWT signing key. Stage 1 API access credentials are opaque random session tokens, not JWTs. Planned JWT, Firebase, Vault, mTLS and passkey designs below must not be represented as shipped until marked Live in [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
 >
@@ -22,62 +22,52 @@
 | AuthN | Random opaque access-session tokens; Redis stores SHA-256 token-keyed session records. `OTP_HMAC_SECRET` protects HMAC-SHA256 OTP digests only. |
 | AuthZ | Route/service guards enforce buyer ownership, role/lifecycle rules, partner store ownership and active Staff assignments; current account status is revalidated. |
 | Browser sessions | Production `__Host-faltu_session`, HttpOnly/Secure/SameSite; refresh cookie HttpOnly; CSRF double-submit check for cookie-authenticated unsafe methods. |
-| Webhooks | Shared webhook secret and/or Razorpay signature verified with HMAC over the captured raw body; constant-time comparisons. |
+| Payment callbacks | Legacy PSP webhook disabled (404); direct confirm disabled (403); signed YouPI sandbox receipt is advisory only (no financial state mutation). |
 | Rate limiting | Global + endpoint limiters; Redis when healthy and per-process memory fallback during Redis unavailability. Multi-replica fallback is not globally coordinated. |
 | Secrets | Environment validation rejects weak production secrets, development defaults, loopback DB/Redis, plaintext Redis, missing DB TLS and non-HTTPS origins. |
 | Error leakage / logging | Generic unhandled errors; Pino JSON logging and configured sensitive-field redaction. |
 
-Public endpoints without an interactive user session include `GET /health`, `GET /openapi.json` and `GET /openapi.yaml`. `POST /payments/webhook` is not an open anonymous action: it requires the configured provider/shared-secret verification.
+Public endpoints without an interactive user session include `GET /health`, `GET /openapi.json`, `GET /openapi.yaml` and read-only `GET /payments/methods` (no-store capability discovery, not payment authority). Legacy `POST /payments/webhook` is disabled (404). Sandbox-only `POST /payments/youpi/webhook` authenticates a signed provider notification, not a buyer session, and has no settlement authority.
 
 ---
 
 ## Threat Model
 
-### Assets
+### Assets and live trust boundaries
 
-| Asset                                       | Sensitivity | Location                                              |
-| ------------------------------------------- | ----------- | ----------------------------------------------------- |
-| User PII (phone, address, location history) | High        | PostgreSQL, Firestore, ScyllaDB (location)            |
-| Payment tokens                              | Critical    | Razorpay SDK only — never in app bundle               |
-| Rider earnings data                         | High        | PostgreSQL                                            |
-| Order history                               | Medium      | PostgreSQL, Firestore                                 |
-| Auth tokens                                 | Critical    | `expo-secure-store` (device), Redis (server sessions) |
-| API keys / secrets                          | Critical    | Vault / `.env` (never in source)                      |
-| Inventory data                              | Medium      | PostgreSQL, Redis                                     |
-| Fraud signals                               | Medium      | PostgreSQL, ML models                                 |
+This is a **source-backed Stage 1 boundary summary**; the later Firebase, API Gateway, multi-service and mTLS designs in this document are proposals, not deployed controls.
 
-### Actors & Trust Boundaries
+| Asset or boundary | Current source | Security consequence |
+| --- | --- | --- |
+| User identity, addresses, orders and payment/refund ledger | PostgreSQL via Prisma | Enforce ownership, role/store entitlement, transaction and audit controls in the monolith |
+| Access/refresh session state | Redis-backed opaque sessions | Do not mistake `OTP_HMAC_SECRET` for JWT signing material or treat Redis as durable order/payment truth |
+| Grocery stock/reservation | PostgreSQL inventory records | Reconcile reservation and release through authorized inventory operations, not callback claims |
+| Client ↔ HTTP API | Expo/Vite clients ↔ Express monolith | Treat every client request as untrusted; authenticate and authorize server-side |
+| Client ↔ real-time channel | Authenticated WebSocket gateway | Revalidate user, store and subscription scope; real-time signals are not a ledger |
+| Experimental external PSP | Isolated non-production YouPI provider | Signed callback enters an advisory inbox only; no automatic payment confirmation |
+| Credentials and sensitive evidence | Server configuration and approved storage surfaces | No real merchant credentials, tokens or customer data in client bundles, tests or logs |
 
-```
-┌──────────────┐     ┌──────────────┐     ┌──────────────┐
-│  Mobile App  │────▶│  API Gateway │────▶│  Backend Svc │
-│  (untrusted) │     │  (trusted)   │     │  (trusted)   │
-└──────────────┘     └──────────────┘     └──────────────┘
-       │                     │                     │
-       │ Firestore           │ Redis/PSQL          │ Internal
-       │ (untrusted)         │ (trusted)           │ mTLS
-       ▼                     ▼                     ▼
-┌──────────────┐     ┌──────────────┐     ┌──────────────┐
-│  Firestore   │     │   Redis      │     │  PostgreSQL  │
-│  (client)    │     │  (internal)  │     │  (internal)  │
-└──────────────┘     └──────────────┘     └──────────────┘
+```text
+Untrusted buyer / rider / partner / staff clients
+       |                           |
+       | authenticated HTTP        | authenticated real-time connection
+       v                           v
+Express modular monolith       WebSocket gateway
+       |                           |
+       +--> PostgreSQL (durable order/payment/inventory truth)
+       +--> Redis (session, cache, coordination; not a financial ledger)
+       +--> Optional YouPI sandbox (signed advisory receipt only)
 ```
 
-**Trust boundaries:**
-
-1. Mobile app → API: bearer token is resolved to a live Redis-backed opaque session and rate limited
-2. Mobile app → Firestore: Firebase Auth enforced (security rules)
-3. API Gateway → Backend services: mTLS (Stage 2+) + service account tokens
-4. Service → Service: internal network, API key or mTLS
-5. External webhooks (Razorpay): HMAC signature verification
+**Trust boundaries:** Clients never select authoritative prices, payment settlement or stock outcomes; the monolith enforces buyer ownership and active staff/store permissions. Persisted finance and order transitions require their respective domain authorization and verified evidence. Keep inbound PSP callbacks separate from outbound partner webhook delivery. See [AUTHENTICATION.md](./AUTHENTICATION.md), [AUTHORIZATION.md](./AUTHORIZATION.md), [PAYMENT_ARCHITECTURE.md](./PAYMENT_ARCHITECTURE.md) and [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
 
 ---
 
 ## Authentication
 
-### Stage 1 payment webhook
+### Stage 1 payment callback boundary
 
-`POST /payments/webhook` requires the configured shared webhook secret and/or a valid provider-specific HMAC signature over the raw request body. Use unique production secrets; do not reuse local demo values.
+The composed monolith disables legacy `POST /payments/webhook` and client `POST /payments/:id/confirm`. The optional isolated YouPI sandbox accepts HMAC-authenticated advisory receipts only; they cannot confirm payment, release inventory or advance an order. See [WEBHOOKS_REFERENCE.md](./WEBHOOKS_REFERENCE.md).
 
 
 ### Auth Flow (Stage 2+)
@@ -648,7 +638,9 @@ Implementation: `pgcrypto` extension with application-level key derivation. Decr
 
 ## Webhook Security
 
-### Razorpay Webhook Verification
+### Historical Razorpay webhook design (inactive)
+
+> This example is a historical/target design, **not** an active endpoint. The current monolith rejects legacy callbacks. Do not activate `/v1/payments/webhook` or reuse this template for YouPI.
 
 ```
 POST /v1/payments/webhook
@@ -662,7 +654,9 @@ Verification:
   4. Dedup via processed_webhooks table (unique constraint on event_id)
 ```
 
-### Other Webhooks
+### Other Webhooks — target integrations
+
+> These SDK/provider examples and retry schedules are not proof of mounted production endpoints.
 
 | Provider              | Verification                | Implementation                                |
 | --------------------- | --------------------------- | --------------------------------------------- |

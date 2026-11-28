@@ -10,7 +10,7 @@
  * and quiet hours (server), passkeys/sessions/history (server), addresses,
  * wallet, help, appearance (device-local). No dead rows.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import * as Location from 'expo-location';
 import { Feather } from '@expo/vector-icons';
@@ -45,32 +45,69 @@ export function SettingsScreen() {
 
   const [me, setMe] = useState<any>(null);
   const [pinLabel, setPinLabel] = useState<string | null>(null);
+  const [pinsKnown, setPinsKnown] = useState(false);
   const [pushOn, setPushOn] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [locationPerm, setLocationPerm] = useState<string | null>(null);
+  // Clear private values in the same render cycle as an account change without
+  // remounting the device settings or developer token input.
+  const [accountScope, setAccountScope] = useState({ token });
+  const activeScope = useRef<typeof accountScope | null>(null);
+  if (accountScope.token !== token) {
+    setAccountScope({ token });
+    setMe(null);
+    setPinLabel(null);
+    setPinsKnown(false);
+    setPushOn(null);
+    setLoading(Boolean(token));
+    setLogoutOpen(false);
+  }
+  useLayoutEffect(() => {
+    activeScope.current = accountScope;
+    return () => {
+      if (activeScope.current === accountScope) activeScope.current = null;
+    };
+  }, [accountScope]);
 
   // Rows must show the truth, so every open re-reads. Failures degrade per row
   // instead of blanking the whole screen.
   useFocusEffect(
     useCallback(() => {
       let alive = true;
+      const current = () => alive && activeScope.current === accountScope;
+      if (!current()) return;
+      setMe(null);
+      setPinLabel(null);
+      setPinsKnown(false);
+      setPushOn(null);
+      setLocationPerm(null);
+      void Location.getForegroundPermissionsAsync()
+        .then((p) => { if (current()) setLocationPerm(p.status); })
+        .catch(() => { if (current()) setLocationPerm(null); });
+      if (!accountScope.token) {
+        setLoading(false);
+        return () => { alive = false; };
+      }
+      setLoading(true);
       void Promise.allSettled([
         api.me(),
-        api.listDeliveryPins().catch(() => ({ items: [] })),
+        api.listDeliveryPins(),
         getApiClient().getNotificationPreferences(),
       ]).then(([meR, pinsR, notifR]) => {
-        if (!alive) return;
-        if (meR.status === 'fulfilled') setMe(meR.value);
-        if (pinsR.status === 'fulfilled') setPinLabel(pinsR.value.items?.[0]?.label ?? null);
+        if (!current()) return;
+        setMe(meR.status === 'fulfilled' ? meR.value : null);
+        if (pinsR.status === 'fulfilled') {
+          setPinLabel(pinsR.value.items?.[0]?.label ?? null);
+          setPinsKnown(true);
+        }
         if (notifR.status === 'fulfilled') setPushOn(notifR.value.push);
-        void Location.getForegroundPermissionsAsync().then((p) => setLocationPerm(p.status));
         setLoading(false);
       });
       return () => {
         alive = false;
       };
-    }, [api]),
+    }, [api, accountScope]),
   );
 
   const handleLogout = useCallback(async () => {
@@ -80,12 +117,12 @@ export function SettingsScreen() {
 
   const onReportIssue = useCallback(() => {
     const subject = encodeURIComponent('Faltu app issue');
-    void Linking.openURL(`mailto:help@faltu.app?subject=${subject}`);
-  }, []);
+    void Linking.openURL(`mailto:help@faltu.app?subject=${subject}`).catch(() => toast('error', t('profile.reportFailed')));
+  }, [t]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const bottomPad = useBottomChrome(false);
-  const profileName = me?.name?.trim() || 'Add your name';
+  const profileName = me ? me.name?.trim() || t('profile.addName') : t('profile.unavailable');
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingBottom: bottomPad + 24 }]}>
@@ -152,11 +189,11 @@ export function SettingsScreen() {
         <SettingsRow
           icon="map-pin"
           title={t('settings.addresses')}
-          description="Delivery pins"
-          value={pinLabel ?? 'Add a delivery pin'}
+          description={t('settings.addressDescription')}
+          value={loading ? t('profile.loading') : pinsKnown ? pinLabel ?? t('profile.addPin') : t('profile.unavailable')}
           interaction="navigation"
           onPress={() => (navigation as any).navigate('addressPicker')}
-          hint="Opens address management"
+          hint={t('settings.addressHint')}
           testID="settings-addresses"
         />
       </SettingsGroup>
@@ -168,29 +205,29 @@ export function SettingsScreen() {
           title={t('settings.location')}
           description={
             locationPerm === 'granted'
-              ? 'Faltu can find your delivery location'
+              ? t('settings.locationGranted')
               : locationPerm === 'denied'
-                ? 'Blocked — delivery pin must be picked on the map'
-                : 'Not asked yet'
+                ? t('settings.locationDenied')
+                : locationPerm === null ? t('profile.unavailable') : t('settings.locationUndecided')
           }
           value={
-            locationPerm === 'granted' ? 'Allowed' : locationPerm === 'denied' ? 'Blocked' : locationPerm ? 'Ask' : undefined
+            locationPerm === 'granted' ? t('notificationSettings.allowed') : locationPerm === 'denied' ? t('notificationSettings.blocked') : locationPerm ? t('notificationSettings.ask') : undefined
           }
           interaction="action"
           onPress={() => {
-            if (locationPerm === 'granted' || locationPerm === 'denied') void Linking.openSettings();
-            else void Location.requestForegroundPermissionsAsync().then((p) => setLocationPerm(p.status));
+            if (locationPerm === 'granted' || locationPerm === 'denied') void Linking.openSettings().catch(() => toast('error', t('settings.permissionFailed')));
+            else void Location.requestForegroundPermissionsAsync().then((p) => setLocationPerm(p.status)).catch(() => toast('error', t('settings.permissionFailed')));
           }}
-          hint="Opens Android location settings, or asks for permission"
+          hint={t('settings.locationHint')}
           testID="settings-location-permission"
         />
         <SettingsRow
           icon="shield"
           title={t('settings.privacyRow')}
-          description="Sessions and passkeys"
+          description={t('settings.privacyDescription')}
           interaction="navigation"
           onPress={() => (navigation as any).navigate('privacy')}
-          hint="Opens privacy and security"
+          hint={t('settings.privacyHint')}
           testID="settings-privacy"
         />
       </SettingsGroup>
@@ -226,7 +263,7 @@ export function SettingsScreen() {
           interaction="action"
           destructive
           onPress={() => setLogoutOpen(true)}
-          hint="Asks for confirmation before signing out"
+          hint={t('settings.logoutHint')}
           testID="settings-logout"
         />
       </SettingsGroup>

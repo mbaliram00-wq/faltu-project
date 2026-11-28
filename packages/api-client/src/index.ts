@@ -2943,8 +2943,20 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       // The retry still runs for anonymous 401s: it heals when the token
       // finished loading mid-flight.
       if (res.status === 401 && options.onUnauthorized) {
-        if (token) await options.onUnauthorized();
-        const retryToken = options.getToken ? await options.getToken() : null;
+      // A delayed 401 for a mutation whose active session has changed (account
+      // switch, logout) must not be retried under the new credentials: the
+      // original mutation belongs to the prior session and must be rejected.
+      // GET/HEAD requests still retry so an anonymous request can heal when a
+      // token becomes available mid-flight.
+      const isMutation = method !== 'GET' && method !== 'HEAD';
+      if (isMutation) {
+        const tokenAtFailure = options.getToken ? await options.getToken() : null;
+        if (tokenAtFailure !== token) {
+          throw new ApiError(res.status, code, message, err?.error?.details);
+        }
+      }
+      if (token) await options.onUnauthorized();
+      const retryToken = options.getToken ? await options.getToken() : null;
         const retryHeaders: Record<string, string> = { ...allHeaders };
         if (retryToken) retryHeaders.Authorization = `Bearer ${retryToken}`;
         const retryRes = await fetchImpl(`${baseUrl}${path}`, {

@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
+import { MIN_TAP_TARGET } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
+import { useAuth } from '../hooks/useAuth';
 import { useCatalog } from '../state/CatalogContext';
 import { useCart } from '../state/CartProvider';
 import { useFavorites } from '../state/FavoritesContext';
@@ -16,33 +18,80 @@ import { useLocale } from '../i18n/LocaleProvider';
 import { maxContentWidth, productGridColumns, productTileWidth } from '../theme/adaptive';
 
 export function FavoritesScreen() {
+  const { token } = useAuth();
+  // Reset this screen's private rows on session change, even if navigation
+  // stays mounted. Use an opaque revision, never the raw token as a React key.
+  const [scope, setScope] = useState({ token, revision: 0 });
+  if (scope.token !== token) {
+    setScope({ token, revision: scope.revision + 1 });
+    return null;
+  }
+  return <FavoritesContent key={scope.revision} signedIn={Boolean(token)} />;
+}
+
+function FavoritesContent({ signedIn }: { signedIn: boolean }) {
   const { colors } = useTheme();
   const { t } = useLocale();
   const navigation = useNavigation();
   const api = useBuyerApi();
   const { products } = useCatalog();
-  const { cart, setQty, adjustQty, addToCart } = useCart();
-  const { toggleFavorite } = useFavorites();
+  const { cart, adjustQty, addToCart } = useCart();
+  const { removeFavorite: removeSavedFavorite } = useFavorites();
   const [items, setItems] = useState<any[]>([]);
   const [error, setError] = useState('');
   // First load must not flash "Nothing saved yet" — skeletons hold the space.
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = useCallback(async () => {
+  const requestId = useRef(0);
+  const focused = useRef(false);
+  const removing = useRef(new Set<string>());
+  const load = useCallback(async (refresh = false) => {
+    const id = ++requestId.current;
+    setError('');
+    if (!signedIn) {
+      setItems([]);
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+    setLoading(!refresh);
+    setRefreshing(refresh);
     try {
       const r = await api.listFavorites();
+      if (id !== requestId.current) return;
       setItems(r.items ?? []);
-      setError('');
     } catch (e) {
+      if (id !== requestId.current) return;
       setError(errorMessage(e));
       setItems([]);
     } finally {
-      setLoading(false);
+      if (id === requestId.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [api]);
+  }, [api, signedIn]);
 
-  useEffect(() => { void load(); }, [load]);
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    void load();
+    return () => {
+      focused.current = false;
+      requestId.current += 1;
+    };
+  }, [load]));
+
+  const removeFavorite = async (id: string) => {
+    if (removing.current.has(id)) return;
+    removing.current.add(id);
+    try {
+      await removeSavedFavorite(id);
+      if (focused.current) await load();
+    } finally {
+      removing.current.delete(id);
+    }
+  };
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const tileW = productTileWidth();
   const cols = productGridColumns();
@@ -53,6 +102,14 @@ export function FavoritesScreen() {
   }, [cart]);
   // Keep every server favourite visible. The loaded catalog is store-scoped.
   const shown = items;
+  const productsByKey = useMemo(() => {
+    const indexed = new Map<string, (typeof products)[number]>();
+    for (const product of products) {
+      const key = JSON.stringify([String(product.storeId), String(product.id)]);
+      if (!indexed.has(key)) indexed.set(key, product);
+    }
+    return indexed;
+  }, [products]);
 
   const addAll = async () => {
     try {
@@ -70,7 +127,6 @@ export function FavoritesScreen() {
         onBack={() => navigation.goBack()}
         right={items.length ? <AppButton title={t('favorites.addAll')} onPress={() => void addAll()} /> : undefined}
       />
-      {error ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : (
         <FlatList
           style={{ flex: 1 }}
           data={shown}
@@ -78,10 +134,11 @@ export function FavoritesScreen() {
           numColumns={cols}
           columnWrapperStyle={cols > 1 ? { gap: 8 } : undefined}
           keyExtractor={(f: any) => String(f.productId)}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
           contentContainerStyle={{ flexGrow: 1 }}
           ListEmptyComponent={
-            loading ? (
+            !signedIn ? <EmptyStateView kind="favorites" title={t('aux.signInTitle')} body={t('aux.signInBody')} ctaLabel={t('favorites.browse')} onCTA={() => (navigation as any).navigate('home')} /> :
+            error ? <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void load()} /> : loading || refreshing ? (
               <SkeletonView
                 count={4}
                 blocks={[
@@ -96,9 +153,7 @@ export function FavoritesScreen() {
           renderItem={({ item }: { item: any }) => {
             const storeId = String(item.storeId ?? '');
             const id = String(item.productId);
-            const p = products.find((x: any) =>
-              String(x.id) === id && String(x.storeId) === storeId,
-            );
+            const p = productsByKey.get(JSON.stringify([storeId, id]));
             if (!p) {
               return (
                 <View style={[styles.savedElsewhere, { width: tileW }]}>
@@ -114,10 +169,10 @@ export function FavoritesScreen() {
                     <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t('favorites.openOriginalStore')}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    onPress={() => { void toggleFavorite(storeId, id).then(load); }}
+                    onPress={() => { void removeFavorite(id); }}
                     accessibilityRole="button"
                     accessibilityLabel={t('favorites.removeA11y').replace('{name}', String(item.name ?? t('favorites.savedItem')))}
-                    style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
+                    style={{ minHeight: MIN_TAP_TARGET, justifyContent: 'center', paddingHorizontal: 8 }}
                   >
                     <Text style={{ color: colors.accent, fontWeight: '600' }}>{t('favorites.remove')}</Text>
                   </TouchableOpacity>
@@ -135,14 +190,13 @@ export function FavoritesScreen() {
                   onAdd={() => { if (storeId) void addToCart(storeId, id); }}
                   onDec={() => void adjustQty(id, -1)}
                   onInc={() => void adjustQty(id, 1)}
-                  onToggleFavorite={() => { void toggleFavorite(storeId, id); void load(); }}
+                  onToggleFavorite={() => { void removeFavorite(id); }}
                   onPress={() => (navigation as any).navigate('productDetail', { productId: id, storeId })}
                 />
               </View>
             );
           }}
         />
-      )}
     </View>
   );
 }

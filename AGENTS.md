@@ -25,6 +25,10 @@ Before any change, inspect the current branch and diff, root and nested instruct
 
 Glossary: [`docs/CONTEXT.md`](docs/CONTEXT.md). Documentation index: [`docs/README.md`](docs/README.md).
 
+## On-demand Faltu engineering skills
+
+OpenCode project skills are under [`.opencode/skills/`](.opencode/skills/) and are loaded by task, not injected into every agent prompt. Load `faltu-engineering-delivery` for coordinated implementation or PR audits; add `faltu-commerce-integrity` for checkout, order, stock, dispatch and financial seams; `faltu-ux-acceptance` for role-app screens; `faltu-verification-evidence` for QA/CI/security/release claims; and `faltu-rea-observation` only for explicitly authorized competitor research. Select the minimum relevant set. The skill instructions do **not** override this guide or an agent's executable permissions and do not prove any MCP/device or test runtime is available.
+
 ## Architecture invariants
 
 - Preserve the Express/TypeScript **modular monolith**. Domain packages under `packages/modules/*` must not import sibling domain packages.

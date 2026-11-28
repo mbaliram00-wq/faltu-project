@@ -50,6 +50,7 @@ export function SearchStack() {
       <Stack.Screen name="productDetail" component={ProductDetailScreen} />
       <Stack.Screen name="restaurant" component={RestaurantDetailScreen} />
       <Stack.Screen name="storeDetail" component={StoreDetailScreen} />
+      <Stack.Screen name="addressPicker" component={AddressPickerScreen} />
     </Stack.Navigator>
   );
 }
