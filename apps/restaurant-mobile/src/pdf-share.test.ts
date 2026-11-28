@@ -90,3 +90,17 @@ describe('sharePdf account ownership', () => {
     expect(Sharing.shareAsync).not.toHaveBeenCalled();
   });
 });
+
+describe('shareTicket account ownership', () => {
+  it('does not share an order ticket if the caller scope changes while generating its PDF', async () => {
+    let current = true;
+    vi.mocked(Sharing.isAvailableAsync).mockResolvedValue(true);
+    vi.mocked(Print.printToFileAsync).mockImplementation(async () => {
+      current = false;
+      return { uri: 'file:///ticket.pdf' } as never;
+    });
+    await expect(shareTicket('<html>ticket</html>', () => current)).resolves.toBe(false);
+    expect(Print.printToFileAsync).toHaveBeenCalledOnce();
+    expect(Sharing.shareAsync).not.toHaveBeenCalled();
+  });
+});
