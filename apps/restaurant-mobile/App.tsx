@@ -507,6 +507,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [detailFields, setDetailFields] = useState<Record<string, string>>({});
   const [productAddons, setProductAddons] = useState<Addon[]>([]);
   const [addonsLoadState, setAddonsLoadState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const addonFlight = useRef<object | null>(null);
   const dishEditorRef = useRef<{ generation: number; storeId: string; pid: string } | null>(null);
   const addonReadId = useRef(0);
   const closeDishEditor = useCallback(() => {
@@ -573,6 +574,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     menuReadId.current += 1;
     intakeFlight.current = null;
     menuFlight.current = null;
+    addonFlight.current = null;
     settlementFlight.current = null;
     confirmMenu(false);
     boardReadRevision.current += 1;
@@ -1937,33 +1939,62 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     }
   };
 
-  const addAddon = (p: StoreProduct) =>
-    run(`addon-add:${String(p.id)}`, async () => {
+  // A dish editor can only mutate its latest confirmed add-on list. Reconcile
+  // after uncertain writes, and never submit a second write while one is pending.
+  const runAddonMutation = (pid: string, key: string, write: () => Promise<string>) =>
+    run(key, async () => {
       const owner = dishEditorRef.current;
-      if (!owner || !storeId || owner.pid !== String(p.id) || owner.storeId !== storeId ||
-          owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) throw new Error('Editor changed. Reopen the dish and retry.');
-      const name = (detailFields['addon-name'] ?? '').trim();
-      if (!name) return 'Add-on name required';
-      const priceRaw = (detailFields['addon-price'] ?? '').trim();
-      const rupees = Number(priceRaw);
-      if (!priceRaw || !Number.isFinite(rupees) || rupees < 0) return 'Add-on price in ₹ required';
+      if (!owner || owner.pid !== pid || owner.storeId !== storeId ||
+          owner.generation !== authGenerationRef.current || owner.generation !== loadGeneration ||
+          addonFlight.current || addonsLoadState !== 'ready') return '';
+      const flight = {};
+      addonFlight.current = flight;
+      addonReadId.current += 1;
+      const current = () => dishEditorRef.current === owner && owner.generation === authGenerationRef.current &&
+        addonFlight.current === flight;
+      setAddonsLoadState('loading');
+      try {
+        const message = await write();
+        if (!current()) return '';
+        await fetchAddons(pid);
+        return current() ? message : '';
+      } catch {
+        if (current()) {
+          say(t(lang, 'menu.updateUnconfirmed'), 'warning');
+          await fetchAddons(pid);
+        }
+        return '';
+      } finally {
+        if (addonFlight.current === flight) addonFlight.current = null;
+      }
+    });
+
+  const addAddon = (p: StoreProduct) => {
+    const name = (detailFields['addon-name'] ?? '').trim();
+    const priceRaw = (detailFields['addon-price'] ?? '').trim();
+    const rupees = Number(priceRaw);
+    if (!name || !priceRaw || !Number.isFinite(rupees) || rupees < 0) {
+      say('Enter an add-on name and valid price', 'warning');
+      return;
+    }
+    const owner = dishEditorRef.current;
+    return runAddonMutation(String(p.id), `addon-add:${String(p.id)}`, async () => {
       await api.createProductAddon(storeId, String(p.id), { name, pricePaisa: Math.round(rupees * 100) });
-      if (dishEditorRef.current === owner && owner.generation === authGenerationRef.current) {
-        setDetailFields((v) => ({ ...v, 'addon-name': '', 'addon-price': '' }));
-        await fetchAddons(String(p.id));
+      if (dishEditorRef.current === owner && owner?.generation === authGenerationRef.current) {
+        setDetailFields((v) => v['addon-name'] === detailFields['addon-name'] && v['addon-price'] === detailFields['addon-price']
+          ? { ...v, 'addon-name': '', 'addon-price': '' } : v);
       }
       return `Add-on · ${name}`;
     });
+  };
 
-  const deleteProductAddon = (a: Addon) =>
-    run(`addon-del:${a.id}`, async () => {
-      const owner = dishEditorRef.current;
-      if (!owner || owner.pid !== a.productId || owner.storeId !== storeId || a.storeId !== storeId ||
-          owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) throw new Error('Editor changed. Reopen the dish and retry.');
+  const deleteProductAddon = (a: Addon) => {
+    if (a.storeId !== storeId) return;
+    return runAddonMutation(a.productId, `addon-del:${a.id}`, async () => {
       await api.deleteAddon(a.id);
-      if (dishEditorRef.current === owner && owner.generation === authGenerationRef.current) await fetchAddons(a.productId);
       return 'Add-on deleted';
     });
+  };
 
   /** Zomato variants: sibling price line grouped under this dish (variantGroupId). */
   const addVariant = (p: StoreProduct) =>
@@ -3406,25 +3437,32 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   );
 
   /** "+ Create Category" — the category config upsert (Swiggy's menu header). */
-  const createCategory = async () => {
-    const name = newCategoryName.trim();
-    if (!name || !storeId) {
-      say('Category name is required', 'warning');
-      return;
-    }
-    setBusy('create-category');
-    try {
-      await api.putStoreCategoryConfig(storeId, name, { listed: true });
-      setCategoryConfigs(await api.getStoreCategories(storeId));
-      setNewCategoryName('');
-      setShowCreateCategory(false);
-      say(`Category "${name}" created`);
-    } catch (e) {
-      say(friendlyError(e), 'error');
-    } finally {
-      setBusy('');
-    }
-  };
+  const createCategory = () =>
+    run('create-category', async () => {
+      const name = newCategoryName.trim();
+      const generation = loadGeneration;
+      const scope = productsScopeRef.current;
+      const current = () => generation === authGenerationRef.current && scope === productsScopeRef.current;
+      if (!name || !storeId || !scope.endsWith(`|${storeId}`)) {
+        say('Category name is required', 'warning');
+        return '';
+      }
+      try {
+        await api.putStoreCategoryConfig(storeId, name, { listed: true });
+        if (!current()) return '';
+        const categories = await api.getStoreCategories(storeId);
+        if (!current()) return '';
+        setCategoryConfigs(categories);
+        setNewCategoryName((value) => value.trim() === name ? '' : value);
+        return `Category "${name}" created`;
+      } catch {
+        if (current()) {
+          say(t(lang, 'menu.updateUnconfirmed'), 'warning');
+          void loadRef.current?.({ quiet: true });
+        }
+        return '';
+      }
+    });
 
   /** Faltu business shortcuts — only surfaces backed by real workflows. */
   const renderFeatureTiles = () => (
@@ -4360,7 +4398,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         <View key={a.id} style={[styles.rowBetween, { gap: space.xs }]}>
                           <Text style={{ color: colors.text, flexShrink: 1 }}>{a.name}</Text>
                           <Text style={{ color: colors.textMuted }}>{paisa(a.pricePaisa)}</Text>
-                          <Btn title="Delete" compact variant="ghost" loading={busy === `addon-del:${a.id}`} onPress={() => void deleteProductAddon(a)} accessibilityLabel={`Delete add-on ${a.name}`} />
+                          <Btn title="Delete" compact variant="ghost" loading={busy === `addon-del:${a.id}`} disabled={addonsLoadState !== 'ready'} onPress={() => void deleteProductAddon(a)} accessibilityLabel={`Delete add-on ${a.name}`} />
                         </View>
                       ))
                     )}
@@ -4382,7 +4420,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         placeholderTextColor={colors.textMuted}
                         accessibilityLabel="Add-on price in rupees"
                       />
-                      <Btn title="Add" compact variant="soft" loading={busy === `addon-add:${String(p.id)}`} onPress={() => void addAddon(p)} accessibilityLabel="Add add-on" />
+                      <Btn title="Add" compact variant="soft" loading={busy === `addon-add:${String(p.id)}`} disabled={addonsLoadState !== 'ready'} onPress={() => void addAddon(p)} accessibilityLabel="Add add-on" />
                     </View>
                   </View>
                   <Btn title="Save" compact loading={busy === `edit:${String(p.id)}`} disabled={!menuConfirmed} onPress={() => void updateDish(p)} />
