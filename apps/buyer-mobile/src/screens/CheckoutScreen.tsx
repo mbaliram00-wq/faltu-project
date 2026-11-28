@@ -124,8 +124,21 @@ export function CheckoutScreen() {
   const [quoteError, setQuoteError] = useState('');
   const quoteRequestId = useRef(0);
   const quotedTender = useRef<'COD' | 'UPI' | null>(null);
-  const inFlight = useRef(false);
+  const inFlight = useRef<object | null>(null);
   const [payStarting, setPayStarting] = useState(false);
+  // Quote scope can legitimately change when a committed order clears the cart.
+  // Handoff ownership instead follows the initiating screen/session.
+  const paymentSession = useMemo(() => ({}), [token, authLoading]);
+  const activePaymentSession = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    activePaymentSession.current = paymentSession;
+    inFlight.current = null;
+    setPayStarting(false);
+    return () => {
+      activePaymentSession.current = null;
+      inFlight.current = null;
+    };
+  }, [paymentSession]);
 
   const lines = useMemo(
     () =>
@@ -343,8 +356,10 @@ export function CheckoutScreen() {
   const pay = useCallback(async () => {
     // Lock before biometric auth so rapid taps cannot open concurrent prompts
     // and race two checkout requests.
-    if (inFlight.current) return;
-    inFlight.current = true;
+    const currentSession = () => activePaymentSession.current === paymentSession;
+    if (!currentSession() || inFlight.current) return;
+    const flight = {};
+    inFlight.current = flight;
     setPayStarting(true);
     setError('');
     try {
@@ -372,6 +387,7 @@ export function CheckoutScreen() {
       if (activeQuoteScope.current !== quoteScope) return;
       const reviewedRequestId = quoteRequestId.current;
       const authed = await requireBiometric('Authenticate to checkout');
+      if (!currentSession()) return;
       if (!authed) {
         toast('info', 'Checkout cancelled');
         return;
@@ -382,6 +398,7 @@ export function CheckoutScreen() {
       }
       if (!checkoutQuote || quotedTender.current !== method || Date.parse(checkoutQuote.expiresAt) <= Date.now()) {
         const refreshed = await refreshQuote();
+        if (!currentSession()) return;
         toast('info', refreshed ? 'Updated total loaded. Review it before paying.' : 'Unable to refresh the total. Try again.');
         return;
       }
@@ -396,6 +413,7 @@ export function CheckoutScreen() {
         ...(selectedTipPaisa > 0 ? { tipPaisa: selectedTipPaisa } : {}),
         ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
       });
+      if (!currentSession()) return;
       // CartProvider owns background cart reconciliation. Never delay a
       // hosted UPI handoff on another HTTP request after order creation.
       if (hostedCheckoutUrl || paymentPending || method === 'UPI') {
@@ -403,8 +421,10 @@ export function CheckoutScreen() {
           // External browser only: never trust a browser callback as paid.
           try {
             await Linking.openURL(hostedCheckoutUrl);
+            if (!currentSession()) return;
             toast('info', t('checkout.payment.upiOpened'));
           } catch {
+            if (!currentSession()) return;
             toast('error', t('checkout.payment.upiOpenFailed'));
           }
         } else {
@@ -414,18 +434,23 @@ export function CheckoutScreen() {
         }
         const nav = navigation as any;
         nav.navigate('orders');
-        setTimeout(() => nav.navigate('orders', { screen: 'orderTracking', params: { orderId: order.id } }), 0);
+        setTimeout(() => {
+          if (currentSession()) nav.navigate('orders', { screen: 'orderTracking', params: { orderId: order.id } });
+        }, 0);
         return;
       }
       toast('success', t('checkout.payment.cashPlaced'));
       (navigation as any).navigate('orderSuccess', { orderId: order.id, totalPaisa: order.totalPaisa ?? subtotalPaisa, eta });
     } catch (e) {
+      if (!currentSession()) return;
       const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);
       if (existingOrderId) {
         toast('info', 'Order already placed. Check its order and payment status in Orders.');
         const nav = navigation as any;
         nav.navigate('orders');
-        setTimeout(() => nav.navigate('orders', { screen: 'orderTracking', params: { orderId: existingOrderId } }), 0);
+        setTimeout(() => {
+          if (currentSession()) nav.navigate('orders', { screen: 'orderTracking', params: { orderId: existingOrderId } });
+        }, 0);
         return;
       }
       if (e instanceof PendingOnlinePaymentError) {
@@ -434,7 +459,10 @@ export function CheckoutScreen() {
         toast('error', e.message);
         const nav = navigation as any;
         nav.navigate('orders');
-        setTimeout(() => nav.navigate('orders', { screen: 'orderTracking', params: { orderId: e.orderId } }), 0);
+        const orderId = e.orderId;
+        setTimeout(() => {
+          if (currentSession()) nav.navigate('orders', { screen: 'orderTracking', params: { orderId } });
+        }, 0);
         return;
       }
       const err = e as { code?: string; details?: { code?: string } } | null;
@@ -443,16 +471,19 @@ export function CheckoutScreen() {
         if (activeQuoteScope.current !== quoteScope) return;
         setCheckoutQuote(null);
         const refreshed = await refreshQuote();
+        if (!currentSession()) return;
         toast('info', refreshed ? 'The total changed. Review the updated bill and tap Pay again.' : 'The total changed. Refresh the quote before paying.');
       } else {
         toast('error', checkoutErrorCopy(e));
       }
       setError(errorMessage(e));
     } finally {
-      inFlight.current = false;
-      setPayStarting(false);
+      if (currentSession() && inFlight.current === flight) {
+        inFlight.current = null;
+        setPayStarting(false);
+      }
     }
-  }, [token, serviceable, doCheckout, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa, checkoutQuote, refreshQuote, cookingNote, noCutlery, upiAvailable, upiChecking, quoteScope, t]);
+  }, [token, serviceable, doCheckout, deliveryNote, promoCode, pin, loadCart, navigation, subtotalPaisa, eta, citySlug, method, selectedTipPaisa, checkoutQuote, refreshQuote, cookingNote, noCutlery, upiAvailable, upiChecking, quoteScope, paymentSession, t]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   // Same O(n)-per-render lookup the cart had — indexed once instead.

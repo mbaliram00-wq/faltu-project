@@ -49,7 +49,7 @@ describe('mobile committed-order recovery wiring', () => {
     expect(recovery).toContain('pendingQuoteIdRef.current = opts.quoteId');
     expect(recovery).toContain('pendingOrderKeyForBuyer(buyerId)');
     expect(recovery).toContain('await AsyncStorage.setMany');
-    expect(recovery).toContain('if (!isCurrentBuyer(buyerId))');
+    expect(recovery).toContain('assertCurrent();');
     expect(recovery).not.toContain('runCheckoutCart(');
     expect(provider).toContain('const existing = await api.getOrder(pendingOrderId);');
   });
