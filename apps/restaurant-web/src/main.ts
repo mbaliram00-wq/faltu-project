@@ -41,6 +41,7 @@ import { comparisonPercent, boundedBarPercent, reportViewKey, statementOrderCoun
 import { isStaleOrderVersion } from './order-errors.js';
 import { buildOrdersScopeKey, snapshotForScope, riderDetailKey, completeRiderDetail } from './order-sync.js';
 import type { RiderDetail } from './order-sync.js';
+import { createRefreshQueue } from './refresh-queue.js';
 import { ticketPrintHtml } from './ticket-print.js';
 import { resolvePartnerNavigationItems } from './partner-navigation.js';
 import {
@@ -102,11 +103,14 @@ let orders: Order[] = [];
 let ordersScopeKey: string | null = null;
 let ordersRefreshSequence = 0;
 let ordersSyncError = '';
+const backgroundRefresh = createRefreshQueue(async () => { if (token) await refresh(); }, () => {});
+let socketEpoch = 0;
 const riderLines = new Map<string, RiderDetail>();
 
 /** Invalidate in-flight refreshes before an account, token or outlet switch. */
 function invalidateOrdersRefresh(): void {
   ordersRefreshSequence += 1;
+  backgroundRefresh.clear();
   riderLines.clear();
   business = null;
   storeReport = null;
@@ -536,20 +540,30 @@ async function refresh() {
   // A fresh board snapshot invalidates rider detail, including reassignment
   // within the same order status. Expanded visible tickets can reload it.
   riderLines.clear();
-  try { store = await api.getStore(sid); } catch { store = null; }
-  try { categoryConfigs = await api.getStoreCategories(sid); } catch { categoryConfigs = []; }
-  try { notifications = await api.listNotifications({ limit: 50 }); } catch { notifications = []; }
+  const nextStore = await api.getStore(sid).catch(() => null);
+  if (refreshSequence !== ordersRefreshSequence) return;
+  store = nextStore;
+  const nextCategories = await api.getStoreCategories(sid).catch(() => []);
+  if (refreshSequence !== ordersRefreshSequence) return;
+  categoryConfigs = nextCategories;
+  const nextNotifications = await api.listNotifications({ limit: 50 }).catch(() => []);
+  if (refreshSequence !== ordersRefreshSequence) return;
+  notifications = nextNotifications;
   // Outlets + Grow reads are partner/admin features; a kitchen/manager 403 is a
   // denial — miss the section, don't render an empty one.
   if (String(me?.role ?? '') === 'partner' || String(me?.role ?? '') === 'admin') {
     if (sid) {
-      try { adCampaigns = await api.listAdCampaigns(sid); } catch { adCampaigns = []; }
+      const nextCampaigns = await api.listAdCampaigns(sid).catch(() => []);
+      if (refreshSequence !== ordersRefreshSequence) return;
+      adCampaigns = nextCampaigns;
     }
   } else {
     myStores = [];
     adCampaigns = [];
   }
-  try { dishRatings = await api.dishRatings(sid, 8); } catch { dishRatings = []; }
+  const nextDishRatings = await api.dishRatings(sid, 8).catch(() => []);
+  if (refreshSequence !== ordersRefreshSequence) return;
+  dishRatings = nextDishRatings;
   // Statements are scoped to the authenticated payee, not the selected outlet.
   if (refreshSequence !== ordersRefreshSequence) return;
   if (String(me?.role ?? '') === 'partner' && me?.sub) {
@@ -591,9 +605,12 @@ async function refresh() {
       supportReplyDrafts.clear();
     }
     try {
-      supportCases = await api.getStoreSupportCases(sid);
+      const nextCases = await api.getStoreSupportCases(sid);
+      if (refreshSequence !== ordersRefreshSequence || supportCasesScopeKey !== requestedSupportScope) return;
+      supportCases = nextCases;
       supportCasesLoadError = '';
     } catch (error) {
+      if (refreshSequence !== ordersRefreshSequence || supportCasesScopeKey !== requestedSupportScope) return;
       // Preserve the last confirmed data only for the same subject, role and outlet.
       supportCasesLoadError = friendlyError(error);
     }
@@ -645,11 +662,11 @@ async function refresh() {
     const requestId = ++menuRequestId;
     try {
       const nextMenu = await api.listStoreProducts(sid, { includeUnlisted: true });
-      if (requestId !== menuRequestId || menuProductsScopeKey !== menuScopeKey) return;
+      if (refreshSequence !== ordersRefreshSequence || requestId !== menuRequestId || menuProductsScopeKey !== menuScopeKey) return;
       menuProducts = nextMenu;
       menuLoadError = '';
     } catch (e) {
-      if (requestId !== menuRequestId || menuProductsScopeKey !== menuScopeKey) return;
+      if (refreshSequence !== ordersRefreshSequence || requestId !== menuRequestId || menuProductsScopeKey !== menuScopeKey) return;
       menuLoadError = friendlyError(e);
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
         menuProducts = [];
@@ -664,9 +681,11 @@ async function refresh() {
   feedbackActionError = '';
   try {
     const res = await api.listStoreRatings(sid, 50);
+    if (refreshSequence !== ordersRefreshSequence) return;
     feedbackRating = res.rating;
     feedback = res.items;
   } catch (e) {
+    if (refreshSequence !== ordersRefreshSequence) return;
     feedbackRating = null;
     feedback = [];
     feedbackLoadError = friendlyError(e);
@@ -3042,14 +3061,17 @@ void restoreBrowserSession(API_BASE).then((restored) => {
 startTimer();
 
 function restartOpsSocket(): void {
+  const epoch = ++socketEpoch;
+  backgroundRefresh.clear();
   opsSocket?.close();
   opsSocket = null;
   if (!token) return;
   opsSocket = connectOpsSocket({
     url: WS_URL,
     getToken: () => token || null,
-    onEvent: () => { if (token) void refresh().catch(() => undefined); },
+    onEvent: () => { if (token && epoch === socketEpoch) void backgroundRefresh.request(); },
     onStatus: (state) => {
+      if (epoch !== socketEpoch) return;
       wsLive = state === 'open';
       const badge = document.querySelector('#live');
       if (badge) badge.textContent = wsLive ? 'LIVE' : 'SYNCING';
@@ -3057,5 +3079,5 @@ function restartOpsSocket(): void {
   });
 }
 restartOpsSocket();
-setInterval(() => { if (token) void refresh().catch(() => undefined); }, 120_000);
+setInterval(() => { if (token) void backgroundRefresh.request(); }, 120_000);
 setInterval(chimeTick, 5_000);
