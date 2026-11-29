@@ -2148,14 +2148,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       return `Timings saved · ${name}`;
     });
 
-  const acknowledgeSupportRetry = (key: string) => {
-    if (loadGeneration !== authGenerationRef.current || storeCasesScopeRef.current !== productsScopeRef.current ||
-        supportRetryRef.current[key] !== 'review') return;
-    const next = { ...supportRetryRef.current };
-    delete next[key];
-    publishSupportRetry(next);
-  };
-
   const openSupportCase = () =>
     run('case-open', async () => {
       const topicId = ownerForm['case-topic'] ?? 'orders';
