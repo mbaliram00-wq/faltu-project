@@ -3545,6 +3545,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             ) : null}
           </View>
         </View>
+        {isOwnerRole && !store ? (
+          <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={loading || refreshing} onPress={onRefresh} />
+        ) : null}
         {isOwnerRole && store && intakeAction(store.intakeMode) ? (
           <Btn
             title={intakeAction(store?.intakeMode)?.label ?? ''}
@@ -4028,6 +4031,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               accessibilityLabel="Create the category"
             />
             <Btn title="Cancel" compact variant="ghost" onPress={() => setShowCreateCategory(false)} />
+          </View>
+        ) : null}
+        {showCreateCategory && !categoryConfirmed ? (
+          <View style={{ gap: space.xs }} accessibilityRole="alert">
+            <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'menu.syncUnknownSub')}</Text>
+            <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={loading || refreshing} onPress={onRefresh} />
           </View>
         ) : null}
         {menuTab === 'items' ? (
