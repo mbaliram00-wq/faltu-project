@@ -376,7 +376,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [store, setStore] = useState<Store | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const menuReadId = useRef(0);
-  const menuFlight = useRef<object | null>(null);
+  const menuFlight = useRef<{ key: string } | null>(null);
   const [menuConfirmed, setMenuConfirmed] = useState(false);
   const menuConfirmedRef = useRef(false);
   const confirmMenu = useCallback((confirmed: boolean) => {
@@ -452,6 +452,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   }, []);
   const [tab, setTab] = useState<Tab>('home');
   const [busy, setBusy] = useState('');
+  const retireMenu = useCallback(() => {
+    const retired = menuFlight.current;
+    menuReadId.current += 1;
+    menuFlight.current = null;
+    confirmMenu(false);
+    if (retired) setBusy((value) => value === retired.key ? '' : value);
+  }, [confirmMenu]);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [outletPicker, setOutletPicker] = useState(false);
   /** Board scope (Swiggy "All Outlets"): the outlets whose orders are shown. Empty = all. */
@@ -558,9 +565,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     kitchenFlight.current = null;
     publishBoardRows([]);
     publishBoardState('unknown');
-    menuReadId.current += 1;
-    menuFlight.current = null;
-    confirmMenu(false);
+    retireMenu();
     setProducts([]);
     productsScopeRef.current = '';
     setSettlements([]);
@@ -643,7 +648,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setLoading(false);
     setRefreshing(false);
     setLive(false);
-  }, [clearTimeline, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu]);
+  }, [clearTimeline, closeDishEditor, publishBoardRows, publishBoardState, retireMenu]);
 
   const api = useMemo(
     () =>
@@ -863,9 +868,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (productsScopeRef.current !== productsScope) {
           // Never display a prior account/outlet catalog while a new scope loads.
           productsScopeRef.current = productsScope;
-          menuReadId.current += 1;
-          menuFlight.current = null;
-          confirmMenu(false);
+          retireMenu();
           reportFlight.current = null;
           reportRequestIds.current.business += 1;
           reportRequestIds.current.store += 1;
@@ -929,9 +932,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             // Fail closed: without a verified outlet list, never query an unscoped partner order board.
             setMyStores([]);
             if (currentBoard()) { publishBoardRows([]); publishBoardState('unavailable'); }
-            menuReadId.current += 1;
-            menuFlight.current = null;
-            confirmMenu(false);
+            retireMenu();
             setProducts([]);
             reportFlight.current = null;
             reportRequestIds.current.business += 1;
@@ -957,9 +958,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         const boardScope = u.role === 'partner' ? scope : undefined;
         if (u.role === 'partner' && scope.length === 0) {
           if (currentBoard()) { publishBoardRows([]); publishBoardState('unavailable'); }
-          menuReadId.current += 1;
-          menuFlight.current = null;
-          confirmMenu(false);
+          retireMenu();
           setProducts([]);
           reportFlight.current = null;
           reportRequestIds.current.business += 1;
@@ -1211,7 +1210,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
       }
     },
-    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu],
+    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu, retireMenu],
   );
   loadRef.current = load;
 
@@ -1743,7 +1742,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const scope = productsScopeRef.current;
     if (generation !== authGenerationRef.current || actionBoardVersion !== boardVersionRef.current || !storeId || !scope.endsWith(`|${storeId}`) ||
         menuFlight.current || !menuConfirmedRef.current) return;
-    const owner = {};
+    const owner = { key };
     menuFlight.current = owner;
     const current = () => generation === authGenerationRef.current && actionBoardVersion === boardVersionRef.current && scope === productsScopeRef.current &&
       menuFlight.current === owner;
@@ -5422,9 +5421,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         : [...currentScope, o.id];
                       const all = next.length === myStores.length;
                       boardVersionRef.current += 1;
-                      menuReadId.current += 1;
-                      menuFlight.current = null;
-                      confirmMenu(false);
+                      retireMenu();
                       reportFlight.current = null;
                       setReportRangeLoading(false);
                       outletSelectionRef.current = all ? [] : next;
