@@ -24,7 +24,7 @@ export function orderSlaMinutes(orderStoreId: string | null | undefined, selecte
   return typeof sla === 'number' && Number.isFinite(sla) && sla > 0 ? sla : 0;
 }
 
-/** Explicit board lanes. `picked` covers ASSIGNED → IN_TRANSIT (rider stage). */
+/** Explicit board lanes. `ready` includes ASSIGNED until physical pickup; `picked` starts at PICKED_UP. */
 export function laneOf(status: string): OrderLane | null {
   switch (bucketOf(status)) {
     case 'NEW':
