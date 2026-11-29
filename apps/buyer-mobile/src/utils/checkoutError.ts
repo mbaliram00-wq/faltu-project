@@ -47,3 +47,18 @@ export function checkoutErrorCopy(e: unknown): string {
   }
   return message || 'Checkout failed. Your cart is safe.';
 }
+
+/** Only use for a rejected checkout submission, not a read-only quote request. */
+export function isUnconfirmedCheckoutError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const value = error as { status?: unknown; code?: unknown; details?: { code?: unknown }; name?: unknown; message?: unknown };
+  const code = value.details?.code ?? value.code;
+  if (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED') return false;
+  if (code === 'CHECKOUT_IN_FLIGHT' || code === 'CHECKOUT_QUOTE_USED' || code === 'CHECKOUT_ALREADY_PLACED') return true;
+  if (typeof value.status === 'number') {
+    return value.status === 408 || value.status === 429 || (value.status >= 500 && value.status <= 599);
+  }
+  if (value.name === 'AbortError' || value.name === 'TimeoutError') return true;
+  return typeof value.message === 'string' &&
+    /network|timeout|timed out|fetch|econnrefused|econnreset|enotfound|etimedout|socket|aborted/i.test(value.message);
+}

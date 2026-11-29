@@ -6,6 +6,22 @@ import { readFileSync } from 'node:fs';
 const source = readFileSync(path.join(import.meta.dirname, './CheckoutScreen.tsx'), 'utf8');
 
 describe('checkout quote recovery', () => {
+  it('routes ambiguous submission errors to Orders without changing quote-read recovery', () => {
+    expect(source).toContain('let awaitingCheckout = false;');
+    expect(source).toContain('awaitingCheckout = true;\n      const { order, hostedCheckoutUrl, paymentPending } = await doCheckout(');
+    expect(source).toContain('awaitingCheckout = false;\n      if (!currentSession()) return;');
+    const start = source.indexOf('else if (awaitingCheckout && isUnconfirmedCheckoutError(e))');
+    const end = source.indexOf("toast('error', checkoutErrorCopy(e))", start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const recovery = source.slice(start, end);
+    expect(recovery).toContain("t('checkout.orderUnconfirmed')");
+    expect(recovery).toContain("navigate('orders')");
+    expect(recovery).toContain('return;');
+    expect(recovery).not.toContain('refreshQuote(');
+    expect(recovery).not.toContain('doCheckout(');
+    expect(source).toContain('setQuoteError(checkoutErrorCopy(e))');
+  });
   it('routes an invalid server order total to Orders rather than refreshing and resubmitting', () => {
     const start = source.indexOf('if (e instanceof InvalidServerOrderTotalError)');
     const end = source.indexOf('const err = e as', start);

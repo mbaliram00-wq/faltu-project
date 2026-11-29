@@ -37,7 +37,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { maxContentWidth } from '../theme/adaptive';
 import { checkoutBlocked, isCheckoutSubmissionBusy, serviceabilityLabel } from '../utils/checkoutGate';
 import { usePromoPreview } from '../hooks/usePromoPreview';
-import { checkoutErrorCopy } from '../utils/checkoutError';
+import { checkoutErrorCopy, isUnconfirmedCheckoutError } from '../utils/checkoutError';
 import { useLocale } from '../i18n/LocaleProvider';
 import { resolveCheckoutLocation, type CheckoutSavedPin } from '../utils/resolveCheckoutLocation';
 import { InvalidServerOrderTotalError, PendingOnlinePaymentError } from '../domain/checkout';
@@ -362,6 +362,7 @@ export function CheckoutScreen() {
     inFlight.current = flight;
     setPayStarting(true);
     setError('');
+    let awaitingCheckout = false;
     try {
       if (!token) {
         // Checkout lives in CartStack: replace this route so successful OTP
@@ -402,6 +403,7 @@ export function CheckoutScreen() {
         toast('info', refreshed ? 'Updated total loaded. Review it before paying.' : 'Unable to refresh the total. Try again.');
         return;
       }
+      awaitingCheckout = true;
       const { order, hostedCheckoutUrl, paymentPending } = await doCheckout({
         quoteId: checkoutQuote.quoteId,
         ...(citySlug?.trim() ? { citySlug: citySlug.trim() } : {}),
@@ -413,6 +415,7 @@ export function CheckoutScreen() {
         ...(selectedTipPaisa > 0 ? { tipPaisa: selectedTipPaisa } : {}),
         ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
       });
+      awaitingCheckout = false;
       if (!currentSession()) return;
       // CartProvider owns background cart reconciliation. Never delay a
       // hosted UPI handoff on another HTTP request after order creation.
@@ -487,6 +490,14 @@ export function CheckoutScreen() {
         const refreshed = await refreshQuote();
         if (!currentSession()) return;
         toast('info', refreshed ? 'The total changed. Review the updated bill and tap Pay again.' : 'The total changed. Refresh the quote before paying.');
+      } else if (awaitingCheckout && isUnconfirmedCheckoutError(e)) {
+        // A lost response or a used quote is not proof of a failed order.
+        // Keep quote-read errors separate; never invite a second submission here.
+        const message = t('checkout.orderUnconfirmed');
+        setError(message);
+        toast('info', message);
+        (navigation as any).navigate('orders');
+        return;
       } else {
         toast('error', checkoutErrorCopy(e));
       }
