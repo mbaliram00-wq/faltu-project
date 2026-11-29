@@ -40,7 +40,7 @@ import { usePromoPreview } from '../hooks/usePromoPreview';
 import { checkoutErrorCopy } from '../utils/checkoutError';
 import { useLocale } from '../i18n/LocaleProvider';
 import { resolveCheckoutLocation, type CheckoutSavedPin } from '../utils/resolveCheckoutLocation';
-import { PendingOnlinePaymentError } from '../domain/checkout';
+import { InvalidServerOrderTotalError, PendingOnlinePaymentError } from '../domain/checkout';
 
 const METHODS = ['COD', 'UPI'] as const;
 const EMPTY_SAVED_PINS: CheckoutSavedPin[] = [];
@@ -463,6 +463,20 @@ export function CheckoutScreen() {
         setTimeout(() => {
           if (currentSession()) nav.navigate('orders', { screen: 'orderTracking', params: { orderId } });
         }, 0);
+        return;
+      }
+      if (e instanceof InvalidServerOrderTotalError) {
+        // A malformed total is not evidence that the server failed to create
+        // the order. Never offer another checkout on that assumption.
+        toast('info', t('checkout.orderUnconfirmed'));
+        const nav = navigation as any;
+        const orderId = e.orderId;
+        nav.navigate('orders');
+        if (typeof orderId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderId)) {
+          setTimeout(() => {
+            if (currentSession()) nav.navigate('orders', { screen: 'orderTracking', params: { orderId } });
+          }, 0);
+        }
         return;
       }
       const err = e as { code?: string; details?: { code?: string } } | null;

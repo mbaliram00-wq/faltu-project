@@ -7,6 +7,16 @@ const search = readFileSync(path.join(import.meta.dirname, './SearchScreen.tsx')
 const checkout = readFileSync(path.join(import.meta.dirname, './CheckoutScreen.tsx'), 'utf8');
 
 describe('buyer recovery copy contracts', () => {
+  it('provides unconfirmed-order guidance for all supported buyer locales', () => {
+    const key = 'checkout.orderUnconfirmed';
+    for (const locale of LOCALES) {
+      expect(DICTS[locale][key]).toBeTruthy();
+      expect(t(locale, key)).not.toBe(key);
+    }
+    expect(t('hi', key)).not.toBe(t('en', key));
+    expect(t('bho', key)).not.toBe(t('en', key));
+    expect(checkout).toContain("t('checkout.orderUnconfirmed')");
+  });
   it('provides cart feedback in every supported locale', () => {
     for (const key of ['cart.removed', 'cart.qtyUpdateFailed', 'cart.removeFailed']) {
       for (const locale of LOCALES) {
