@@ -59,15 +59,17 @@ export function withRetry(
     let lastError: unknown;
     const replayable = isReplayableMutation(input, init);
     const attempts = replayable ? maxRetries : 0;
+    const signal = init?.signal ?? (typeof Request !== 'undefined' && input instanceof Request ? input.signal : undefined);
 
     return (async () => {
       for (let attempt = 0; attempt <= attempts; attempt++) {
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
         try {
           const res = await fetchFn(
             input instanceof URL ? input.toString() : input,
             init,
           );
-          if (res.ok || !isTransientStatus(res.status)) {
+          if (signal?.aborted || res.ok || !isTransientStatus(res.status)) {
             return res;
           }
           if (attempt === attempts) {
@@ -78,11 +80,20 @@ export function withRetry(
           lastError = new Error(`HTTP ${res.status} ${res.statusText}`);
         } catch (e) {
           lastError = e;
-          if (!isTransientError(e) || attempt === attempts) throw e;
+          if (signal?.aborted || !isTransientError(e) || attempt === attempts) throw e;
         }
 
         if (attempt < attempts) {
-          await new Promise<void>((r) => setTimeout(r, baseDelayMs * 2 ** attempt));
+          await new Promise<void>((resolve) => {
+            const finish = () => {
+              clearTimeout(timer);
+              signal?.removeEventListener('abort', finish);
+              resolve();
+            };
+            const timer = setTimeout(finish, baseDelayMs * 2 ** attempt);
+            signal?.addEventListener('abort', finish, { once: true });
+            if (signal?.aborted) finish();
+          });
         }
       }
       throw lastError;
