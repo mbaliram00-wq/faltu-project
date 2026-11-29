@@ -19,8 +19,9 @@ export function bucketOf(status: string): OrderBucket {
     case 'PACKING':
       return 'PREPARING';
     case 'PACKED':
-      return 'READY';
     case 'ASSIGNED':
+      // Assignment is not proof of physical pickup.
+      return 'READY';
     case 'PICKED_UP':
     case 'IN_TRANSIT':
       return 'HANDED_OFF';
