@@ -35,6 +35,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 const hook = vi.hoisted(() => ({ onUnauthorized: null as null | (() => void | Promise<void>) }));
 vi.mock('../infrastructure/apiClient', () => ({
   initApiClient: vi.fn(),
+  noteSessionToken: vi.fn(),
   setOnUnauthorized: (cb: null | (() => void | Promise<void>)) => {
     if (cb) hook.onUnauthorized = cb;
   },

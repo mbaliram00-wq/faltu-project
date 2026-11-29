@@ -17,6 +17,30 @@ function isTransientStatus(status: number): boolean {
   return TRANSIENT_STATUSES.includes(status);
 }
 
+/**
+ * A generic transport cannot know whether the server committed a write. Only a
+ * request that carries an owner-bound idempotency key may be replayed; any
+ * other mutation is attempted once and its outcome handed back untouched.
+ */
+function isReplayableMutation(
+  input: Parameters<typeof globalThis.fetch>[0],
+  init?: Parameters<typeof globalThis.fetch>[1],
+): boolean {
+  const method = (
+    init?.method ?? (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET')
+  ).toUpperCase();
+  if (method === 'GET' || method === 'HEAD') return true;
+  const headers = init?.headers;
+  if (!headers) return false;
+  const entries: [string, string][] =
+    headers instanceof Headers
+      ? Array.from(headers.entries())
+      : Array.isArray(headers)
+        ? headers.map(([k, v]) => [String(k), String(v)])
+        : Object.entries(headers as Record<string, string>);
+  return entries.some(([k, v]) => k.toLowerCase() === 'idempotency-key' && v.length > 0);
+}
+
 export interface RetryOptions {
   maxRetries?: number;
   baseDelayMs?: number;
@@ -33,9 +57,11 @@ export function withRetry(
     init?: Parameters<typeof globalThis.fetch>[1],
   ): ReturnType<typeof globalThis.fetch> {
     let lastError: unknown;
+    const replayable = isReplayableMutation(input, init);
+    const attempts = replayable ? maxRetries : 0;
 
     return (async () => {
-      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      for (let attempt = 0; attempt <= attempts; attempt++) {
         try {
           const res = await fetchFn(
             input instanceof URL ? input.toString() : input,
@@ -44,16 +70,18 @@ export function withRetry(
           if (res.ok || !isTransientStatus(res.status)) {
             return res;
           }
-          if (attempt === maxRetries) {
+          if (attempt === attempts) {
+            // Unkeyed mutation: the server's transient response is the outcome.
+            if (!replayable) return res;
             throw new Error(`HTTP ${res.status} ${res.statusText}`);
           }
           lastError = new Error(`HTTP ${res.status} ${res.statusText}`);
         } catch (e) {
           lastError = e;
-          if (!isTransientError(e) || attempt === maxRetries) throw e;
+          if (!isTransientError(e) || attempt === attempts) throw e;
         }
 
-        if (attempt < maxRetries) {
+        if (attempt < attempts) {
           await new Promise<void>((r) => setTimeout(r, baseDelayMs * 2 ** attempt));
         }
       }

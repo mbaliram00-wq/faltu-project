@@ -8,11 +8,24 @@
  */
 import { createApiClient, type FaltuApiClient } from '@faltu/api-client';
 import { apiBaseUrl } from '../config/apiBaseUrl';
+import { buyerIdFromAccessToken } from '../utils/buyerIdentity';
 import { withRetry } from './retryingFetch';
 
 let _client: FaltuApiClient | null = null;
 let _getToken: (() => string | null) = () => null;
 let _onUnauthorized: (() => void | Promise<void>) | null = null;
+// Bumped only when the signed-in buyer identity changes, not when the same
+// buyer's credential rotates. The client uses it to tell a legitimate refresh
+// apart from an account switch or logout during a 401 retry.
+let _sessionGeneration = 0;
+let _sessionOwner: string | null = null;
+
+export function noteSessionToken(token: string | null): void {
+  const owner = buyerIdFromAccessToken(token);
+  if (owner === _sessionOwner) return;
+  _sessionOwner = owner;
+  _sessionGeneration += 1;
+}
 
 export function initApiClient(getToken: () => string | null): FaltuApiClient {
   _getToken = getToken;
@@ -20,6 +33,7 @@ export function initApiClient(getToken: () => string | null): FaltuApiClient {
     _client = createApiClient({
       baseUrl: apiBaseUrl(),
       getToken: () => _getToken(),
+      getSessionGeneration: () => _sessionGeneration,
       fetchImpl: withRetry(fetch, { maxRetries: 1 }),
       get onUnauthorized() { return _onUnauthorized ?? undefined; },
     });
