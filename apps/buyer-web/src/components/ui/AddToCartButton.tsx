@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { useStore } from '../../state/store';
 import { Button } from './Button';
 import { Stepper } from './Stepper';
+import { useWebLocale } from './LocaleProvider';
 
 export function AddToCartButton({ productId, storeId, canAdd = true, orderabilityLabel }: { productId: string; storeId?: string; canAdd?: boolean; orderabilityLabel?: string }) {
+  const { t } = useWebLocale();
   const cart = useStore((s) => s.cart);
   const stores = useStore((s) => s.stores ?? []);
   const addToCart = useStore((s) => s.addToCart);
@@ -49,10 +51,11 @@ export function AddToCartButton({ productId, storeId, canAdd = true, orderabilit
       variant="primary"
       onClick={() => void handleAdd()}
       disabled={adding || !addAllowed}
-      title={!addAllowed ? (storeClosed ? 'Store is closed' : orderabilityLabel) : undefined}
+      aria-busy={adding}
+      title={!addAllowed ? (storeClosed ? t('store.closed') : orderabilityLabel) : undefined}
       style={{ minWidth: 64, fontSize: '.8rem', padding: '.35rem .75rem', fontWeight: 700 }}
     >
-      {!addAllowed && !storeClosed ? 'Unavailable' : storeClosed ? 'Closed' : adding ? '…' : 'ADD'}
+      {!addAllowed && !storeClosed ? t('cart.unavailable') : storeClosed ? t('store.closed') : adding ? t('cart.adding') : t('cart.addAction')}
     </Button>
   );
 }

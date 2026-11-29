@@ -60,6 +60,7 @@ import { statusLabel } from './lib/labels';
 import { friendlyError } from './lib/errors';
 import { trapFocus } from './lib/focus';
 import { activeAddonChoices } from './lib/addon-selection';
+import { currentWebText } from './components/ui/LocaleProvider';
 import { toast, toastSuccess, toastError } from './lib/toast';
 import { onBreakpointChange } from './lib/responsive';
 import { retry } from './lib/retry';
@@ -1362,7 +1363,7 @@ async function addFlow(productId: string, explicitStoreId?: string): Promise<voi
   const product = products.find((p) => p.id === productId);
   const storeId = explicitStoreId ?? product?.storeId ?? selectedStoreId;
   if (!storeId || !product || product.storeId !== storeId || product.listed === false) {
-    setStatus('Item is no longer available. Refresh the menu.', 'error');
+    setStatus(currentWebText('addon.itemChanged'), 'error');
     return;
   }
   if (serviceMode !== 'restaurants') {
@@ -1371,7 +1372,7 @@ async function addFlow(productId: string, explicitStoreId?: string): Promise<voi
   }
   if (addonFlowBusy) return;
   if (cart?.items?.length && cart.storeId && cart.storeId !== storeId) {
-    setStatus('Your cart belongs to another store. Review or clear it before customizing this dish.', 'info');
+    setStatus(currentWebText('addon.otherStore'), 'info');
     return;
   }
   const startingToken = token;
@@ -1388,12 +1389,12 @@ async function addFlow(productId: string, explicitStoreId?: string): Promise<voi
     // Cart storage has one line per product; never silently merge another customization.
     if (cart?.items?.some((line) => line.productId === productId) ||
         (cart?.items?.length && cart.storeId && cart.storeId !== storeId)) {
-      setStatus('Cart changed. Review your existing items before adding this dish.', 'info');
+      setStatus(currentWebText('addon.cartChanged'), 'info');
       return;
     }
     await addToCart(productId, storeId, chosen);
   } catch {
-    if (current()) setStatus('Could not load add-ons. Retry adding this dish; nothing was added.', 'error');
+    if (current()) setStatus(currentWebText('addon.readFailed'), 'error');
   } finally {
     addonFlowBusy = false;
   }
@@ -1406,20 +1407,20 @@ function openAddonPicker(base: number, rows: AddonRow[]): Promise<{ name: string
     dialog.className = 'cart-clear-confirm';
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-label', 'Choose add-ons');
+    dialog.setAttribute('aria-label', currentWebText('addon.choose'));
     dialog.innerHTML = `<div class="cart-clear-dialog">
-      <h3>Choose add-ons</h3>
+      <h3>${escapeHtml(currentWebText('addon.choose'))}</h3>
       <div class="row" style="gap:.4rem;flex-wrap:wrap">${rows.map((a) =>
         `<button type="button" class="ghost addon-chip" data-addon-sel="${escapeHtml(a.id)}" aria-pressed="false">${escapeHtml(a.name)} · ${fmtPaisa(a.pricePaisa)}</button>`).join('')}</div>
-      <p role="status" aria-live="polite"><strong id="addonTotal">Estimated total ${fmtPaisa(base)}</strong></p>
+      <p role="status" aria-live="polite"><strong id="addonTotal">${escapeHtml(currentWebText('addon.estimate').replace('{amount}', fmtPaisa(base)))}</strong></p>
       <div class="row" style="gap:.5rem">
-        <button type="button" class="ghost" id="addonCancel">Cancel</button>
-        <button type="button" id="addonAdd">Add to cart</button>
+        <button type="button" class="ghost" id="addonCancel">${escapeHtml(currentWebText('addon.cancel'))}</button>
+        <button type="button" id="addonAdd">${escapeHtml(currentWebText('addon.confirm'))}</button>
       </div>
     </div>`;
     const updateTotal = () => {
       const sum = rows.filter((a) => selected.has(a.id)).reduce((s, a) => s + a.pricePaisa, 0);
-      dialog.querySelector('#addonTotal')!.textContent = `Estimated total ${fmtPaisa(base + sum)}`;
+      dialog.querySelector('#addonTotal')!.textContent = currentWebText('addon.estimate').replace('{amount}', fmtPaisa(base + sum));
     };
     dialog.querySelectorAll('[data-addon-sel]').forEach((btn) => btn.addEventListener('click', () => {
       const id = (btn as HTMLElement).dataset['addonSel']!;
