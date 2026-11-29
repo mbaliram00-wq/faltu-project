@@ -1246,15 +1246,17 @@ function renderBoard() {
           </tr>${detail}`;
         })
         .join('')
-    : '<tr><td colspan="4" class="muted">No active orders</td></tr>';
+    : `<tr><td colspan="4" class="muted">${ordersSyncError || outletSyncError ? 'Order availability could not be confirmed. Retry sync.' : !ordersScopeKey ? 'Order board not loaded. Sign in or refresh.' : 'No orders in this lane.'}</td></tr>`;
   return `
-    <section class="card" id="board">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${shown.length})</h2>
+    <section class="card" id="board" aria-labelledby="board-heading">
+      <h2 id="board-heading" style="margin:0 0 .6rem;font-size:1rem">Orders (${shown.length})</h2>
       <div class="lane-row" role="group" aria-label="Order lanes">${laneChips}</div>
-      <table>
-        <thead><tr><th scope="col">Id</th><th scope="col">Status</th><th scope="col">Items</th><th scope="col">Actions</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
+      <div class="board-table-scroll" role="region" aria-label="Kitchen order table" tabindex="0">
+        <table>
+          <thead><tr><th scope="col">Id</th><th scope="col">Status</th><th scope="col">Items</th><th scope="col">Actions</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
       <p class="muted" style="margin:.5rem 0 0;font-size:.85rem">Restaurant orders skip stock reserve — the kitchen owns its own food (Mode F).</p>
     </section>`;
 }
