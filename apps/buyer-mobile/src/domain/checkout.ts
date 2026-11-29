@@ -52,6 +52,7 @@ function assertServerOrderTotal(order: Order): void {
 async function withRetry<T>(fn: () => Promise<T>, maxRetries = 1, signal?: AbortSignal): Promise<T> {
   let last: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (signal?.aborted) throw new Error('Checkout aborted before dispatch.');
     try {
       return await fn();
     } catch (e) {
