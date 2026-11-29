@@ -375,6 +375,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [storeId, setStoreId] = useState('');
   const [store, setStore] = useState<Store | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
+  const menuReadId = useRef(0);
+  const menuFlight = useRef<object | null>(null);
+  const [menuConfirmed, setMenuConfirmed] = useState(false);
+  const menuConfirmedRef = useRef(false);
+  const confirmMenu = useCallback((confirmed: boolean) => {
+    menuConfirmedRef.current = confirmed;
+    setMenuConfirmed(confirmed);
+  }, []);
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const productsScopeRef = useRef('');
   const [settlements, setSettlements] = useState<PayoutSettlement[]>([]);
@@ -550,6 +558,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     kitchenFlight.current = null;
     publishBoardRows([]);
     publishBoardState('unknown');
+    menuReadId.current += 1;
+    menuFlight.current = null;
+    confirmMenu(false);
     setProducts([]);
     productsScopeRef.current = '';
     setSettlements([]);
@@ -632,7 +643,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setLoading(false);
     setRefreshing(false);
     setLive(false);
-  }, [clearTimeline, closeDishEditor, publishBoardRows, publishBoardState]);
+  }, [clearTimeline, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu]);
 
   const api = useMemo(
     () =>
@@ -852,6 +863,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (productsScopeRef.current !== productsScope) {
           // Never display a prior account/outlet catalog while a new scope loads.
           productsScopeRef.current = productsScope;
+          menuReadId.current += 1;
+          menuFlight.current = null;
+          confirmMenu(false);
           reportFlight.current = null;
           reportRequestIds.current.business += 1;
           reportRequestIds.current.store += 1;
@@ -915,6 +929,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             // Fail closed: without a verified outlet list, never query an unscoped partner order board.
             setMyStores([]);
             if (currentBoard()) { publishBoardRows([]); publishBoardState('unavailable'); }
+            menuReadId.current += 1;
+            menuFlight.current = null;
+            confirmMenu(false);
+            setProducts([]);
             reportFlight.current = null;
             reportRequestIds.current.business += 1;
             reportRequestIds.current.store += 1;
@@ -939,6 +957,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         const boardScope = u.role === 'partner' ? scope : undefined;
         if (u.role === 'partner' && scope.length === 0) {
           if (currentBoard()) { publishBoardRows([]); publishBoardState('unavailable'); }
+          menuReadId.current += 1;
+          menuFlight.current = null;
+          confirmMenu(false);
+          setProducts([]);
           reportFlight.current = null;
           reportRequestIds.current.business += 1;
           reportRequestIds.current.store += 1;
@@ -1035,15 +1057,23 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
 
         if (sid) {
+          const menuRequest = menuFlight.current ? null : ++menuReadId.current;
+          const currentMenu = () => isCurrentSession() && menuRequest !== null && menuRequest === menuReadId.current && !menuFlight.current;
           try {
-            const result = await api.listStoreProducts(sid, { includeUnlisted: true });
+            const result = menuRequest === null ? null : await api.listStoreProducts(sid, { includeUnlisted: true });
             if (!isCurrentSession()) return;
-            setProducts(result);
+            if (result !== null && currentMenu()) {
+              setProducts(result);
+              confirmMenu(true);
+            }
           } catch (e) {
             if (!isCurrentSession()) return;
             // Preserve the last confirmed catalog for this authenticated account/outlet.
-            menuReadFailed = true;
-            setSyncIssue((current) => current || `Menu unavailable: ${friendlyError(e)}`);
+            if (currentMenu()) {
+              menuReadFailed = true;
+              confirmMenu(false);
+              setSyncIssue((current) => current || `Menu unavailable: ${friendlyError(e)}`);
+            }
           }
           try {
             const result = await api.listStoreRatings(sid, 10);
@@ -1144,6 +1174,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           }
         } else {
           setProducts([]);
+          confirmMenu(false);
           setFeedback([]);
           setDishRatings([]);
           setStoreAddons([]);
@@ -1163,7 +1194,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
         if (!isCurrentSession()) return;
         // Do not clear a menu-read warning merely because unrelated reads worked.
-        if (!menuReadFailed) setSyncIssue('');
+        if (!menuReadFailed && (!sid || menuConfirmedRef.current)) setSyncIssue('');
         setLastLoadedAt(Date.now());
       } catch (e) {
         if (!isCurrentSession()) return;
@@ -1180,7 +1211,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
       }
     },
-    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState],
+    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu],
   );
   loadRef.current = load;
 
@@ -1683,12 +1714,72 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       });
   };
 
+  // Availability changes share a single flight. A partial batch or lost acknowledgement
+  // requires a fresh server read before another menu availability mutation.
+  const reloadProducts = async () => {
+    const generation = loadGeneration;
+    const scope = productsScopeRef.current;
+    if (generation !== authGenerationRef.current || actionBoardVersion !== boardVersionRef.current || !storeId || !scope.endsWith(`|${storeId}`)) return;
+    const request = ++menuReadId.current;
+    const current = () => generation === authGenerationRef.current && actionBoardVersion === boardVersionRef.current && scope === productsScopeRef.current &&
+      request === menuReadId.current;
+    try {
+      const result = await api.listStoreProducts(storeId, { includeUnlisted: true });
+      if (current()) {
+        setProducts(result);
+        confirmMenu(true);
+      }
+    } catch (e) {
+      if (current()) {
+        confirmMenu(false);
+        setSyncIssue(`Menu unavailable: ${friendlyError(e)}`);
+      }
+      throw e;
+    }
+  };
+
+  const runAvailability = async (key: string, write: (current: () => boolean) => Promise<string>) => {
+    const generation = loadGeneration;
+    const scope = productsScopeRef.current;
+    if (generation !== authGenerationRef.current || actionBoardVersion !== boardVersionRef.current || !storeId || !scope.endsWith(`|${storeId}`) ||
+        menuFlight.current || !menuConfirmedRef.current) return;
+    const owner = {};
+    menuFlight.current = owner;
+    const current = () => generation === authGenerationRef.current && actionBoardVersion === boardVersionRef.current && scope === productsScopeRef.current &&
+      menuFlight.current === owner;
+    menuReadId.current += 1;
+    confirmMenu(false);
+    setBusy(key);
+    try {
+      const message = await write(current);
+      if (!current()) return;
+      await reloadProducts();
+      if (current() && menuConfirmedRef.current && message) say(message, 'success');
+    } catch {
+      if (!current()) return;
+      say(t(lang, 'menu.updateUnconfirmed'), 'warning');
+      try {
+        await reloadProducts();
+      } catch {
+        // The last catalog remains visible but unavailable for further availability writes.
+      }
+    } finally {
+      if (menuFlight.current === owner) {
+        menuFlight.current = null;
+        if (generation === authGenerationRef.current) setBusy((value) => value === key ? '' : value);
+        if (generation === authGenerationRef.current && !menuConfirmedRef.current) void loadRef.current?.({ quiet: true });
+      }
+    }
+  };
+
   /** Put every 86'd dish back on the menu (86 is manual — nothing resets at open). */
   const restockAll = () =>
-    run('restock-all', async () => {
+    runAvailability('restock-all', async (current) => {
       const ids = restockIds(products);
-      for (const id of ids) await api.patchProduct(id, { listed: true });
-      await reloadProducts();
+      for (const id of ids) {
+        if (!current()) return '';
+        await api.patchProduct(id, { listed: true });
+      }
       return `Back on menu · ${ids.length} ${ids.length === 1 ? 'dish' : 'dishes'}`;
     });
 
@@ -1701,29 +1792,22 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       return `${action.label} · ${storeStatusLabel(next.intakeMode, next.isOpen)}`;
     });
 
-  const reloadProducts = async () => {
-    const generation = loadGeneration;
-    if (generation !== authGenerationRef.current || !storeId) return;
-    const result = await api.listStoreProducts(storeId, { includeUnlisted: true });
-    if (generation === authGenerationRef.current) setProducts(result);
-  };
-
-  /** 86 toggle — `listed` is the menu availability switch (Mode F has no stock rows). */
+  /** 86 toggle — listed is the restaurant menu availability switch, not grocery stock. */
   const toggleListed = (p: StoreProduct) =>
-    run(`listed:${String(p.id)}`, async () => {
+    runAvailability(`listed:${String(p.id)}`, async (current) => {
+      if (!current()) return '';
       const toListed = p.listed === false;
       await api.patchProduct(String(p.id), { listed: toListed });
-      await reloadProducts();
       return toListed ? `Back on menu · ${p.name}` : `86 · ${p.name}`;
     });
 
   const updateDish = (p: StoreProduct) =>
-    run(`edit:${String(p.id)}`, async () => {
+    runAvailability(`edit:${String(p.id)}`, async (current) => {
       const owner = dishEditorRef.current;
       if (!owner || owner.pid !== String(p.id) || owner.storeId !== storeId ||
           owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) throw new Error('Editor changed. Reopen the dish and retry.');
       const paisaVal = parsePaisaInput(editPriceValue);
-      if (paisaVal == null) return 'Enter whole rupees (≥ ₹1)';
+      if (paisaVal == null) { say('Enter whole rupees (≥ ₹1)', 'warning'); return ''; }
       const description = editDescriptionValue.trim();
       const imageUrl = editImageUrlValue.trim();
       // Phase 3 dish detail: nutrition, GST, spice, meat, serving.
@@ -1732,14 +1816,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         const raw = detailFields[field]?.trim() ?? '';
         if (!raw) continue;
         const n = Number(raw);
-        if (!Number.isFinite(n) || n < 0) return `${key} must be a number ≥ 0`;
+        if (!Number.isFinite(n) || n < 0) { say(`${key} must be a number ≥ 0`, 'warning'); return ''; }
         nutrition[key] = n;
       }
       const gstRaw = detailFields.gst?.trim() ?? '';
       let gstRate: number | null = null;
       if (gstRaw) {
         const n = Number(gstRaw);
-        if (!Number.isInteger(n) || n < 0 || n > 100) return 'GST % must be a whole number 0–100';
+        if (!Number.isInteger(n) || n < 0 || n > 100) { say('GST % must be a whole number 0–100', 'warning'); return ''; }
         gstRate = n;
       }
       await api.patchProduct(String(p.id), {
@@ -1753,8 +1837,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         meatType: detailFields.meat || null,
         veg: detailFields.veg === 'veg' ? true : detailFields.veg === 'nonveg' ? false : null,
       });
-      await reloadProducts();
-      if (dishEditorRef.current === owner && owner.generation === authGenerationRef.current) closeDishEditor();
+      if (current() && dishEditorRef.current === owner && owner.generation === authGenerationRef.current) closeDishEditor();
       return `Saved · ${p.name}`;
     });
 
@@ -1810,21 +1893,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   /** Zomato variants: sibling price line grouped under this dish (variantGroupId). */
   const addVariant = (p: StoreProduct) =>
-    run(`variant-add:${String(p.id)}`, async () => {
+    runAvailability(`variant-add:${String(p.id)}`, async (current) => {
       const owner = dishEditorRef.current;
       if (!owner || !storeId || owner.pid !== String(p.id) || owner.storeId !== storeId ||
           owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) throw new Error('Editor changed. Reopen the dish and retry.');
       const name = (detailFields['v-name'] ?? '').trim();
-      if (!name) return 'Variant name required';
+      if (!name) { say('Variant name required', 'warning'); return ''; }
       const priceRaw = (detailFields['v-price'] ?? '').trim();
       const rupees = Number(priceRaw);
-      if (!priceRaw || !Number.isFinite(rupees) || rupees < 0) return 'Variant price in ₹ required';
+      if (!priceRaw || !Number.isFinite(rupees) || rupees < 0) { say('Variant price in ₹ required', 'warning'); return ''; }
       await api.createProductVariant(storeId, String(p.id), {
         name,
         pricePaisa: Math.round(rupees * 100),
         variantLabel: (detailFields['v-label'] ?? '').trim() || undefined,
       });
-      if (dishEditorRef.current === owner && owner.generation === authGenerationRef.current) {
+      if (current() && dishEditorRef.current === owner && owner.generation === authGenerationRef.current) {
         setDetailFields((v) => ({ ...v, 'v-name': '', 'v-label': '', 'v-price': '' }));
       }
       return `Variant · ${name}`;
@@ -1956,17 +2039,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     });
 
   const addDish = () =>
-    run('add-dish', async () => {
+    runAvailability('add-dish', async (current) => {
       if (!storeId) return 'No store';
       const name = newDishName.trim();
-      if (!name) return 'Name required';
+      if (!name) { say('Name required', 'warning'); return ''; }
       const paisaVal = parsePaisaInput(newDishPrice);
-      if (paisaVal == null) return 'Enter whole rupees (≥ ₹1)';
+      if (paisaVal == null) { say('Enter whole rupees (≥ ₹1)', 'warning'); return ''; }
       await api.createStoreProduct(storeId, { name, pricePaisa: paisaVal, category: catFilter || undefined });
-      await reloadProducts();
-      setNewDishName('');
-      setNewDishPrice('');
-      setShowAddDish(false);
+      if (!current()) return '';
+      setNewDishName((value) => value === newDishName ? '' : value);
+      setNewDishPrice((value) => value === newDishPrice ? '' : value);
       return `Added · ${name}`;
     });
 
@@ -3804,6 +3886,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           />
           <Btn title={showAddDish ? 'Cancel' : 'Add'} compact variant={showAddDish ? 'ghost' : 'primary'} onPress={() => setShowAddDish((v) => !v)} />
         </View>
+        {!menuConfirmed ? (
+          <View style={{ gap: space.xs }}>
+            <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'menu.syncUnknownSub')}</Text>
+            <Btn title={lang === 'hi' ? 'फिर कोशिश करें' : 'Retry'} compact variant="soft" onPress={() => void load({ quiet: true })} />
+          </View>
+        ) : null}
         {hiddenCount > 0 ? (
           <View>
             <Btn
@@ -3811,6 +3899,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               compact
               variant="soft"
               loading={busy === 'restock-all'}
+              disabled={!menuConfirmed}
               onPress={() => void restockAll()}
               accessibilityLabel={`Put all ${hiddenCount} hidden dishes back on the menu`}
               accessibilityHint="86 stays until you restock - dishes do not return automatically at open"
@@ -3841,7 +3930,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               accessibilityLabel="Price in rupees"
             />
             <View style={{ marginTop: space.sm }}>
-              <Btn title="Save dish" compact loading={busy === 'add-dish'} onPress={() => void addDish()} />
+              <Btn title="Save dish" compact loading={busy === 'add-dish'} disabled={!menuConfirmed} onPress={() => void addDish()} />
             </View>
           </Card>
         ) : null}
@@ -3924,9 +4013,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 6 }}>
                   {hidden ? (
-                    <Btn title="Back on menu" compact variant="soft" loading={busy === `listed:${String(p.id)}`} onPress={() => toggleListed(p)} accessibilityLabel={`Put ${p.name} back on the menu`} />
+                    <Btn title="Back on menu" compact variant="soft" loading={busy === `listed:${String(p.id)}`} disabled={!menuConfirmed} onPress={() => toggleListed(p)} accessibilityLabel={`Put ${p.name} back on the menu`} />
                   ) : (
-                    <Btn title="86" compact variant="danger" loading={busy === `listed:${String(p.id)}`} onPress={() => toggleListed(p)} accessibilityLabel={`86 ${p.name}`} />
+                    <Btn title="86" compact variant="danger" loading={busy === `listed:${String(p.id)}`} disabled={!menuConfirmed} onPress={() => toggleListed(p)} accessibilityLabel={`86 ${p.name}`} />
                   )}
                   <Btn
                     title="Edit"
@@ -4153,7 +4242,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         accessibilityLabel="Variant price in rupees"
                         placeholderTextColor={colors.textMuted}
                       />
-                      <Btn title="Add" compact variant="soft" loading={busy === `variant-add:${String(p.id)}`} onPress={() => void addVariant(p)} accessibilityLabel="Add variant" />
+                      <Btn title="Add" compact variant="soft" loading={busy === `variant-add:${String(p.id)}`} disabled={!menuConfirmed} onPress={() => void addVariant(p)} accessibilityLabel="Add variant" />
                     </View>
                   </View>
                   <View style={{ gap: space.xs, marginTop: space.xs }}>
@@ -4197,7 +4286,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                       <Btn title="Add" compact variant="soft" loading={busy === `addon-add:${String(p.id)}`} onPress={() => void addAddon(p)} accessibilityLabel="Add add-on" />
                     </View>
                   </View>
-                  <Btn title="Save" compact loading={busy === `edit:${String(p.id)}`} onPress={() => void updateDish(p)} />
+                  <Btn title="Save" compact loading={busy === `edit:${String(p.id)}`} disabled={!menuConfirmed} onPress={() => void updateDish(p)} />
                 </View>
               ) : null}
             </Card>
@@ -4206,7 +4295,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         ListEmptyComponent={
           loading || refreshing ? (
             <SkeletonList rows={4} />
-          ) : syncIssue ? (
+          ) : storeId && !menuConfirmed ? (
             <Empty icon="alert-circle" title={t(lang, 'menu.syncUnknown')} sub={t(lang, 'menu.syncUnknownSub')} />
           ) : !storeId ? (
             <Empty icon="book" title={t(lang, 'menu.outletMissing')} sub={t(lang, 'menu.outletMissingSub')} />
@@ -5333,6 +5422,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         : [...currentScope, o.id];
                       const all = next.length === myStores.length;
                       boardVersionRef.current += 1;
+                      menuReadId.current += 1;
+                      menuFlight.current = null;
+                      confirmMenu(false);
                       reportFlight.current = null;
                       setReportRangeLoading(false);
                       outletSelectionRef.current = all ? [] : next;
