@@ -38,7 +38,8 @@ import { connectOpsSocket } from '@faltu/utils/ws';
 import { primaryCta, orderWaitCopy, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal, outletOnlineSummary, funnelPct, barScaleMax } from './labels.js';
 import { awaitingIds, freshIds, shouldChime } from './alerts.js';
 import { isStaleOrderVersion } from './order-errors.js';
-import { buildOrdersScopeKey, snapshotForScope } from './order-sync.js';
+import { buildOrdersScopeKey, snapshotForScope, riderDetailKey, completeRiderDetail } from './order-sync.js';
+import type { RiderDetail } from './order-sync.js';
 import { ticketPrintHtml } from './ticket-print.js';
 import { resolvePartnerNavigationItems } from './partner-navigation.js';
 import {
@@ -100,10 +101,12 @@ let orders: Order[] = [];
 let ordersScopeKey: string | null = null;
 let ordersRefreshSequence = 0;
 let ordersSyncError = '';
+const riderLines = new Map<string, RiderDetail>();
 
 /** Invalidate in-flight refreshes before an account, token or outlet switch. */
 function invalidateOrdersRefresh(): void {
   ordersRefreshSequence += 1;
+  riderLines.clear();
   orders = [];
   ordersScopeKey = null;
   ordersSyncError = '';
@@ -375,6 +378,7 @@ function chimeTick(): void {
 
 async function refresh() {
   const refreshSequence = ++ordersRefreshSequence;
+  riderLines.clear();
   const api = client();
   const refreshedMe = await api.me();
   if (refreshSequence !== ordersRefreshSequence) return;
@@ -502,11 +506,9 @@ async function refresh() {
   for (const id of [...prepDrafts.keys()]) {
     if (!orders.some((o) => String(o.id) === id)) prepDrafts.delete(id);
   }
-  // Rider lines are status-keyed; drop entries for orders that left the board.
-  const liveIds = new Set(orders.map((o) => String(o.id)));
-  for (const key of [...riderLines.keys()]) {
-    if (!liveIds.has(key.split(':')[0])) riderLines.delete(key);
-  }
+  // A fresh board snapshot invalidates rider detail, including reassignment
+  // within the same order status. Expanded visible tickets can reload it.
+  riderLines.clear();
   try { store = await api.getStore(sid); } catch { store = null; }
   try { categoryConfigs = await api.getStoreCategories(sid); } catch { categoryConfigs = []; }
   try { notifications = await api.listNotifications({ limit: 50 }); } catch { notifications = []; }
@@ -617,8 +619,12 @@ async function refresh() {
     feedback = [];
     feedbackLoadError = friendlyError(e);
   }
+  if (refreshSequence !== ordersRefreshSequence) return;
   announceNewOrders();
   render();
+  for (const o of boardOrders()) {
+    if (expandedIds.has(String(o.id))) void riderLineFor(o);
+  }
 }
 
 /** Close the dish editor and drop its drafts (typed values die with the editor). */
@@ -1026,33 +1032,46 @@ function boardOrders(): Order[] {
   return sortForKitchen(orders.filter((o) => LANE_BUCKETS[boardLane].includes(bucketOf(String(o.status)))));
 }
 
-/** Rider assignment line, fetched lazily per expanded ticket (dispatch owns the data).
- * Keyed by order+status: statuses flip under a live socket, so a stale
- * "assigning one soon" must not survive the pack/rider hand-off. */
-const riderLines = new Map<string, string>();
+/** Rider details are scoped to the current board and canonical order status. */
+function detailKey(o: Order): string | null {
+  return riderDetailKey(ordersScopeKey, String(o.id), String(o.status));
+}
+
+function riderDetailEligible(o: Order): boolean {
+  const b = bucketOf(String(o.status));
+  return b === 'READY' || b === 'HANDED_OFF' || b === 'PREPARING';
+}
+
 async function riderLineFor(o: Order): Promise<void> {
   const id = String(o.id);
-  const b = bucketOf(String(o.status));
-  if (b !== 'READY' && b !== 'HANDED_OFF' && b !== 'PREPARING') return;
-  const key = `${id}:${b}`;
-  if (riderLines.has(key)) return;
+  const key = detailKey(o);
+  if (!key || !riderDetailEligible(o) || !expandedIds.has(id) || ordersSyncError || outletSyncError) return;
+  if (!orders.some((current) => detailKey(current) === key)) return;
+  const existing = riderLines.get(key);
+  if (existing?.state === 'loading' || existing?.state === 'ready') return;
+  const pending: RiderDetail = { state: 'loading' };
+  riderLines.set(key, pending);
+  const sequence = ordersRefreshSequence;
+  render();
+  let result: RiderDetail;
   try {
     const a = await client().getDispatchAssignment(id);
-    riderLines.set(
-      key,
-      a.riderId
-        ? b === 'HANDED_OFF'
-          ? `Rider ${short(String(a.riderId))} — on the way`
-          : `Rider ${short(String(a.riderId))} — assigned`
-        : b === 'READY'
-          ? 'Waiting for a rider — assigning one soon'
-          : 'Rider will be assigned near pickup',
-    );
+    result = { state: 'ready', text: a.riderId ? `Assigned rider: ${short(String(a.riderId))}` : 'No rider details returned' };
   } catch {
-    // dispatch down → the board's status copy still shows the state
-    riderLines.set(key, '');
+    result = { state: 'error' };
   }
-  render();
+  if (sequence !== ordersRefreshSequence || !expandedIds.has(id) ||
+      !orders.some((current) => detailKey(current) === key)) return;
+  if (completeRiderDetail(riderLines, key, pending, result)) render();
+}
+
+function renderRiderDetail(o: Order): string {
+  const key = detailKey(o);
+  if (!key || !riderDetailEligible(o) || ordersSyncError || outletSyncError) return '';
+  const detail = riderLines.get(key);
+  if (detail?.state === 'loading') return '<p class="muted" role="status">Loading rider details…</p>';
+  if (detail?.state === 'ready') return `<p class="muted">${escapeHtml(detail.text)}</p>`;
+  return `<p class="muted">${detail?.state === 'error' ? 'Could not load rider details. ' : ''}<button type="button" class="ghost" data-rider-retry="${escapeHtml(String(o.id))}">${detail?.state === 'error' ? 'Retry rider details' : 'Load rider details'}</button></p>`;
 }
 
 /** Zomato speaker button (shot-1): read the ticket aloud for hands-free prep. */
@@ -1173,7 +1192,7 @@ function renderBoard() {
             ? `<tr class="ticket-detail"><td colspan="4">
                 <p style="margin:.15rem 0"><span class="badge ${ordinalB > 1 ? 'status-warning' : 'status-info'}" aria-label="Customer history">${customerOrdinal(ordinalB)}</span>
                 <button type="button" class="ghost" data-tts="${id}" aria-label="Read this ticket aloud">🔊 Speak</button></p>
-                ${riderLines.get(id) ? `<p class="muted" style="margin:.15rem 0">⛟ ${escapeHtml(riderLines.get(id) ?? '')}</p>` : ''}
+                ${renderRiderDetail(o)}
                 ${
                   count
                     ? `<ul class="ticket-lines">${lines
@@ -2411,11 +2430,22 @@ function render() {
   document.querySelectorAll('[data-expand]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['expand']!;
-      if (expandedIds.has(id)) expandedIds.delete(id);
-      else expandedIds.add(id);
+      const o = orders.find((x) => String(x.id) === id);
+      if (expandedIds.has(id)) {
+        expandedIds.delete(id);
+        const key = o ? detailKey(o) : null;
+        if (key) riderLines.delete(key);
+        render();
+        return;
+      }
+      expandedIds.add(id);
       render();
-      // Zomato rider line (shot-1): resolve the dispatch assignment lazily, only
-      // for an expanded ticket. Cached per session; dispatch down → status copy.
+      if (o) void riderLineFor(o);
+    });
+  });
+  document.querySelectorAll('[data-rider-retry]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['riderRetry'];
       const o = orders.find((x) => String(x.id) === id);
       if (o) void riderLineFor(o);
     });
