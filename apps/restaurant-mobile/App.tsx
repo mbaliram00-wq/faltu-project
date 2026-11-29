@@ -2058,14 +2058,25 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   // when the device has no print service. Never touches order state.
   const printOrderTicket = useCallback(
     async (o: Order) => {
-      const html = ticketHtml(o, { storeName: store?.name });
-      if (await printTicket(html)) {
+      const generation = loadGeneration;
+      const boardVersion = actionBoardVersion;
+      const scope = productsScopeRef.current;
+      const current = () => generation === authGenerationRef.current &&
+        boardVersion === boardVersionRef.current && scope === productsScopeRef.current &&
+        boardReadStateRef.current === 'confirmed' && boardRowsRef.current.includes(o);
+      if (!current()) return;
+      // Do not label a different outlet's order with the selected store name.
+      const html = ticketHtml(o, { storeName: String(o.storeId) === storeId ? store?.name : undefined });
+      const printed = await printTicket(html);
+      if (!current()) return;
+      if (printed) {
         say('Print dialog opened');
         return;
       }
-      say((await shareTicket(html)) ? 'Ticket shared as PDF' : 'Printing unavailable on this device');
+      const shared = await shareTicket(html, current);
+      if (current()) say(shared ? 'Ticket shared as PDF' : 'Printing unavailable on this device');
     },
-    [store?.name, say],
+    [store?.name, storeId, say, loadGeneration, actionBoardVersion],
   );
 
   /** Export the partner's latest self-scoped settlement snapshot; no money is recalculated here. */
@@ -2089,7 +2100,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         lang,
         stale: settlementsLoadState === 'error',
       });
-      const shared = await sharePdf(html, t(lang, 'more.statementPdfTitle'));
+      const shared = await sharePdf(html, t(lang, 'more.statementPdfTitle'), () => generation === authGenerationRef.current);
       if (generation !== authGenerationRef.current) return;
       say(
         t(lang, shared ? 'more.statementExportSuccess' : 'more.statementExportUnavailable'),
