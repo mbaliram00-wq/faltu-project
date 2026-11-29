@@ -131,6 +131,7 @@ import { assertPartnerSettlementOwnership, payoutStatusKey, settlementOrderCount
 import { printTicket, sharePdf, shareTicket } from './src/ticket';
 import {
   codOutstandingPaisa,
+  orderBoardEmptyState,
   handoverCodeDisplay,
   handoverEligible,
   imagePreviewUri,
@@ -279,12 +280,15 @@ const SPARK_SUGGESTIONS = [
   'Were there many cancellations?',
 ];
 
-function useNow(intervalMs: number): number {
+function useNow(intervalMs: number, enabled: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    if (!enabled) return;
+    // Resume from wall-clock truth, not from a paused countdown.
+    setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), intervalMs);
     return () => clearInterval(id);
-  }, [intervalMs]);
+  }, [intervalMs, enabled]);
   return now;
 }
 
@@ -524,7 +528,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const pendingLoadRef = useRef(false);
   const loadRef = useRef<((opts?: { quiet?: boolean }) => Promise<void>) | null>(null);
 
-  const now = useNow(orders.some((o) => primaryCta(String(o.status)) !== null) ? 1_000 : 30_000);
+  // Suspend display-only clock work when signed out or backgrounded.
+  // Keep polling, sockets and notification lifecycles unchanged.
+  const now = useNow(orders.some((o) => primaryCta(String(o.status)) !== null) ? 1_000 : 30_000, Boolean(token) && appActive);
 
   const say = useCallback((msg: string, tone: Tone = 'neutral') => {
     setToast({ msg, tone });
@@ -3548,6 +3554,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       { key: 'done', label: t(lang, 'filter.done') },
       { key: 'delayed', label: t(lang, 'filter.delayed') },
     ];
+    const emptyState = orderBoardEmptyState(boardReadState, loading || refreshing, Boolean(search.trim()) || orderFilter !== 'all');
     const countFor = (key: OrderFilter): number => {
       switch (key) {
         case 'all':
@@ -3620,14 +3627,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: buckets.NEW > 0 && orderFilter !== 'action' ? 64 : space.xl }}
           renderItem={({ item }) => renderOrderCard(item)}
           ListEmptyComponent={
-            loading || refreshing ? (
+            emptyState === 'loading' ? (
               <SkeletonList rows={4} />
-            ) : boardReadState !== 'confirmed' ? (
+            ) : emptyState === 'unavailable' ? (
               <View style={{ gap: space.xs }}>
                 <Empty icon="alert-circle" title={t(lang, 'orders.syncUnknown')} sub={t(lang, 'orders.syncUnknownSub')} />
                 <Btn title={t(lang, 'common.retry')} variant="soft" onPress={onRefresh} />
               </View>
-            ) : search.trim() || orderFilter !== 'all' ? (
+            ) : emptyState === 'filtered' ? (
               <View style={{ gap: space.xs }}>
                 <Empty icon="clipboard" title={t(lang, 'orders.noMatch')} sub={t(lang, 'orders.noMatchSub')} />
                 <Btn title={t(lang, 'orders.clearFilters')} variant="soft" onPress={() => { setSearch(''); setOrderFilter('all'); }} />

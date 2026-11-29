@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   codOutstandingPaisa,
+  orderBoardEmptyState,
   handoverCodeDisplay,
   handoverEligible,
   imagePreviewUri,
@@ -184,4 +185,19 @@ describe('handoverCodeDisplay', () => {
     expect(handoverCodeDisplay('  ab12  ')).toBe('AB12');
     expect(handoverCodeDisplay(null)).toBe('');
   });
+});
+
+describe('order board empty state', () => {
+  for (const board of ['unknown', 'confirmed', 'unavailable'] as const) {
+    for (const refreshing of [false, true]) {
+      for (const filtered of [false, true]) {
+        it(`renders ${board} with refreshing=${refreshing}, filtered=${filtered}`, () => {
+          const expected = board === 'confirmed'
+            ? (filtered ? 'filtered' : 'empty')
+            : (refreshing ? 'loading' : 'unavailable');
+          expect(orderBoardEmptyState(board, refreshing, filtered)).toBe(expected);
+        });
+      }
+    }
+  }
 });

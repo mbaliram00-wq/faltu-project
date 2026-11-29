@@ -8,8 +8,19 @@ const menu = source.slice(source.indexOf('const renderMenu ='), source.indexOf('
 const cards = source.slice(source.indexOf('const renderOrderCard ='), source.indexOf('const renderHome ='));
 
 describe('restaurant partner presentation', () => {
+  it('pauses display-only countdowns while signed out or backgrounded', () => {
+    const clock = source.slice(source.indexOf('function useNow('), source.indexOf('export default function App()'));
+    expect(clock).toContain('if (!enabled) return;');
+    expect(clock).toContain('setNow(Date.now());');
+    expect(clock).toContain('return () => clearInterval(id);');
+    expect(clock).toContain('[intervalMs, enabled]');
+    expect(source).toContain('Boolean(token) && appActive);');
+  });
   it('distinguishes order loading, failed sync, filtered and empty boards', () => {
-    expect(orders).toContain('loading || refreshing ?');
+    expect(orders).toContain('orderBoardEmptyState(boardReadState, loading || refreshing,');
+    expect(orders).toContain("emptyState === 'loading'");
+    expect(orders).toContain("emptyState === 'unavailable'");
+    expect(orders).toContain("emptyState === 'filtered'");
     expect(orders).toContain("t(lang, 'orders.syncUnknown')");
     expect(orders).toContain("search.trim() || orderFilter !== 'all'");
     expect(orders).toContain("t(lang, 'orders.noOrders')");
