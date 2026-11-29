@@ -13,8 +13,18 @@ describe('restaurant partner mobile design system', () => {
     expect(auth).not.toContain('#e8541f');
   });
 
-  it('keeps compact controls at accessible touch size', () => {
-    expect(ui).toContain("btnCompact: { minHeight: 44");
+  it('keeps compact buttons at 48dp minimum height', () => {
+    expect(ui).toContain("btnCompact: { minHeight: 48");
+  });
+
+  it('shares the OS reduced-motion preference across local animation primitives', () => {
+    expect(ui.match(/AccessibilityInfo\.isReduceMotionEnabled\(/g)).toHaveLength(1);
+    expect(ui.match(/AccessibilityInfo\.addEventListener\('reduceMotionChanged'/g)).toHaveLength(1);
+    expect(ui).toContain('if (active && !eventReceived) setReduce(value);');
+    expect(ui).toContain('subscription.remove();');
+    expect(ui).toContain('useContext(ReduceMotionCtx)');
+    expect(ui).toContain('scale.stopAnimation();');
+    expect(ui).toContain('return () => animation.stop();');
   });
 
   it('keeps order filters, menu tabs and rating ranges at 44dp minimum height', () => {
@@ -39,6 +49,6 @@ describe('restaurant partner mobile design system', () => {
     expect(ui).toContain('borderRadius: radius.lg');
     expect(ui).toContain('minHeight: 76');
     expect(ui).toContain('fontSize: 22');
-    expect(ui).toContain('minHeight: 44');
+    expect(ui).toContain('minHeight: 48');
   });
 });

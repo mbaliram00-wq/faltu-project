@@ -23,11 +23,17 @@ import { useFaltuTheme, type FaltuTheme } from '@faltu/web-tokens/rn';
 export type Theme = FaltuTheme & { isDark: boolean };
 
 const ThemeCtx = createContext<Theme | null>(null);
+const ReduceMotionCtx = createContext(true);
 
 export function ThemeProvider({ dark, children }: { dark: boolean; children: ReactNode }) {
   // Partner surfaces use Faltu's shared light/dark brand tokens.
   const theme = useFaltuTheme({ dark });
-  return <ThemeCtx.Provider value={theme}>{children}</ThemeCtx.Provider>;
+  const reduceMotion = useSystemReduceMotion();
+  return (
+    <ThemeCtx.Provider value={theme}>
+      <ReduceMotionCtx.Provider value={reduceMotion}>{children}</ReduceMotionCtx.Provider>
+    </ThemeCtx.Provider>
+  );
 }
 
 export function useOpsTheme(): Theme {
@@ -38,13 +44,32 @@ export function useOpsTheme(): Theme {
 
 export type Tone = 'neutral' | 'success' | 'warning' | 'error' | 'info';
 
-/** Non-press animations (toast, skeleton) pause when the OS reduce-motion setting is on. */
-function useReduceMotion(): boolean {
-  const [reduce, setReduce] = useState(false);
+/** One native preference subscription per shell, not per animated element. */
+function useSystemReduceMotion(): boolean {
+  // Avoid starting decorative motion before the initial preference is known.
+  const [reduce, setReduce] = useState(true);
   useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then(setReduce);
+    let active = true;
+    let eventReceived = false;
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (value) => {
+      eventReceived = true;
+      if (active) setReduce(value);
+    });
+    void AccessibilityInfo.isReduceMotionEnabled().then((value) => {
+      if (active && !eventReceived) setReduce(value);
+    }).catch(() => {
+      // Retain the conservative default (or a newer event) on read failure.
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
   }, []);
   return reduce;
+}
+
+function useReduceMotion(): boolean {
+  return useContext(ReduceMotionCtx);
 }
 
 export function toneColors(theme: Theme, tone: Tone): { fg: string; bg: string } {
@@ -93,9 +118,19 @@ export function Press({
   accessibilityHint,
   children,
 }: PressProps) {
+  const reduce = useReduceMotion();
   const scale = useRef(new Animated.Value(1)).current;
-  const animate = (to: number) =>
+  useEffect(() => {
+    if (reduce) {
+      scale.stopAnimation();
+      scale.setValue(1);
+    }
+    return () => scale.stopAnimation();
+  }, [reduce, scale]);
+  const animate = (to: number) => {
+    if (reduce) return;
     Animated.spring(scale, { toValue: to, useNativeDriver: true, speed: 40, bounciness: 0 }).start();
+  };
   return (
     <AnimatedPressable
       onPress={onPress}
@@ -281,7 +316,10 @@ export function Skeleton({ width, height = 14 }: { width: number | `${number}%`;
   const reduce = useReduceMotion();
   const opacity = useRef(new Animated.Value(0.5)).current;
   useEffect(() => {
-    if (reduce) return;
+    if (reduce) {
+      opacity.setValue(0.5);
+      return;
+    }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(opacity, { toValue: 1, duration: 550, useNativeDriver: true }),
@@ -348,10 +386,12 @@ export function Toast({ message, tone = 'neutral' }: { message: string; tone?: T
     }
     translate.setValue(8);
     opacity.setValue(0);
-    Animated.parallel([
+    const animation = Animated.parallel([
       Animated.timing(opacity, { toValue: 1, duration: 160, useNativeDriver: true }),
       Animated.spring(translate, { toValue: 0, speed: 30, bounciness: 0, useNativeDriver: true }),
-    ]).start();
+    ]);
+    animation.start();
+    return () => animation.stop();
   }, [message, opacity, translate, reduce]);
   if (!message) return null;
   return (
@@ -386,7 +426,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  btnCompact: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 6, justifyContent: 'center' },
+  btnCompact: { minHeight: 48, paddingHorizontal: 12, paddingVertical: 6, justifyContent: 'center' },
   btnText: { fontSize: 14, fontWeight: '700' },
   btnTextCompact: { fontSize: 12 },
 });
