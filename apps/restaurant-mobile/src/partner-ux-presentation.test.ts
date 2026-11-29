@@ -77,7 +77,7 @@ describe('restaurant partner presentation', () => {
     expect(body).toContain("setAddonsLoadState('ready')");
     expect(body).toContain("setAddonsLoadState('error')");
     expect(source).toContain('addonReadId.current += 1;');
-    expect(source).toContain('productsScopeRef.current = productsScope;\n          closeDishEditor();');
+    expect(source).toContain('productsScopeRef.current = productsScope;\n          retireMenu();\n          retireStoreControls();');
     expect(menu).toContain('dishEditorRef.current = { generation: loadGeneration, storeId, pid: String(p.id) }');
     expect(menu).toContain("addonsLoadState === 'ready' && productAddons.length === 0");
     expect(menu).toContain("t(lang, 'menu.dishAddonsFailed')");
@@ -132,5 +132,36 @@ describe('kitchen board mutation reconciliation', () => {
     expect(body.match(/await write\(\)/g)).toHaveLength(1);
     expect(source).toContain("runKitchen(o, `reject:");
     expect(source).toContain("runKitchen(o, `mac:");
+  });
+});
+
+describe('restaurant store control reconciliation', () => {
+  it('retires scope-owned category, intake and add-on operations', () => {
+    expect(source).toContain('const retireStoreControls = useCallback');
+    expect(source).toContain('intakeFlight.current = null;');
+    expect(source).toContain('addonFlight.current = null;');
+    expect(source).toContain('categoryFlight.current = null;');
+    expect(source.match(/retireStoreControls\(\);/g)).toHaveLength(5);
+  });
+  it('protects category timing endpoints and requires confirmed configuration', () => {
+    expect(source).toContain('categoryRequest === categoryReadId.current && !categoryFlight.current');
+    expect(source).toContain('categoryFlight.current || !categoryConfirmedRef.current');
+    expect(source).toContain("(ownerForm[`cat-from:${name}`] ?? (typeof timings.from === 'string' ? timings.from : '')).trim()");
+    expect(source).toContain("(ownerForm[`cat-to:${name}`] ?? (typeof timings.to === 'string' ? timings.to : '')).trim()");
+    expect(source).toContain('categoryConfigs.some((cfg) => cfg.name === name)');
+    expect(menu).toContain('disabled={!categoryConfirmed}');
+  });
+  it('requires current store metadata and fences stale intake reads', () => {
+    expect(source).toContain('request === storeReadId.current && !intakeFlight.current');
+    expect(source).toContain('store?.id !== storeId');
+    expect(source).toContain('intakeFlight.current === owner');
+    expect(source).toContain('Status unconfirmed');
+    expect(source).toContain('isOwnerRole && store && intakeAction(store.intakeMode)');
+  });
+  it('serializes dish add-on writes and requires reconciliation', () => {
+    expect(source).toContain('addonFlight.current || addonConfirmedOwner.current !== owner');
+    expect(source).toContain('const confirmed = await fetchAddons(pid, flight)');
+    expect(menu).toContain("disabled={addonsLoadState !== 'ready'}");
+    expect(source).toContain('if (current() && confirmed && message) say(message');
   });
 });
