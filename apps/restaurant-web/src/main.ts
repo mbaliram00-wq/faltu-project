@@ -35,7 +35,7 @@ import {
 } from '@faltu/utils/kds';
 import { paisa } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
-import { primaryCta, orderWaitCopy, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal, outletOnlineSummary, funnelPct, barScaleMax } from './labels.js';
+import { primaryCta, orderWaitCopy, payoutRecordLabel, settlementRecordLabel, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal, outletOnlineSummary, funnelPct, barScaleMax } from './labels.js';
 import { awaitingIds, freshIds, shouldChime } from './alerts.js';
 import { isStaleOrderVersion } from './order-errors.js';
 import { buildOrdersScopeKey, snapshotForScope, riderDetailKey, completeRiderDetail } from './order-sync.js';
@@ -107,6 +107,9 @@ const riderLines = new Map<string, RiderDetail>();
 function invalidateOrdersRefresh(): void {
   ordersRefreshSequence += 1;
   riderLines.clear();
+  settlements = [];
+  settlementsPayeeId = '';
+  settlementsLoadError = '';
   orders = [];
   ordersScopeKey = null;
   ordersSyncError = '';
@@ -150,6 +153,7 @@ const menuAddons = new Map<string, Addon[]>();
 let feedbackRating: { average: number; count: number } | null = null;
 let feedback: StoreOrderRating[] = [];
 let settlements: PayoutSettlement[] = [];
+let settlementsPayeeId = '';
 let settlementsLoadError = '';
 let supportCases: SupportCase[] = [];
 let supportCasesLoadError = '';
@@ -383,6 +387,11 @@ async function refresh() {
   const refreshedMe = await api.me();
   if (refreshSequence !== ordersRefreshSequence) return;
   me = refreshedMe;
+  if (String(me?.role ?? '') !== 'partner' || settlementsPayeeId !== String(me?.sub ?? '')) {
+    settlements = [];
+    settlementsPayeeId = '';
+    settlementsLoadError = '';
+  }
   // Wrong-role token: a buyer's own orders must not render as a board, and its
   // 90 pending rows must not drive the chime. The notice stands in for the board.
   if (!CONSOLE_ROLES.has(String(me?.role ?? ''))) {
@@ -523,19 +532,30 @@ async function refresh() {
     adCampaigns = [];
   }
   try { dishRatings = await api.dishRatings(sid, 8); } catch { dishRatings = []; }
-  // Partner operations summaries use existing store-scoped API reads.
-  if (String(me?.role ?? '') === 'partner') {
+  // Statements are scoped to the authenticated payee, not the selected outlet.
+  if (refreshSequence !== ordersRefreshSequence) return;
+  if (String(me?.role ?? '') === 'partner' && me?.sub) {
+    const payeeId = String(me.sub);
     try {
-      settlements = (await api.listMySettlements(6)) as PayoutSettlement[];
-      settlementsLoadError = '';
+      const nextSettlements = await api.listMySettlements(6);
+      if (refreshSequence !== ordersRefreshSequence || String(me?.sub ?? '') !== payeeId || String(me?.role ?? '') !== 'partner') return;
+      if (nextSettlements.some((row) => row.payeeId !== payeeId || row.payeeType !== 'partner')) {
+        settlements = [];
+        settlementsLoadError = 'Statement ownership could not be verified. Retry or contact support.';
+      } else {
+        settlements = nextSettlements;
+        settlementsLoadError = '';
+      }
+      settlementsPayeeId = payeeId;
     } catch (error) {
-      // Preserve the distinction between an empty statement list and a failed read.
+      if (refreshSequence !== ordersRefreshSequence || String(me?.sub ?? '') !== payeeId || String(me?.role ?? '') !== 'partner') return;
       settlements = [];
+      settlementsPayeeId = payeeId;
       settlementsLoadError = friendlyError(error);
     }
   } else {
-    // This endpoint is self-scoped to the authenticated partner, not a staff finance view.
     settlements = [];
+    settlementsPayeeId = '';
     settlementsLoadError = '';
   }
   if (refreshSequence !== ordersRefreshSequence) return;
@@ -1715,6 +1735,9 @@ const SPARK_SUGGESTIONS = [
 /** Weekly settlement summaries returned by the payout API. */
 function renderFinance(): string {
   if (String(me?.role ?? '') !== 'partner') return '';
+  if (!settlementsPayeeId || settlementsPayeeId !== String(me?.sub ?? '')) {
+    return '<section class="card" id="finance-section"><h2>Finance</h2><p class="muted">Statements have not loaded for this account. This is not a zero balance.</p><button type="button" class="ghost" id="finance-retry">Retry finance sync</button></section>';
+  }
   const loadNotice = settlementsLoadError
     ? `<div class="partner-sync-warning" role="alert">
         <strong>Settlement data could not be refreshed.</strong>
@@ -1723,19 +1746,20 @@ function renderFinance(): string {
       </div>`
     : '';
   const body = settlements.length
-    ? `<p class="muted">Settlement summary · itemised fee/tax adjustments are not available in this view. This is not confirmation that no payout is due.</p>
-      <table><thead><tr><th>Week</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Status</th></tr></thead><tbody>
+    ? `<p class="muted">Account-wide weekly statements (up to six). Net payable is not proof of bank credit. Individual order refunds and itemised fee/tax adjustments are not available in this view; contact support for discrepancies.</p>
+      <table><thead><tr><th scope="col">Week</th><th scope="col">Gross</th><th scope="col">Deductions</th><th scope="col">Net payable</th><th scope="col">Statement</th><th scope="col">Payout record</th></tr></thead><tbody>
       ${settlements.map((w) => `<tr>
         <td>${escapeHtml(w.week)}</td>
         <td>${paisa(w.grossPaisa)}</td>
         <td>${paisa(w.deductionsPaisa)}</td>
         <td><strong>${paisa(w.netPaisa)}</strong></td>
-        <td><span class="badge">${escapeHtml(w.status)}</span></td>
+        <td><span class="badge">${escapeHtml(settlementRecordLabel(w.status))}</span></td>
+        <td>${escapeHtml(payoutRecordLabel(w.payout?.status))}</td>
       </tr>`).join('')}
     </tbody></table>`
     : settlementsLoadError
       ? '<p class="muted">Settlement information is unavailable until the sync succeeds. Do not treat this as a zero balance.</p>'
-      : '<p class="muted">No settlement statements are available yet. Check again after the next payout run.</p>';
+      : '<p class="muted">No settlement statements were returned for this account. This is not confirmation that no payout is due.</p>';
   return `<section class="card" id="finance-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Finance</h2>${loadNotice}${body}</section>`;
 }
 

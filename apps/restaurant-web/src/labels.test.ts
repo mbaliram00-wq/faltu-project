@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
-import { bucketOf, orderWaitCopy, primaryCta, canCancel, storeStatusLabel, intakeAction, ticketLines, funnelPct, barScaleMax } from './labels.js';
+import { bucketOf, orderWaitCopy, payoutRecordLabel, settlementRecordLabel, primaryCta, canCancel, storeStatusLabel, intakeAction, ticketLines, funnelPct, barScaleMax } from './labels.js';
 
 describe('restaurant partner bucket', () => {
   it('maps the four live prep states', () => {
@@ -190,5 +190,22 @@ describe('Owner Hub helpers', () => {
     expect(barScaleMax([])).toBe(1);
     expect(barScaleMax([0, 0])).toBe(1);
     expect(barScaleMax([3, 7])).toBe(7);
+  });
+});
+
+describe('financial record presentation', () => {
+  it('does not treat creation of a payout record as disbursement', () => {
+    expect(settlementRecordLabel('PAYOUT_CREATED')).toBe('Payout record created');
+    expect(payoutRecordLabel('PENDING')).toBe('Payout record pending');
+    expect(payoutRecordLabel('PROCESSING')).toBe('Payout record processing');
+    expect(payoutRecordLabel('SUCCESS')).toBe('Success recorded — check bank credit');
+  });
+
+  it('distinguishes missing, failed, reversed and unknown records', () => {
+    expect(payoutRecordLabel(null)).toBe('No payout record available');
+    expect(payoutRecordLabel('FAILED')).toBe('Payout record failed');
+    expect(payoutRecordLabel('REVERSED')).toBe('Payout record reversed');
+    expect(payoutRecordLabel('UNEXPECTED')).toBe('Unknown payout record status');
+    expect(settlementRecordLabel('UNEXPECTED')).toBe('Unknown statement status');
   });
 });
