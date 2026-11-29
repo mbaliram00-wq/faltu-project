@@ -21,6 +21,8 @@ vi.mock('@faltu/db', () => {
       leaveSchedule: { findMany: vi.fn(), create: vi.fn(), findFirst: vi.fn(), delete: vi.fn() },
   };
   // Support-case creation is wrapped in prisma.$transaction.
+  prismaMock.$queryRaw = async () => [];
+  prismaMock.refund = { findFirst: vi.fn().mockResolvedValue(null) };
   prismaMock.$transaction = async (fn: (tx: unknown) => unknown) => fn(prismaMock);
   return { prisma: prismaMock };
 });
@@ -436,6 +438,38 @@ describe('catalog route authorization', () => {
     });
 
     expect(res.status).toBe(400);
+  });
+
+  it('strips idempotency columns from PATCH responses', async () => {
+    const caseId = '44444444-4444-4444-8444-444444444444';
+    vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({
+      id: caseId,
+      storeId: STORE,
+      subject: 'x',
+      status: 'OPEN',
+      messages: [],
+    } as never);
+    vi.mocked(prisma.supportCase.update).mockResolvedValue({
+      id: caseId,
+      storeId: STORE,
+      subject: 'y',
+      status: 'RESOLVED',
+      idempotencyKey: 'key-abc',
+      idempotencyHash: 'hash-1',
+      messages: [{ id: 'm-1', body: 'hi', idempotencyKey: 'key-abc', idempotencyHash: 'hash-1' }],
+    } as never);
+
+    const res = await fetch(`${base}/catalog/stores/${STORE}/support-cases/${caseId}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'RESOLVED' }),
+    });
+    const body = await res.json() as Record<string, any>;
+
+    expect(res.status).toBe(200);
+    expect(body.idempotencyKey).toBeUndefined();
+    expect(body.idempotencyHash).toBeUndefined();
+    expect(body.messages[0].idempotencyKey).toBeUndefined();
   });
 
   it.each(['picker', 'packer', 'kitchen', 'supplier', 'rider', 'buyer'])(

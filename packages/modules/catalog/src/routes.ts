@@ -2176,7 +2176,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         include: { messages: true },
       });
     });
-    res.json(updated);
+    res.json(projectSupportCase(updated));
   }));
 
   catalogRoutes.delete('/stores/:storeId/support-cases/:id', requireAuth, asyncHandler(async (req, res) => {
