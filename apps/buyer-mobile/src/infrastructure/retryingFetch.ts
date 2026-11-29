@@ -22,6 +22,10 @@ export interface RetryOptions {
   baseDelayMs?: number;
 }
 
+function requestMethod(init?: Parameters<typeof globalThis.fetch>[1]): string {
+  return (init?.method ?? 'GET').toUpperCase();
+}
+
 export function withRetry(
   fetchFn: typeof globalThis.fetch,
   opts: RetryOptions = {},
@@ -33,9 +37,14 @@ export function withRetry(
     init?: Parameters<typeof globalThis.fetch>[1],
   ): ReturnType<typeof globalThis.fetch> {
     let lastError: unknown;
+    const method = requestMethod(init);
+    // Mutations are not retried: a generic transport cannot know whether the
+    // server committed the write, so replaying could duplicate side effects.
+    const safeToRetry = method === 'GET' || method === 'HEAD';
 
     return (async () => {
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        if (init?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
         try {
           const res = await fetchFn(
             input instanceof URL ? input.toString() : input,
@@ -44,16 +53,20 @@ export function withRetry(
           if (res.ok || !isTransientStatus(res.status)) {
             return res;
           }
+          if (!safeToRetry) {
+            return res;
+          }
           if (attempt === maxRetries) {
             throw new Error(`HTTP ${res.status} ${res.statusText}`);
           }
           lastError = new Error(`HTTP ${res.status} ${res.statusText}`);
         } catch (e) {
           lastError = e;
-          if (!isTransientError(e) || attempt === maxRetries) throw e;
+          if (init?.signal?.aborted) throw e;
+          if (!safeToRetry || !isTransientError(e) || attempt === maxRetries) throw e;
         }
 
-        if (attempt < maxRetries) {
+        if (attempt < maxRetries && safeToRetry) {
           await new Promise<void>((r) => setTimeout(r, baseDelayMs * 2 ** attempt));
         }
       }

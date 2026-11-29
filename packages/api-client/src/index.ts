@@ -8,6 +8,8 @@ export interface ApiClientOptions {
   baseUrl: string;
   /** Opaque bearer session credential; omit when using HttpOnly cookie auth or public routes. */
   getToken?: () => string | null | Promise<string | null>;
+  /** Logical session generation; changes on account switch/logout, stable across refresh. */
+  getSessionGeneration?: () => string | number | null;
   fetchImpl?: typeof fetch;
   /** Called on 401 — use to refresh token before retry. */
   onUnauthorized?: () => void | Promise<void>;
@@ -1602,6 +1604,7 @@ export interface FaltuApiClient {
     paymentMethod?: 'PREPAID' | 'COD';
     /** Required short-lived server quote; revalidated before order creation. */
     quoteId: string;
+    signal?: AbortSignal;
   }) => Promise<{
     order: {
       id: string;
@@ -2470,9 +2473,9 @@ export interface FaltuApiClient {
   listStoreAddons: (storeId: string) => Promise<{
     addons: { name: string; count: number; pricePaisa: number; products: number }[];
   }>;
-  createStoreSupportCase: (storeId: string, input: { subject: string; message?: string }) => Promise<SupportCase>;
+  createStoreSupportCase: (storeId: string, input: { subject: string; message?: string; idempotencyKey?: string }) => Promise<SupportCase>;
   patchStoreSupportCase: (storeId: string, caseId: string, input: { status?: SupportCaseStatus; subject?: string }) => Promise<SupportCase>;
-  replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string }) => Promise<SupportCaseMessage>;
+  replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string; idempotencyKey?: string }) => Promise<SupportCaseMessage>;
   /** Zomato parity: category timings (PUT upserts the CategoryConfig). */
   putStoreCategoryConfig: (
     storeId: string,
@@ -2870,6 +2873,42 @@ export interface DispatchQueueItem {
 export function createApiClient(options: ApiClientOptions): FaltuApiClient {
   const baseUrl = options.baseUrl.replace(/\/$/, '');
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+  // Single-flight refresh keyed by logical session generation so a new account
+  // cannot inherit a retired account's recovery flight.
+  interface RefreshResult { sync: string | null; post: string | null }
+  interface RefreshFlight { generation: string | number | null; promise: Promise<RefreshResult> }
+  let refreshInFlight: RefreshFlight | null = null;
+  function currentGeneration(): string | number | null {
+    return options.getSessionGeneration ? options.getSessionGeneration() : null;
+  }
+  function startRefresh(): Promise<RefreshResult> {
+    const gen = currentGeneration();
+    if (refreshInFlight && refreshInFlight.generation === gen) {
+      return refreshInFlight.promise;
+    }
+    const p = (async (): Promise<RefreshResult> => {
+      const userPromise = options.onUnauthorized?.() ?? Promise.resolve();
+      // Capture synchronously after onUnauthorized is invoked but before its
+      // awaited work resolves: a synchronous rotation lands here, while an
+      // external/account mutation during the await shows up in `post`.
+      const sync = options.getToken ? await options.getToken() : null;
+      await userPromise;
+      const post = options.getToken ? await options.getToken() : null;
+      return { sync, post };
+    })();
+    refreshInFlight = { generation: gen, promise: p };
+    p.finally(() => {
+      if (refreshInFlight?.generation === gen) refreshInFlight = null;
+    }).catch(() => {
+      if (refreshInFlight?.generation === gen) refreshInFlight = null;
+    });
+    return p;
+  }
+  function readCsrfToken(): string | undefined {
+    const g = globalThis as { document?: { cookie: string } };
+    if (typeof globalThis === 'undefined' || typeof g.document === 'undefined') return undefined;
+    return g.document.cookie.split('; ').find((c: string) => c.startsWith('faltu_csrf='))?.split('=').slice(1).join('=');
+  }
   // Last 200 body per GET path. React Native's fetch revalidates with
   // If-None-Match, so a 304 arrives with an empty body; without this cache
   // every poll looks like "no data" and callers clear their lists (the rider
@@ -2943,22 +2982,44 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       // The retry still runs for anonymous 401s: it heals when the token
       // finished loading mid-flight.
       if (res.status === 401 && options.onUnauthorized) {
-      // A delayed 401 for a mutation whose active session has changed (account
-      // switch, logout) must not be retried under the new credentials: the
-      // original mutation belongs to the prior session and must be rejected.
-      // GET/HEAD requests still retry so an anonymous request can heal when a
-      // token becomes available mid-flight.
       const isMutation = method !== 'GET' && method !== 'HEAD';
-      if (isMutation) {
-        const tokenAtFailure = options.getToken ? await options.getToken() : null;
-        if (tokenAtFailure !== token) {
+      const tokenAtFailure = options.getToken ? await options.getToken() : null;
+      // A delayed 401 for a request whose active session has changed (account
+      // switch, logout) must not be retried under the new credentials: the
+      // original request belongs to the prior session and must be rejected.
+      // Anonymous requests (initial token null) may still heal when a token
+      // becomes available mid-flight, but only for reads.
+      if (token !== null && tokenAtFailure !== token) {
+        throw new ApiError(res.status, code, message, err?.error?.details);
+      }
+      // Anonymous mutations are never retried: there is no session to bind
+      // the mutation to and replaying could create a duplicate write.
+      if (isMutation && token === null) {
+        throw new ApiError(res.status, code, message, err?.error?.details);
+      }
+      if (token) {
+        const genBefore = currentGeneration();
+        const refresh = await startRefresh();
+        const genAfter = currentGeneration();
+        const hasGeneration = !!options.getSessionGeneration;
+        if (hasGeneration) {
+          // Reject if the logical session changed while refresh was in flight.
+          // Asynchronous rotation within the same session is legitimate.
+          if (genBefore !== null && genBefore !== genAfter) {
+            throw new ApiError(res.status, code, message, err?.error?.details);
+          }
+        } else if (refresh.sync !== refresh.post) {
           throw new ApiError(res.status, code, message, err?.error?.details);
         }
       }
-      if (token) await options.onUnauthorized();
       const retryToken = options.getToken ? await options.getToken() : null;
         const retryHeaders: Record<string, string> = { ...allHeaders };
         if (retryToken) retryHeaders.Authorization = `Bearer ${retryToken}`;
+        else delete retryHeaders.Authorization;
+        // Never carry a stale CSRF token into the retry; re-read the cookie.
+        const freshCsrf = readCsrfToken();
+        if (freshCsrf) retryHeaders['x-csrf-token'] = freshCsrf;
+        else delete retryHeaders['x-csrf-token'];
         const retryRes = await fetchImpl(`${baseUrl}${path}`, {
           method,
           headers: retryHeaders,
@@ -3768,6 +3829,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         deliveryNote?: string;
         paymentMethod?: 'PREPAID' | 'COD';
         quoteId: string;
+        signal?: AbortSignal;
       } = { quoteId: opts.quoteId };
       if (opts.citySlug) body.citySlug = opts.citySlug;
       if (opts.lat !== undefined) body.lat = opts.lat;
@@ -3804,7 +3866,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
           lat?: number | null;
           lng?: number | null;
         };
-      }>('POST', '/cart/checkout', Object.keys(body).length ? body : {});
+      }>('POST', '/cart/checkout', Object.keys(body).length ? body : {}, undefined, opts.signal);
     },
     listPromos: (opts) => {
       const params = new URLSearchParams();
@@ -4432,16 +4494,23 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       ),
     getStoreSupportCases: (storeId: string) =>
       request<SupportCase[]>('GET', `/stores/${encodeURIComponent(storeId)}/support-cases`),
-    createStoreSupportCase: (storeId: string, input: { subject: string; message?: string }) =>
-      request<SupportCase>('POST', `/stores/${encodeURIComponent(storeId)}/support-cases`, input),
+    createStoreSupportCase: (storeId: string, input: { subject: string; message?: string; idempotencyKey?: string }) => {
+      const headers: Record<string, string> = {};
+      if (input.idempotencyKey) headers['Idempotency-Key'] = input.idempotencyKey;
+      return request<SupportCase>('POST', `/stores/${encodeURIComponent(storeId)}/support-cases`, input, Object.keys(headers).length ? headers : undefined);
+    },
     patchStoreSupportCase: (storeId: string, caseId: string, input: { status?: SupportCaseStatus; subject?: string }) =>
       request<SupportCase>('PATCH', `/stores/${encodeURIComponent(storeId)}/support-cases/${encodeURIComponent(caseId)}`, input),
-    replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string }) =>
-      request<SupportCaseMessage>(
+    replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string; idempotencyKey?: string }) => {
+      const headers: Record<string, string> = {};
+      if (input.idempotencyKey) headers['Idempotency-Key'] = input.idempotencyKey;
+      return request<SupportCaseMessage>(
         'POST',
         `/stores/${encodeURIComponent(storeId)}/support-cases/${encodeURIComponent(caseId)}/messages`,
         input,
-      ),
+        Object.keys(headers).length ? headers : undefined,
+      );
+    },
     /** Zomato parity: dish add-ons (Phase 3). */
     listProductAddons: (storeId: string, productId: string) =>
       request<Addon[]>(

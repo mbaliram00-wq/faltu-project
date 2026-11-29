@@ -1,9 +1,10 @@
 // Source-contract test: RestaurantDetail owns one address-specific outlet check.
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync(new URL('./RestaurantDetailScreen.tsx', import.meta.url), 'utf8');
+const source = readFileSync(path.join(import.meta.dirname, './RestaurantDetailScreen.tsx'), 'utf8');
 
 describe('restaurant detail address eligibility', () => {
   it('checks the selected restaurant once for the chosen delivery pin', () => {

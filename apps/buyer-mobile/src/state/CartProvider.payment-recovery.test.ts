@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 
 // Contract checks for the React context's async handoff. Pure guard behavior
 // is covered in utils/checkoutGate.test.ts; device/process-death UAT remains
 // mandatory before production.
-const source = readFileSync(new URL('./CartProvider.tsx', import.meta.url), 'utf8');
+const source = readFileSync(path.join(import.meta.dirname, './CartProvider.tsx'), 'utf8');
 const start = source.indexOf('// Persist the order/quote identity before sending the buyer out');
 const end = source.indexOf("logEvent('cart.checkout_success'", start);
 const handoff = start >= 0 && end > start ? source.slice(start, end) : '';

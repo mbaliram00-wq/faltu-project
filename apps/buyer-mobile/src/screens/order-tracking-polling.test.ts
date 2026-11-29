@@ -1,9 +1,10 @@
 // Source-grep test only (reads OrderTrackingScreen.tsx; no DOM needed).
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync(new URL('./OrderTrackingScreen.tsx', import.meta.url), 'utf8');
+const source = readFileSync(path.join(import.meta.dirname, './OrderTrackingScreen.tsx'), 'utf8');
 const loadStart = source.indexOf('const load = useCallback(async () => {');
 const loadEnd = source.indexOf('}, [api, orderId, token]);', loadStart);
 const loadSource = source.slice(loadStart, loadEnd);
