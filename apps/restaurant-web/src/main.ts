@@ -35,7 +35,7 @@ import {
 } from '@faltu/utils/kds';
 import { paisa } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
-import { primaryCta, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal, outletOnlineSummary, funnelPct, barScaleMax } from './labels.js';
+import { primaryCta, orderWaitCopy, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal, outletOnlineSummary, funnelPct, barScaleMax } from './labels.js';
 import { awaitingIds, freshIds, shouldChime } from './alerts.js';
 import { isStaleOrderVersion } from './order-errors.js';
 import { buildOrdersScopeKey, snapshotForScope } from './order-sync.js';
@@ -1017,8 +1017,8 @@ const LANE_BUCKETS: Record<BoardLane, string[]> = {
 const LANE_LABELS: Record<BoardLane, string> = {
   new: 'New',
   prep: 'Preparing',
-  ready: 'Ready',
-  ofd: 'Out for delivery',
+  ready: 'Ready / awaiting pickup',
+  ofd: 'Handed off',
   review: 'Needs review',
 };
 
@@ -1119,12 +1119,7 @@ function renderBoard() {
                 ? ` <span class="badge status-info" data-timer-new="${id}">—</span>`
                 : '';
           // KPT is declared once, on accept; the steward never re-enters it.
-          const waitCopy =
-            b === 'READY'
-              ? 'Waiting for a rider — assigning one soon'
-              : b === 'HANDED_OFF'
-                ? 'Rider on the way'
-                : 'waiting for rider';
+          const waitCopy = orderWaitCopy(st);
           // Multi-outlet order rows show the outlet location to prevent kitchen mix-ups.
           const orderOutlet = myStores.find((st) => st.id === String(o.storeId ?? ''));
           const outletLine =
@@ -1206,7 +1201,7 @@ function renderBoard() {
           return `
           <tr>
             <td><code>${short(id)}</code>${outletLine}</td>
-            <td><span class="badge ${b === 'NEW' ? 'status-warning' : b === 'PREPARING' ? 'status-info' : ''}">${BUCKET_LABELS[b] ?? b}</span></td>
+            <td><span class="badge ${b === 'NEW' ? 'status-warning' : b === 'PREPARING' ? 'status-info' : ''}">${st === 'ASSIGNED' ? 'Rider assigned' : BUCKET_LABELS[b] ?? b}</span></td>
             <td><button type="button" class="ghost ticket-toggle" data-expand="${id}" aria-expanded="${isOpen}">${isOpen ? '▾' : '▸'} ${count} item${count === 1 ? '' : 's'}</button>${prep}</td>
             <td>${accept}${timer} ${declines}${picker}${mac ? ` ${mac}` : ''} <button type="button" class="ghost" data-print="${id}" aria-label="Print ticket for ${short(id)}">Print</button></td>
           </tr>${detail}`;
