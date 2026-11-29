@@ -370,7 +370,9 @@ export async function setup(): Promise<void> {
       `port ${SERVER_PORT} is already in use — set INTEGRATION_PORT to a free port for the integration suite`,
     );
   }
-  serverProc = spawn('pnpm', ['--filter', '@faltu/monolith', 'dev'], {
+  // Run the server WITHOUT `tsx watch`: a watch restart mid-suite drops :3199
+  // and every live-server journey fails with ECONNREFUSED.
+  serverProc = spawn('pnpm', ['--filter', '@faltu/monolith', 'exec', 'tsx', 'src/server.ts'], {
     cwd: ROOT,
     stdio: 'inherit',
     detached: true,

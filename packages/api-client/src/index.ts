@@ -1608,6 +1608,7 @@ export interface FaltuApiClient {
     paymentMethod?: 'PREPAID' | 'COD';
     /** Required short-lived server quote; revalidated before order creation. */
     quoteId: string;
+    signal?: AbortSignal;
   }) => Promise<{
     order: {
       id: string;
@@ -2476,9 +2477,9 @@ export interface FaltuApiClient {
   listStoreAddons: (storeId: string) => Promise<{
     addons: { name: string; count: number; pricePaisa: number; products: number }[];
   }>;
-  createStoreSupportCase: (storeId: string, input: { subject: string; message?: string }) => Promise<SupportCase>;
+  createStoreSupportCase: (storeId: string, input: { subject: string; message?: string; idempotencyKey?: string }) => Promise<SupportCase>;
   patchStoreSupportCase: (storeId: string, caseId: string, input: { status?: SupportCaseStatus; subject?: string }) => Promise<SupportCase>;
-  replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string }) => Promise<SupportCaseMessage>;
+  replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string; idempotencyKey?: string }) => Promise<SupportCaseMessage>;
   /** Zomato parity: category timings (PUT upserts the CategoryConfig). */
   putStoreCategoryConfig: (
     storeId: string,
@@ -2907,6 +2908,11 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     });
     return p;
   }
+  function readCsrfToken(): string | undefined {
+    const g = globalThis as { document?: { cookie: string } };
+    if (typeof globalThis === 'undefined' || typeof g.document === 'undefined') return undefined;
+    return g.document.cookie.split('; ').find((c: string) => c.startsWith('faltu_csrf='))?.split('=').slice(1).join('=');
+  }
   // Last 200 body per GET path. React Native's fetch revalidates with
   // If-None-Match, so a 304 arrives with an empty body; without this cache
   // every poll looks like "no data" and callers clear their lists (the rider
@@ -3013,6 +3019,11 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       const retryToken = options.getToken ? await options.getToken() : null;
         const retryHeaders: Record<string, string> = { ...allHeaders };
         if (retryToken) retryHeaders.Authorization = `Bearer ${retryToken}`;
+        else delete retryHeaders.Authorization;
+        // Never carry a stale CSRF token into the retry; re-read the cookie.
+        const freshCsrf = readCsrfToken();
+        if (freshCsrf) retryHeaders['x-csrf-token'] = freshCsrf;
+        else delete retryHeaders['x-csrf-token'];
         const retryRes = await fetchImpl(`${baseUrl}${path}`, {
           method,
           headers: retryHeaders,
@@ -3822,6 +3833,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         deliveryNote?: string;
         paymentMethod?: 'PREPAID' | 'COD';
         quoteId: string;
+        signal?: AbortSignal;
       } = { quoteId: opts.quoteId };
       if (opts.citySlug) body.citySlug = opts.citySlug;
       if (opts.lat !== undefined) body.lat = opts.lat;
@@ -3858,7 +3870,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
           lat?: number | null;
           lng?: number | null;
         };
-      }>('POST', '/cart/checkout', Object.keys(body).length ? body : {});
+      }>('POST', '/cart/checkout', Object.keys(body).length ? body : {}, undefined, opts.signal);
     },
     listPromos: (opts) => {
       const params = new URLSearchParams();
@@ -4486,16 +4498,23 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       ),
     getStoreSupportCases: (storeId: string) =>
       request<SupportCase[]>('GET', `/stores/${encodeURIComponent(storeId)}/support-cases`),
-    createStoreSupportCase: (storeId: string, input: { subject: string; message?: string }) =>
-      request<SupportCase>('POST', `/stores/${encodeURIComponent(storeId)}/support-cases`, input),
+    createStoreSupportCase: (storeId: string, input: { subject: string; message?: string; idempotencyKey?: string }) => {
+      const headers: Record<string, string> = {};
+      if (input.idempotencyKey) headers['Idempotency-Key'] = input.idempotencyKey;
+      return request<SupportCase>('POST', `/stores/${encodeURIComponent(storeId)}/support-cases`, input, Object.keys(headers).length ? headers : undefined);
+    },
     patchStoreSupportCase: (storeId: string, caseId: string, input: { status?: SupportCaseStatus; subject?: string }) =>
       request<SupportCase>('PATCH', `/stores/${encodeURIComponent(storeId)}/support-cases/${encodeURIComponent(caseId)}`, input),
-    replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string }) =>
-      request<SupportCaseMessage>(
+    replyStoreSupportCase: (storeId: string, caseId: string, input: { body: string; idempotencyKey?: string }) => {
+      const headers: Record<string, string> = {};
+      if (input.idempotencyKey) headers['Idempotency-Key'] = input.idempotencyKey;
+      return request<SupportCaseMessage>(
         'POST',
         `/stores/${encodeURIComponent(storeId)}/support-cases/${encodeURIComponent(caseId)}/messages`,
         input,
-      ),
+        Object.keys(headers).length ? headers : undefined,
+      );
+    },
     /** Zomato parity: dish add-ons (Phase 3). */
     listProductAddons: (storeId: string, productId: string) =>
       request<Addon[]>(

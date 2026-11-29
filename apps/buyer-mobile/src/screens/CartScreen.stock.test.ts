@@ -1,8 +1,9 @@
 // Source-contract regression tests: cart stock truth must be server-confirmed.
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync(new URL('./CartScreen.tsx', import.meta.url), 'utf8');
+const source = readFileSync(path.join(import.meta.dirname, './CartScreen.tsx'), 'utf8');
 
 describe('cart stock verification truth', () => {
   it('models idle, checking, verified and error states', () => {

@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DICTS, LOCALES, t } from '../i18n/account';
 
-const search = readFileSync(new URL('./SearchScreen.tsx', import.meta.url), 'utf8');
-const checkout = readFileSync(new URL('./CheckoutScreen.tsx', import.meta.url), 'utf8');
+const search = readFileSync(path.join(import.meta.dirname, './SearchScreen.tsx'), 'utf8');
+const checkout = readFileSync(path.join(import.meta.dirname, './CheckoutScreen.tsx'), 'utf8');
 
 describe('buyer recovery copy contracts', () => {
   it('provides cart feedback in every supported locale', () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { ApiError, getAlreadyPlacedCheckoutOrderId } from '@faltu/api-client';
 import { runCheckoutCart } from './checkout';
@@ -39,7 +40,7 @@ describe('already-placed quoted checkout', () => {
 
 describe('mobile committed-order recovery wiring', () => {
   it('keeps the buyer-scoped order and quote pointer before routing to tracking', () => {
-    const provider = readFileSync(new URL('../state/CartProvider.tsx', import.meta.url), 'utf8');
+    const provider = readFileSync(path.join(import.meta.dirname, '../state/CartProvider.tsx'), 'utf8');
     const start = provider.indexOf('const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);');
     const end = provider.indexOf('if (e instanceof PendingOnlinePaymentError)', start);
     expect(start).toBeGreaterThan(-1);
@@ -55,7 +56,7 @@ describe('mobile committed-order recovery wiring', () => {
   });
 
   it('routes a validated existing order to tracking without initiating payment', () => {
-    const screen = readFileSync(new URL('../screens/CheckoutScreen.tsx', import.meta.url), 'utf8');
+    const screen = readFileSync(path.join(import.meta.dirname, '../screens/CheckoutScreen.tsx'), 'utf8');
     const start = screen.indexOf('const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);');
     const end = screen.indexOf('if (e instanceof PendingOnlinePaymentError)', start);
     expect(start).toBeGreaterThan(-1);
