@@ -37,6 +37,7 @@ import { paisa } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
 import { primaryCta, orderWaitCopy, payoutRecordLabel, settlementRecordLabel, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal, outletOnlineSummary, funnelPct, barScaleMax } from './labels.js';
 import { awaitingIds, freshIds, shouldChime } from './alerts.js';
+import { comparisonPercent, boundedBarPercent, reportViewKey, statementOrderCount } from './earnings-view.js';
 import { isStaleOrderVersion } from './order-errors.js';
 import { buildOrdersScopeKey, snapshotForScope, riderDetailKey, completeRiderDetail } from './order-sync.js';
 import type { RiderDetail } from './order-sync.js';
@@ -107,6 +108,10 @@ const riderLines = new Map<string, RiderDetail>();
 function invalidateOrdersRefresh(): void {
   ordersRefreshSequence += 1;
   riderLines.clear();
+  business = null;
+  storeReport = null;
+  storeMetrics = null;
+  ownerReportKey = '';
   settlements = [];
   settlementsPayeeId = '';
   settlementsLoadError = '';
@@ -201,6 +206,10 @@ let hubTab: 'overview' | 'sales' | 'funnel' | 'dishes' = 'overview';
 let storeReport: StoreReport | null = null;
 /** Business metrics from /stores/:id/metrics (Owner's Hub v2). */
 let storeMetrics: MetricsResult | null = null;
+let ownerReportKey = '';
+function currentOwnerReportKey(): string {
+  return reportViewKey(String(me?.sub ?? ''), String(me?.role ?? ''), String(me?.storeId ?? ''), reportDays);
+}
 /** Grow form drafts (survive re-render). */
 let adPid = '';
 let adBid = '';
@@ -387,6 +396,12 @@ async function refresh() {
   const refreshedMe = await api.me();
   if (refreshSequence !== ordersRefreshSequence) return;
   me = refreshedMe;
+  if (ownerReportKey !== currentOwnerReportKey()) {
+    storeReport = null;
+    storeMetrics = null;
+    ownerReportKey = '';
+    business = null;
+  }
   if (String(me?.role ?? '') !== 'partner' || settlementsPayeeId !== String(me?.sub ?? '')) {
     settlements = [];
     settlementsPayeeId = '';
@@ -490,8 +505,11 @@ async function refresh() {
     return;
   }
   if (boardScope) {
-    business = await api.getBusinessReport({ days: reportDays, storeIds: boardScope }).catch(() => null);
-    if (refreshSequence !== ordersRefreshSequence) return;
+    const requestedDays = reportDays;
+    const nextBusiness = await api.getBusinessReport({ days: requestedDays, storeIds: boardScope }).catch(() => null);
+    if (refreshSequence !== ordersRefreshSequence || requestedDays !== reportDays) return;
+    business = nextBusiness?.windowDays === requestedDays &&
+      nextBusiness.outlets.every((o) => boardScope.includes(o.id)) ? nextBusiness : null;
   } else {
     business = null;
   }
@@ -585,9 +603,23 @@ async function refresh() {
     supportCasesScopeKey = '';
   }
   if (refreshSequence !== ordersRefreshSequence) return;
-  // Owner's Hub: partner/manager/admin see KPI; kitchen gets a friendly-error card.
-  try { storeReport = await api.getStoreReport(sid, reportDays); } catch { storeReport = null; }
-  try { storeMetrics = await api.getStoreMetrics(sid, reportDays); } catch { storeMetrics = null; }
+  // Read outlet reports in parallel; commit only to the initiating scope.
+  if (['partner', 'manager', 'admin'].includes(String(me?.role ?? '')) && sid) {
+    const requestedKey = currentOwnerReportKey();
+    const days = reportDays;
+    const [nextReport, nextMetrics] = await Promise.all([
+      api.getStoreReport(sid, days).catch(() => null),
+      api.getStoreMetrics(sid, days).catch(() => null),
+    ]);
+    if (refreshSequence !== ordersRefreshSequence || requestedKey !== currentOwnerReportKey()) return;
+    ownerReportKey = requestedKey;
+    storeReport = nextReport?.storeId === sid && nextReport.windowDays === days ? nextReport : null;
+    storeMetrics = nextMetrics?.days === days ? nextMetrics : null;
+  } else {
+    ownerReportKey = '';
+    storeReport = null;
+    storeMetrics = null;
+  }
   // Menu cache ownership is user + role + outlet. Never display a previous
   // outlet's dishes while a new outlet loads or after access is revoked.
   const menuScopeKey = `${String(me?.sub ?? '')}|${String(me?.role ?? '')}|${sid}`;
@@ -1331,7 +1363,7 @@ function renderScopeHeader(): string {
 
 /** Faltu business summary: outlet scope, reporting window and key measures. */
 function renderBusinessCard(): string {
-  if (!business) return '';
+  if (!business || business.windowDays !== reportDays || outletSyncError) return '';
   const b = business.window;
   const scopeLabel = business.outlets.length > 1 ? `${business.outlets.length} outlets` : business.outlets[0]?.name || 'Outlet';
   return `
@@ -1529,21 +1561,22 @@ function renderOwnerHubMetrics(): string {
 
 
 function renderOwnerHub(): string {
-  if (!storeReport) return '';
   const role = String(me?.role ?? '');
-  if (role === 'kitchen') return `<section class="card" style="margin-top:1rem"><h2 style="margin:0 0 .3rem;font-size:1rem">Owner's Hub · data restricted for kitchen role</h2><p class="muted">KPI data is not visible to kitchen role — partner/manager/admin can view full metrics.</p></section>`;
+  if (!['partner', 'manager', 'admin'].includes(role)) return '';
+  if (!storeReport || ownerReportKey !== currentOwnerReportKey() || outletSyncError) {
+    return '<section class="card" id="owner-hub"><h2>Owner&rsquo;s Hub</h2><p role="status">Outlet reporting is unavailable. This is not zero sales.</p><button type="button" class="ghost" id="owner-report-retry">Retry reporting</button></section>';
+  }
   const { today, window, prevWindow, byHour, byDay, prevByDay } = storeReport;
   const daysLabel = reportDays === 1 ? 'Today' : reportDays === 7 ? '7d' : '30d';
   const trailingSales = Number(window.salesPaisa) / 100;
   const trailingOrders = Number(window.orders);
-  const trailingAov = trailingOrders > 0 ? trailingSales / trailingOrders : 0;
+  const trailingAov = trailingOrders > 0 ? trailingSales / trailingOrders : null;
   const todaySales = Number(today.salesPaisa) / 100;
   const todayOrders = Number(today.orders);
   const todayCancelled = Number(today.cancelled);
-  const prevSales = Number(prevWindow.salesPaisa) / 100;
   const prevOrders = Number(prevWindow.orders);
-  const salesDeltaPct = prevOrders > 0 ? ((trailingSales / prevSales) - 1) * 100 : null;
-  const ordersDeltaPct = prevOrders > 0 ? ((trailingOrders / prevOrders) - 1) * 100 : null;
+  const salesDeltaPct = comparisonPercent(window.salesPaisa, prevWindow.salesPaisa);
+  const ordersDeltaPct = comparisonPercent(trailingOrders, prevOrders);
   const funnel = storeMetrics?.customerFunnel ?? { uniqueBuyers: 0, returningBuyers: 0 };
   const returningPct = funnelPct(funnel.uniqueBuyers, funnel.returningBuyers);
   const dishMax = barScaleMax((storeMetrics?.dishTrends ?? []).map((d) => d.qty));
@@ -1556,14 +1589,14 @@ function renderOwnerHub(): string {
   const tabButtons = tabs
     .map(
       (t) =>
-        `<button type="button" class="ghost" data-hub-tab="${t.id}" role="tab" aria-selected="${hubTab === t.id}" style="font-weight:${hubTab === t.id ? '700' : '400'};text-decoration:${hubTab === t.id ? 'underline' : 'none'}">${t.label}</button>`,
+        `<button type="button" class="ghost" data-hub-tab="${t.id}" aria-pressed="${hubTab === t.id}" style="font-weight:${hubTab === t.id ? '700' : '400'};text-decoration:${hubTab === t.id ? 'underline' : 'none'}">${t.label}</button>`,
     )
     .join('');
   let body = '';
   if (hubTab === 'overview') {
     body = `
       <div class="row" style="gap:.8rem;margin-bottom:.4rem">
-        <div><strong>Sales (${daysLabel})</strong> ₹${trailingSales.toFixed(2)} (₹${trailingAov.toFixed(2)} AOV)</div>
+        <div><strong>Sales (${daysLabel})</strong> ₹${trailingSales.toFixed(2)} (${trailingAov === null ? 'AOV unavailable' : `₹${trailingAov.toFixed(2)} AOV`})</div>
         <div><strong>Orders (${daysLabel})</strong> ${trailingOrders}</div>
         <div><strong>Δ vs prev</strong> ${salesDeltaPct !== null ? salesDeltaPct.toFixed(1) + '%' : '—'}</div>
       </div>
@@ -1573,21 +1606,24 @@ function renderOwnerHub(): string {
       </div>
       ${renderOwnerHubMetrics()}`;
   } else if (hubTab === 'sales') {
-    const hourBars = byHour
-      .map((h, i) => `<div class="bar" style="height:${Math.max(1, h / 20)}rem;background:${i === new Date().getHours() ? 'var(--primary)' : 'var(--secondary)'}"></div>`)
-      .join('');
+    const hourMax = barScaleMax(byHour);
+    const hourBars = byHour.map((h) =>
+      `<div class="earnings-hour-bar" style="height:${boundedBarPercent(h, hourMax)}%"></div>`).join('');
+    const hourRows = byHour.map((h, i) =>
+      `<tr><th scope="row">${String(i).padStart(2, '0')}:00</th><td>${paisa(h)}</td></tr>`).join('');
     const dayBars = byDay
       .map((d, di) => {
         const pd = prevByDay[di] ?? 0;
         const diff = d - pd;
-        const pct = pd > 0 ? (diff / pd) * 100 : 0;
+        const pct = comparisonPercent(d, pd);
         const cls = diff > 0 ? 'status-success' : diff < 0 ? 'status-warning' : '';
-        return `<div class="day-bar ${cls}" title="${pct >= 0 ? `+${pct.toFixed(1)}%` : pct.toFixed(1)}%">${d / 100}</div>`;
+        return `<div class="day-bar ${cls}" title="${pct === null ? 'No comparable baseline' : `${pct.toFixed(1)}%`}">${d / 100}</div>`;
       })
       .join('');
     body = `
-      <div style="display:grid;grid-template-columns:repeat(24,1fr);gap:1px;margin:.2rem 0">${hourBars}</div>
-      <p class="muted" style="margin:.1rem 0;font-size:.8rem">Today by hour</p>
+      <div class="earnings-hour-chart" aria-hidden="true">${hourBars}</div>
+      <p class="muted" style="margin:.1rem 0;font-size:.8rem">Today by hour (reporting time zone)</p>
+      <details><summary>View hourly sales amounts</summary><div class="earnings-table-scroll" role="region" aria-label="Hourly sales amounts" tabindex="0"><table><thead><tr><th scope="col">Hour</th><th scope="col">Sales</th></tr></thead><tbody>${hourRows}</tbody></table></div></details>
       <div style="display:grid;grid-template-columns:repeat(${byDay.length},1fr);gap:1px;margin:.2rem 0">${dayBars}</div>
       <p class="muted" style="margin:.1rem 0;font-size:.8rem">This ${daysLabel} (filled) vs previous ${daysLabel}</p>`;
   } else if (hubTab === 'funnel') {
@@ -1609,7 +1645,9 @@ function renderOwnerHub(): string {
         </div>`;
     }
   } else {
-    if (!storeMetrics || !(storeMetrics.dishTrends ?? []).length) {
+    if (!storeMetrics) {
+      body = '<p class="muted">Dish metrics unavailable. Retry reporting.</p>';
+    } else if (!(storeMetrics.dishTrends ?? []).length) {
       body = `<p class="muted">No dish trend data yet.</p>`;
     } else {
       body = `<ul style="margin:.3rem 0 0;padding-left:1.2rem;font-size:.9rem">
@@ -1622,10 +1660,11 @@ function renderOwnerHub(): string {
   return `
     <section class="card" id="owner-hub" style="margin-top:1rem" role="region" aria-label="Owner's Hub">
       <h2 style="margin:0 0 .3rem;font-size:1rem">Owner's Hub · ${daysLabel}</h2>
-      <div role="tablist" style="display:flex;gap:.4rem;margin:.3rem 0 .6rem;flex-wrap:wrap">
+      <p class="muted">Current outlet · completed-order sales, not partner net earnings or bank credit.</p>
+      <div role="group" aria-label="Business metric view" style="display:flex;gap:.4rem;margin:.3rem 0 .6rem;flex-wrap:wrap">
         ${tabButtons}
       </div>
-      <div role="tabpanel">${body}</div>
+      <div>${body}</div>
     </section>`;
 }
 
@@ -1749,9 +1788,10 @@ function renderFinance(): string {
     : '';
   const body = settlements.length
     ? `<p class="muted">Account-wide weekly statements (up to six). Net payable is not proof of bank credit. Individual order refunds and itemised fee/tax adjustments are not available in this view; contact support for discrepancies.</p>
-      <table><thead><tr><th scope="col">Week</th><th scope="col">Gross</th><th scope="col">Deductions</th><th scope="col">Net payable</th><th scope="col">Statement</th><th scope="col">Payout record</th></tr></thead><tbody>
+      <table><thead><tr><th scope="col">Week</th><th scope="col">Orders</th><th scope="col">Gross</th><th scope="col">Deductions</th><th scope="col">Net payable</th><th scope="col">Statement</th><th scope="col">Payout record</th></tr></thead><tbody>
       ${settlements.map((w) => `<tr>
         <td>${escapeHtml(w.week)}</td>
+        <td>${statementOrderCount(w.orderCount)}</td>
         <td>${paisa(w.grossPaisa)}</td>
         <td>${paisa(w.deductionsPaisa)}</td>
         <td><strong>${paisa(w.netPaisa)}</strong></td>
@@ -2399,6 +2439,7 @@ function render() {
       .filter((el) => el.checked)
       .map((el) => el.dataset['scopeStore'] ?? '');
     outletScope = picked.length === myStores.length ? [] : picked;
+    business = null;
     void refresh().then(() => setStatus(`Board scope: ${outletScope.length || myStores.length} outlets`));
   });
   // Business card range (Today / 7 days / 30 days) — same window as the Hub.
@@ -2427,7 +2468,12 @@ function render() {
       const d = Number((el as HTMLElement).dataset['reportDays'] ?? '7');
       if (!Number.isFinite(d) || d < 1 || d > 30) return;
       reportDays = d;
-      void refresh().then(() => setStatus('Business range updated'));
+      business = null;
+      storeReport = null;
+      storeMetrics = null;
+      ownerReportKey = '';
+      render();
+      void refresh().catch((e) => setStatus(friendlyError(e)));
     });
   });
   bindEvent(document.querySelector('#see-business'), 'click', () => {
@@ -2727,6 +2773,9 @@ function render() {
     });
   });
 
+  bindEvent(document.querySelector('#owner-report-retry'), 'click', () => {
+    void refresh().catch((error) => setStatus(friendlyError(error)));
+  });
   bindEvent(document.querySelector('#finance-retry'), 'click', () => {
     void refresh().catch((error) => setStatus(friendlyError(error)));
   });
