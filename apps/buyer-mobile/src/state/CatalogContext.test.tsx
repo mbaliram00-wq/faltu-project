@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../hooks/useBuyerApi', () => ({ useBuyerApi: () => mocks.api }));
 vi.mock('./SecureAuthProvider', () => ({
   useSecureAuth: () => ({ token: mocks.token, loading: false }),
+  useBuyerId: () => null,
 }));
 
 vi.mock('./LocationContext', () => ({ useLocation: () => ({ lat: mocks.lat, lng: mocks.lng, citySlug: mocks.citySlug, serviceable: mocks.serviceable }) }));

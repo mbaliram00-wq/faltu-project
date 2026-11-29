@@ -36,6 +36,8 @@ const hook = vi.hoisted(() => ({ onUnauthorized: null as null | (() => void | Pr
 vi.mock('../infrastructure/apiClient', () => ({
   initApiClient: vi.fn(),
   noteSessionToken: vi.fn(),
+  noteSessionIdentity: vi.fn(),
+  bumpSessionGeneration: vi.fn(),
   setOnUnauthorized: (cb: null | (() => void | Promise<void>)) => {
     if (cb) hook.onUnauthorized = cb;
   },

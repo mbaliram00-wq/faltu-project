@@ -18,13 +18,23 @@ let _onUnauthorized: (() => void | Promise<void>) | null = null;
 // buyer's credential rotates. The client uses it to tell a legitimate refresh
 // apart from an account switch or logout during a 401 retry.
 let _sessionGeneration = 0;
-let _sessionOwner: string | null = null;
+let _sessionIdentity: string | null = null;
 
-export function noteSessionToken(token: string | null): void {
-  const owner = buyerIdFromAccessToken(token);
-  if (owner === _sessionOwner) return;
-  _sessionOwner = owner;
+// Identity is supplied by verified server data (/me, login/refresh), never by
+// decoding the opaque access credential.
+export function noteSessionIdentity(identity: string | null): void {
+  if (identity === _sessionIdentity) return;
+  _sessionIdentity = identity;
   _sessionGeneration += 1;
+}
+
+export function bumpSessionGeneration(): void {
+  _sessionGeneration += 1;
+}
+
+// Backward-compatible no-op: opaque access tokens cannot identify a buyer.
+export function noteSessionToken(_token: string | null): void {
+  return;
 }
 
 export function initApiClient(getToken: () => string | null): FaltuApiClient {

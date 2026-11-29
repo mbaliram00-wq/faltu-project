@@ -10,7 +10,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { useAuth } from '../hooks/useAuth';
-import { initApiClient, noteSessionToken, setOnUnauthorized } from '../infrastructure/apiClient';
+import { initApiClient, noteSessionIdentity, bumpSessionGeneration, setOnUnauthorized } from '../infrastructure/apiClient';
 import { apiBaseUrl } from '../config/apiBaseUrl';
 import { clearCachedOrders } from './recentOrdersCache';
 import { clearRecentSearches } from './recentSearches';
@@ -33,7 +33,8 @@ interface PendingLogoutRevocation {
 
 export interface SecureAuthContextValue {
   token: string;
-  setToken: (t: string, refreshToken?: string) => Promise<void>;
+  buyerId: string | null;
+  setToken: (t: string, refreshToken?: string, userId?: string | null) => Promise<void>;
   clearToken: () => Promise<void>;
   loading: boolean;
 }
@@ -63,16 +64,17 @@ async function loadTokens(): Promise<{ token: string | null; refreshToken: strin
 
 // Server is authoritative for buyer identity; never admit a persisted token
 // without verifying it (and its buyer role) against /me.
-async function verifyRestoredToken(token: string): Promise<boolean> {
+async function verifyRestoredSession(token: string): Promise<{ ok: boolean; userId: string | null }> {
   try {
     const res = await fetch(`${apiBaseUrl()}/me`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!res.ok) return false;
+    if (!res.ok) return { ok: false, userId: null };
     const data = (await res.json()) as { sub?: unknown; role?: unknown };
-    return typeof data.sub === 'string' && data.sub.length > 0 && data.role === 'buyer';
+    const ok = typeof data.sub === 'string' && data.sub.length > 0 && data.role === 'buyer';
+    return { ok, userId: ok ? String(data.sub) : null };
   } catch {
-    return false;
+    return { ok: false, userId: null };
   }
 }
 
@@ -201,6 +203,7 @@ export async function flushPendingLogoutRevocations(): Promise<boolean> {
 export function SecureAuthProvider({ children }: { children: React.ReactNode }) {
   const { token: parentToken, setToken: parentSetToken } = useAuth();
   const [loading, setLoading] = useState(true);
+  const [buyerId, setBuyerId] = useState<string | null>(null);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshTokenRef = useRef<string | null>(null);
   // One refresh flight per initiating session token: concurrent 401s must not
@@ -215,10 +218,10 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   const getToken = () => tokenRef.current;
 
   useEffect(() => {
-    // Account identity, not credential value: a rotation must not retire the
-    // session for the client's 401-retry fence.
-    noteSessionToken(parentToken);
-  }, [parentToken]);
+    // Verified buyer identity, not credential value: a refresh rotation must
+    // not retire the session for the client's 401-retry fence.
+    noteSessionIdentity(buyerId);
+  }, [buyerId]);
 
   useEffect(() => {
     initApiClient(getToken);
@@ -241,12 +244,15 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
       // cleared instead of being silently admitted (E03.7 buyer-session).
       let admittedToken: string | null = token;
       let admittedRefresh: string | null = refreshToken;
+      let admittedBuyerId: string | null = null;
       if (token) {
-        const ok = await verifyRestoredToken(token);
-        if (!ok) {
+        const verified = await verifyRestoredSession(token);
+        if (!verified.ok) {
           admittedToken = null;
           admittedRefresh = null;
           await clearTokens().catch(() => undefined);
+        } else {
+          admittedBuyerId = verified.userId;
         }
       }
       if (done) return; // timeout may have fired during verification
@@ -257,6 +263,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
         // would kill the session we just restored (the API then answers 401
         // and the app signs the buyer out on every cold start).
       }
+      setBuyerId(admittedBuyerId);
       if (admittedRefresh) refreshTokenRef.current = admittedRefresh;
       setLoading(false);
     };
@@ -307,7 +314,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
           body: JSON.stringify({ token: rt }),
         });
         if (!res.ok) throw new Error(`refresh ${res.status}`);
-        const { token, refreshToken } = await res.json() as { token: string; refreshToken: string | null };
+        const { token, refreshToken, userId } = await res.json() as { token: string; refreshToken: string | null; userId?: unknown };
         // The session that started this refresh may have been replaced (account
         // switch, sign-out) while the request was in flight. Its result belongs
         // to the retired session and must not overwrite the live one.
@@ -316,6 +323,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
         // replacement, so save the new one — keeping rt strands the session.
         await saveTokens(token, refreshToken ?? rt);
         refreshTokenRef.current = refreshToken ?? rt;
+        if (typeof userId === 'string' && userId) setBuyerId(userId);
         parentSetToken(token);
         return;
       } catch {
@@ -343,6 +351,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     }
     await clearTokens();
     refreshTokenRef.current = null;
+    setBuyerId(null);
     parentSetToken('');
     clearCachedOrders();
     // Search history is device-global storage — never hand buyer A's queries
@@ -351,7 +360,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     if (reason === 'logout') logEvent('logout_completed', {});
   }
 
-  async function setToken(t: string, refreshToken?: string): Promise<void> {
+  async function setToken(t: string, refreshToken?: string, userId?: string | null): Promise<void> {
     const previous = tokenRef.current;
     if (previous && previous !== t) {
       const deviceToken = await SecureStore.getItemAsync(PUSH_TOKEN_KEY).catch(() => null);
@@ -361,6 +370,9 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
         deviceToken,
       ).catch(() => undefined);
       await flushPendingLogoutRevocations().catch(() => false);
+      // A different credential is not proof of the same buyer. Fence in-flight
+      // requests immediately, independent of opaque-token contents.
+      bumpSessionGeneration();
     } else {
       await flushPendingLogoutRevocations().catch(() => false);
     }
@@ -368,6 +380,13 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     // Access-only sign-in starts a new session: the previous account's refresh
     // credential must not survive it.
     refreshTokenRef.current = refreshToken ?? null;
+    if (userId) setBuyerId(userId);
+    else setBuyerId(null);
+    void (async () => {
+      if (userId) return;
+      const verified = await verifyRestoredSession(t);
+      if (verified.ok && tokenRef.current === t) setBuyerId(verified.userId);
+    })();
     // No session-cookie teardown here: the server revokes the session id
     // carried by the presented token, so calling /auth/logout with the NEW
     // token killed the session this call just created (every API call after
@@ -382,10 +401,15 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   }
 
   return (
-    <SecureAuthCtx.Provider value={{ token: parentToken, setToken, clearToken, loading }}>
+    <SecureAuthCtx.Provider value={{ token: parentToken, buyerId, setToken, clearToken, loading }}>
       {children}
     </SecureAuthCtx.Provider>
   );
+}
+
+export function useBuyerId(): string | null {
+  const ctx = useContext(SecureAuthCtx);
+  return ctx?.buyerId ?? null;
 }
 
 export function useSecureAuth(): SecureAuthContextValue {

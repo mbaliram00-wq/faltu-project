@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApiClient } from '../infrastructure/apiClient';
 import { useAuth } from '../hooks/useAuth';
+import { useBuyerId } from './SecureAuthProvider';
 import { logEvent } from '../observability/logger';
 import { enqueueCartOp, replayCartQueue, cartQueueLength, isRetryableCartError } from '../infrastructure/cartQueue';
 import { PendingOnlinePaymentError, InvalidServerOrderTotalError, runCheckoutCart, type CartCheckoutOutcome } from '../domain/checkout';
@@ -71,7 +72,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [loading, setLoading] = useState(false);
   const { token } = useAuth();
-  const buyerId = buyerIdFromAccessToken(token);
+  const secureBuyerId = useBuyerId();
+  const buyerId = secureBuyerId ?? buyerIdFromAccessToken(token);
   const queueScope = buyerId ? `buyer:${buyerId}` : 'anonymous';
   const assertOfflineQueueOwner = useCallback(() => {
     if (!buyerId) throw new Error('Sign in to save cart changes while offline.');

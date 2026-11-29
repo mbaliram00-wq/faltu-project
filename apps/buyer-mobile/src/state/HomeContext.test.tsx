@@ -74,6 +74,7 @@ vi.mock('../hooks/useBuyerApi', () => ({
 }));
 vi.mock('../state/SecureAuthProvider', () => ({
   useSecureAuth: () => ({ token: mocks.token, loading: mocks.authLoading, setToken: vi.fn(), clearToken: vi.fn() }),
+  useBuyerId: () => null,
 }));
 vi.mock('../state/CartProvider', () => ({
   useCart: () => ({
