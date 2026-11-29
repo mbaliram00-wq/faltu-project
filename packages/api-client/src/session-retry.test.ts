@@ -158,3 +158,69 @@ it('does not replay a mutation with no bearer or trusted session continuity', as
   expect(h.refreshCalls()).toBe(0);
   expect(h.calls).toEqual([{ method: 'DELETE', authorization: null }]);
 });
+
+
+// Regression acceptance for explicit lifecycle generation. These fixtures use
+// synthetic opaque credentials and deterministic deferred promises, no network.
+it('does not dispatch a retired mutation after initial async credential acquisition', async () => {
+  let generation = 1;
+  const credentialRead = deferred<string>();
+  const calls: string[] = [];
+  const fetchImpl: typeof fetch = async (_input, init) => {
+    calls.push(new Headers(init?.headers).get('authorization') ?? '');
+    return new Response('{}', { status: 200 });
+  };
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test',
+    getSessionGeneration: () => generation,
+    getToken: () => credentialRead.promise,
+    fetchImpl,
+  });
+  const pending = client.clearCart().then(() => false, () => true);
+  generation = 2;
+  credentialRead.resolve('account-b-opaque');
+  expect(await pending).toBe(true);
+  expect(calls).toEqual([]);
+});
+
+it('does not publish an authenticated response after a same-account session is retired', async () => {
+  let generation = 1;
+  const started = deferred<void>();
+  const response = deferred<Response>();
+  const fetchImpl: typeof fetch = async () => {
+    started.resolve(undefined);
+    return response.promise;
+  };
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test',
+    getSessionGeneration: () => generation,
+    getToken: () => 'account-a-opaque',
+    fetchImpl,
+  });
+  const pending = client.me().then(() => false, () => true);
+  await started.promise;
+  // The logical login changed even if the credential fixture did not.
+  generation = 2;
+  response.resolve(new Response(JSON.stringify({ sub: 'account-a', role: 'buyer' }), { status: 200 }));
+  expect(await pending).toBe(true);
+});
+
+it('allows an authenticated response after a credential rotation within the same generation', async () => {
+  let token = 'account-a-opaque-old';
+  const started = deferred<void>();
+  const response = deferred<Response>();
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test',
+    getSessionGeneration: () => 1,
+    getToken: () => token,
+    fetchImpl: async () => {
+      started.resolve(undefined);
+      return response.promise;
+    },
+  });
+  const pending = client.me();
+  await started.promise;
+  token = 'account-a-opaque-new';
+  response.resolve(new Response(JSON.stringify({ sub: 'account-a', role: 'buyer' }), { status: 200 }));
+  await expect(pending).resolves.toMatchObject({ sub: 'account-a', role: 'buyer' });
+});
