@@ -21,3 +21,13 @@ export function storeCuisine(store: { cuisine?: string | string[] | null }): str
   if (!c) return '';
   return Array.isArray(c) ? c.join(', ') : String(c);
 }
+
+/** Only a server-supplied delivery estimate may be shown; kitchen prep and SLA are not delivery ETAs. */
+export function restaurantDeliveryEstimate(
+  store: { etaMinutes?: number | null; openNow?: boolean | null; prepMinutes?: number; slaMinutes?: number },
+  deliveryState?: 'available' | 'unavailable' | 'unknown' | 'checking',
+): number | null {
+  const eta = store.etaMinutes;
+  if (store.openNow !== true || deliveryState !== 'available') return null;
+  return typeof eta === 'number' && Number.isFinite(eta) && eta > 0 ? eta : null;
+}

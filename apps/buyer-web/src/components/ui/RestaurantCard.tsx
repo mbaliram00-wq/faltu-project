@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { imgSrc, storeCuisine, storeRating } from '../../lib/media';
+import { imgSrc, storeCuisine, storeRating, restaurantDeliveryEstimate } from '../../lib/media';
 
 export interface RestaurantCardStore {
   id: string;
@@ -7,17 +7,17 @@ export interface RestaurantCardStore {
   imageUrl?: string | null;
   rating?: number | { average?: number; count?: number } | null;
   cuisine?: string | string[] | null;
-  etaMinutes?: number;
+  etaMinutes?: number | null;
   prepMinutes?: number;
   slaMinutes?: number;
-  openNow?: boolean;
+  openNow?: boolean | null;
   offers?: { text?: string }[];
 }
 
 export function RestaurantCard({ store, deliveryState, deliveryLabel }: { store: RestaurantCardStore; deliveryState?: 'available' | 'unavailable' | 'unknown' | 'checking'; deliveryLabel?: string }) {
   const rating = storeRating(store);
   const cuisine = storeCuisine(store);
-  const eta = store.etaMinutes ?? store.prepMinutes ?? store.slaMinutes;
+  const eta = restaurantDeliveryEstimate(store, deliveryState);
   const src = imgSrc(store.imageUrl);
   const closed = store.openNow === false;
   const offer = store.offers?.[0]?.text;
@@ -36,7 +36,7 @@ export function RestaurantCard({ store, deliveryState, deliveryLabel }: { store:
           <span className={`rating-chip${rating != null && rating >= 4 ? ' rating-chip--high' : ''}`}>
             {rating != null ? `${rating.toFixed(1)} ★` : 'NEW'}
           </span>
-          {eta != null && <span>{eta} min</span>}
+          {eta != null && <span>~{eta} min</span>}
         </div>
         {cuisine && <div className="restaurant-card__cuisine">{cuisine}</div>}
       </div>
