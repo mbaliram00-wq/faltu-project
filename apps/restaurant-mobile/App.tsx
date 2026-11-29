@@ -114,7 +114,7 @@ import {
   outletScopeTitle,
   scopedOutletIds,
 } from './src/partner-scope';
-import { funnelPct, barScaleMax, HUB_TABS, type HubTab, staffCreateInput, canReactivateStaff } from './src/owner-hub';
+import { funnelPct, barScaleMax, HUB_TABS, type HubTab, staffCreateInput, canReactivateStaff, runScopedReportReads } from './src/owner-hub';
 import { ring, silence } from './src/ringer';
 import {
   registerForPush,
@@ -428,6 +428,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const reportDaysRef = useRef(7);
   const reportRangeVersion = useRef(0);
   const reportRequestIds = useRef({ business: 0, store: 0, metrics: 0 });
+  const reportFlight = useRef<{ key: string } | null>(null);
   const [reportRangeLoading, setReportRangeLoading] = useState(false);
   /** Owner's Hub tab (Overview/Sales/Funnel/Dishes). */
   const [hubTab, setHubTab] = useState<HubTab>('overview');
@@ -566,6 +567,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setAdCampaigns([]);
     setMyStores([]);
     reportRangeVersion.current += 1;
+    reportFlight.current = null;
     setReportRangeLoading(false);
     setReport(null);
     setBusiness(null);
@@ -850,6 +852,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (productsScopeRef.current !== productsScope) {
           // Never display a prior account/outlet catalog while a new scope loads.
           productsScopeRef.current = productsScope;
+          reportFlight.current = null;
+          reportRequestIds.current.business += 1;
+          reportRequestIds.current.store += 1;
+          reportRequestIds.current.metrics += 1;
+          setReportRangeLoading(false);
+          setBusiness(null);
+          setReport(null);
+          setMetrics(null);
           closeDishEditor();
           setProducts([]);
         }
@@ -905,7 +915,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             // Fail closed: without a verified outlet list, never query an unscoped partner order board.
             setMyStores([]);
             if (currentBoard()) { publishBoardRows([]); publishBoardState('unavailable'); }
+            reportFlight.current = null;
+            reportRequestIds.current.business += 1;
+            reportRequestIds.current.store += 1;
+            reportRequestIds.current.metrics += 1;
+            setReportRangeLoading(false);
             setBusiness(null);
+            setReport(null);
+            setMetrics(null);
             setRealCounts(null);
             setSyncIssue('Outlet access could not be verified. Orders are hidden until outlet access can be refreshed.');
             return;
@@ -922,7 +939,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         const boardScope = u.role === 'partner' ? scope : undefined;
         if (u.role === 'partner' && scope.length === 0) {
           if (currentBoard()) { publishBoardRows([]); publishBoardState('unavailable'); }
+          reportFlight.current = null;
+          reportRequestIds.current.business += 1;
+          reportRequestIds.current.store += 1;
+          reportRequestIds.current.metrics += 1;
+          setReportRangeLoading(false);
           setBusiness(null);
+          setReport(null);
+          setMetrics(null);
           setRealCounts(null);
           setSyncIssue('No outlets are currently available to this partner account. Verify outlet access before loading orders.');
           return;
@@ -936,21 +960,63 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           boardPublished = true;
         }
 
-        // Business card (All Outlets): one report for the scope.
+        // Reports are read-only and not a prerequisite for the next board refresh.
+        // Keep one sequential batch per verified account/outlet/range; a retired
+        // batch cannot publish results or start its next report.
         if (currentRange()) {
-          const request = ++reportRequestIds.current.business;
-          const current = () => currentRange() && request === reportRequestIds.current.business;
-          if (u.role === 'partner' && boardScope) {
-            try {
-              const result = await api.getBusinessReport({ days, storeIds: boardScope });
-              if (!isCurrentSession()) return;
-              if (current()) setBusiness(result);
-            } catch {
-              if (!isCurrentSession()) return;
-              if (current()) setBusiness(null);
+          const key = JSON.stringify([generation, boardVersion, rangeVersion, u.sub, u.role, sid, [...(boardScope ?? [])].sort()]);
+          if (reportFlight.current?.key !== key) {
+            const owner = { key };
+            reportFlight.current = owner;
+            const batchCurrent = () => currentRange() && reportFlight.current === owner;
+            const businessRequest = ++reportRequestIds.current.business;
+            const storeRequest = ++reportRequestIds.current.store;
+            const metricsRequest = ++reportRequestIds.current.metrics;
+            setReportRangeLoading(Boolean(sid));
+            if (u.role !== 'partner' || !boardScope) setBusiness(null);
+            if (!sid) {
+              setReport(null);
+              setMetrics(null);
             }
-          } else {
-            setBusiness(null);
+            void runScopedReportReads(batchCurrent, [
+              async () => {
+                if (u.role !== 'partner' || !boardScope) return;
+                const current = () => batchCurrent() && businessRequest === reportRequestIds.current.business;
+                try {
+                  const result = await api.getBusinessReport({ days, storeIds: boardScope });
+                  if (current()) setBusiness(result);
+                } catch {
+                  if (current()) setBusiness(null);
+                }
+              },
+              async () => {
+                if (!sid) return;
+                const current = () => batchCurrent() && storeRequest === reportRequestIds.current.store;
+                try {
+                  const result = await api.getStoreReport(sid, days);
+                  if (current()) setReport(result);
+                } catch {
+                  if (current()) setReport(null);
+                } finally {
+                  if (current()) setReportRangeLoading(false);
+                }
+              },
+              async () => {
+                if (!sid) return;
+                const current = () => batchCurrent() && metricsRequest === reportRequestIds.current.metrics;
+                try {
+                  const result = await api.getStoreMetrics(sid, days);
+                  if (current()) setMetrics(result);
+                } catch {
+                  if (current()) setMetrics(null);
+                }
+              },
+            ]).finally(() => {
+              if (reportFlight.current === owner) {
+                if (batchCurrent()) setReportRangeLoading(false);
+                reportFlight.current = null;
+              }
+            });
           }
         }
 
@@ -1017,33 +1083,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           } else {
             setAdCampaigns([]);
           }
-          if (currentRange()) {
-            const request = ++reportRequestIds.current.store;
-            const current = () => currentRange() && request === reportRequestIds.current.store;
-            setReportRangeLoading(true);
-            try {
-              const result = await api.getStoreReport(sid, days);
-              if (!isCurrentSession()) return;
-              if (current()) setReport(result);
-            } catch {
-              if (!isCurrentSession()) return;
-              if (current()) setReport(null);
-            } finally {
-              if (current()) setReportRangeLoading(false);
-            }
-          }
-          if (currentRange()) {
-            const request = ++reportRequestIds.current.metrics;
-            const current = () => currentRange() && request === reportRequestIds.current.metrics;
-            try {
-              const result = await api.getStoreMetrics(sid, days);
-              if (!isCurrentSession()) return;
-              if (current()) setMetrics(result);
-            } catch {
-              if (!isCurrentSession()) return;
-              if (current()) setMetrics(null);
-            }
-          }
           if (OWNER_ROLES.has(String(u.role))) {
             const supportScopeKey = `${String(u.sub ?? '')}|${String(u.role ?? '')}|${sid}`;
             if (storeCasesScopeRef.current !== supportScopeKey) {
@@ -1109,13 +1148,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setDishRatings([]);
           setStoreAddons([]);
           setAdCampaigns([]);
-          if (currentRange()) {
-            reportRequestIds.current.store += 1;
-            reportRequestIds.current.metrics += 1;
-            setReport(null);
-            setMetrics(null);
-            setReportRangeLoading(false);
-          }
           setStoreStaff([]);
           setStoreLeaves([]);
           setStoreCases([]);
@@ -1601,6 +1633,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const generation = loadGeneration;
     if (generation !== authGenerationRef.current) return;
     const rangeVersion = ++reportRangeVersion.current;
+    reportFlight.current = null;
     const boardVersion = boardVersionRef.current;
     const currentRange = () => generation === authGenerationRef.current &&
       boardVersion === boardVersionRef.current && rangeVersion === reportRangeVersion.current;
@@ -5300,6 +5333,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         : [...currentScope, o.id];
                       const all = next.length === myStores.length;
                       boardVersionRef.current += 1;
+                      reportFlight.current = null;
                       setReportRangeLoading(false);
                       outletSelectionRef.current = all ? [] : next;
                       setOutletSelection(outletSelectionRef.current);
