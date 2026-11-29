@@ -22,7 +22,9 @@ describe('laneOf', () => {
     expect(laneOf('PICKING')).toBe('preparing');
     expect(laneOf('PACKING')).toBe('preparing');
     expect(laneOf('PACKED')).toBe('ready');
-    expect(laneOf('ASSIGNED')).toBe('picked');
+    expect(laneOf('ASSIGNED')).toBe('ready');
+    expect(inLane('ASSIGNED', 'picked')).toBe(false);
+    expect(inLane('ASSIGNED', 'ready')).toBe(true);
     expect(laneOf('PICKED_UP')).toBe('picked');
     expect(laneOf('IN_TRANSIT')).toBe('picked');
     expect(laneOf('REFUNDED')).toBe('cancelled');
