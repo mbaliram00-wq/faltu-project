@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   codOutstandingPaisa,
   orderBoardEmptyState,
+  orderSlaMinutes,
   handoverCodeDisplay,
   handoverEligible,
   imagePreviewUri,
@@ -200,4 +201,22 @@ describe('order board empty state', () => {
       }
     }
   }
+});
+
+describe('outlet-scoped order SLA', () => {
+  it('uses only the matching loaded outlet SLA', () => {
+    expect(orderSlaMinutes('a', 'a', { id: 'a', slaMinutes: 20 })).toBe(20);
+    expect(orderSlaMinutes('b', 'a', { id: 'a', slaMinutes: 20 })).toBe(0);
+    expect(orderSlaMinutes('b', 'b', { id: 'a', slaMinutes: 20 })).toBe(0);
+    expect(orderSlaMinutes('a', 'a', null)).toBe(0);
+    expect(orderSlaMinutes(null, 'a', { id: 'a', slaMinutes: 20 })).toBe(0);
+    expect(orderSlaMinutes('', '', { id: '', slaMinutes: 20 })).toBe(0);
+  });
+  it('does not substitute delivery ETA or invalid SLA values', () => {
+    const etaOnly = { id: 'a', etaMinutes: 35 };
+    expect(orderSlaMinutes('a', 'a', etaOnly)).toBe(0);
+    for (const slaMinutes of [undefined, null, 0, -1, NaN, Infinity]) {
+      expect(orderSlaMinutes('a', 'a', { id: 'a', slaMinutes })).toBe(0);
+    }
+  });
 });

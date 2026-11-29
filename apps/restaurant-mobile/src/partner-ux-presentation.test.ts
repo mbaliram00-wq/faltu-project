@@ -8,6 +8,14 @@ const menu = source.slice(source.indexOf('const renderMenu ='), source.indexOf('
 const cards = source.slice(source.indexOf('const renderOrderCard ='), source.indexOf('const renderHome ='));
 
 describe('restaurant partner presentation', () => {
+  it('uses outlet-scoped SLA consistently across delayed counts, filters and timers', () => {
+    expect(source).toContain('orderSlaMinutes(o.storeId, storeId, store)');
+    expect(source).toContain('delayTag(o.createdAt, orderSla(o), now)');
+    expect(source).toContain('delayTag(o.createdAt, orderSla(o), nowMs)');
+    expect(cards).toContain('const sla = orderSla(o);');
+    expect(source).toContain('ctaTimer(priority, orderSla(priority), now)');
+    expect(source).not.toContain('store?.slaMinutes ?? store?.etaMinutes');
+  });
   it('pauses display-only countdowns while signed out or backgrounded', () => {
     const clock = source.slice(source.indexOf('function useNow('), source.indexOf('export default function App()'));
     expect(clock).toContain('if (!enabled) return;');

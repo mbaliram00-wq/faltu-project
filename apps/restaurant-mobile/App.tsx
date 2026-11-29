@@ -132,6 +132,7 @@ import { printTicket, sharePdf, shareTicket } from './src/ticket';
 import {
   codOutstandingPaisa,
   orderBoardEmptyState,
+  orderSlaMinutes,
   handoverCodeDisplay,
   handoverEligible,
   imagePreviewUri,
@@ -2016,13 +2017,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** /me/stores lists partner-owned stores (admin: all). A manager has none to switch. */
   const canSeeOutlets = role === 'partner' || role === 'admin';
 
+  // Only a matching loaded outlet provides a confirmed SLA; delivery ETA is not kitchen SLA.
+  const orderSla = useCallback((o: Order) => orderSlaMinutes(o.storeId, storeId, store), [storeId, store]);
   const delayedCount = useMemo(() => {
-    const sla = store?.slaMinutes ?? store?.etaMinutes ?? 0;
     return orders.filter((o) => {
       if (bucketOf(o.status) !== 'NEW') return false;
-      return delayTag(o.createdAt, sla, now).kind === 'over';
+      return delayTag(o.createdAt, orderSla(o), now).kind === 'over';
     }).length;
-  }, [orders, store, now]);
+  }, [orders, orderSla, now]);
 
   const priority = useMemo(() => pickPriority(liveOrders), [liveOrders]);
 
@@ -2132,7 +2134,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       );
     }
     const nowMs = now;
-    const sla = store?.slaMinutes ?? store?.etaMinutes ?? 0;
     switch (orderFilter) {
       case 'action':
         return sortForKitchen(list.filter((o) => NEEDS_ACTION.includes(bucketOf(o.status))));
@@ -2149,11 +2150,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           return b === 'HANDED_OFF' || b === 'COMPLETED' || b === 'CANCELLED';
         });
       case 'delayed':
-        return sortForKitchen(list.filter((o) => bucketOf(o.status) === 'NEW' && delayTag(o.createdAt, sla, nowMs).kind === 'over'));
+        return sortForKitchen(list.filter((o) => bucketOf(o.status) === 'NEW' && delayTag(o.createdAt, orderSla(o), nowMs).kind === 'over'));
       default:
         return list;
     }
-  }, [orders, search, orderFilter, store, now]);
+  }, [orders, search, orderFilter, orderSla, now]);
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -2265,7 +2266,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const id = String(o.id);
     const b = bucketOf(st);
     const cta = primaryCta(st);
-    const sla = store?.slaMinutes ?? store?.etaMinutes ?? 0;
+    const sla = orderSla(o);
     const delay = b === 'NEW' ? delayTag(o.createdAt, sla, now) : { kind: 'none' as const, label: '' };
     const cd = cta ? ctaLateText(lang, ctaTimer(o, sla, now)) : '';
     const isExpanded = expanded === id;
@@ -3279,7 +3280,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           (() => {
             const cta = primaryCta(String(priority.status));
             const b = bucketOf(String(priority.status));
-            const cd = cta ? ctaLateText(lang, ctaTimer(priority, store?.slaMinutes ?? store?.etaMinutes ?? 0, now)) : '';
+            const cd = cta ? ctaLateText(lang, ctaTimer(priority, orderSla(priority), now)) : '';
             return (
               <Card style={{ borderColor: colors.statusWarning }}>
                 <View style={styles.rowBetween}>
