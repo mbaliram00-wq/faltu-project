@@ -1190,7 +1190,8 @@ async function loadProducts() {
     return;
   }
   if (!selectedStoreId) return;
-  if (serviceMode === 'restaurants' && searchMode === 'restaurants' && productQuery) {
+  const isStoreDetail = typeof window !== 'undefined' && window.location.pathname.startsWith('/store/');
+  if (!isStoreDetail && serviceMode === 'restaurants' && searchMode === 'restaurants' && productQuery) {
     const q = productQuery.toLowerCase();
     const match = stores.find(
       (s) =>
@@ -1210,19 +1211,20 @@ async function loadProducts() {
   if (listEl) listEl.innerHTML = skeletonRows(4, 'li');
   const reqId = ++productsRequestId;
   const isHomeCatalog = typeof window !== 'undefined' && window.location.pathname === '/';
-  const result = await client().searchCatalog(selectedStoreId, {
+  const requestedStoreId = selectedStoreId;
+  const result = await client().searchCatalog(requestedStoreId, {
     ...(isHomeCatalog ? { limit: HOME_CATALOG_PAGE_SIZE, offset: 0 } : {}),
     // Grocery search is product search — send q always. Restaurants mode with
     // searchMode='restaurants' treats q as a store name (handled above) and
     // must not filter products by it.
-    ...(productQuery && (searchMode === 'dishes' || serviceMode === 'grocery') ? { q: productQuery } : {}),
+    ...(!isStoreDetail && productQuery && (searchMode === 'dishes' || serviceMode === 'grocery') ? { q: productQuery } : {}),
     ...(productCategory ? { category: productCategory } : {}),
     ...(productInStockOnly ? { inStock: true } : {}),
     ...(productSort && productSort !== 'name' ? { sort: productSort } : {}),
   });
-productsLoading = false;
+  if (reqId !== productsRequestId || requestedStoreId !== selectedStoreId) return; // stale request
+  productsLoading = false;
   listLoading = false;
-  if (reqId !== productsRequestId) return; // stale — newer request in flight
   products = result.products;
   categories = result.categories ?? [];
   searchBackend = result.backend ?? '';
@@ -1231,9 +1233,10 @@ productsLoading = false;
   // and count impressions; anything else leaves the organic order untouched.
   sponsored = new Map();
   try {
-    const placed = (await client().rankAds(selectedStoreId))
+    const placed = (await client().rankAds(requestedStoreId))
       .filter((r) => r.score > 0)
       .slice(0, 2);
+    if (reqId !== productsRequestId || requestedStoreId !== selectedStoreId) return;
     sponsored = new Map(placed.map((r) => [r.productId, r.campaignId]));
     if (sponsored.size) {
       const reordered = products.filter((p) => sponsored.has(String(p.id)));
@@ -1249,6 +1252,7 @@ productsLoading = false;
   } catch {
     // ads down → organic feed untouched
   }
+  if (reqId !== productsRequestId || requestedStoreId !== selectedStoreId) return;
   // Callers that fire-and-forget need the DOM updated here anyway; the patch is
   // list-region-only and idempotent for callers that render afterwards.
   patchProductList();
@@ -5873,8 +5877,10 @@ function getReactHandlers(): Partial<AppState> {
     },
     selectStore: async (id: string) => {
       selectedStoreId = id;
+      productQuery = '';
+      productCategory = '';
       await loadProducts();
-      syncReactState();
+      if (selectedStoreId === id) syncReactState();
     },
     reorderOrder: (orderId?: string) => reorderOrder(orderId),
     cancelOrder: async (orderId: string) => {

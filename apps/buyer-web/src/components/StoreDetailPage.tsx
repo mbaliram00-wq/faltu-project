@@ -93,7 +93,7 @@ export function StoreDetailPage() {
                   <Badge variant="success">★ {rating?.toFixed(1) ?? 'New'}</Badge>
                   {openNow != null && (
                     <Badge variant={openNow ? 'success' : 'warning'}>
-                      {openNow ? label('store.openNow') : label('store.closedOpens').replace('{time}', store.openLocal ?? '')}
+                      {openNow ? label('store.openNow') : label('store.closed')}
                     </Badge>
                   )}
                   {etaMin != null && <Badge variant="neutral">{label('home.minutes').replace('{minutes}', String(etaMin))}</Badge>}
