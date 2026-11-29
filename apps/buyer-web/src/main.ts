@@ -59,6 +59,7 @@ import { productBadges } from './lib/product-badges';
 import { statusLabel } from './lib/labels';
 import { friendlyError } from './lib/errors';
 import { trapFocus } from './lib/focus';
+import { activeAddonChoices } from './lib/addon-selection';
 import { toast, toastSuccess, toastError } from './lib/toast';
 import { onBreakpointChange } from './lib/responsive';
 import { retry } from './lib/retry';
@@ -1349,87 +1350,104 @@ async function placeAndPay(_productId: string) {
   setStatus('Add the item to your cart and review the total before choosing a payment method.', 'info');
 }
 
-/** Available add-ons per dish, cached per product id ([] = none / no access). */
-const dishAddonsCache = new Map<string, AddonRow[]>();
-const addonPickerSel = new Set<string>();
+/** One first-add workflow at a time; options are fetched afresh. */
+let addonFlowBusy = false;
 /** Cart-total helper: priced customizations ride on the line (order-side fold). */
 function addonPaisaOf(customizations?: { pricePaisa?: number }[] | null): number {
   return (customizations ?? []).reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
 }
 
-/** Zomato Add flow: dishes without add-ons add straight away; else open picker. */
-async function addFlow(productId: string): Promise<void> {
-  if (!selectedStoreId) return;
-  let rows = dishAddonsCache.get(productId);
-  if (rows === undefined) {
-    try {
-      rows = ((await client().listProductAddons(selectedStoreId, productId)) as AddonRow[]).filter(
-        (a) => a.active,
-      );
-    } catch {
-      rows = [];
-    }
-    dishAddonsCache.set(productId, rows);
-  }
-  if (!rows.length) {
-    void addToCart(productId);
+/** Use the same first-add workflow from both buyer-web shells. */
+async function addFlow(productId: string, explicitStoreId?: string): Promise<void> {
+  const product = products.find((p) => p.id === productId);
+  const storeId = explicitStoreId ?? product?.storeId ?? selectedStoreId;
+  if (!storeId || !product || product.storeId !== storeId || product.listed === false) {
+    setStatus('Item is no longer available. Refresh the menu.', 'error');
     return;
   }
-  openAddonPicker(productId, rows);
+  if (serviceMode !== 'restaurants') {
+    await addToCart(productId, storeId);
+    return;
+  }
+  if (addonFlowBusy) return;
+  if (cart?.items?.length && cart.storeId && cart.storeId !== storeId) {
+    setStatus('Your cart belongs to another store. Review or clear it before customizing this dish.', 'info');
+    return;
+  }
+  const startingToken = token;
+  const startingPath = window.location.pathname;
+  const current = () => token === startingToken && window.location.pathname === startingPath &&
+    serviceMode === 'restaurants' && products.some((p) => p.id === productId &&
+      p.storeId === storeId && p.listed !== false && p.pricePaisa === product.pricePaisa);
+  addonFlowBusy = true;
+  try {
+    const rows = activeAddonChoices(await client().listProductAddons(storeId, productId), storeId, productId);
+    if (!current()) return;
+    const chosen = rows.length ? await openAddonPicker(product.pricePaisa, rows) : [];
+    if (chosen === null || !current()) return;
+    // Cart storage has one line per product; never silently merge another customization.
+    if (cart?.items?.some((line) => line.productId === productId) ||
+        (cart?.items?.length && cart.storeId && cart.storeId !== storeId)) {
+      setStatus('Cart changed. Review your existing items before adding this dish.', 'info');
+      return;
+    }
+    await addToCart(productId, storeId, chosen);
+  } catch {
+    if (current()) setStatus('Could not load add-ons. Retry adding this dish; nothing was added.', 'error');
+  } finally {
+    addonFlowBusy = false;
+  }
 }
 
-function openAddonPicker(productId: string, rows: AddonRow[]): void {
-  addonPickerSel.clear();
-  const base = products.find((p) => p.id === productId)?.pricePaisa ?? 0;
-  const dialog = document.createElement('div');
-  dialog.className = 'cart-clear-confirm';
-  dialog.setAttribute('role', 'dialog');
-  dialog.setAttribute('aria-modal', 'true');
-  dialog.setAttribute('aria-label', 'Choose add-ons');
-  dialog.innerHTML = `<div class="cart-clear-dialog">
-      <h3>Add-ons</h3>
-      <div class="row" style="gap:.4rem;flex-wrap:wrap">${rows
-        .map(
-          (a) =>
-            `<button type="button" class="ghost addon-chip" data-addon-sel="${escapeHtml(String(a.id))}" aria-pressed="false">${escapeHtml(a.name)} · ${fmtPaisa(a.pricePaisa)}</button>`,
-        )
-        .join('')}</div>
-      <p style="margin:.6rem 0 .2rem"><strong id="addonTotal">Total ${fmtPaisa(base)}</strong></p>
+function openAddonPicker(base: number, rows: AddonRow[]): Promise<{ name: string; value: string; pricePaisa: number }[] | null> {
+  return new Promise((resolve) => {
+    const selected = new Set<string>();
+    const dialog = document.createElement('div');
+    dialog.className = 'cart-clear-confirm';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', 'Choose add-ons');
+    dialog.innerHTML = `<div class="cart-clear-dialog">
+      <h3>Choose add-ons</h3>
+      <div class="row" style="gap:.4rem;flex-wrap:wrap">${rows.map((a) =>
+        `<button type="button" class="ghost addon-chip" data-addon-sel="${escapeHtml(a.id)}" aria-pressed="false">${escapeHtml(a.name)} · ${fmtPaisa(a.pricePaisa)}</button>`).join('')}</div>
+      <p role="status" aria-live="polite"><strong id="addonTotal">Estimated total ${fmtPaisa(base)}</strong></p>
       <div class="row" style="gap:.5rem">
         <button type="button" class="ghost" id="addonCancel">Cancel</button>
         <button type="button" id="addonAdd">Add to cart</button>
       </div>
     </div>`;
-  const updateTotal = () => {
-    const sum = rows
-      .filter((a) => addonPickerSel.has(String(a.id)))
-      .reduce((s, a) => s + a.pricePaisa, 0);
-    dialog.querySelector('#addonTotal')!.textContent = `Total ${fmtPaisa(base + sum)}`;
-  };
-  dialog.querySelectorAll('[data-addon-sel]').forEach((btn) =>
-    btn.addEventListener('click', () => {
+    const updateTotal = () => {
+      const sum = rows.filter((a) => selected.has(a.id)).reduce((s, a) => s + a.pricePaisa, 0);
+      dialog.querySelector('#addonTotal')!.textContent = `Estimated total ${fmtPaisa(base + sum)}`;
+    };
+    dialog.querySelectorAll('[data-addon-sel]').forEach((btn) => btn.addEventListener('click', () => {
       const id = (btn as HTMLElement).dataset['addonSel']!;
-      const on = !addonPickerSel.has(id);
-      if (on) addonPickerSel.add(id);
-      else addonPickerSel.delete(id);
-      (btn as HTMLElement).setAttribute('aria-pressed', String(on));
+      const on = !selected.has(id);
+      if (on) selected.add(id); else selected.delete(id);
+      btn.setAttribute('aria-pressed', String(on));
       btn.classList.toggle('is-on', on);
       updateTotal();
-    }),
-  );
-  dialog.querySelector('#addonCancel')!.addEventListener('click', () => dialog.remove());
-  dialog.addEventListener('click', (e) => {
-    if (e.target === dialog) dialog.remove();
+    }));
+    document.body.appendChild(dialog);
+    const releaseFocus = trapFocus(dialog);
+    const close = (value: { name: string; value: string; pricePaisa: number }[] | null) => {
+      releaseFocus();
+      window.removeEventListener('popstate', cancel);
+      dialog.remove();
+      resolve(value);
+    };
+    const cancel = () => close(null);
+    window.addEventListener('popstate', cancel);
+    dialog.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); cancel(); }
+    }, true);
+    dialog.querySelector('#addonCancel')!.addEventListener('click', cancel);
+    dialog.addEventListener('click', (event) => { if (event.target === dialog) cancel(); });
+    dialog.querySelector('#addonAdd')!.addEventListener('click', () => close(
+      rows.filter((a) => selected.has(a.id)).map((a) => ({ name: a.name, value: '', pricePaisa: a.pricePaisa })),
+    ));
   });
-  dialog.querySelector('#addonAdd')!.addEventListener('click', () => {
-    // Priced customization shape: value empty = add-on line ("Extra cheese +₹₂·₅₀" on the ticket).
-    const chosen = rows
-      .filter((a) => addonPickerSel.has(String(a.id)))
-      .map((a) => ({ name: a.name, value: '', pricePaisa: a.pricePaisa }));
-    dialog.remove();
-    void addToCart(productId, undefined, chosen);
-  });
-  document.body.appendChild(dialog);
 }
 
 async function addToCart(
@@ -5862,7 +5880,7 @@ function getReactHandlers(): Partial<AppState> {
       await loadAddressBook();
       render();
     },
-    addToCart: (productId: string, storeId?: string) => addToCart(productId, storeId),
+    addToCart: (productId: string, storeId?: string) => addFlow(productId, storeId),
     startCheckout: () => {
       if (!cart?.items?.length) return;
       if (checkoutInFlight) return;
