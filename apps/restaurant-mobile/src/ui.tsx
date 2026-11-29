@@ -413,7 +413,7 @@ export function Toast({ message, tone = 'neutral' }: { message: string; tone?: T
         zIndex: theme.z.toast,
       }}
     >
-      <Text style={{ color: fg, fontSize: 13, fontWeight: '600', textAlign: 'center' }}>{message}</Text>
+      <Text accessibilityLiveRegion="polite" style={{ color: fg, fontSize: 13, fontWeight: '600', textAlign: 'center' }}>{message}</Text>
     </Animated.View>
   );
 }
