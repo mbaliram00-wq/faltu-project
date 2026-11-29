@@ -104,3 +104,56 @@ describe('shareTicket account ownership', () => {
     expect(Sharing.shareAsync).not.toHaveBeenCalled();
   });
 });
+
+/** Explicit scheduling controls: no wall-clock sleeps or real native files. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => { resolve = settle; });
+  return { promise, resolve };
+}
+
+describe('PDF share deferred native boundaries', () => {
+  it('does not generate a PDF when scope retires during availability check', async () => {
+    const available = deferred<boolean>();
+    let current = true;
+    vi.mocked(Sharing.isAvailableAsync).mockReturnValueOnce(available.promise);
+    const pending = sharePdf('<html>statement</html>', 'Statement', () => current);
+
+    expect(Sharing.isAvailableAsync).toHaveBeenCalledOnce();
+    expect(Print.printToFileAsync).not.toHaveBeenCalled();
+    current = false;
+    available.resolve(true);
+
+    await expect(pending).resolves.toBe(false);
+    expect(Print.printToFileAsync).not.toHaveBeenCalled();
+    expect(Sharing.shareAsync).not.toHaveBeenCalled();
+  });
+
+  it('a retired statement cannot open its share sheet after a newer ticket completes', async () => {
+    type PrintResult = Awaited<ReturnType<typeof Print.printToFileAsync>>;
+    const oldPrint = deferred<PrintResult>();
+    const oldStarted = deferred<void>();
+    let generation = 1;
+    vi.mocked(Sharing.isAvailableAsync).mockResolvedValue(true);
+    vi.mocked(Print.printToFileAsync)
+      .mockImplementationOnce(() => {
+        oldStarted.resolve(undefined);
+        return oldPrint.promise;
+      })
+      .mockResolvedValueOnce({ uri: 'file:///new-ticket.pdf' } as PrintResult);
+    vi.mocked(Sharing.shareAsync).mockResolvedValue(undefined);
+
+    const old = sharePdf('<html>old statement</html>', 'Statement', () => generation === 1);
+    await oldStarted.promise;
+    generation = 2;
+    await expect(shareTicket('<html>new ticket</html>', () => generation === 2)).resolves.toBe(true);
+    oldPrint.resolve({ uri: 'file:///old-statement.pdf' } as PrintResult);
+    await expect(old).resolves.toBe(false);
+
+    expect(Print.printToFileAsync).toHaveBeenCalledTimes(2);
+    expect(Sharing.shareAsync).toHaveBeenCalledExactlyOnceWith('file:///new-ticket.pdf', {
+      mimeType: 'application/pdf',
+      dialogTitle: 'Order ticket',
+    });
+  });
+});
