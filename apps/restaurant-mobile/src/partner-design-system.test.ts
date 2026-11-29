@@ -27,6 +27,13 @@ describe('restaurant partner mobile design system', () => {
     expect(ui).toContain('return () => animation.stop();');
   });
 
+  it('marks operational toast text as a polite Android live region', () => {
+    const toast = ui.slice(ui.indexOf('export function Toast('), ui.indexOf('const styles = StyleSheet.create('));
+    expect(toast).toContain('accessibilityLiveRegion="polite"');
+    expect(toast).not.toContain('accessibilityLiveRegion="assertive"');
+    expect(toast).toContain('>{message}</Text>');
+  });
+
   it('keeps order filters, menu tabs and rating ranges at 44dp minimum height', () => {
     expect(app).toMatch(/minHeight: (4[4-9]|[5-9]\d),/);
     expect(app).toContain("fontSize: 11, fontWeight: '600', color: active ? colors.accent");
