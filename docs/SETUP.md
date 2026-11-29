@@ -64,9 +64,13 @@ See [ENV.md](./ENV.md) for the full variable inventory. Do not copy production c
 
 `make setup` is the repository's supported first-time setup target. It checks Node, pnpm and Docker; installs workspace dependencies; builds workspace packages; starts Docker Compose; waits for PostgreSQL; initializes the database; and seeds local demo data.
 
+Configure the disposable local database and Redis settings first. Explicitly export the reviewed local `DATABASE_URL` matching your `.env` and any applicable local `REDIS_URL` / `TYPESENSE_URL`; do not source untrusted environment files or copy production credentials. Verify the effective Docker context is local. Once you have explicitly authorized local initialization and demo seeding for this invocation, run:
+
 ```bash
-make setup
+DB_INIT_CONFIRM=yes ALLOW_DEMO_SEED=yes make setup
 ```
+
+`make setup` uses `pnpm install --frozen-lockfile`. The devcontainer bootstrap is code-only: it installs dependencies and builds packages without starting Compose, initializing the database or seeding. Run guarded local setup separately when runtime tests are needed. Keep forwarded HTTP and WebSocket ports private; never publish infrastructure ports. Worktrees do not isolate services or databases; see [remote and multi-agent development](./CONTRIBUTING.md#remote-and-multi-agent-development).
 
 The target uses explicit local safeguards for database initialization and demo seeding. Review `Makefile` before adapting it for a remote environment. Do not use demo seeds against production or shared databases.
 

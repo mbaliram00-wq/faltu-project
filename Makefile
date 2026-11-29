@@ -49,7 +49,7 @@ setup:
 		sed -i "s|<your-jwt-secret>|$$(openssl rand -hex 32)|" .env; \
 	fi
 	@echo "==> Installing dependencies..."
-	@pnpm install
+	@pnpm install --frozen-lockfile
 	@echo "==> Building workspace packages (exports resolve to dist/)..."
 	@pnpm run build:packages
 	@echo "==> Starting infrastructure..."
