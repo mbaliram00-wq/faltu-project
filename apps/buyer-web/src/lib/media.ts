@@ -31,3 +31,11 @@ export function restaurantDeliveryEstimate(
   if (store.openNow !== true || deliveryState !== 'available') return null;
   return typeof eta === 'number' && Number.isFinite(eta) && eta > 0 ? eta : null;
 }
+
+/** A store detail page must never render a different outlet's or explicitly unlisted dish. */
+export function productsForStore<T extends { storeId?: string | null; listed?: boolean }>(
+  products: readonly T[], storeId: string | undefined,
+): T[] {
+  if (!storeId) return [];
+  return products.filter((product) => product.storeId === storeId && product.listed !== false);
+}

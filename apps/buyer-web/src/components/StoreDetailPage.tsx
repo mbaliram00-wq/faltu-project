@@ -8,7 +8,7 @@ import { Skeleton } from './ui/Skeleton';
 import { PageContainer } from './ui/PageContainer';
 import { ProductCard, type ProductCardProduct } from './ui/ProductCard';
 import { FilterBar } from './ui/FilterBar';
-import { imgSrc, storeCuisine, storeRating } from '../lib/media';
+import { imgSrc, storeCuisine, storeRating, productsForStore } from '../lib/media';
 import { useWebLocale } from './ui/LocaleProvider';
 
 export function StoreDetailPage() {
@@ -25,16 +25,31 @@ export function StoreDetailPage() {
   const cartTotals = useStore((s) => s.cartTotals);
   const startCheckout = useStore((s) => s.startCheckout);
   const [menuQ, setMenuQ] = useState('');
+  const [menuAttempt, setMenuAttempt] = useState(0);
+  const [menuRead, setMenuRead] = useState<{ storeId: string; attempt: number; state: 'loading' | 'ready' | 'error' } | null>(null);
 
   useEffect(() => {
-    // Always reload on mount: `products` may hold cross-store search results
-    // (shared state), so matching selectedStoreId does not mean fresh data.
-    if (storeId) void selectStore?.(storeId);
-  }, [storeId, selectStore]);
+    if (!storeId) return;
+    let active = true;
+    setMenuRead({ storeId, attempt: menuAttempt, state: 'loading' });
+    if (!selectStore) {
+      setMenuRead({ storeId, attempt: menuAttempt, state: 'error' });
+      return;
+    }
+    void selectStore(storeId).then(
+      () => { if (active) setMenuRead({ storeId, attempt: menuAttempt, state: 'ready' }); },
+      () => { if (active) setMenuRead({ storeId, attempt: menuAttempt, state: 'error' }); },
+    );
+    return () => { active = false; };
+  }, [storeId, selectStore, menuAttempt]);
+
+  useEffect(() => { setMenuQ(''); }, [storeId]);
 
   const store = stores.find((s) => String(s.id) === storeId);
-  const cats = useMemo(() => [...new Set(products.map((p) => String((p as { category?: string }).category ?? '')).filter(Boolean))], [products]);
-  const filtered = products.filter((p) => {
+  const menuState = menuRead?.storeId === storeId && menuRead?.attempt === menuAttempt ? menuRead?.state : 'loading';
+  const scopedProducts = useMemo(() => productsForStore(products, storeId), [products, storeId]);
+  const cats = useMemo(() => [...new Set(scopedProducts.map((p) => String(p.category ?? '')).filter(Boolean))], [scopedProducts]);
+  const filtered = scopedProducts.filter((p) => {
     if (category && String((p as { category?: string }).category ?? '') !== category) return false;
     if (menuQ && !p.name.toLowerCase().includes(menuQ.trim().toLowerCase())) return false;
     return true;
@@ -98,11 +113,11 @@ export function StoreDetailPage() {
             </div>
           </Card>
 
-          {cats.length > 0 && (
+          {menuState === 'ready' && cats.length > 0 && (
             <div className="menu-category-bar" role="navigation" aria-label={label('store.menuCategories')}>
-              <button type="button" className={`category-chip${!category ? ' category-chip--active' : ''}`} onClick={() => void setCat?.('')}>{label('store.all')}</button>
+              <button type="button" className={`category-chip${!category ? ' category-chip--active' : ''}`} aria-pressed={!category} onClick={() => void setCat?.('')}>{label('store.all')}</button>
               {cats.map((c) => (
-                <button key={c} type="button" className={`category-chip${category === c ? ' category-chip--active' : ''}`} onClick={() => void setCat?.(c)}>{c}</button>
+                <button key={c} type="button" className={`category-chip${category === c ? ' category-chip--active' : ''}`} aria-pressed={category === c} onClick={() => void setCat?.(c)}>{c}</button>
               ))}
             </div>
           )}
@@ -118,7 +133,11 @@ export function StoreDetailPage() {
             aria-label={label('store.searchMenu')}
             style={{ marginBottom: '.75rem', maxWidth: 320 }}
           />
-          {filtered.length === 0 ? (
+          {menuState === 'loading' ? (
+            <div role="status" aria-live="polite"><p>{label('store.menuLoading')}</p><Skeleton /><Skeleton /></div>
+          ) : menuState === 'error' ? (
+            <div role="alert"><p>{label('store.menuFailed')}</p><button type="button" onClick={() => setMenuAttempt((n) => n + 1)}>{label('search.retryAction')}</button></div>
+          ) : filtered.length === 0 ? (
             <EmptyState title={label("store.noItems")} subtitle={label("store.tryCategory")} />
           ) : (
             <div className="product-grid">
