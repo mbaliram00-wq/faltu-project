@@ -40,6 +40,15 @@ export interface SecureAuthContextValue {
 
 const SecureAuthCtx = createContext<SecureAuthContextValue | null>(null);
 
+// Serialized SecureStore access: concurrent save/clear operations must not
+// interleave and corrupt the persisted credential pair (E03.7 session vault).
+let storageTail: Promise<unknown> = Promise.resolve();
+function serializeStorage<T>(fn: () => Promise<T>): Promise<T> {
+  const p = storageTail.then(fn, fn);
+  storageTail = p.then(() => undefined, () => undefined);
+  return p;
+}
+
 async function loadTokens(): Promise<{ token: string | null; refreshToken: string | null }> {
   try {
     const [token, refreshToken] = await Promise.all([
@@ -52,18 +61,37 @@ async function loadTokens(): Promise<{ token: string | null; refreshToken: strin
   }
 }
 
+// Server is authoritative for buyer identity; never admit a persisted token
+// without verifying it (and its buyer role) against /me.
+async function verifyRestoredToken(token: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${apiBaseUrl()}/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { sub?: unknown; role?: unknown };
+    return typeof data.sub === 'string' && data.sub.length > 0 && data.role === 'buyer';
+  } catch {
+    return false;
+  }
+}
+
 async function saveTokens(token: string, refreshToken?: string): Promise<void> {
-  await Promise.all([
-    SecureStore.setItemAsync(TOKEN_KEY, token),
-    refreshToken ? SecureStore.setItemAsync(REFRESH_KEY, refreshToken) : SecureStore.deleteItemAsync(REFRESH_KEY),
-  ]);
+  return serializeStorage(async () => {
+    await Promise.all([
+      SecureStore.setItemAsync(TOKEN_KEY, token),
+      refreshToken ? SecureStore.setItemAsync(REFRESH_KEY, refreshToken) : SecureStore.deleteItemAsync(REFRESH_KEY),
+    ]);
+  });
 }
 
 async function clearTokens(): Promise<void> {
-  await Promise.all([
-    SecureStore.deleteItemAsync(TOKEN_KEY),
-    SecureStore.deleteItemAsync(REFRESH_KEY),
-  ]);
+  return serializeStorage(async () => {
+    await Promise.all([
+      SecureStore.deleteItemAsync(TOKEN_KEY),
+      SecureStore.deleteItemAsync(REFRESH_KEY),
+    ]);
+  });
 }
 
 /**
@@ -206,21 +234,35 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
       if (state === 'active') void flushPendingLogoutRevocations().catch(() => false);
     });
     let done = false;
-    const finish = (token: string | null, refreshToken: string | null) => {
+    const finish = async (token: string | null, refreshToken: string | null) => {
       if (done) return;
-      done = true;
+      // Verify the restored token against the server before admitting it.
+      // A token that fails /me (expired, revoked, restricted account) is
+      // cleared instead of being silently admitted (E03.7 buyer-session).
+      let admittedToken: string | null = token;
+      let admittedRefresh: string | null = refreshToken;
       if (token) {
-        parentSetToken(token);
+        const ok = await verifyRestoredToken(token);
+        if (!ok) {
+          admittedToken = null;
+          admittedRefresh = null;
+          await clearTokens().catch(() => undefined);
+        }
+      }
+      if (done) return; // timeout may have fired during verification
+      done = true;
+      if (admittedToken) {
+        parentSetToken(admittedToken);
         // No cookie teardown on launch: revoking the restored token's session
         // would kill the session we just restored (the API then answers 401
         // and the app signs the buyer out on every cold start).
       }
-      if (refreshToken) refreshTokenRef.current = refreshToken;
+      if (admittedRefresh) refreshTokenRef.current = admittedRefresh;
       setLoading(false);
     };
-    void loadTokens().then(({ token, refreshToken }) => finish(token, refreshToken));
+    void loadTokens().then(({ token, refreshToken }) => { void finish(token, refreshToken); });
     // ponytail: SecureStore can hang on a cold emulator; don't block Home forever
-    const t = setTimeout(() => finish(null, null), 1500);
+    const t = setTimeout(() => { void finish(null, null); }, 1500);
     return () => {
       clearTimeout(t);
       appStateSubscription.remove();

@@ -188,7 +188,7 @@ describe('SecureAuthProvider — session lifecycle (bearer-only, AD-02)', () => 
 
   it('does NOT revoke the restored session on launch (a cold start must not sign the buyer out)', async () => {
     store.set('faltu_auth_token', 'restored-jwt');
-    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }));
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ sub: 'buyer-1', role: 'buyer' }) }));
     vi.stubGlobal('fetch', fetchMock);
 
     renderProvider();
