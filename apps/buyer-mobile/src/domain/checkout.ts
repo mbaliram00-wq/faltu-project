@@ -52,6 +52,7 @@ function assertServerOrderTotal(order: Order): void {
 async function withRetry<T>(fn: () => Promise<T>, maxRetries = 1, signal?: AbortSignal): Promise<T> {
   let last: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (signal?.aborted) throw new Error('Checkout aborted before dispatch.');
     try {
       return await fn();
     } catch (e) {
@@ -59,8 +60,14 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 1, signal?: Abort
       if (signal?.aborted) throw e;
       if (attempt === maxRetries || !isTransient(e)) throw e;
       await new Promise<void>((r) => {
-        const t = setTimeout(r, 2 ** attempt * 300);
-        signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
+        const finish = () => {
+          clearTimeout(t);
+          signal?.removeEventListener('abort', finish);
+          r();
+        };
+        const t = setTimeout(finish, 2 ** attempt * 300);
+        signal?.addEventListener('abort', finish, { once: true });
+        if (signal?.aborted) finish();
       });
       if (signal?.aborted) throw new Error('Checkout aborted before dispatch.', { cause: e });
     }
@@ -109,7 +116,7 @@ export async function runCheckoutCart(
     onlineSandboxEnabled?: boolean;
   },
   opts: CheckoutOptions,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined = opts.signal,
 ): Promise<CartCheckoutOutcome> {
   // Never let an omitted tender silently become prepaid. The server quote
   // binds the tender, and the buyer must choose an explicit payment method.
