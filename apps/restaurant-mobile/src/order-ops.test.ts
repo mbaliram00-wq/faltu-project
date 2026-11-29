@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   codOutstandingPaisa,
+  orderBoardEmptyState,
   handoverCodeDisplay,
   handoverEligible,
   activeHandoverCode,
@@ -222,5 +223,18 @@ describe('restaurant pickup handover rollout guard', () => {
     { enabled: true, userIds: 'invalid' },
   ])('fails closed for unconfirmed or context-dependent activation: %j', (flag) => {
     expect(restaurantHandoverFlagEnabled(flag)).toBe(false);
+  });
+});
+
+describe('order board empty state', () => {
+  it('renders confirmed empty and filtered boards despite pending ancillary work', () => {
+    expect(orderBoardEmptyState('confirmed', true, false)).toBe('empty');
+    expect(orderBoardEmptyState('confirmed', true, true)).toBe('filtered');
+  });
+  it('never reports an unconfirmed board as empty or filtered', () => {
+    for (const board of ['unknown', 'unavailable'] as const) {
+      expect(orderBoardEmptyState(board, true, false)).toBe('loading');
+      expect(orderBoardEmptyState(board, false, true)).toBe('unavailable');
+    }
   });
 });

@@ -131,6 +131,7 @@ import { assertPartnerSettlementOwnership, payoutStatusKey, settlementOrderCount
 import { printTicket, sharePdf, shareTicket } from './src/ticket';
 import {
   codOutstandingPaisa,
+  orderBoardEmptyState,
   handoverCodeDisplay,
   handoverEligible,
   activeHandoverCode,
@@ -355,6 +356,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Persistent sync failure: a toast disappears, the banner must not. */
   const [syncIssue, setSyncIssue] = useState('');
   const [lastLoadedAt, setLastLoadedAt] = useState(0);
+  const [boardLoadedAt, setBoardLoadedAt] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifBusy, setNotifBusy] = useState(false);
   const [notifError, setNotifError] = useState('');
@@ -706,6 +708,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setBusy('');
     setSyncIssue('');
     setLastLoadedAt(0);
+    setBoardLoadedAt(0);
     setLoading(false);
     setRefreshing(false);
     setLive(false);
@@ -984,6 +987,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (currentBoard()) {
           publishBoardRows(inRoles ? all : []);
           publishBoardState('confirmed');
+          setBoardLoadedAt(Date.now());
           boardPublished = true;
         }
 
@@ -3946,6 +3950,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       { key: 'done', label: t(lang, 'filter.done') },
       { key: 'delayed', label: t(lang, 'filter.delayed') },
     ];
+    const emptyState = orderBoardEmptyState(boardReadState, loading || refreshing, Boolean(search.trim()) || orderFilter !== 'all');
     const countFor = (key: OrderFilter): number => {
       switch (key) {
         case 'all':
@@ -4018,14 +4023,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: buckets.NEW > 0 && orderFilter !== 'action' ? 64 : space.xl }}
           renderItem={({ item }) => renderOrderCard(item)}
           ListEmptyComponent={
-            loading || refreshing ? (
+            emptyState === 'loading' ? (
               <SkeletonList rows={4} />
-            ) : boardReadState !== 'confirmed' ? (
+            ) : emptyState === 'unavailable' ? (
               <View style={{ gap: space.xs }}>
                 <Empty icon="alert-circle" title={t(lang, 'orders.syncUnknown')} sub={t(lang, 'orders.syncUnknownSub')} />
                 <Btn title={t(lang, 'common.retry')} variant="soft" onPress={onRefresh} />
               </View>
-            ) : search.trim() || orderFilter !== 'all' ? (
+            ) : emptyState === 'filtered' ? (
               <View style={{ gap: space.xs }}>
                 <Empty icon="clipboard" title={t(lang, 'orders.noMatch')} sub={t(lang, 'orders.noMatchSub')} />
                 <Btn title={t(lang, 'orders.clearFilters')} variant="soft" onPress={() => { setSearch(''); setOrderFilter('all'); }} />
@@ -5550,8 +5555,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   // Stale only when data is genuinely old — independent of socket state, so a
   // closed socket with a recent successful refresh does not cry "stale".
-  const stale = lastLoadedAt > 0 && now - lastLoadedAt > 120_000;
-  const reconnecting = !live && lastLoadedAt > 0;
+  const stale = boardLoadedAt > 0 && now - boardLoadedAt > 120_000;
+  const reconnecting = !live && boardLoadedAt > 0;
   const syncBanner = syncIssue || stale || boardReadState !== 'confirmed' ? (
     <Press
       onPress={onRefresh}
@@ -5577,7 +5582,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             {t(lang, 'offline.title')}
           </Text>
           <Text style={{ color: colors.textSecondary, fontSize: 11 }} numberOfLines={2}>
-            {(boardReadState !== 'confirmed' ? t(lang, 'orders.syncUnknownSub') : syncIssue) || (lastLoadedAt ? t(lang, 'offline.updated', { time: relativeTimeText(lang, new Date(lastLoadedAt).toISOString()) }) : t(lang, 'offline.stale'))}
+            {(boardReadState !== 'confirmed' ? t(lang, 'orders.syncUnknownSub') : syncIssue) || (boardLoadedAt ? t(lang, 'offline.updated', { time: relativeTimeText(lang, new Date(boardLoadedAt).toISOString()) }) : t(lang, 'offline.stale'))}
           </Text>
         </View>
         <Text style={{ color: colors.statusWarning, fontWeight: '700', fontSize: 12 }}>
@@ -5709,6 +5714,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                       setOutletSelection(outletSelectionRef.current);
                       publishBoardRows([]);
                       publishBoardState('unknown');
+                      setBoardLoadedAt(0);
                       setAcceptFor('');
                       setRejectFor(null);
                       setRejectPicker(false);

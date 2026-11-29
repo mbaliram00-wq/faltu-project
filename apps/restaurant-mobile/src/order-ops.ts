@@ -7,6 +7,16 @@ import { bucketOf } from './labels';
 
 export type OrderLane = 'new' | 'accepted' | 'preparing' | 'ready' | 'picked' | 'cancelled';
 
+/** An authorized empty board is meaningful even while unrelated reads are pending. */
+export function orderBoardEmptyState(
+  board: 'unknown' | 'confirmed' | 'unavailable',
+  refreshing: boolean,
+  filtered: boolean,
+): 'loading' | 'unavailable' | 'filtered' | 'empty' {
+  if (board !== 'confirmed') return refreshing ? 'loading' : 'unavailable';
+  return filtered ? 'filtered' : 'empty';
+}
+
 /** Explicit board lanes. `picked` covers ASSIGNED → IN_TRANSIT (rider stage). */
 export function laneOf(status: string): OrderLane | null {
   switch (bucketOf(status)) {
