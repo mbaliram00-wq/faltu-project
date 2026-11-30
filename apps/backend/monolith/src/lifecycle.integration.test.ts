@@ -63,7 +63,7 @@ describe('lifecycle integration (optional)', () => {
     }
   });
 
-  it('COD order → auto-accept → cancel releases stock', async (ctx) => {
+  it('unavailable prepaid leaves stock untouched; COD auto-accept and cancellation release stock', async (ctx) => {
     if (!live || !token) {
       ctx.skip();
       return;
@@ -111,6 +111,38 @@ describe('lifecycle integration (optional)', () => {
 
     expect(invBefore.available).toBe(10);
     expect(invBefore.reserved).toBe(0);
+
+    // The integration monolith explicitly disables YouPI. Reject both the
+    // legacy omitted tender and explicit PREPAID before any durable writes.
+    for (const paymentMethod of [undefined, 'PREPAID'] as const) {
+      const key = randomUUID();
+      const rejected = await fetch(`${BASE}/orders`, {
+        method: 'POST',
+        headers: { ...headers, 'Idempotency-Key': key },
+        body: JSON.stringify({
+          storeId: SEED.storeId,
+          paymentMethod,
+          items: [{ productId, quantity: 1 }],
+        }),
+      });
+      expect(rejected.status).toBe(409);
+      expect(await rejected.json()).toMatchObject({
+        error: { details: { code: 'ONLINE_PAYMENT_UNAVAILABLE' } },
+      });
+      expect(await prisma.orderCreationIdempotency.count({
+        where: { buyerId: SEED.buyerId, key },
+      })).toBe(0);
+      expect(await prisma.orderItem.count({ where: { productId } })).toBe(0);
+
+      const invRejected = await fetch(`${BASE}/inventory/${SEED.storeId}/${productId}`, {
+        headers: adminHeaders,
+      });
+      expect(invRejected.status).toBe(200);
+      expect(await invRejected.json()).toMatchObject({
+        available: invBefore.available,
+        reserved: invBefore.reserved,
+      });
+    }
 
     const orderRes = await fetch(`${BASE}/orders`, {
       method: 'POST',
