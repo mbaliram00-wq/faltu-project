@@ -190,6 +190,31 @@ export function handoverCodeDisplay(code: unknown): string {
   return String(code ?? '').trim().toUpperCase();
 }
 
+/** Server-issued handover proof stays in memory and is displayable only until expiry. */
+export interface HandoverDisplayCode {
+  code: string;
+  expiresAt: string;
+}
+
+export function activeHandoverCode(value: HandoverDisplayCode | undefined, nowMs = Date.now()): boolean {
+  if (!value || !/^[A-Z0-9]{6}$/.test(value.code)) return false;
+  const expiry = Date.parse(value.expiresAt);
+  return Number.isFinite(expiry) && expiry > nowMs;
+}
+
+/** Conservative client rollout gate: do not opt into context-targeted flags. */
+export function restaurantHandoverFlagEnabled(flag: unknown): boolean {
+  if (!flag || typeof flag !== 'object' || Array.isArray(flag)) return false;
+  const f = flag as Record<string, unknown>;
+  if (f['enabled'] !== true || f['killSwitch'] === true) return false;
+  if (f['rolloutPercentage'] !== undefined && f['rolloutPercentage'] !== 100) return false;
+  if (f['afterDate'] !== undefined && f['afterDate'] !== null) return false;
+  return !['userIds', 'cohorts', 'devices', 'geoAreas'].some((key) => {
+    const targets = f[key];
+    return targets !== undefined && targets !== null && (!Array.isArray(targets) || targets.length > 0);
+  });
+}
+
 /** Optional partner prep declaration on accept (server allows 1–180). */
 export function parsePrepMinutes(raw: string): { minutes: number | null; error: string | null } {
   const t = raw.trim();

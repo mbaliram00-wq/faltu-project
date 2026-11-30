@@ -30,7 +30,7 @@ describe('restaurant partner presentation', () => {
     expect(orders).toContain("emptyState === 'unavailable'");
     expect(orders).toContain("emptyState === 'filtered'");
     expect(orders).toContain("t(lang, 'orders.syncUnknown')");
-    expect(orders).toContain("search.trim() || orderFilter !== 'all'");
+    expect(orders).toContain("Boolean(search.trim()) || orderFilter !== 'all'");
     expect(orders).toContain("t(lang, 'orders.noOrders')");
     expect(orders).toContain("onPress={() => { setSearch(''); setOrderFilter('all'); }}");
   });
