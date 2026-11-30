@@ -96,6 +96,7 @@ import {
   type OrderBucket,
 } from './src/labels';
 import { awaitingIds, unacknowledgedIds, shouldRing, eventKey, freshEventKeys } from './src/alerts';
+import { isCurrentMenuWrite, restockMenuBatch, retireMenuWrite, type MenuWriteOwner } from './src/menu-write';
 import { AuthScreen } from './src/auth-screen';
 import {
   BUSINESS_TABS,
@@ -378,7 +379,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const intakeFlight = useRef<object | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const menuReadId = useRef(0);
-  const menuFlight = useRef<{ key: string } | null>(null);
+  const menuFlight = useRef<MenuWriteOwner | null>(null);
   const [menuConfirmed, setMenuConfirmed] = useState(false);
   const menuConfirmedRef = useRef(false);
   const confirmMenu = useCallback((confirmed: boolean) => {
@@ -454,10 +455,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   }, []);
   const [tab, setTab] = useState<Tab>('home');
   const [busy, setBusy] = useState('');
-  const retireMenu = useCallback(() => {
-    const retired = menuFlight.current;
+  const retireMenu = useCallback((resetScope = false) => {
     menuReadId.current += 1;
-    menuFlight.current = null;
+    const retired = retireMenuWrite(menuFlight, resetScope);
     confirmMenu(false);
     if (retired) setBusy((value) => value === retired.key ? '' : value);
   }, [confirmMenu]);
@@ -632,7 +632,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     kitchenFlight.current = null;
     publishBoardRows([]);
     publishBoardState('unknown');
-    retireMenu();
+    retireMenu(true);
     retireStoreControls();
     setProducts([]);
     productsScopeRef.current = '';
@@ -937,7 +937,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (productsScopeRef.current !== productsScope) {
           // Never display a prior account/outlet catalog while a new scope loads.
           productsScopeRef.current = productsScope;
-          retireMenu();
+          retireMenu(true);
           retireStoreControls();
           resetSupportScope();
           reportFlight.current = null;
@@ -1835,10 +1835,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const scope = productsScopeRef.current;
     if (generation !== authGenerationRef.current || actionBoardVersion !== boardVersionRef.current || !storeId || !scope.endsWith(`|${storeId}`) ||
         menuFlight.current || !menuConfirmedRef.current) return;
-    const owner = { key };
+    const owner: MenuWriteOwner = { key, retired: false };
     menuFlight.current = owner;
     const current = () => generation === authGenerationRef.current && actionBoardVersion === boardVersionRef.current && scope === productsScopeRef.current &&
-      menuFlight.current === owner;
+      isCurrentMenuWrite(menuFlight, owner);
     menuReadId.current += 1;
     confirmMenu(false);
     setBusy(key);
@@ -1859,7 +1859,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       if (menuFlight.current === owner) {
         menuFlight.current = null;
         if (generation === authGenerationRef.current) setBusy((value) => value === key ? '' : value);
-        if (generation === authGenerationRef.current && !menuConfirmedRef.current) void loadRef.current?.({ quiet: true });
+        if (generation === authGenerationRef.current && scope === productsScopeRef.current && !menuConfirmedRef.current) void loadRef.current?.({ quiet: true });
       }
     }
   };
@@ -1868,10 +1868,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const restockAll = () =>
     runAvailability('restock-all', async (current) => {
       const ids = restockIds(products);
-      for (const id of ids) {
-        if (!current()) return '';
-        await api.patchProduct(id, { listed: true });
-      }
+      const completed = await restockMenuBatch(ids, current, (id) => api.patchProduct(id, { listed: true }));
+      if (!completed) return '';
       return `Back on menu · ${ids.length} ${ids.length === 1 ? 'dish' : 'dishes'}`;
     });
 

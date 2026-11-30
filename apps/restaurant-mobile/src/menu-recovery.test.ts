@@ -36,8 +36,8 @@ describe('menu availability lifecycle wiring', () => {
     expect(mobile).toContain('confirmMenu(false);');
     expect(mobile).toContain('if (current() && menuConfirmedRef.current && message) say(message');
     const batch = mobile.slice(mobile.indexOf('const restockAll ='), mobile.indexOf('const toggleIntake ='));
-    expect(batch).toContain("if (!current()) return '';");
-    expect(batch).toContain('await api.patchProduct(id, { listed: true })');
+    expect(batch).toContain("if (!completed) return '';");
+    expect(batch).toContain('restockMenuBatch(ids, current, (id) => api.patchProduct(id, { listed: true }))');
   });
 });
 
@@ -50,5 +50,16 @@ describe('catalog mutation coordination wiring', () => {
     expect(mobile).toContain("runAvailability('add-dish', async (current) =>");
     expect(mobile).toContain('runAvailability(`edit:${String(p.id)}`, async (current) =>');
     expect(mobile).toContain('runAvailability(`variant-add:${String(p.id)}`, async (current) =>');
+  });
+});
+
+
+describe('menu retirement wiring', () => {
+  it('preserves pending writes on same-scope retirement and fences publication', () => {
+    expect(mobile).toContain('retireMenuWrite(menuFlight, resetScope)');
+    expect(mobile).toContain('isCurrentMenuWrite(menuFlight, owner)');
+    expect(mobile.match(/retireMenu\(true\);/g)).toHaveLength(2);
+    expect(mobile.match(/retireMenu\(\);/g)).toHaveLength(3);
+    expect(mobile).toContain('if (menuFlight.current === owner) {');
   });
 });
