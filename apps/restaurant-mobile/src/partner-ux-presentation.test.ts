@@ -226,3 +226,22 @@ describe('same-scope store control write retirement', () => {
     expect(source).toContain('if (addonFlight.current === flight) {');
   });
 });
+
+
+describe('rider read reconciliation', () => {
+  it('fences expanded-order reads by request, account, board and snapshot identity', () => {
+    const body = source.slice(source.indexOf('const loadRider ='), source.indexOf('const confirmMac ='));
+    expect(body).toContain('request === riderReadId.current && expandedRef.current === orderId');
+    expect(body).toContain('scope === productsScopeRef.current');
+    expect(body).toContain("boardReadStateRef.current === 'confirmed' && key === riderOrderKey(boardRowsRef.current, orderId)");
+    expect(body).toContain('readScopedRider(orderId, current');
+    expect(source).toContain("if (state !== 'confirmed') retireRiderRead();");
+    expect(source).toContain('nextKey !== riderOrderKey(boardRowsRef.current, selected)');
+  });
+  it('refreshes current expanded rows and exposes unavailable/retry instead of false no-rider', () => {
+    expect(source).toContain("tab !== 'orders' || boardReadState !== 'confirmed'");
+    expect(source).toContain("if (ri === 'error' || !ri) return t(lang, 'card.riderUnavailable');");
+    expect(cards).toContain('onPress={() => void loadRider(id)}');
+    expect(cards).toContain('expandedRef.current = next;');
+  });
+});

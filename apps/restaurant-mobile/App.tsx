@@ -98,6 +98,7 @@ import {
 import { awaitingIds, unacknowledgedIds, shouldRing, eventKey, freshEventKeys } from './src/alerts';
 import { isCurrentStoreWrite, restockMenuBatch, retireStoreWrite, type StoreWriteOwner } from './src/menu-write';
 import { createForegroundReadGate } from './src/refresh-policy';
+import { readScopedRider, riderOrderKey, type RiderReadState } from './src/rider-read';
 import { AuthScreen } from './src/auth-screen';
 import {
   BUSINESS_TABS,
@@ -362,9 +363,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   /** Dispatch assignment per order: read-only rider truth, 404 = none yet. */
-  const [riderInfo, setRiderInfo] = useState<
-    Record<string, { status: string; riderId: string | null } | 'loading' | 'none' | 'error'>
-  >({});
+  const [riderInfo, setRiderInfo] = useState<Record<string, RiderReadState>>({});
+  const riderReadId = useRef(0);
+  const retireRiderRead = useCallback(() => {
+    riderReadId.current += 1;
+    setRiderInfo({});
+  }, []);
   /** Accept prompt: prep minutes are declared on STORE_ACCEPTED (server 1–180). */
   const [acceptFor, setAcceptFor] = useState('');
   const [prepDraft, setPrepDraft] = useState('');
@@ -463,6 +467,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     if (retired) setBusy((value) => value === retired.key ? '' : value);
   }, [confirmMenu]);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const expandedRef = useRef<string | null>(null);
   const [outletPicker, setOutletPicker] = useState(false);
   /** Board scope (Swiggy "All Outlets"): the outlets whose orders are shown. Empty = all. */
   const [outletSelection, setOutletSelection] = useState<string[]>([]);
@@ -475,12 +480,22 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const boardReadStateRef = useRef<typeof boardReadState>('unknown');
   const publishBoardState = useCallback((state: typeof boardReadState) => {
     boardReadStateRef.current = state;
+    if (state !== 'confirmed') retireRiderRead();
     setBoardReadState(state);
-  }, []);
+  }, [retireRiderRead]);
   const publishBoardRows = useCallback((rows: Order[]) => {
+    const selected = expandedRef.current;
+    const nextKey = riderOrderKey(rows, selected);
+    if (selected && (!nextKey || nextKey !== riderOrderKey(boardRowsRef.current, selected))) {
+      retireRiderRead();
+      if (!nextKey) {
+        expandedRef.current = null;
+        setExpanded(null);
+      }
+    }
     boardRowsRef.current = rows;
     setOrders(rows);
-  }, []);
+  }, [retireRiderRead]);
   /** Add-outlet form (Swiggy owner app: register another restaurant). */
   const [addOutletOpen, setAddOutletOpen] = useState(false);
   const [addOutletName, setAddOutletName] = useState('');
@@ -940,6 +955,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setLastLoadedAt(0);
           retireMenu(true);
           retireStoreControls(true);
+          retireRiderRead();
+          expandedRef.current = null;
+          setExpanded(null);
           resetSupportScope();
           reportFlight.current = null;
           reportRequestIds.current.business += 1;
@@ -1306,7 +1324,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
       }
     },
-    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu, retireMenu, confirmCategories, retireStoreControls, retireCategory, confirmSupport, publishSupportRetry, resetSupportScope],
+    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu, retireMenu, confirmCategories, retireStoreControls, retireCategory, confirmSupport, publishSupportRetry, resetSupportScope, retireRiderRead],
   );
   loadRef.current = load;
 
@@ -1568,27 +1586,31 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     void advance(o, 'STORE_ACCEPTED', parsed.minutes ? { prepMinutes: parsed.minutes } : undefined);
   };
 
-  /** Read-only rider truth for the expanded card; 404 means no assignment yet. */
+  /** Read-only assignment details belong to a confirmed, currently expanded row. */
   const loadRider = useCallback(
     async (orderId: string) => {
       const generation = loadGeneration;
-      if (generation !== authGenerationRef.current) return;
-      setRiderInfo((prev) => ({ ...prev, [orderId]: 'loading' }));
-      try {
-        const assignment = await api.getDispatchAssignment(orderId);
-        if (generation !== authGenerationRef.current) return;
-        setRiderInfo((prev) => ({
-          ...prev,
-          [orderId]: { status: String(assignment.status), riderId: assignment.riderId ?? null },
-        }));
-      } catch (e) {
-        if (generation !== authGenerationRef.current) return;
-        const msg = e instanceof Error ? e.message : String(e);
-        setRiderInfo((prev) => ({ ...prev, [orderId]: /404|not found/i.test(msg) ? 'none' : 'error' }));
-      }
+      const boardVersion = boardVersionRef.current;
+      const scope = productsScopeRef.current;
+      const key = riderOrderKey(boardRowsRef.current, orderId);
+      if (!appActive || !key || generation !== authGenerationRef.current ||
+          boardReadStateRef.current !== 'confirmed' || expandedRef.current !== orderId) return;
+      const request = ++riderReadId.current;
+      const current = () => generation === authGenerationRef.current && boardVersion === boardVersionRef.current &&
+        scope === productsScopeRef.current && request === riderReadId.current && expandedRef.current === orderId &&
+        boardReadStateRef.current === 'confirmed' && key === riderOrderKey(boardRowsRef.current, orderId);
+      await readScopedRider(orderId, current, () => api.getDispatchAssignment(orderId), (value) => {
+        setRiderInfo({ [orderId]: value });
+      });
     },
-    [api, loadGeneration],
+    [api, appActive, loadGeneration],
   );
+  const expandedRiderKey = useMemo(() => riderOrderKey(orders, expanded), [orders, expanded]);
+  useEffect(() => {
+    if (!token || !appActive || tab !== 'orders' || boardReadState !== 'confirmed' || !expanded || !expandedRiderKey) return;
+    void loadRider(expanded);
+    return () => { riderReadId.current += 1; };
+  }, [token, appActive, tab, boardReadState, expanded, expandedRiderKey, loadRider]);
 
   /** MAC confirm is destructive: the buyer's order is cancelled. */
   const confirmMac = (o: Order) => {
@@ -2703,13 +2725,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           <View style={{ flex: 1 }}>
             <Press
               onPress={() => {
-                setExpanded(isExpanded ? null : id);
-                if (isExpanded) {
+                if (loadGeneration !== authGenerationRef.current || actionBoardVersion !== boardVersionRef.current) return;
+                const next = expandedRef.current === id ? null : id;
+                retireRiderRead();
+                expandedRef.current = next;
+                setExpanded(next);
+                if (!next) {
                   clearTimeline();
                   setHandoverCode({});
                 } else {
                   void loadTimeline(id);
-                  void loadRider(id);
                 }
               }}
               accessibilityLabel={`Order ${short(id)}, status ${orderStatusText(lang, st)}`}
@@ -3064,16 +3089,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               <Text style={{ color: colors.textMuted, fontSize: 11 }}>
                 {t(lang, 'card.rider')}:{' '}
                 {(() => {
+                  if (boardReadState !== 'confirmed') return t(lang, 'card.riderUnavailable');
                   const ri = riderInfo[id];
                   if (ri === 'loading') return t(lang, 'common.loading');
-                  if (ri === 'none') return t(lang, 'card.noRider');
-                  if (ri === 'error') return t(lang, 'card.riderUnavailable');
+                  if (ri === 'error' || !ri) return t(lang, 'card.riderUnavailable');
                   if (ri) {
                     return `${orderStatusText(lang, ri.status)}${ri.riderId ? ` · ${short(ri.riderId)}` : ''}`;
                   }
-                  return '—';
+                  return t(lang, 'card.riderUnavailable');
                 })()}
               </Text>
+              {boardReadState === 'confirmed' ? (
+                <Btn title={t(lang, 'common.retry')} compact variant="soft"
+                  loading={riderInfo[id] === 'loading'} onPress={() => void loadRider(id)}
+                  accessibilityLabel={`${t(lang, 'card.rider')}: ${t(lang, 'common.retry')}`} />
+              ) : null}
             </View>
             {o.mac === 'PENDING' ? (
               <View
