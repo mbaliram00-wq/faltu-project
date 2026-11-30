@@ -14,8 +14,8 @@ describe('restaurant mobile menu recovery', () => {
   });
 
   it('does not clear the menu sync warning when unrelated refreshes succeed', () => {
-    expect(mobile).toContain("if (!menuReadFailed && (!sid || menuConfirmedRef.current)) setSyncIssue('');");
-    expect(mobile).toContain('setLastLoadedAt(Date.now());');
+    expect(mobile).toContain("if (boardPublished && currentBoard() && !menuReadFailed && (!sid || menuConfirmedRef.current)) setSyncIssue('');");
+    expect(mobile).toContain("publishBoardState('confirmed');\n          setLastLoadedAt(Date.now());");
   });
 
   it('clears cached products when the authenticated account changes', () => {
@@ -61,5 +61,25 @@ describe('menu retirement wiring', () => {
     expect(mobile.match(/retireMenu\(true\);/g)).toHaveLength(2);
     expect(mobile.match(/retireMenu\(\);/g)).toHaveLength(3);
     expect(mobile).toContain('if (menuFlight.current === owner) {');
+  });
+});
+
+
+describe('offline read recovery wiring', () => {
+  it('does not clear synchronization warnings on transport reconnect', () => {
+    const socket = mobile.slice(mobile.indexOf('const liveRef ='), mobile.indexOf("void AsyncStorage.getItem(ALERTS_KEY)"));
+    expect(socket).toContain('createForegroundReadGate(foreground,');
+    expect(socket).toContain('onEvent: () => gate.signal()');
+    expect(socket).toContain('setInterval(() => gate.signal(), 60_000)');
+    expect(socket).toContain("gate.setActive(s === 'active')");
+    expect(socket).toContain('gate.stop();');
+    expect(socket).not.toContain("setSyncIssue('')");
+  });
+  it('keeps a queued manual refresh pending until the loader drains', () => {
+    const refresh = mobile.slice(mobile.indexOf('const onRefresh ='), mobile.indexOf('const run ='));
+    expect(refresh).toContain('setRefreshing(true)');
+    expect(refresh).not.toContain('.finally(');
+    const loader = mobile.slice(mobile.indexOf('const load = useCallback('), mobile.indexOf('loadRef.current = load;'));
+    expect(loader).toContain("} else if (isCurrentSession()) {\n          setRefreshing(false);");
   });
 });

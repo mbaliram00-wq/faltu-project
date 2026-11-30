@@ -77,7 +77,7 @@ describe('restaurant partner presentation', () => {
     expect(body).toContain("setAddonsLoadState('ready')");
     expect(body).toContain("setAddonsLoadState('error')");
     expect(source).toContain('addonReadId.current += 1;');
-    expect(source).toContain('productsScopeRef.current = productsScope;\n          retireMenu(true);\n          retireStoreControls(true);');
+    expect(source).toContain('productsScopeRef.current = productsScope;\n          setLastLoadedAt(0);\n          retireMenu(true);\n          retireStoreControls(true);');
     expect(menu).toContain('dishEditorRef.current = { generation: loadGeneration, storeId, pid: String(p.id) }');
     expect(menu).toContain("addonsLoadState === 'ready' && productAddons.length === 0");
     expect(menu).toContain("t(lang, 'menu.dishAddonsFailed')");

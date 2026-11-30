@@ -97,6 +97,7 @@ import {
 } from './src/labels';
 import { awaitingIds, unacknowledgedIds, shouldRing, eventKey, freshEventKeys } from './src/alerts';
 import { isCurrentStoreWrite, restockMenuBatch, retireStoreWrite, type StoreWriteOwner } from './src/menu-write';
+import { createForegroundReadGate } from './src/refresh-policy';
 import { AuthScreen } from './src/auth-screen';
 import {
   BUSINESS_TABS,
@@ -612,7 +613,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const loadRef = useRef<((opts?: { quiet?: boolean }) => Promise<void>) | null>(null);
 
   // Suspend display-only clock work when signed out or backgrounded.
-  // Keep polling, sockets and notification lifecycles unchanged.
+  // Foreground-gated polling is handled separately; push lifecycle is unchanged.
   const now = useNow(orders.some((o) => primaryCta(String(o.status)) !== null) ? 1_000 : 30_000, Boolean(token) && appActive);
 
   const say = useCallback((msg: string, tone: Tone = 'neutral') => {
@@ -936,6 +937,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (productsScopeRef.current !== productsScope) {
           // Never display a prior account/outlet catalog while a new scope loads.
           productsScopeRef.current = productsScope;
+          setLastLoadedAt(0);
           retireMenu(true);
           retireStoreControls(true);
           resetSupportScope();
@@ -1052,6 +1054,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (currentBoard()) {
           publishBoardRows(inRoles ? all : []);
           publishBoardState('confirmed');
+          setLastLoadedAt(Date.now());
           boardPublished = true;
         }
 
@@ -1284,9 +1287,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
 
         if (!isCurrentSession()) return;
-        // Do not clear a menu-read warning merely because unrelated reads worked.
-        if (!menuReadFailed && (!sid || menuConfirmedRef.current)) setSyncIssue('');
-        setLastLoadedAt(Date.now());
+        // Only a current authoritative board and confirmed menu can clear this warning.
+        if (boardPublished && currentBoard() && !menuReadFailed && (!sid || menuConfirmedRef.current)) setSyncIssue('');
       } catch (e) {
         if (!isCurrentSession()) return;
         if (currentBoard() && !boardPublished) publishBoardState('unavailable');
@@ -1299,6 +1301,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (pendingLoadRef.current) {
           pendingLoadRef.current = false;
           void loadRef.current?.({ quiet: true });
+        } else if (isCurrentSession()) {
+          setRefreshing(false);
         }
       }
     },
@@ -1314,41 +1318,46 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   useEffect(() => {
     if (!token) return;
-    const socketGeneration = authGenerationRef.current;
-    const isCurrentSocket = () => socketGeneration === authGenerationRef.current;
+    const socketGeneration = loadGeneration;
+    let disposed = false;
+    const isCurrentSocket = () => !disposed && socketGeneration === authGenerationRef.current;
+    const foreground = AppState.currentState === 'active' || AppState.currentState == null;
+    setAppActive(foreground);
+    const gate = createForegroundReadGate(foreground, () => {
+      if (isCurrentSocket()) void load({ quiet: true });
+    });
     const sock = connectOpsSocket({
       url: WS_URL,
       getToken: () => (isCurrentSocket() ? token : null),
-      onEvent: () => {
-        if (isCurrentSocket()) void load({ quiet: true });
-      },
+      onEvent: () => gate.signal(),
       onStatus: (s) => {
         if (!isCurrentSocket()) return;
         const open = s === 'open';
-        if (open) {
-          if (!liveRef.current) AccessibilityInfo.announceForAccessibility('Live updates connected');
-          // A reconnect is a recovery signal: clear any lingering sync error and
-          // refresh so the board reflects the latest server state.
-          setSyncIssue('');
-          void load({ quiet: true });
+        if (open && !liveRef.current) {
+          AccessibilityInfo.announceForAccessibility('Live updates connected');
+          // Transport connectivity is not proof that the board is synchronized.
+          gate.signal();
         }
         liveRef.current = open;
         setLive(open);
       },
     });
-    const poll = setInterval(() => void load({ quiet: true }), 60_000);
+    const poll = setInterval(() => gate.signal(), 60_000);
     const sub = AppState.addEventListener('change', (s) => {
+      if (!isCurrentSocket()) return;
       setAppActive(s === 'active');
-      if (s === 'active') void load({ quiet: true });
+      gate.setActive(s === 'active');
     });
     return () => {
+      disposed = true;
+      gate.stop();
       sock.close();
       clearInterval(poll);
       sub.remove();
       liveRef.current = false;
       setLive(false);
     };
-  }, [token, load]);
+  }, [token, load, loadGeneration]);
 
   useEffect(() => {
     void AsyncStorage.getItem(ALERTS_KEY).then((v) => {
@@ -1466,9 +1475,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   }, [token, load, loadGeneration]);
 
   const onRefresh = useCallback(() => {
+    if (loadGeneration !== authGenerationRef.current) return;
     setRefreshing(true);
-    void load({ quiet: true }).finally(() => setRefreshing(false));
-  }, [load]);
+    // The real loader clears the spinner only after draining a queued read.
+    void load({ quiet: true });
+  }, [load, loadGeneration]);
 
   const run = useCallback(
     async (key: string, fn: () => Promise<string>) => {
@@ -4056,7 +4067,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               {syncIssue}
             </Text>
             <Text style={{ color: colors.textMuted, fontSize: 11 }}>
-              {lastLoadedAt ? `Last successful sync: ${new Date(lastLoadedAt).toLocaleTimeString()}` : 'No successful sync in this session'}
+              {lastLoadedAt ? `Last confirmed order read: ${new Date(lastLoadedAt).toLocaleTimeString()}` : 'No confirmed order read in this scope'}
             </Text>
             <Btn title="Retry sync" compact variant="soft" loading={loading} onPress={() => void load()} accessibilityLabel="Retry partner data sync" />
           </View>
@@ -5547,7 +5558,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   // Stale only when data is genuinely old — independent of socket state, so a
   // closed socket with a recent successful refresh does not cry "stale".
   const stale = lastLoadedAt > 0 && now - lastLoadedAt > 120_000;
-  const reconnecting = !live && lastLoadedAt > 0;
   const syncBanner = syncIssue || stale || boardReadState !== 'confirmed' ? (
     <Press
       onPress={onRefresh}
@@ -5700,6 +5710,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         : [...currentScope, o.id];
                       const all = next.length === myStores.length;
                       boardVersionRef.current += 1;
+                      setLastLoadedAt(0);
                       retireMenu();
                       retireStoreControls();
                       reportFlight.current = null;
