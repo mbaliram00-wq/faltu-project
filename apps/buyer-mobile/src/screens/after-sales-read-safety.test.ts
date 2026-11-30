@@ -6,6 +6,7 @@ const read = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf
 const returns = read('./ReturnsScreen.tsx');
 const detail = read('./OrderDetailScreen.tsx');
 const help = read('./HelpScreen.tsx');
+const orders = read('./OrdersScreen.tsx');
 
 describe('after-sales read safety', () => {
   it('requires a verified nonempty item snapshot before a return can be submitted', () => {
@@ -20,6 +21,12 @@ describe('after-sales read safety', () => {
     expect(detail).toContain("t('tracking.etaNotAvailable')");
     expect(detail).toContain('<OrderDetailContent key={orderId}');
     expect(detail).toContain('if (requestId !== readRequestId.current) return;');
+  });
+
+  it('keeps order-list tracking on the dedicated screen without a fabricated ETA', () => {
+    expect(orders).not.toContain("'~30 min'");
+    expect(orders).not.toContain('api.track(orderId)');
+    expect(orders).toContain("navigate('orderTracking', { orderId: id })");
   });
 
   it('displays payment and case data only for the selected identity', () => {
