@@ -96,7 +96,7 @@ import {
   type OrderBucket,
 } from './src/labels';
 import { awaitingIds, unacknowledgedIds, shouldRing, eventKey, freshEventKeys } from './src/alerts';
-import { isCurrentMenuWrite, restockMenuBatch, retireMenuWrite, type MenuWriteOwner } from './src/menu-write';
+import { isCurrentStoreWrite, restockMenuBatch, retireStoreWrite, type StoreWriteOwner } from './src/menu-write';
 import { AuthScreen } from './src/auth-screen';
 import {
   BUSINESS_TABS,
@@ -376,10 +376,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [storeId, setStoreId] = useState('');
   const [store, setStore] = useState<Store | null>(null);
   const storeReadId = useRef(0);
-  const intakeFlight = useRef<object | null>(null);
+  const intakeFlight = useRef<StoreWriteOwner | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const menuReadId = useRef(0);
-  const menuFlight = useRef<MenuWriteOwner | null>(null);
+  const menuFlight = useRef<StoreWriteOwner | null>(null);
   const [menuConfirmed, setMenuConfirmed] = useState(false);
   const menuConfirmedRef = useRef(false);
   const confirmMenu = useCallback((confirmed: boolean) => {
@@ -457,7 +457,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [busy, setBusy] = useState('');
   const retireMenu = useCallback((resetScope = false) => {
     menuReadId.current += 1;
-    const retired = retireMenuWrite(menuFlight, resetScope);
+    const retired = retireStoreWrite(menuFlight, resetScope);
     confirmMenu(false);
     if (retired) setBusy((value) => value === retired.key ? '' : value);
   }, [confirmMenu]);
@@ -501,7 +501,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [addonsLoadState, setAddonsLoadState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const dishEditorRef = useRef<{ generation: number; storeId: string; pid: string } | null>(null);
   const addonReadId = useRef(0);
-  const addonFlight = useRef<{ key: string } | null>(null);
+  const addonFlight = useRef<StoreWriteOwner | null>(null);
   const addonConfirmedOwner = useRef<object | null>(null);
   const closeDishEditor = useCallback(() => {
     dishEditorRef.current = null;
@@ -552,7 +552,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [supportCaseSearch, setSupportCaseSearch] = useState('');
   const [categoryConfigs, setCategoryConfigs] = useState<CategoryConfig[]>([]);
   const categoryReadId = useRef(0);
-  const categoryFlight = useRef<{ key: string } | null>(null);
+  const categoryFlight = useRef<StoreWriteOwner | null>(null);
   const categoryConfirmedRef = useRef(false);
   const [categoryConfirmed, setCategoryConfirmed] = useState(false);
   const confirmCategories = useCallback((confirmed: boolean) => {
@@ -566,28 +566,27 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** "+ Create Category" (Swiggy's menu header). */
   const [showCreateCategory, setShowCreateCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
-  const retireCategory = useCallback(() => {
-    const retired = categoryFlight.current;
+  const retireCategory = useCallback((resetScope = false) => {
     categoryReadId.current += 1;
-    categoryFlight.current = null;
+    const retired = retireStoreWrite(categoryFlight, resetScope);
     confirmCategories(false);
     setCategoryConfigs([]);
-    setOwnerForm((form) => Object.fromEntries(Object.entries(form).filter(([key]) => !key.startsWith('cat-from:') && !key.startsWith('cat-to:'))));
-    setNewCategoryName('');
-    setShowCreateCategory(false);
+    if (resetScope) {
+      setOwnerForm((form) => Object.fromEntries(Object.entries(form).filter(([key]) => !key.startsWith('cat-from:') && !key.startsWith('cat-to:'))));
+      setNewCategoryName('');
+      setShowCreateCategory(false);
+    }
     if (retired) setBusy((value) => value === retired.key ? '' : value);
   }, [confirmCategories]);
-  const retireStoreControls = useCallback(() => {
-    const intake = intakeFlight.current;
-    const addon = addonFlight.current;
+  const retireStoreControls = useCallback((resetScope = false) => {
     storeReadId.current += 1;
-    intakeFlight.current = null;
-    addonFlight.current = null;
+    const intake = retireStoreWrite(intakeFlight, resetScope);
+    const addon = retireStoreWrite(addonFlight, resetScope);
     setStore(null);
     closeDishEditor();
-    retireCategory();
+    retireCategory(resetScope);
     retireSupport();
-    setBusy((value) => (intake && value === 'intake') || (addon && value === addon.key) ? '' : value);
+    setBusy((value) => (intake && value === intake.key) || (addon && value === addon.key) ? '' : value);
   }, [closeDishEditor, retireCategory, retireSupport]);
   /** The store's add-on groups (the "Add-ons" tab). */
   const [storeAddons, setStoreAddons] = useState<{ name: string; count: number; pricePaisa: number; products: number }[]>([]);
@@ -633,7 +632,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     publishBoardRows([]);
     publishBoardState('unknown');
     retireMenu(true);
-    retireStoreControls();
+    retireStoreControls(true);
     setProducts([]);
     productsScopeRef.current = '';
     resetSupportScope();
@@ -938,7 +937,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           // Never display a prior account/outlet catalog while a new scope loads.
           productsScopeRef.current = productsScope;
           retireMenu(true);
-          retireStoreControls();
+          retireStoreControls(true);
           resetSupportScope();
           reportFlight.current = null;
           reportRequestIds.current.business += 1;
@@ -1262,7 +1261,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setOwnerForm((form) => Object.fromEntries(
               Object.entries(form).filter(([key]) => !key.startsWith('case-')),
             ));
-            retireCategory();
+            retireCategory(true);
           }
         } else {
           setProducts([]);
@@ -1281,7 +1280,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setOwnerForm((form) => Object.fromEntries(
             Object.entries(form).filter(([key]) => !key.startsWith('case-')),
           ));
-          retireCategory();
+          retireCategory(true);
         }
 
         if (!isCurrentSession()) return;
@@ -1835,10 +1834,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const scope = productsScopeRef.current;
     if (generation !== authGenerationRef.current || actionBoardVersion !== boardVersionRef.current || !storeId || !scope.endsWith(`|${storeId}`) ||
         menuFlight.current || !menuConfirmedRef.current) return;
-    const owner: MenuWriteOwner = { key, retired: false };
+    const owner: StoreWriteOwner = { key, retired: false };
     menuFlight.current = owner;
     const current = () => generation === authGenerationRef.current && actionBoardVersion === boardVersionRef.current && scope === productsScopeRef.current &&
-      isCurrentMenuWrite(menuFlight, owner);
+      isCurrentStoreWrite(menuFlight, owner);
     menuReadId.current += 1;
     confirmMenu(false);
     setBusy(key);
@@ -1879,15 +1878,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const scope = productsScopeRef.current;
     if (!action || !storeId || store?.id !== storeId || !scope.endsWith(`|${storeId}`) ||
         generation !== authGenerationRef.current || actionBoardVersion !== boardVersionRef.current || intakeFlight.current) return;
-    const owner = {};
+    const owner: StoreWriteOwner = { key: 'intake', retired: false };
     intakeFlight.current = owner;
     const current = () => generation === authGenerationRef.current && actionBoardVersion === boardVersionRef.current &&
-      scope === productsScopeRef.current && intakeFlight.current === owner;
+      scope === productsScopeRef.current && isCurrentStoreWrite(intakeFlight, owner);
     storeReadId.current += 1;
     setBusy('intake');
     try {
       const next = await api.setStoreIntake(storeId, action.to);
       if (!current()) return;
+      if (next.id !== storeId) throw new Error('Intake response outlet mismatch');
       setStore(next);
       say(`${action.label} · ${storeStatusLabel(next.intakeMode, next.isOpen)}`, 'success');
     } catch {
@@ -1900,7 +1900,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         intakeFlight.current = null;
         storeReadId.current += 1;
         setBusy((value) => value === 'intake' ? '' : value);
-        if (generation === authGenerationRef.current) void loadRef.current?.({ quiet: true });
+        if (generation === authGenerationRef.current && scope === productsScopeRef.current) void loadRef.current?.({ quiet: true });
       }
     }
   };
@@ -1955,19 +1955,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     });
 
   /** Load the open dish's add-on list (Phase 3 Zomato add-ons). */
-  const fetchAddons = async (pid: string, mutationOwner?: object): Promise<boolean> => {
+  const fetchAddons = async (pid: string, mutationOwner?: StoreWriteOwner): Promise<boolean> => {
     const owner = dishEditorRef.current;
     if (!owner || !storeId || owner.pid !== pid || owner.storeId !== storeId ||
         owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current || actionBoardVersion !== boardVersionRef.current) return false;
     addonConfirmedOwner.current = null;
-    if (addonFlight.current && addonFlight.current !== mutationOwner) {
+    if ((mutationOwner && !isCurrentStoreWrite(addonFlight, mutationOwner)) ||
+        (addonFlight.current && addonFlight.current !== mutationOwner)) {
       setProductAddons([]);
       setAddonsLoadState('error');
       return false;
     }
     const request = ++addonReadId.current;
     const current = () => dishEditorRef.current === owner &&
-      owner.generation === authGenerationRef.current && actionBoardVersion === boardVersionRef.current && request === addonReadId.current;
+      owner.generation === authGenerationRef.current && actionBoardVersion === boardVersionRef.current && request === addonReadId.current &&
+      (!mutationOwner || isCurrentStoreWrite(addonFlight, mutationOwner));
     setProductAddons([]);
     setAddonsLoadState('loading');
     try {
@@ -1987,23 +1989,25 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   // A dish editor can only mutate its latest confirmed add-on list. Reconcile
   // after uncertain writes, and never submit a second write while one is pending.
-  const runAddonMutation = (pid: string, key: string, write: () => Promise<string>) =>
+  const runAddonMutation = (pid: string, key: string, write: (current: () => boolean) => Promise<string>) =>
     (async () => {
       const owner = dishEditorRef.current;
       if (!owner || owner.pid !== pid || owner.storeId !== storeId ||
           owner.generation !== authGenerationRef.current || owner.generation !== loadGeneration ||
           actionBoardVersion !== boardVersionRef.current || !productsScopeRef.current.endsWith(`|${storeId}`) ||
           addonFlight.current || addonConfirmedOwner.current !== owner) return '';
-      const flight = { key };
+      const scope = productsScopeRef.current;
+      const flight: StoreWriteOwner = { key, retired: false };
       addonFlight.current = flight;
       setBusy(key);
       addonConfirmedOwner.current = null;
       addonReadId.current += 1;
       const current = () => dishEditorRef.current === owner && owner.generation === authGenerationRef.current &&
-        actionBoardVersion === boardVersionRef.current && addonFlight.current === flight;
+        actionBoardVersion === boardVersionRef.current && scope === productsScopeRef.current &&
+        isCurrentStoreWrite(addonFlight, flight);
       setAddonsLoadState('loading');
       try {
-        const message = await write();
+        const message = await write(current);
         if (!current()) return '';
         const confirmed = await fetchAddons(pid, flight);
         if (!confirmed && current()) say(t(lang, 'menu.updateUnconfirmed'), 'warning');
@@ -2031,10 +2035,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       say('Enter an add-on name and valid price', 'warning');
       return;
     }
-    const owner = dishEditorRef.current;
-    return runAddonMutation(String(p.id), `addon-add:${String(p.id)}`, async () => {
+    return runAddonMutation(String(p.id), `addon-add:${String(p.id)}`, async (current) => {
       await api.createProductAddon(storeId, String(p.id), { name, pricePaisa: Math.round(rupees * 100) });
-      if (dishEditorRef.current === owner && owner?.generation === authGenerationRef.current) {
+      if (current()) {
         setDetailFields((v) => v['addon-name'] === detailFields['addon-name'] && v['addon-price'] === detailFields['addon-price']
           ? { ...v, 'addon-name': '', 'addon-price': '' } : v);
       }
@@ -2143,13 +2146,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       const scope = productsScopeRef.current;
       if (!storeId || !scope.endsWith(`|${storeId}`) || generation !== authGenerationRef.current || actionBoardVersion !== boardVersionRef.current ||
           categoryFlight.current || !categoryConfirmedRef.current) return '';
-      const owner = { key };
+      const owner: StoreWriteOwner = { key, retired: false };
       categoryFlight.current = owner;
       setBusy(key);
       categoryReadId.current += 1;
       confirmCategories(false);
       const current = () => generation === authGenerationRef.current && actionBoardVersion === boardVersionRef.current && scope === productsScopeRef.current &&
-        categoryFlight.current === owner;
+        isCurrentStoreWrite(categoryFlight, owner);
       const reconcile = async () => {
         const rows = await api.getStoreCategories(storeId);
         if (!current()) return false;
@@ -2173,7 +2176,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (categoryFlight.current === owner) {
           categoryFlight.current = null;
           setBusy((value) => value === key ? '' : value);
-          if (generation === authGenerationRef.current && !categoryConfirmedRef.current) {
+          if (generation === authGenerationRef.current && scope === productsScopeRef.current && !categoryConfirmedRef.current) {
             void loadRef.current?.({ quiet: true });
           }
         }

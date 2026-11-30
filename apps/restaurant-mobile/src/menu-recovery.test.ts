@@ -56,8 +56,8 @@ describe('catalog mutation coordination wiring', () => {
 
 describe('menu retirement wiring', () => {
   it('preserves pending writes on same-scope retirement and fences publication', () => {
-    expect(mobile).toContain('retireMenuWrite(menuFlight, resetScope)');
-    expect(mobile).toContain('isCurrentMenuWrite(menuFlight, owner)');
+    expect(mobile).toContain('retireStoreWrite(menuFlight, resetScope)');
+    expect(mobile).toContain('isCurrentStoreWrite(menuFlight, owner)');
     expect(mobile.match(/retireMenu\(true\);/g)).toHaveLength(2);
     expect(mobile.match(/retireMenu\(\);/g)).toHaveLength(3);
     expect(mobile).toContain('if (menuFlight.current === owner) {');

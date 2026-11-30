@@ -1,13 +1,13 @@
-/** In-memory restaurant menu write ownership. A retired request may still be on the wire. */
-export interface MenuWriteOwner {
+/** In-memory restaurant store-control write ownership. A retired request may still be on the wire. */
+export interface StoreWriteOwner {
   key: string;
   retired: boolean;
 }
 
-type MenuWriteRef = { current: MenuWriteOwner | null };
+type StoreWriteRef = { current: StoreWriteOwner | null };
 
 /** Temporary access/board retirement fences publication, not the pending request. */
-export function retireMenuWrite(ref: MenuWriteRef, resetScope: boolean): MenuWriteOwner | null {
+export function retireStoreWrite(ref: StoreWriteRef, resetScope: boolean): StoreWriteOwner | null {
   const owner = ref.current;
   if (!owner) return null;
   owner.retired = true;
@@ -16,7 +16,7 @@ export function retireMenuWrite(ref: MenuWriteRef, resetScope: boolean): MenuWri
   return owner;
 }
 
-export function isCurrentMenuWrite(ref: MenuWriteRef, owner: MenuWriteOwner): boolean {
+export function isCurrentStoreWrite(ref: StoreWriteRef, owner: StoreWriteOwner): boolean {
   return ref.current === owner && !owner.retired;
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { isCurrentMenuWrite, restockMenuBatch, retireMenuWrite, type MenuWriteOwner } from './menu-write';
+import { isCurrentStoreWrite, restockMenuBatch, retireStoreWrite, type StoreWriteOwner } from './menu-write';
 
-const owner = (): MenuWriteOwner => ({ key: 'restock-all', retired: false });
+const owner = (): StoreWriteOwner => ({ key: 'restock-all', retired: false });
 const deferred = () => {
   let resolve!: () => void;
   const promise = new Promise<void>((done) => { resolve = done; });
@@ -11,35 +11,35 @@ const deferred = () => {
 describe('restaurant menu write ownership', () => {
   it('retains the same-scope pending lock but fences obsolete callbacks', () => {
     const first = owner();
-    const ref = { current: first as MenuWriteOwner | null };
-    expect(isCurrentMenuWrite(ref, first)).toBe(true);
-    expect(retireMenuWrite(ref, false)).toBeNull();
+    const ref = { current: first as StoreWriteOwner | null };
+    expect(isCurrentStoreWrite(ref, first)).toBe(true);
+    expect(retireStoreWrite(ref, false)).toBeNull();
     expect(ref.current).toBe(first);
-    expect(isCurrentMenuWrite(ref, first)).toBe(false);
+    expect(isCurrentStoreWrite(ref, first)).toBe(false);
   });
 
   it('retires a true account/outlet scope without authorizing an old callback', () => {
     const first = owner();
-    const ref = { current: first as MenuWriteOwner | null };
-    expect(retireMenuWrite(ref, true)).toBe(first);
+    const ref = { current: first as StoreWriteOwner | null };
+    expect(retireStoreWrite(ref, true)).toBe(first);
     expect(ref.current).toBeNull();
     const second = owner();
     ref.current = second;
-    expect(isCurrentMenuWrite(ref, first)).toBe(false);
-    expect(isCurrentMenuWrite(ref, second)).toBe(true);
+    expect(isCurrentStoreWrite(ref, first)).toBe(false);
+    expect(isCurrentStoreWrite(ref, second)).toBe(true);
   });
 
   it('stops the remainder of an in-flight restock batch on retirement', async () => {
     const first = owner();
-    const ref = { current: first as MenuWriteOwner | null };
+    const ref = { current: first as StoreWriteOwner | null };
     const gate = deferred();
     const seen: string[] = [];
-    const task = restockMenuBatch(['a', 'b'], () => isCurrentMenuWrite(ref, first), async (id) => {
+    const task = restockMenuBatch(['a', 'b'], () => isCurrentStoreWrite(ref, first), async (id) => {
       seen.push(id);
       await gate.promise;
     });
     expect(seen).toEqual(['a']);
-    retireMenuWrite(ref, false);
+    retireStoreWrite(ref, false);
     gate.resolve();
     expect(await task).toBe(false);
     expect(seen).toEqual(['a']);
@@ -73,5 +73,46 @@ describe('restaurant menu write ownership', () => {
     expect(await restockMenuBatch(['a'], () => false, write)).toBe(false);
     expect(await restockMenuBatch([], () => true, write)).toBe(true);
     expect(writes).toBe(0);
+  });
+});
+
+
+describe('category, add-on and intake ownership', () => {
+  for (const key of ['cat-timing:Breakfast', 'addon-add:dish', 'intake']) {
+    it(`retains ${key} until the pending operation settles`, async () => {
+      const first: StoreWriteOwner = { key, retired: false };
+      const ref = { current: first as StoreWriteOwner | null };
+      const gate = deferred();
+      const task = (async () => {
+        await gate.promise;
+        const published = isCurrentStoreWrite(ref, first);
+        if (ref.current === first) ref.current = null;
+        return published;
+      })();
+      retireStoreWrite(ref, false);
+      expect(ref.current).toBe(first);
+      expect(isCurrentStoreWrite(ref, first)).toBe(false);
+      gate.resolve();
+      expect(await task).toBe(false);
+      expect(ref.current).toBeNull();
+    });
+  }
+  it('does not let a retired account callback release a new owner', async () => {
+    const first = owner();
+    const ref = { current: first as StoreWriteOwner | null };
+    const gate = deferred();
+    const task = (async () => {
+      await gate.promise;
+      const published = isCurrentStoreWrite(ref, first);
+      if (ref.current === first) ref.current = null;
+      return published;
+    })();
+    retireStoreWrite(ref, true);
+    const second = owner();
+    ref.current = second;
+    gate.resolve();
+    expect(await task).toBe(false);
+    expect(ref.current).toBe(second);
+    expect(isCurrentStoreWrite(ref, second)).toBe(true);
   });
 });

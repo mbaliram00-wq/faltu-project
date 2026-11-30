@@ -77,7 +77,7 @@ describe('restaurant partner presentation', () => {
     expect(body).toContain("setAddonsLoadState('ready')");
     expect(body).toContain("setAddonsLoadState('error')");
     expect(source).toContain('addonReadId.current += 1;');
-    expect(source).toContain('productsScopeRef.current = productsScope;\n          retireMenu(true);\n          retireStoreControls();');
+    expect(source).toContain('productsScopeRef.current = productsScope;\n          retireMenu(true);\n          retireStoreControls(true);');
     expect(menu).toContain('dishEditorRef.current = { generation: loadGeneration, storeId, pid: String(p.id) }');
     expect(menu).toContain("addonsLoadState === 'ready' && productAddons.length === 0");
     expect(menu).toContain("t(lang, 'menu.dishAddonsFailed')");
@@ -138,10 +138,11 @@ describe('kitchen board mutation reconciliation', () => {
 describe('restaurant store control reconciliation', () => {
   it('retires scope-owned category, intake and add-on operations', () => {
     expect(source).toContain('const retireStoreControls = useCallback');
-    expect(source).toContain('intakeFlight.current = null;');
-    expect(source).toContain('addonFlight.current = null;');
-    expect(source).toContain('categoryFlight.current = null;');
-    expect(source.match(/retireStoreControls\(\);/g)).toHaveLength(5);
+    expect(source).toContain('retireStoreWrite(intakeFlight, resetScope)');
+    expect(source).toContain('retireStoreWrite(addonFlight, resetScope)');
+    expect(source).toContain('retireStoreWrite(categoryFlight, resetScope)');
+    expect(source.match(/retireStoreControls\(true\);/g)).toHaveLength(2);
+    expect(source.match(/retireStoreControls\(\);/g)).toHaveLength(3);
   });
   it('protects category timing endpoints and requires confirmed configuration', () => {
     expect(source).toContain('categoryRequest === categoryReadId.current && !categoryFlight.current');
@@ -154,7 +155,8 @@ describe('restaurant store control reconciliation', () => {
   it('requires current store metadata and fences stale intake reads', () => {
     expect(source).toContain('request === storeReadId.current && !intakeFlight.current');
     expect(source).toContain('store?.id !== storeId');
-    expect(source).toContain('intakeFlight.current === owner');
+    expect(source).toContain('isCurrentStoreWrite(intakeFlight, owner)');
+    expect(source).toContain('if (intakeFlight.current === owner) {');
     expect(source).toContain("t(lang, 'home.intakeUnknown')");
     expect(source).toContain('isOwnerRole && store && intakeAction(store.intakeMode)');
   });
@@ -204,5 +206,23 @@ describe('operational recovery accessibility', () => {
     expect(menu).toContain("t(lang, 'menu.hideDishLabel', { name: p.name })");
     expect(menu).toContain("t(lang, 'menu.restoreAllLabel', { n: hiddenCount })");
     expect(menu).toContain("t(lang, 'menu.categoryUnknown')");
+  });
+});
+
+
+describe('same-scope store control write retirement', () => {
+  it('blocks obsolete category and intake publication while retaining in-flight ownership', () => {
+    expect(source).toContain('isCurrentStoreWrite(categoryFlight, owner)');
+    expect(source).toContain('isCurrentStoreWrite(intakeFlight, owner)');
+    expect(source).toContain('scope === productsScopeRef.current && !categoryConfirmedRef.current');
+    expect(source).toContain("if (next.id !== storeId) throw new Error('Intake response outlet mismatch')");
+  });
+  it('rejects retired add-on reconciliation and draft clearing', () => {
+    expect(source).toContain('(!mutationOwner || isCurrentStoreWrite(addonFlight, mutationOwner))');
+    expect(source).toContain('isCurrentStoreWrite(addonFlight, flight)');
+    const body = source.slice(source.indexOf('const addAddon ='), source.indexOf('const deleteProductAddon ='));
+    expect(body).toContain('async (current) =>');
+    expect(body).toContain('if (current()) {');
+    expect(source).toContain('if (addonFlight.current === flight) {');
   });
 });
