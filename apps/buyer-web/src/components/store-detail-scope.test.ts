@@ -25,3 +25,20 @@ describe('store detail route wiring', () => {
     expect(locale.match(/"store.estimatedMinutes":/g)).toHaveLength(3);
   });
 });
+
+describe('restaurant detail delivery confirmation', () => {
+  it('keys the detail read to outlet and selected pin and fences retired responses', () => {
+    expect(main).toContain('requestId === detailDeliveryRequestId && selectedStoreId === storeId');
+    expect(main).toContain("(selectedSearchPin()?.key ?? 'no-pin') === pinKey");
+    expect(page).toContain('detailDelivery?.storeId === storeId && detailDelivery?.pinKey === deliveryPinKey');
+    expect(page).toContain("deliveryState === 'available'");
+    expect(page).toContain('orderable={orderable}');
+  });
+  it('rechecks the selected pin and exact outlet before first-add cart dispatch', () => {
+    const flow = main.slice(main.indexOf('async function addFlow('), main.indexOf('function openAddonPicker('));
+    expect(flow).toContain('selectedSearchPin()?.key === pin.key');
+    expect(flow).toContain('resolveOutletDelivery(await client().checkServiceability({ lat: pin.lat, lng: pin.lng, storeId }), storeId)');
+    expect(flow).toContain("if (delivery.state !== 'available')");
+    expect(flow.indexOf("if (delivery.state !== 'available')")).toBeLessThan(flow.indexOf('await addToCart(productId, storeId, chosen)'));
+  });
+});
