@@ -2191,7 +2191,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       const from = (ownerForm[`cat-from:${name}`] ?? (typeof timings.from === 'string' ? timings.from : '')).trim();
       const to = (ownerForm[`cat-to:${name}`] ?? (typeof timings.to === 'string' ? timings.to : '')).trim();
       await api.putStoreCategoryConfig(storeId, name, { listed: cfg?.listed ?? true, sortOrder: cfg?.sortOrder ?? 0, timings: from || to ? { from: from || null, to: to || null } : null });
-      return `Timings saved · ${name}`;
+      return t(lang, 'menu.timingSaved', { name });
     });
 
   const supportScopeCurrent = () => loadGeneration === authGenerationRef.current &&
@@ -2247,26 +2247,26 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const topic = getPartnerSupportTopic(topicId);
     const subject = formatPartnerSupportSubject(topicId, submitted['case-subject'] ?? '', lang);
     const bodyMsg = formatPartnerSupportMessage(topicId, submitted['case-body'] ?? '', lang);
-    if (!topic || !subject || !bodyMsg) { say('Subject + message required', 'warning'); return; }
+    if (!topic || !subject || !bodyMsg) { say(t(lang, 'support.subjectRequired'), 'warning'); return; }
     return runSupportMutation('case-open', () => api.createStoreSupportCase(storeId, { subject, message: bodyMsg }), () => {
       setOwnerForm((f) => f['case-topic'] === submitted['case-topic'] && f['case-subject'] === submitted['case-subject'] &&
         f['case-body'] === submitted['case-body'] ? { ...f, 'case-topic': 'orders', 'case-subject': '', 'case-body': '' } : f);
       setSupportCaseFilter('all');
       setSupportCaseSearch('');
-    }, 'Case opened');
+    }, t(lang, 'support.caseOpened'));
   };
 
   const closeSupportCase = (c: SupportCase) =>
-    runSupportMutation(`case-close:${c.id}`, () => api.patchStoreSupportCase(storeId, c.id, { status: 'RESOLVED' }), () => {}, 'Case resolved');
+    runSupportMutation(`case-close:${c.id}`, () => api.patchStoreSupportCase(storeId, c.id, { status: 'RESOLVED' }), () => {}, t(lang, 'support.caseResolved'));
 
   const replySupportCase = (c: SupportCase) => {
     const key = `case-reply:${c.id}`;
     const submitted = ownerForm[key];
     const bodyMsg = (submitted ?? '').trim();
-    if (!bodyMsg) { say('Reply text required', 'warning'); return; }
+    if (!bodyMsg) { say(t(lang, 'support.replyRequired'), 'warning'); return; }
     return runSupportMutation(key, () => api.replyStoreSupportCase(storeId, c.id, { body: bodyMsg }), () => {
       setOwnerForm((f) => f[key] === submitted ? { ...f, [key]: '' } : f);
-    }, 'Reply sent');
+    }, t(lang, 'support.replySent'));
   };
 
   /** P2 Zomato parity: merchant reply to one buyer rating. */
@@ -3552,17 +3552,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     runCategoryMutation('create-category', async (current) => {
       const name = newCategoryName.trim();
       if (!name) {
-        say('Category name is required', 'warning');
+        say(t(lang, 'menu.categoryRequired'), 'warning');
         return '';
       }
       if (categoryConfigs.some((cfg) => cfg.name === name)) {
-        say('Category already exists', 'warning');
+        say(t(lang, 'menu.categoryExists'), 'warning');
         return '';
       }
       await api.putStoreCategoryConfig(storeId, name, { listed: true });
       if (!current()) return '';
       setNewCategoryName((value) => value.trim() === name ? '' : value);
-      return `Category "${name}" created`;
+      return t(lang, 'menu.categoryCreated', { name });
     });
 
   /** Faltu business shortcuts — only surfaces backed by real workflows. */
@@ -3621,7 +3621,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           </Text>
           <View style={{ flexDirection: 'row', gap: 6, marginTop: 4, alignItems: 'center' }}>
             <Pill
-              label={store ? storeStatusLabel(store.intakeMode, store.isOpen) : (lang === 'hi' ? 'स्थिति अपुष्ट' : 'Status unconfirmed')}
+              label={store ? storeStatusLabel(store.intakeMode, store.isOpen) : t(lang, 'home.intakeUnknown')}
               tone={store && storeStatusLabel(store.intakeMode, store.isOpen) === 'Open' ? 'success' : 'warning'}
             />
             {store?.cuisine ? <Text style={{ color: colors.textMuted, fontSize: 12 }}>{store.cuisine}</Text> : null}
@@ -3637,12 +3637,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         ) : null}
         {isOwnerRole && store && intakeAction(store.intakeMode) ? (
           <Btn
-            title={intakeAction(store?.intakeMode)?.label ?? ''}
+            title={t(lang, intakeAction(store.intakeMode)?.to === 'OPEN' ? 'home.resumeIntake' : 'home.pauseIntake')}
             compact
             variant="soft"
             loading={busy === 'intake'}
             onPress={() => void toggleIntake()}
-            accessibilityHint="Pauses or resumes new orders. Live orders are not cancelled."
+            accessibilityHint={t(lang, 'home.intakeHint')}
           />
         ) : null}
       </View>
@@ -4093,10 +4093,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           <Press
             onPress={() => setShowCreateCategory((v) => !v)}
             accessibilityRole="button"
-            accessibilityLabel="Create a category"
-            style={{ paddingVertical: 6 }}
+            accessibilityLabel={t(lang, 'menu.createCategory')}
+            accessibilityState={{ selected: showCreateCategory }}
+            style={{ minHeight: 48, justifyContent: 'center', paddingVertical: 6 }}
           >
-            <Text style={{ color: colors.accent, fontSize: 13, fontWeight: '700' }}>+ Create Category</Text>
+            <Text style={{ color: colors.accent, fontSize: 13, fontWeight: '700' }}>{t(lang, 'menu.createCategory')}</Text>
           </Press>
         </View>
         {showCreateCategory ? (
@@ -4105,9 +4106,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
               value={newCategoryName}
               onChangeText={setNewCategoryName}
-              placeholder="Category name (e.g. Breakfast Specials)"
+              placeholder={t(lang, 'menu.categoryName')}
               placeholderTextColor={colors.textMuted}
-              accessibilityLabel="New category name"
+              accessibilityLabel={t(lang, 'menu.categoryName')}
             />
             <Btn
               title="Create"
@@ -4121,8 +4122,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           </View>
         ) : null}
         {showCreateCategory && !categoryConfirmed ? (
-          <View style={{ gap: space.xs }} accessibilityRole="alert">
-            <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'menu.syncUnknownSub')}</Text>
+          <View style={{ gap: space.xs }}>
+            <Text accessibilityLiveRegion="polite" style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'menu.categoryUnknown')}</Text>
             <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={loading || refreshing} onPress={onRefresh} />
           </View>
         ) : null}
@@ -4142,24 +4143,24 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         </View>
         {!menuConfirmed ? (
           <View style={{ gap: space.xs }}>
-            <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'menu.syncUnknownSub')}</Text>
-            <Btn title={lang === 'hi' ? 'फिर कोशिश करें' : 'Retry'} compact variant="soft" onPress={() => void load({ quiet: true })} />
+            <Text accessibilityLiveRegion="polite" style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'menu.syncUnknownSub')}</Text>
+            <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={loading || refreshing} onPress={onRefresh} />
           </View>
         ) : null}
         {hiddenCount > 0 ? (
           <View>
             <Btn
-              title={`Restock all (${hiddenCount})`}
+              title={t(lang, 'menu.restoreAll', { n: hiddenCount })}
               compact
               variant="soft"
               loading={busy === 'restock-all'}
               disabled={!menuConfirmed}
               onPress={() => void restockAll()}
-              accessibilityLabel={`Put all ${hiddenCount} hidden dishes back on the menu`}
-              accessibilityHint="86 stays until you restock - dishes do not return automatically at open"
+              accessibilityLabel={t(lang, 'menu.restoreAllLabel', { n: hiddenCount })}
+              accessibilityHint={t(lang, 'menu.restoreHint')}
             />
             <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
-              86'd dishes stay hidden until you restock - nothing resets automatically at open.
+              {t(lang, 'menu.restoreHint')}
             </Text>
           </View>
         ) : null}
@@ -4267,9 +4268,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 6 }}>
                   {hidden ? (
-                    <Btn title="Back on menu" compact variant="soft" loading={busy === `listed:${String(p.id)}`} disabled={!menuConfirmed} onPress={() => toggleListed(p)} accessibilityLabel={`Put ${p.name} back on the menu`} />
+                    <Btn title={t(lang, 'menu.restoreDish')} compact variant="soft" loading={busy === `listed:${String(p.id)}`} disabled={!menuConfirmed} onPress={() => toggleListed(p)} accessibilityLabel={t(lang, 'menu.restoreDishLabel', { name: p.name })} />
                   ) : (
-                    <Btn title="86" compact variant="danger" loading={busy === `listed:${String(p.id)}`} disabled={!menuConfirmed} onPress={() => toggleListed(p)} accessibilityLabel={`86 ${p.name}`} />
+                    <Btn title={t(lang, 'menu.hideDish')} compact variant="danger" loading={busy === `listed:${String(p.id)}`} disabled={!menuConfirmed} onPress={() => toggleListed(p)} accessibilityLabel={t(lang, 'menu.hideDishLabel', { name: p.name })} />
                   )}
                   <Btn
                     title="Edit"
@@ -5100,16 +5101,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         </View>
       </Card>
 
-          <SectionTitle>Category timings</SectionTitle>
+          <SectionTitle>{t(lang, 'menu.categoryTimings')}</SectionTitle>
       <Card>
         {!categoryConfirmed ? (
-          <View style={{ gap: space.xs }} accessibilityRole="alert">
-            <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'menu.syncUnknownSub')}</Text>
+          <View style={{ gap: space.xs }}>
+            <Text accessibilityLiveRegion="polite" style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'menu.categoryUnknown')}</Text>
             <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={loading || refreshing} onPress={onRefresh} />
           </View>
         ) : null}
         {categoryConfigs.length === 0 && categories.length === 0 ? (
-          categoryConfirmed ? <Text style={{ color: colors.textMuted, fontSize: 12 }}>No categories yet</Text> : null
+          categoryConfirmed ? <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'menu.categoryEmpty')}</Text> : null
         ) : (
           (categoryConfigs.length > 0 ? categoryConfigs.map((c) => c.name) : categories).map((name) => {
             const cfg = categoryConfigs.find((x) => x.name === name);
@@ -5119,7 +5120,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 <View style={styles.rowBetween}>
                   <Text style={{ color: colors.text, fontSize: 12, flex: 1 }} numberOfLines={1}>{name}</Text>
                   {cfg ? <Pill label={cfg.listed ? 'listed' : 'hidden'} tone={cfg.listed ? 'success' : 'neutral'} /> : null}
-                  <Btn title="Save" compact variant="soft" loading={busy === `cat-timing:${name}`} disabled={!categoryConfirmed} onPress={() => void saveCategoryTimings(name)} accessibilityLabel={`Save timings for ${name}`} />
+                  <Btn title={t(lang, 'menu.save')} compact variant="soft" loading={busy === `cat-timing:${name}`} disabled={!categoryConfirmed} onPress={() => void saveCategoryTimings(name)} accessibilityLabel={t(lang, 'menu.timingSaveLabel', { name })} />
                 </View>
                 <View style={{ flexDirection: 'row', gap: space.xs }}>
                   <TextInput
@@ -5128,7 +5129,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     onChangeText={(v) => setOwnerForm((f) => ({ ...f, [`cat-from:${name}`]: v }))}
                     placeholder="from 08:00"
                     placeholderTextColor={colors.textMuted}
-                    accessibilityLabel={`${name} show-from time`}
+                    accessibilityLabel={t(lang, 'menu.timingFrom', { name })}
                   />
                   <TextInput
                     style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
@@ -5136,7 +5137,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     onChangeText={(v) => setOwnerForm((f) => ({ ...f, [`cat-to:${name}`]: v }))}
                     placeholder="to 12:00"
                     placeholderTextColor={colors.textMuted}
-                    accessibilityLabel={`${name} show-to time`}
+                    accessibilityLabel={t(lang, 'menu.timingTo', { name })}
                   />
                 </View>
               </View>
@@ -5285,11 +5286,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           {anchor('support', <SectionTitle>{t(lang, 'support.title')}</SectionTitle>)}
       <Card>
         <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'support.subtitle')}</Text>
-        {supportRetry && !supportBusy ? (
-          <View accessibilityRole="alert" style={{ gap: space.xs }}>
-            <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'support.sendUnconfirmed')}</Text>
+        {supportBusy ? (
+          <Text accessibilityLiveRegion="polite" style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'support.sending')}</Text>
+        ) : supportRetry ? (
+          <View style={{ gap: space.xs }}>
+            <Text accessibilityLiveRegion="polite" style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'support.sendUnconfirmed')}</Text>
             <Btn title={t(lang, supportRetry === 'review' && supportConfirmed ? 'support.reviewed' : 'common.retry')}
-              compact variant="soft" onPress={supportRetry === 'review' && supportConfirmed ? acknowledgeSupportRetry : onRefresh} />
+              compact variant="soft" loading={refreshing} onPress={supportRetry === 'review' && supportConfirmed ? acknowledgeSupportRetry : onRefresh} />
           </View>
         ) : !supportConfirmed && !supportBusy && !storeCasesLoadError ? (
           <View style={{ gap: space.xs }}>
@@ -5325,6 +5328,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               compact
               variant={supportCaseFilter === filter.id ? 'primary' : 'soft'}
               onPress={() => setSupportCaseFilter(filter.id)}
+              accessibilityState={{ selected: supportCaseFilter === filter.id }}
               accessibilityLabel={`${filter.label}: ${filter.count}`}
             />
           ))}
@@ -5332,8 +5336,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         {visibleStoreCases.length === 0 ? (
           <Empty
             icon="message-circle"
-            title={storeCasesLoadError && storeCases.length === 0
-              ? t(lang, 'support.loadFailed')
+            title={!supportConfirmed && storeCases.length === 0
+              ? t(lang, storeCasesLoadError ? 'support.loadFailed' : 'support.checking')
               : storeCases.length === 0
                 ? t(lang, 'support.empty')
                 : t(lang, 'support.noMatches')}
@@ -5354,7 +5358,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     </View>
                     <Pill label={c.status} tone={c.status === 'OPEN' ? 'warning' : c.status === 'RESOLVED' ? 'success' : 'neutral'} />
                     {c.status === 'OPEN' ? (
-                      <Btn title="Resolve" compact variant="soft" loading={supportBusy === `case-close:${c.id}`} disabled={!supportConfirmed || !!supportRetry || !!supportBusy} onPress={() => void closeSupportCase(c)} accessibilityLabel="Resolve support case" />
+                      <Btn title={t(lang, 'support.resolveAction')} compact variant="soft" loading={supportBusy === `case-close:${c.id}`} disabled={!supportConfirmed || !!supportRetry || !!supportBusy} onPress={() => void closeSupportCase(c)} accessibilityLabel={t(lang, 'support.resolveLabel', { id: short(c.id) })} />
                     ) : null}
                   </View>
                   {messages.map((m) => (
@@ -5365,7 +5369,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   ))}
                   {(c.messages ?? []).length > messages.length ? (
                     <Text style={{ color: colors.textMuted, fontSize: 10 }}>
-                      Showing the latest {messages.length} of {(c.messages ?? []).length} messages.
+                      {t(lang, 'support.recentMessages', { shown: messages.length, total: (c.messages ?? []).length })}
                     </Text>
                   ) : null}
                   {c.status === 'OPEN' ? (
@@ -5374,12 +5378,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
                         value={ownerForm[`case-reply:${c.id}`] ?? ''}
                         onChangeText={(v) => setOwnerForm((f) => ({ ...f, [`case-reply:${c.id}`]: v }))}
-                        placeholder="Add a message…"
+                        placeholder={t(lang, 'support.replyPlaceholder')}
                         placeholderTextColor={colors.textMuted}
                         maxLength={1000}
-                        accessibilityLabel="Support reply"
+                        accessibilityLabel={t(lang, 'support.replyLabel', { id: short(c.id) })}
                       />
-                      <Btn title="Send" compact variant="soft" loading={supportBusy === `case-reply:${c.id}`} disabled={!supportConfirmed || !!supportRetry || !!supportBusy} onPress={() => void replySupportCase(c)} accessibilityLabel="Send support reply" />
+                      <Btn title={t(lang, 'support.replyAction')} compact variant="soft" loading={supportBusy === `case-reply:${c.id}`} disabled={!supportConfirmed || !!supportRetry || !!supportBusy} onPress={() => void replySupportCase(c)} accessibilityLabel={t(lang, 'support.replyLabel', { id: short(c.id) })} />
                     </View>
                   ) : (
                     <Text style={{ color: colors.textMuted, fontSize: 11 }}>This case is {c.status.toLowerCase()}.</Text>
@@ -5388,7 +5392,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               );
             })}
             {visibleStoreCases.length > 12 ? (
-              <Text style={{ color: colors.textMuted, fontSize: 10 }}>Showing the latest 12 matching cases.</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 10 }}>{t(lang, 'support.recentCases')}</Text>
             ) : null}
           </>
         )}
@@ -5403,6 +5407,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 compact
                 variant={(ownerForm['case-topic'] ?? 'orders') === topic.id ? 'primary' : 'soft'}
                 onPress={() => setOwnerForm((form) => ({ ...form, 'case-topic': topic.id }))}
+                accessibilityState={{ selected: (ownerForm['case-topic'] ?? 'orders') === topic.id }}
                 accessibilityLabel={lang === 'hi' ? topic.labelHi : topic.label}
               />
             ))}

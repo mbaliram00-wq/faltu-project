@@ -155,7 +155,7 @@ describe('restaurant store control reconciliation', () => {
     expect(source).toContain('request === storeReadId.current && !intakeFlight.current');
     expect(source).toContain('store?.id !== storeId');
     expect(source).toContain('intakeFlight.current === owner');
-    expect(source).toContain('Status unconfirmed');
+    expect(source).toContain("t(lang, 'home.intakeUnknown')");
     expect(source).toContain('isOwnerRole && store && intakeAction(store.intakeMode)');
   });
   it('serializes dish add-on writes and requires reconciliation', () => {
@@ -188,5 +188,21 @@ describe('support inbox submission recovery', () => {
     expect(source).toContain("storeCasesScopeRef.current === scope) void loadRef.current?.({ quiet: true });");
     expect(body).not.toContain('publishSupportRetry(null)');
     expect(source).toContain("f[key] === submitted ? { ...f, [key]: '' } : f");
+  });
+});
+
+
+describe('operational recovery accessibility', () => {
+  it('does not label an unconfirmed empty inbox as an empty history', () => {
+    expect(source).toContain('!supportConfirmed && storeCases.length === 0');
+    expect(source).toContain("'support.checking'");
+    expect(source).toContain('accessibilityState={{ selected: supportCaseFilter === filter.id }}');
+    expect(source).toContain("accessibilityState={{ selected: (ownerForm['case-topic'] ?? 'orders') === topic.id }}");
+    expect(source).toContain('accessibilityLiveRegion="polite"');
+  });
+  it('uses explicit menu availability labels and a category-specific recovery message', () => {
+    expect(menu).toContain("t(lang, 'menu.hideDishLabel', { name: p.name })");
+    expect(menu).toContain("t(lang, 'menu.restoreAllLabel', { n: hiddenCount })");
+    expect(menu).toContain("t(lang, 'menu.categoryUnknown')");
   });
 });

@@ -170,3 +170,15 @@ describe('handover keys', () => {
     expect(t('hi', 'handover.instruction')).toContain('10 मिनट');
   });
 });
+
+
+describe('operational recovery copy', () => {
+  it('localizes actions with case, dish and count context', () => {
+    expect(t('en', 'support.replyLabel', { id: '123' })).toBe('Reply to case 123');
+    expect(t('hi', 'support.replyLabel', { id: '123' })).toBe('केस 123 का जवाब');
+    expect(t('hi', 'menu.restoreAllLabel', { n: 3 })).toContain('3');
+    expect(t('hi', 'menu.hideDishLabel', { name: 'Dosa' })).toContain('Dosa');
+    expect(t('hi', 'home.intakeUnknown')).toBe('स्थिति अपुष्ट');
+    expect(t('hi', 'support.checking')).not.toBe(t('hi', 'support.empty'));
+  });
+});
