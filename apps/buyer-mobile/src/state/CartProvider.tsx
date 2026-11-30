@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { getAlreadyPlacedCheckoutOrderId, isYoupiSandboxAvailable, type Cart, type Order } from '@faltu/api-client';
-import { buyerIdFromAccessToken, cartCacheKeyForBuyer, pendingOrderKeyForBuyer } from '../utils/buyerIdentity';
+import { buyerIdFromAccessToken, cartCacheKeyForBuyer, pendingOrderKeyForBuyer, pendingIntentKeyForBuyer } from '../utils/buyerIdentity';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApiClient } from '../infrastructure/apiClient';
@@ -296,6 +296,68 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     return () => { live = false; };
   }, [token, buyerId, loadCart, api]);
 
+  // Recover a checkout interrupted before its order id was persisted. Replaying
+  // the exact quote is safe: the server is idempotent by quoteId and returns
+  // the committed order (or CHECKOUT_ALREADY_PLACED) instead of duplicating.
+  useEffect(() => {
+    if (!token || !buyerId) return;
+    const buyer = buyerId;
+    const liveRef = { current: true };
+    const intentKey = pendingIntentKeyForBuyer(buyer);
+    void (async () => {
+      const [orderId, intentRaw] = await Promise.all([
+        AsyncStorage.getItem(pendingOrderKeyForBuyer(buyer)),
+        AsyncStorage.getItem(intentKey),
+      ]);
+      if (!liveRef.current || buyerIdFromAccessToken(tokenRef.current) !== buyer) return;
+      if (orderId) return; // already covered by the primary recovery path
+      if (!intentRaw) return;
+      let intent: { quoteId?: string; options?: CheckoutOptions; createdAt?: number } | null = null;
+      try { intent = JSON.parse(intentRaw); } catch { /* keep null */ }
+      if (!intent?.quoteId || typeof intent.createdAt !== 'number') {
+        await AsyncStorage.removeItem(intentKey).catch(() => undefined);
+        return;
+      }
+      // Server quote validity is short; do not auto-place a stale intent.
+      const INTENT_TTL_MS = 5 * 60 * 1000;
+      if (Date.now() - intent.createdAt > INTENT_TTL_MS) {
+        await AsyncStorage.removeItem(intentKey).catch(() => undefined);
+        return;
+      }
+      if (buyerIdFromAccessToken(tokenRef.current) !== buyer) return;
+      try {
+        const { order } = await api.checkoutCart({ ...(intent.options ?? {}), quoteId: intent.quoteId });
+        if (!liveRef.current || buyerIdFromAccessToken(tokenRef.current) !== buyer) return;
+        const pendingKey = pendingOrderKeyForBuyer(buyer);
+        await AsyncStorage.setMany({ [pendingKey]: order.id, [pendingKey + ':quote']: intent.quoteId }).catch(() => undefined);
+        await AsyncStorage.removeItem(intentKey).catch(() => undefined);
+        setPendingOrderId(order.id);
+        pendingQuoteIdRef.current = intent.quoteId;
+        const paymentPending = order.status === 'PENDING_PAYMENT' || (intent.options?.paymentMethod === 'PREPAID' && order.status === 'CREATED');
+        setCheckoutState({ phase: paymentPending ? 'PAYMENT_PENDING' : 'SUCCESS', orderId: order.id, error: null });
+      } catch (e) {
+        if (!liveRef.current || buyerIdFromAccessToken(tokenRef.current) !== buyer) return;
+        const adopted = getAlreadyPlacedCheckoutOrderId(e);
+        if (adopted) {
+          const pendingKey = pendingOrderKeyForBuyer(buyer);
+          await AsyncStorage.setMany({ [pendingKey]: adopted, [pendingKey + ':quote']: intent.quoteId }).catch(() => undefined);
+          await AsyncStorage.removeItem(intentKey).catch(() => undefined);
+          setPendingOrderId(adopted);
+          pendingQuoteIdRef.current = intent.quoteId;
+          setCheckoutState({ phase: 'UNKNOWN', orderId: adopted, error: null });
+          return;
+        }
+        const status = (e as { status?: number })?.status;
+        if (typeof status === 'number' && status >= 400 && status < 500) {
+          await AsyncStorage.removeItem(intentKey).catch(() => undefined);
+          setCheckoutState({ phase: 'FAILED', orderId: null, error: e instanceof Error ? e.message : String(e) });
+        }
+        // Otherwise keep the intent for the next attempt.
+      }
+    })();
+    return () => { liveRef.current = false; };
+  }, [token, buyerId, api]);
+
   // Account switch: drop the previous buyer's cached cart (never show it to
   // the next signed-in account). Mirrors clearCachedOrders() on auth changes.
   const prevBuyerIdRef = useRef(buyerId);
@@ -309,6 +371,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       pendingQuoteIdRef.current = null;
       setCheckoutState(IDLE);
       setLoadError('');
+      if (previousBuyerId) {
+        const prevKey = pendingOrderKeyForBuyer(previousBuyerId);
+        void AsyncStorage.removeMany([prevKey, prevKey + ':quote', prevKey + ':intent']).catch(() => undefined);
+      }
     }
   }, [buyerId]);
 
@@ -644,6 +710,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       // COD needs no capability request.
       const onlineSandboxEnabled = opts.paymentMethod === 'PREPAID' && __DEV__ &&
         isYoupiSandboxAvailable(await api.getPaymentMethods().catch(() => null));
+      // Persist a buyer-scoped intent BEFORE dispatch so an interrupted request
+      // can be reconciled instead of creating a duplicate order.
+      const intentKey = pendingIntentKeyForBuyer(buyerId);
+      try {
+        await AsyncStorage.setItem(intentKey, JSON.stringify({
+          quoteId: opts.quoteId,
+          options: { ...opts, signal: undefined },
+          createdAt: Date.now(),
+        }));
+      } catch (e) {
+        throw new Error('Could not persist checkout intent. Retry when storage is available.', { cause: e });
+      }
       assertCurrent();
       const { order, hostedCheckoutUrl } = await runCheckoutCart(
         {
@@ -677,6 +755,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       const pendingKey = pendingOrderKeyForBuyer(buyerId);
       try {
         await AsyncStorage.setMany({ [pendingKey]: order.id, [pendingKey + ':quote']: opts.quoteId });
+        await AsyncStorage.removeItem(intentKey).catch(() => undefined);
       } catch (error) {
         if (hostedCheckoutUrl) throw new PendingOnlinePaymentError(order.id, error);
         // A confirmed COD order is already durable server-side. Storage failure
@@ -707,6 +786,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         const pendingKey = pendingOrderKeyForBuyer(buyerId);
         await AsyncStorage.setMany({ [pendingKey]: existingOrderId, [pendingKey + ':quote']: opts.quoteId })
           .catch(() => undefined);
+        void AsyncStorage.removeItem(pendingIntentKeyForBuyer(buyerId)).catch(() => undefined);
         assertCurrent();
         void api.getCart().then((fresh) => {
           if (current()) setCart(fresh);
@@ -723,6 +803,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         const pendingKey = pendingOrderKeyForBuyer(buyerId);
         void AsyncStorage.setMany({ [pendingKey]: e.orderId, [pendingKey + ':quote']: opts.quoteId })
           .catch(() => undefined); // storage may already be unavailable; route to Orders
+        void AsyncStorage.removeItem(pendingIntentKeyForBuyer(buyerId)).catch(() => undefined);
         throw e;
       }
       if (e instanceof InvalidServerOrderTotalError) {
@@ -736,6 +817,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           const pendingKey = pendingOrderKeyForBuyer(buyerId);
           void AsyncStorage.setMany({ [pendingKey]: orderId, [pendingKey + ':quote']: opts.quoteId })
             .catch(() => undefined);
+          void AsyncStorage.removeItem(pendingIntentKeyForBuyer(buyerId)).catch(() => undefined);
         } else {
           setCheckoutState({ phase: 'FAILED', orderId: null, error: e.message });
         }
