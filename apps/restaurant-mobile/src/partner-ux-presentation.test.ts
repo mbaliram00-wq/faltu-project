@@ -171,7 +171,7 @@ describe('support inbox submission recovery', () => {
   it('serializes scoped mutations and marks uncertainty before dispatch', () => {
     const body = source.slice(source.indexOf('const runSupportMutation ='), source.indexOf('const openSupportCase ='));
     expect(body).toContain('!supportConfirmedRef.current || supportRetryRef.current || supportFlight.current');
-    expect(body).toContain('supportFlight.current === owner');
+    expect(body).toContain('supportReadId.current === writeRevision && supportFlight.current === owner');
     expect(body.indexOf("publishSupportRetry('refresh')")).toBeLessThan(body.indexOf('await write()'));
     expect(body).toContain('if (!current()) return;');
   });

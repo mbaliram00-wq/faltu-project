@@ -2211,11 +2211,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     const scope = productsScopeRef.current;
     const owner = { key };
     supportFlight.current = owner;
-    supportReadId.current += 1;
+    const writeRevision = ++supportReadId.current;
     confirmSupport(false);
     publishSupportRetry('refresh');
     setSupportBusy(key);
-    const current = () => supportScopeCurrent() && productsScopeRef.current === scope && supportFlight.current === owner;
+    const current = () => supportScopeCurrent() && productsScopeRef.current === scope &&
+      supportReadId.current === writeRevision && supportFlight.current === owner;
     try {
       await write();
       if (!current()) return;
