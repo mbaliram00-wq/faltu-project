@@ -59,7 +59,7 @@ import { productBadges } from './lib/product-badges';
 import { statusLabel } from './lib/labels';
 import { friendlyError } from './lib/errors';
 import { trapFocus } from './lib/focus';
-import { activeAddonChoices } from './lib/addon-selection';
+import { activeAddonChoices, selectedAddonsUnchanged } from './lib/addon-selection';
 import { resolveOutletDelivery, unknownOutletDelivery, type OutletDelivery } from './lib/outlet-delivery';
 import { currentWebText } from './components/ui/LocaleProvider';
 import { toast, toastSuccess, toastError } from './lib/toast';
@@ -1427,6 +1427,16 @@ async function addFlow(productId: string, explicitStoreId?: string): Promise<voi
     if (delivery.state !== 'available') {
       setStatus(currentWebText(delivery.openNow === false ? 'store.closed' : delivery.state === 'unavailable' ? 'search.deliveryUnavailable' : 'search.deliveryUnknown'), 'info');
       return;
+    }
+    // Optional selected add-ons may change while the picker is open. Revalidate only
+    // nonempty selections; a failed read cannot confirm the previously shown price.
+    if (chosen.length) {
+      const fresh = activeAddonChoices(await client().listProductAddons(storeId, productId), storeId, productId);
+      if (!current()) return;
+      if (!selectedAddonsUnchanged(chosen, rows, fresh)) {
+        setStatus(currentWebText('addon.optionsChanged'), 'info');
+        return;
+      }
     }
     // Cart storage has one line per product; never silently merge another customization.
     if (cart?.items?.some((line) => line.productId === productId) ||
