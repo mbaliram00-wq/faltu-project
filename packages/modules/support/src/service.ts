@@ -43,6 +43,7 @@ export interface CreateCaseInput {
   subject: string;
   message: string;
   orderId?: string;
+  idempotencyKey?: string;
 }
 
 const OPEN: SupportCaseStatus = 'OPEN';
@@ -163,7 +164,30 @@ export async function createCase(
   } catch {
     intent = 'other';
   }
+  const idempotencyKey = input.idempotencyKey?.trim() || undefined;
+  const idempotencyHash = idempotencyKey
+    ? JSON.stringify({ subject: input.subject, message: input.message, orderId: input.orderId ?? null })
+    : undefined;
+
   return prisma.$transaction(async (tx) => {
+    if (idempotencyKey) {
+      const existing = await tx.supportCase.findFirst({
+        where: {
+          ...(input.buyerId ? { buyerId: input.buyerId } : {}),
+          ...(input.riderId ? { riderId: input.riderId } : {}),
+          idempotencyKey,
+        },
+        include: { messages: { orderBy: { createdAt: 'asc' } } },
+      });
+      if (existing) {
+        if (existing.idempotencyHash && existing.idempotencyHash !== idempotencyHash) {
+          throw conflict('Idempotency-Key reused with a different support case payload', {
+            code: 'IDEMPOTENCY_CONFLICT',
+          });
+        }
+        return existing as SupportCase;
+      }
+    }
     const created = await tx.supportCase.create({
       data: {
         buyerId: input.buyerId ?? null,
@@ -171,6 +195,7 @@ export async function createCase(
         orderId: input.orderId ?? null,
         subject: input.subject,
         intent,
+        ...(idempotencyKey ? { idempotencyKey, idempotencyHash } : {}),
       },
     });
     await tx.supportCaseMessage.create({
@@ -250,8 +275,11 @@ export async function getCase(id: string): Promise<SupportCase | null> {
 
 export async function replyToCase(
   id: string,
-  opts: { authorId: string; authorRole: SupportAuthorRole; body: string },
+  opts: { authorId: string; authorRole: SupportAuthorRole; body: string; idempotencyKey?: string },
 ): Promise<SupportCaseMessage> {
+  const idempotencyKey = opts.idempotencyKey?.trim() || undefined;
+  const idempotencyHash = idempotencyKey ? JSON.stringify({ body: opts.body }) : undefined;
+
   const existing = await prisma.supportCase.findUnique({ where: { id } });
   if (!existing) throw notFound('Support case not found');
   if (existing.status === TERMINAL) throw conflict('Support case is closed');
@@ -267,12 +295,28 @@ export async function replyToCase(
   ) {
     throw conflict('Support case is not open for replies');
   }
+
+  if (idempotencyKey) {
+    const prior = await prisma.supportCaseMessage.findFirst({
+      where: { caseId: id, authorId: opts.authorId, idempotencyKey },
+    });
+    if (prior) {
+      if (prior.idempotencyHash && prior.idempotencyHash !== idempotencyHash) {
+        throw conflict('Idempotency-Key reused with a different reply payload', {
+          code: 'IDEMPOTENCY_CONFLICT',
+        });
+      }
+      return prior as SupportCaseMessage;
+    }
+  }
+
   const msg = await prisma.supportCaseMessage.create({
     data: {
       caseId: id,
       authorId: opts.authorId,
       authorRole: opts.authorRole,
       body: opts.body,
+      ...(idempotencyKey ? { idempotencyKey, idempotencyHash } : {}),
     },
   });
   if (opts.authorRole !== 'buyer' && opts.authorRole !== 'rider') {

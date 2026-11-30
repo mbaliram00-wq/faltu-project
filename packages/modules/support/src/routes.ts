@@ -36,6 +36,9 @@ export function createSupportRoutes(deps: SupportServiceDeps): ReturnType<typeof
         throw forbidden('Only a buyer or rider may open a support case');
       }
       const body = req.body as { subject: string; message: string; orderId?: string };
+      const idemKey =
+        (req.headers['idempotency-key'] as string | undefined) ??
+        (req.headers['x-idempotency-key'] as string | undefined);
       const created = await service.createCase(
         {
           buyerId: user.role === 'buyer' ? user.sub : undefined,
@@ -43,6 +46,7 @@ export function createSupportRoutes(deps: SupportServiceDeps): ReturnType<typeof
           subject: body.subject,
           message: body.message,
           orderId: body.orderId,
+          ...(idemKey ? { idempotencyKey: idemKey } : {}),
         },
         deps,
       );
@@ -149,10 +153,14 @@ export function createSupportRoutes(deps: SupportServiceDeps): ReturnType<typeof
         throw forbidden('Cannot reply to support cases');
       }
       const body = req.body as { body: string };
+      const idemKey =
+        (req.headers['idempotency-key'] as string | undefined) ??
+        (req.headers['x-idempotency-key'] as string | undefined);
       const msg = await service.replyToCase(req.params['id'] as string, {
         authorId: user.sub,
         authorRole: role,
         body: body.body,
+        ...(idemKey ? { idempotencyKey: idemKey } : {}),
       });
       res.status(201).json(msg);
     }),
