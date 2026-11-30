@@ -16,6 +16,7 @@ import { useSecureAuth } from '../state/SecureAuthProvider';
 import { useCart } from '../state/CartProvider';
 import { useCatalog } from '../state/CatalogContext';
 import { buyerIdFromAccessToken } from '../utils/buyerIdentity';
+import { useBuyerId } from './SecureAuthProvider';
 import { useLocation } from '../state/LocationContext';
 import { runBuy } from '../domain/checkout';
 import type { ServiceMode } from '../components/ServiceSwitcher';
@@ -91,7 +92,8 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const { token, loading: authLoading } = useSecureAuth();
   // Match CartProvider's stable buyer subject. If a token cannot be decoded,
   // scope its local history to that session rather than sharing it globally.
-  const buyerId = buyerIdFromAccessToken(token);
+  const secureBuyerId = useBuyerId();
+  const buyerId = secureBuyerId ?? buyerIdFromAccessToken(token);
   const buyerScope = token ? (buyerId ? `buyer:${buyerId}` : `session:${token}`) : null;
   // Serviceability's city slug: the address picker only writes LocationContext,
   // so without this Home would keep the previous city's store/catalog forever.

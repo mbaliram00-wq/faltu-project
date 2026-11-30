@@ -57,7 +57,10 @@ export async function valhallaEtaMin(
       sources_to_targets?: { time?: number }[][];
     };
     const timeSec = body.sources_to_targets?.[0]?.[0]?.time;
-    if (typeof timeSec !== 'number' || !Number.isFinite(timeSec)) {
+    // A negative duration is not a route; it would surface as a negative ETA
+    // promise. Zero is legitimate (same origin and target). Fail so callers
+    // fall back to straight-line.
+    if (typeof timeSec !== 'number' || !Number.isFinite(timeSec) || timeSec < 0) {
       throw new Error(`valhalla response missing time: ${JSON.stringify(body)}`);
     }
     return timeSec / 60;

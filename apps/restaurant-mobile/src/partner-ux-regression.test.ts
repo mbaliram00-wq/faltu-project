@@ -6,7 +6,7 @@ const web = readFileSync(new URL('../../restaurant-web/src/main.ts', import.meta
 
 describe('restaurant partner menu failure states', () => {
   it('preserves the mobile catalog and reports a failed product read', () => {
-    const productReadStart = mobile.indexOf('const result = await api.listStoreProducts(sid, { includeUnlisted: true });');
+    const productReadStart = mobile.indexOf('const result = menuRequest === null ? null : await api.listStoreProducts(sid, { includeUnlisted: true });');
     const productReadEnd = mobile.indexOf('const result = await api.listStoreRatings(sid, 10);', productReadStart);
     expect(productReadStart).toBeGreaterThanOrEqual(0);
     expect(productReadEnd).toBeGreaterThan(productReadStart);

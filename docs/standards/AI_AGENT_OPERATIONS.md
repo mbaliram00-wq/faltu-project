@@ -108,6 +108,17 @@ Use the narrowest owner that matches the changed source and user workflow. This 
 8. Never access production secrets, production databases or real customer data. No live PSP calls. No push, merge, release or deployment without explicit owner authorization.
 9. Keep marketplace experimentation safe: shared rider/picker capacity can contaminate user-level control groups. Use shadow/switchback/geo-time-slot evaluation when assumptions for ordinary A/B tests do not hold.
 
+## Remote and multi-agent editing
+
+A connector-only session (GitHub, issue tracker, hosted editor) is a different execution environment from a local checkout. It may inspect and edit the same files, but it cannot inherit another session's worktree, uncommitted diff, dependency state or device.
+
+- **Scope the edit, not the repository.** A remote edit names the exact paths, the base revision and the acceptance test. It does not re-derive a whole branch or "clean up" unrelated files; an unrelated dirty file belongs to its owner.
+- **Read before you write.** Re-fetch the branch and confirm the blob you are editing is the one at the recorded revision. Another session may have moved it since the last read.
+- **Never bypass pre-push verification.** Remote writing is not a reason to skip the repository checks. If the environment cannot run them, say so; do not present the change as verified.
+- **Classify every blocker** as one of: `CODE` (fails at the recorded revision, reproducible), `ENVIRONMENT` (missing runner, dependency, device or credential), `APPROVAL` (needs an owner decision), or `UNKNOWN` (no steps or logs available). Only `CODE` is fixed by editing code. Report `UNKNOWN` as unknown instead of guessing.
+- **Hand off at an exact revision.** A handoff states base SHA, head SHA, changed paths, commands with working directory and exit codes, what passed, what was blocked and why, and the remaining approval gates. A summary from another session is not evidence.
+- **Keep CI evidence separate.** A green local gate, a completed connector edit and a real CI run are three different claims. Deferred CI is deferred, not waived.
+
 ## Verification
 
 Use repository-supported Node/pnpm versions. Run `pnpm check:agents` and `pnpm check:agent-instructions` for agent policy shape, focused module tests and app-specific checks, then `pnpm check:monorepo` and `pnpm verify` when feasible. The docs gate runs the agent-instruction validator. Root `pnpm verify` is the configured local unit/build/static gate; it does not run `pnpm test:integration`, `pnpm demo:e2e`, Maestro flows or physical-device validation. The docs script also invokes environment-doc and workspace checks, so do not describe those checks as absent merely because they are not listed as direct `verify` subcommands. `opencode --version` and `opencode debug agents` remain local runtime checks; GitHub static inspection cannot prove them. Report exact commands, working directory, exit codes, CI links and untested areas. Do not guess why CI failed when steps/logs are unavailable.

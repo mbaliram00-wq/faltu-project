@@ -170,7 +170,7 @@ import {
 } from '@faltu/modules/support';
 import { classifyTicket, topTicketIntent } from '@faltu/modules/moderation';
 import { createPayoutSettlementRoutes } from '@faltu/modules/payout-settlement';
-import { createCatalogRoutes, searchProducts } from '@faltu/modules/catalog';
+import { createCatalogRoutes, searchProducts, assertRestaurantProductsSellable } from '@faltu/modules/catalog';
 import { createSparkRoutes, type SparkDeps } from './spark-routes.js';
 import { createAiRoutes, createAssistantRoutes, type AiDeps } from './ai-routes.js';
 import { MapMatchService, MatchWindow, WINDOW_MIN_FIXES, mapMatchRoutes } from '@faltu/modules/map-match';
@@ -3545,6 +3545,9 @@ const cartDeps = {
         closeLocal: hit.closeLocal,
       });
     }
+  },
+  assertRestaurantSellable: async (storeId: string, productIds: string[]) => {
+    await assertRestaurantProductsSellable(storeId, productIds);
   },
   createOrder: (
     input: Parameters<typeof createOrder>[0],

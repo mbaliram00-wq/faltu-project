@@ -46,3 +46,8 @@ export function cartCacheKeyForBuyer(buyerId: string): string {
 export function pendingOrderKeyForBuyer(buyerId: string): string {
   return `faltu:cart:pending-order:${encodeURIComponent(buyerId)}`;
 }
+
+/** Buyer-scoped durable checkout intent written BEFORE dispatch. */
+export function pendingIntentKeyForBuyer(buyerId: string): string {
+  return `faltu:cart:pending-order:${encodeURIComponent(buyerId)}:intent`;
+}

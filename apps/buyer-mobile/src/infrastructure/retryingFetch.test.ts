@@ -101,3 +101,78 @@ describe('withRetry — ambiguous mutation outcomes', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('withRetry — cancellation', () => {
+  const url = 'https://api.example.test/checkout';
+
+  it.each(['init', 'request'] as const)('never dispatches a pre-aborted %s signal', async (kind) => {
+    const controller = new AbortController();
+    controller.abort();
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}'));
+    const retrying = withRetry(fetchImpl);
+    const input = kind === 'init' ? url : new Request(url, { signal: controller.signal });
+    await expect(retrying(input, kind === 'init' ? { signal: controller.signal } : undefined))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('stops retry dispatch when cancelled during backoff', async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => new Response('', { status: 503 }));
+    const retrying = withRetry(fetchImpl, { baseDelayMs: 30 });
+    const pending = retrying(url, { signal: controller.signal });
+    const checked = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    controller.abort();
+    await checked;
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([200, 503])('preserves received HTTP %s after cancellation', async (status) => {
+    const controller = new AbortController();
+    const response = new Response('{}', { status });
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => {
+      controller.abort();
+      return response;
+    });
+    await expect(withRetry(fetchImpl)(url, { signal: controller.signal })).resolves.toBe(response);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves the original transport error after cancellation', async () => {
+    const controller = new AbortController();
+    const failure = new Error('network error');
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => {
+      controller.abort();
+      throw failure;
+    });
+    await expect(withRetry(fetchImpl)(url, { signal: controller.signal })).rejects.toBe(failure);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains the existing keyed mutation retry policy', async () => {
+    const response = new Response('{}');
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('', { status: 503 }))
+      .mockResolvedValueOnce(response);
+    await expect(withRetry(fetchImpl, { baseDelayMs: 0 })(url, {
+      method: 'POST', headers: { 'Idempotency-Key': 'fixture' },
+    })).resolves.toBe(response);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('removes the abort listener after a normal retry delay', async () => {
+    const controller = new AbortController();
+    const remove = vi.spyOn(controller.signal, 'removeEventListener');
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('', { status: 503 }))
+      .mockResolvedValueOnce(new Response('{}'));
+    try {
+      await withRetry(fetchImpl, { baseDelayMs: 0 })(url, { signal: controller.signal });
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+    } finally {
+      remove.mockRestore();
+    }
+  });
+});

@@ -8,10 +8,29 @@ const menu = source.slice(source.indexOf('const renderMenu ='), source.indexOf('
 const cards = source.slice(source.indexOf('const renderOrderCard ='), source.indexOf('const renderHome ='));
 
 describe('restaurant partner presentation', () => {
+  it('uses outlet-scoped SLA consistently across delayed counts, filters and timers', () => {
+    expect(source).toContain('orderSlaMinutes(o.storeId, storeId, store)');
+    expect(source).toContain('delayTag(o.createdAt, orderSla(o), now)');
+    expect(source).toContain('delayTag(o.createdAt, orderSla(o), nowMs)');
+    expect(cards).toContain('const sla = orderSla(o);');
+    expect(source).toContain('ctaTimer(priority, orderSla(priority), now)');
+    expect(source).not.toContain('store?.slaMinutes ?? store?.etaMinutes');
+  });
+  it('pauses display-only countdowns while signed out or backgrounded', () => {
+    const clock = source.slice(source.indexOf('function useNow('), source.indexOf('export default function App()'));
+    expect(clock).toContain('if (!enabled) return;');
+    expect(clock).toContain('setNow(Date.now());');
+    expect(clock).toContain('return () => clearInterval(id);');
+    expect(clock).toContain('[intervalMs, enabled]');
+    expect(source).toContain('Boolean(token) && appActive);');
+  });
   it('distinguishes order loading, failed sync, filtered and empty boards', () => {
-    expect(orders).toContain('loading || refreshing ?');
+    expect(orders).toContain('orderBoardEmptyState(boardReadState, loading || refreshing,');
+    expect(orders).toContain("emptyState === 'loading'");
+    expect(orders).toContain("emptyState === 'unavailable'");
+    expect(orders).toContain("emptyState === 'filtered'");
     expect(orders).toContain("t(lang, 'orders.syncUnknown')");
-    expect(orders).toContain("search.trim() || orderFilter !== 'all'");
+    expect(orders).toContain("Boolean(search.trim()) || orderFilter !== 'all'");
     expect(orders).toContain("t(lang, 'orders.noOrders')");
     expect(orders).toContain("onPress={() => { setSearch(''); setOrderFilter('all'); }}");
   });
@@ -58,7 +77,7 @@ describe('restaurant partner presentation', () => {
     expect(body).toContain("setAddonsLoadState('ready')");
     expect(body).toContain("setAddonsLoadState('error')");
     expect(source).toContain('addonReadId.current += 1;');
-    expect(source).toContain('productsScopeRef.current = productsScope;\n          closeDishEditor();');
+    expect(source).toContain('productsScopeRef.current = productsScope;\n          setLastLoadedAt(0);\n          retireMenu(true);\n          retireStoreControls(true);');
     expect(menu).toContain('dishEditorRef.current = { generation: loadGeneration, storeId, pid: String(p.id) }');
     expect(menu).toContain("addonsLoadState === 'ready' && productAddons.length === 0");
     expect(menu).toContain("t(lang, 'menu.dishAddonsFailed')");
@@ -113,5 +132,116 @@ describe('kitchen board mutation reconciliation', () => {
     expect(body.match(/await write\(\)/g)).toHaveLength(1);
     expect(source).toContain("runKitchen(o, `reject:");
     expect(source).toContain("runKitchen(o, `mac:");
+  });
+});
+
+describe('restaurant store control reconciliation', () => {
+  it('retires scope-owned category, intake and add-on operations', () => {
+    expect(source).toContain('const retireStoreControls = useCallback');
+    expect(source).toContain('retireStoreWrite(intakeFlight, resetScope)');
+    expect(source).toContain('retireStoreWrite(addonFlight, resetScope)');
+    expect(source).toContain('retireStoreWrite(categoryFlight, resetScope)');
+    expect(source.match(/retireStoreControls\(true\);/g)).toHaveLength(2);
+    expect(source.match(/retireStoreControls\(\);/g)).toHaveLength(3);
+  });
+  it('protects category timing endpoints and requires confirmed configuration', () => {
+    expect(source).toContain('categoryRequest === categoryReadId.current && !categoryFlight.current');
+    expect(source).toContain('categoryFlight.current || !categoryConfirmedRef.current');
+    expect(source).toContain("(ownerForm[`cat-from:${name}`] ?? (typeof timings.from === 'string' ? timings.from : '')).trim()");
+    expect(source).toContain("(ownerForm[`cat-to:${name}`] ?? (typeof timings.to === 'string' ? timings.to : '')).trim()");
+    expect(source).toContain('categoryConfigs.some((cfg) => cfg.name === name)');
+    expect(menu).toContain('disabled={!categoryConfirmed}');
+  });
+  it('requires current store metadata and fences stale intake reads', () => {
+    expect(source).toContain('request === storeReadId.current && !intakeFlight.current');
+    expect(source).toContain('store?.id !== storeId');
+    expect(source).toContain('isCurrentStoreWrite(intakeFlight, owner)');
+    expect(source).toContain('if (intakeFlight.current === owner) {');
+    expect(source).toContain("t(lang, 'home.intakeUnknown')");
+    expect(source).toContain('isOwnerRole && store && intakeAction(store.intakeMode)');
+  });
+  it('serializes dish add-on writes and requires reconciliation', () => {
+    expect(source).toContain('addonFlight.current || addonConfirmedOwner.current !== owner');
+    expect(source).toContain('const confirmed = await fetchAddons(pid, flight)');
+    expect(menu).toContain("disabled={addonsLoadState !== 'ready'}");
+    expect(source).toContain('if (current() && confirmed && message) say(message');
+  });
+});
+
+
+describe('support inbox submission recovery', () => {
+  it('serializes scoped mutations and marks uncertainty before dispatch', () => {
+    const body = source.slice(source.indexOf('const runSupportMutation ='), source.indexOf('const openSupportCase ='));
+    expect(body).toContain('!supportConfirmedRef.current || supportRetryRef.current || supportFlight.current');
+    expect(body).toContain('supportReadId.current === writeRevision && supportFlight.current === owner');
+    expect(body.indexOf("publishSupportRetry('refresh')")).toBeLessThan(body.indexOf('await write()'));
+    expect(body).toContain('if (!current()) return;');
+  });
+  it('requires a current inbox read and explicit review before retry', () => {
+    expect(source).toContain('supportRequest === supportReadId.current && !supportFlight.current');
+    expect(source).toContain("if (retrySnapshot && supportRetryRef.current === retrySnapshot) publishSupportRetry('review');");
+    expect(source).toContain("supportRetryRef.current !== 'review'");
+    expect(source.match(/disabled=\{!supportConfirmed \|\| !!supportRetry \|\| !!supportBusy\}/g)).toHaveLength(3);
+  });
+  it('retires stale owners without clearing uncertainty on a temporary board refresh', () => {
+    const body = source.slice(source.indexOf('const retireSupport ='), source.indexOf('const resetSupportScope ='));
+    expect(body).not.toContain('supportFlight.current = null;');
+    expect(body).toContain('supportReadId.current += 1;');
+    expect(source).toContain("storeCasesScopeRef.current === scope) void loadRef.current?.({ quiet: true });");
+    expect(body).not.toContain('publishSupportRetry(null)');
+    expect(source).toContain("f[key] === submitted ? { ...f, [key]: '' } : f");
+  });
+});
+
+
+describe('operational recovery accessibility', () => {
+  it('does not label an unconfirmed empty inbox as an empty history', () => {
+    expect(source).toContain('!supportConfirmed && storeCases.length === 0');
+    expect(source).toContain("'support.checking'");
+    expect(source).toContain('accessibilityState={{ selected: supportCaseFilter === filter.id }}');
+    expect(source).toContain("accessibilityState={{ selected: (ownerForm['case-topic'] ?? 'orders') === topic.id }}");
+    expect(source).toContain('accessibilityLiveRegion="polite"');
+  });
+  it('uses explicit menu availability labels and a category-specific recovery message', () => {
+    expect(menu).toContain("t(lang, 'menu.hideDishLabel', { name: p.name })");
+    expect(menu).toContain("t(lang, 'menu.restoreAllLabel', { n: hiddenCount })");
+    expect(menu).toContain("t(lang, 'menu.categoryUnknown')");
+  });
+});
+
+
+describe('same-scope store control write retirement', () => {
+  it('blocks obsolete category and intake publication while retaining in-flight ownership', () => {
+    expect(source).toContain('isCurrentStoreWrite(categoryFlight, owner)');
+    expect(source).toContain('isCurrentStoreWrite(intakeFlight, owner)');
+    expect(source).toContain('scope === productsScopeRef.current && !categoryConfirmedRef.current');
+    expect(source).toContain("if (next.id !== storeId) throw new Error('Intake response outlet mismatch')");
+  });
+  it('rejects retired add-on reconciliation and draft clearing', () => {
+    expect(source).toContain('(!mutationOwner || isCurrentStoreWrite(addonFlight, mutationOwner))');
+    expect(source).toContain('isCurrentStoreWrite(addonFlight, flight)');
+    const body = source.slice(source.indexOf('const addAddon ='), source.indexOf('const deleteProductAddon ='));
+    expect(body).toContain('async (current) =>');
+    expect(body).toContain('if (current()) {');
+    expect(source).toContain('if (addonFlight.current === flight) {');
+  });
+});
+
+
+describe('rider read reconciliation', () => {
+  it('fences expanded-order reads by request, account, board and snapshot identity', () => {
+    const body = source.slice(source.indexOf('const loadRider ='), source.indexOf('const confirmMac ='));
+    expect(body).toContain('request === riderReadId.current && expandedRef.current === orderId');
+    expect(body).toContain('scope === productsScopeRef.current');
+    expect(body).toContain("boardReadStateRef.current === 'confirmed' && key === riderOrderKey(boardRowsRef.current, orderId)");
+    expect(body).toContain('readScopedRider(orderId, current');
+    expect(source).toContain("if (state !== 'confirmed') retireRiderRead();");
+    expect(source).toContain('nextKey !== riderOrderKey(boardRowsRef.current, selected)');
+  });
+  it('refreshes current expanded rows and exposes unavailable/retry instead of false no-rider', () => {
+    expect(source).toContain("tab !== 'orders' || boardReadState !== 'confirmed'");
+    expect(source).toContain("if (ri === 'error' || !ri) return t(lang, 'card.riderUnavailable');");
+    expect(cards).toContain('onPress={() => void loadRider(id)}');
+    expect(cards).toContain('expandedRef.current = next;');
   });
 });

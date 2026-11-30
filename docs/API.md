@@ -601,9 +601,9 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/stores/:storeId/metrics` | partner/manager (own store), admin/support | Zomato business metrics — AOV, bad orders, dish trends, customer funnel; `?days=` (default 7) |
 | `PATCH` | `/stores/:storeId/outlet-info` | partner, manager, admin | Zomato outlet management — `{ fssaiNumber?, bankDetails?, name?, location? }` |
 | `GET` | `/stores/:storeId/support-cases` | partner/manager (own store), admin | Zomato help centre: merchant case threads with messages |
-| `POST` | `/stores/:storeId/support-cases` | partner, manager, admin | Open a case — `{ subject, message? }` → 201 OPEN case (first message = SupportCaseMessage) |
+| `POST` | `/stores/:storeId/support-cases` | partner, manager, admin | Open a case — `{ subject, message? }` → 201 OPEN case (first message = SupportCaseMessage). Optional `Idempotency-Key` header (1–128 `[A-Za-z0-9._:-]`, store-scoped): identical replay → 200 with the existing case, different payload → 409 |
 | `PATCH` | `/stores/:storeId/support-cases/:id` | partner, manager, admin | `{ status?: OPEN\|RESOLVED\|CLOSED, subject? }` |
-| `POST` | `/stores/:storeId/support-cases/:id/messages` | partner, manager, admin | Append reply — `{ body \| message }` (≤1000) |
+| `POST` | `/stores/:storeId/support-cases/:id/messages` | partner, manager, admin | Append reply — `{ body \| message }` (≤1000). Optional `Idempotency-Key` (case + author scoped): identical replay → 200, different payload → 409 |
 | `PUT` | `/stores/:storeId/categories/:name` | partner, manager, admin | Zomato category timings — `{ listed?, sortOrder?, timings? }` upsert |
 | `PATCH` | `/orders/:id/cooking-instructions` | kitchen, partner, manager, admin | Zomato cooking instructions — `{ cookingInstructions?, noCutlery? }` on the order |
 | `GET` | `/business/report` | partner (own outlets), admin/support (any), store staff (own store) | Partner business report across the scope (Swiggy "All Outlets" card) — `{ outlets[], days, windowDays, today, window, prevWindow, byHour[24], byDay[], prevByDay[] }`; `?days=` 1–30 (default 7), `?storeIds=` narrows the scope (ids the partner does not own are dropped) |

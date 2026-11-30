@@ -53,6 +53,7 @@ vi.mock('../observability/logger', () => ({
 const authState = { token: null as string | null, loading: false };
 vi.mock('../state/SecureAuthProvider', () => ({
   useSecureAuth: () => ({ token: authState.token, loading: authState.loading }),
+  useBuyerId: () => null,
 }));
 
 describe('LocationContext', () => {

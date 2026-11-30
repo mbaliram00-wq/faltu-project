@@ -1835,3 +1835,37 @@ export async function searchGlobal(
     categories: facetsFromProducts(products),
   };
 }
+
+/**
+ * Authoritative restaurant sellability gate used at quote/order creation.
+ * Rejects stores that are not open for intake and products that are not listed.
+ * Category timing and add-on price validity are enforced by the catalog read
+ * paths; this gate closes the stale-cart window between menu edit and checkout.
+ */
+export async function assertRestaurantProductsSellable(storeId: string, productIds: string[]): Promise<void> {
+  const store = await prisma.store.findUnique({
+    where: { id: storeId },
+    select: { id: true, cuisine: true, isOpen: true, intakeMode: true, approvedAt: true },
+  });
+  if (!store) throw new Error('Store not found');
+  const isRestaurant = Boolean(store.cuisine);
+  if (isRestaurant) {
+    const approvalAllows = store.approvedAt != null;
+    const intakeOpen = store.isOpen !== false && (store.intakeMode ?? 'OPEN') === 'OPEN';
+    if (!approvalAllows || !intakeOpen) {
+      throw new Error('Store is not accepting orders');
+    }
+  }
+  if (productIds.length === 0) return;
+  const products = await prisma.product.findMany({
+    where: { id: { in: productIds }, storeId },
+    select: { id: true, listed: true },
+  });
+  const byId = new Map(products.map((p) => [p.id, p]));
+  for (const productId of productIds) {
+    const product = byId.get(productId);
+    if (!product || product.listed !== true) {
+      throw new Error('Product is not available');
+    }
+  }
+}

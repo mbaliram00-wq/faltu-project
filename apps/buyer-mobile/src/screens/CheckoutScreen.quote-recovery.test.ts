@@ -1,10 +1,44 @@
 // Source-contract tests for checkout quote recovery and truthful disabled actions.
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync(new URL('./CheckoutScreen.tsx', import.meta.url), 'utf8');
+const source = readFileSync(path.join(import.meta.dirname, './CheckoutScreen.tsx'), 'utf8');
 
 describe('checkout quote recovery', () => {
+  it('routes ambiguous submission errors to Orders without changing quote-read recovery', () => {
+    expect(source).toContain('let awaitingCheckout = false;');
+    expect(source).toContain('awaitingCheckout = true;\n      const { order, hostedCheckoutUrl, paymentPending } = await doCheckout(');
+    expect(source).toContain('awaitingCheckout = false;\n      if (!currentSession()) return;');
+    const start = source.indexOf('else if (awaitingCheckout && isUnconfirmedCheckoutError(e))');
+    const end = source.indexOf("toast('error', checkoutErrorCopy(e))", start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const recovery = source.slice(start, end);
+    expect(recovery).toContain("t('checkout.orderUnconfirmed')");
+    expect(recovery).toContain("navigate('orders')");
+    expect(recovery).toContain('return;');
+    expect(recovery).not.toContain('refreshQuote(');
+    expect(recovery).not.toContain('doCheckout(');
+    expect(source).toContain('setQuoteError(checkoutErrorCopy(e))');
+  });
+  it('routes an invalid server order total to Orders rather than refreshing and resubmitting', () => {
+    const start = source.indexOf('if (e instanceof InvalidServerOrderTotalError)');
+    const end = source.indexOf('const err = e as', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const recovery = source.slice(start, end);
+    expect(recovery).toContain("t('checkout.orderUnconfirmed')");
+    expect(recovery).toContain("nav.navigate('orders')");
+    expect(recovery).toContain("typeof orderId === 'string'");
+    expect(recovery).toContain('.test(orderId)');
+    expect(recovery).toContain("if (currentSession()) nav.navigate('orders', { screen: 'orderTracking', params: { orderId } })");
+    expect(recovery).toContain('return;');
+    expect(recovery).not.toContain('refreshQuote(');
+    expect(recovery).not.toContain('doCheckout(');
+    expect(recovery).not.toContain('Linking.openURL(');
+    expect(recovery).not.toContain("toast('success'");
+  });
   it('keeps quote refresh as an explicit retry action when a quote failed', () => {
     expect(source).toContain("testID=\"checkout-quote-error\"");
     expect(source).toContain("onPress={() => void refreshQuote()}");

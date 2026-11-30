@@ -19,10 +19,11 @@ export async function printTicket(html: string): Promise<boolean> {
 }
 
 /** Render an HTML document to PDF and open the native share sheet. */
-export async function sharePdf(html: string, dialogTitle: string): Promise<boolean> {
+export async function sharePdf(html: string, dialogTitle: string, isCurrent: () => boolean = () => true): Promise<boolean> {
   try {
-    if (!(await Sharing.isAvailableAsync())) return false;
+    if (!isCurrent() || !(await Sharing.isAvailableAsync()) || !isCurrent()) return false;
     const { uri } = await Print.printToFileAsync({ html });
+    if (!isCurrent()) return false;
     await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle });
     return true;
   } catch {
@@ -31,6 +32,6 @@ export async function sharePdf(html: string, dialogTitle: string): Promise<boole
 }
 
 /** Render the kitchen ticket to PDF and open the share sheet. */
-export async function shareTicket(html: string): Promise<boolean> {
-  return sharePdf(html, 'Order ticket');
+export async function shareTicket(html: string, isCurrent: () => boolean = () => true): Promise<boolean> {
+  return sharePdf(html, 'Order ticket', isCurrent);
 }

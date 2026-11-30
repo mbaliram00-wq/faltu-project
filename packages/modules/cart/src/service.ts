@@ -180,6 +180,8 @@ export interface CartServiceDeps {
   isFeatureEnabled?: (key: string) => Promise<boolean>;
   /** Stage 8 lite — serviceability / open-hours gate (composition root). */
   assertCheckoutAllowed?: AssertCheckoutAllowed;
+  /** Authoritative restaurant sellability: store intake/open and product visibility. */
+  assertRestaurantSellable?: (storeId: string, productIds: string[]) => Promise<void>;
   /** Stage 15 lite — promo codes. */
   resolvePromo?: ResolvePromo;
   /** Stage 25 lite — pre-checkout stock levels (AVAILABLE). */
@@ -765,6 +767,9 @@ async function prepareCheckout(
   let cart = await store.getCart(userId);
   if (!cart.storeId || cart.items.length === 0) {
     throw conflict('Cart is empty', { code: 'EMPTY_CART' });
+  }
+  if (deps.assertRestaurantSellable) {
+    await deps.assertRestaurantSellable(cart.storeId, cart.items.map((item) => item.productId));
   }
 
   let stockTrimmed = 0;

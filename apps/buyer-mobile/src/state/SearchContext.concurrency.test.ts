@@ -32,7 +32,7 @@ vi.mock('../hooks/useBuyerApi', () => ({
   useBuyerApi: () => ({ searchGlobal: mocks.searchGlobal, raw: { checkServiceability: mocks.checkServiceability } }),
   errorMessage: (e: unknown) => (e as Error)?.message ?? String(e),
 }));
-vi.mock('./SecureAuthProvider', () => ({ useSecureAuth: () => ({ token: mocks.token, loading: mocks.authLoading }) }));
+vi.mock('./SecureAuthProvider', () => ({ useSecureAuth: () => ({ token: mocks.token, loading: mocks.authLoading }), useBuyerId: () => null }));
 vi.mock('./ServiceContext', () => ({ useService: () => ({ mode: 'grocery' }) }));
 vi.mock('./LocationContext', () => ({ useLocation: () => ({ lat: mocks.lat, lng: mocks.lng }) }));
 vi.mock('../observability/logger', () => ({ logEvent: vi.fn() }));
