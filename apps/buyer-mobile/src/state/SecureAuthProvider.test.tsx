@@ -413,3 +413,59 @@ describe('SecureAuthProvider — single-use refresh credentials', () => {
     expect(store.has('faltu_refresh_token')).toBe(false);
   });
 });
+
+describe('SecureAuthProvider — refresh ownership across account lifecycle', () => {
+  it('does not let a refresh completion overwrite a newer account', async () => {
+    let resolveRefresh!: (value: unknown) => void;
+    const refreshResponse = new Promise((resolve) => { resolveRefresh = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).includes('/auth/refresh')) return refreshResponse;
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }));
+    await signedIn('account-a', 'refresh-a');
+
+    let refreshDone!: Promise<void>;
+    await act(async () => { refreshDone = hook.onUnauthorized!() as Promise<void>; });
+    await act(async () => { await ctx.setToken('account-b'); });
+
+    await act(async () => {
+      resolveRefresh({
+        ok: true,
+        status: 200,
+        json: async () => ({ token: 'account-a-renewed', refreshToken: 'refresh-a2' }),
+      });
+      await refreshDone;
+    });
+
+    expect(ctx.token).toBe('account-b');
+    expect(store.get('faltu_auth_token')).toBe('account-b');
+    expect(store.get('faltu_refresh_token')).toBeUndefined();
+  });
+
+  it('does not resurrect a session when logout completes during refresh', async () => {
+    let resolveRefresh!: (value: unknown) => void;
+    const refreshResponse = new Promise((resolve) => { resolveRefresh = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).includes('/auth/refresh')) return refreshResponse;
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }));
+    await signedIn('account-a', 'refresh-a');
+
+    let refreshDone!: Promise<void>;
+    await act(async () => { refreshDone = hook.onUnauthorized!() as Promise<void>; });
+    await act(async () => { await ctx.clearToken(); });
+
+    await act(async () => {
+      resolveRefresh({
+        ok: true,
+        status: 200,
+        json: async () => ({ token: 'account-a-renewed', refreshToken: 'refresh-a2' }),
+      });
+      await refreshDone;
+    });
+
+    expect(ctx.token).toBe('');
+    expect(store.has('faltu_auth_token')).toBe(false);
+    expect(store.has('faltu_refresh_token')).toBe(false);
+  });
+});

@@ -2933,7 +2933,18 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     if (body !== undefined) {
       allHeaders['Content-Type'] = 'application/json';
     }
+    // Capture the logical session before credential acquisition. A request
+    // whose session was retired while its credential was still loading must
+    // not be dispatched under the newer account.
+    const generationAtStart = currentGeneration();
+    const sessionChanged = () =>
+      !!options.getSessionGeneration &&
+      generationAtStart !== null &&
+      generationAtStart !== currentGeneration();
     const token = options.getToken ? await options.getToken() : null;
+    if (sessionChanged()) {
+      throw new ApiError(401, 'SESSION_RETIRED', 'Session changed before request dispatch');
+    }
     if (token) {
       allHeaders.Authorization = `Bearer ${token}`;
     }
@@ -2970,7 +2981,12 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       // "Not modified" — the cached body is still current. Serve it instead of
       // throwing: an empty 304 body reads as "no data" to every caller.
       const cached = responseCache.get(cacheKey);
-      if (cached !== undefined) return cached as T;
+      if (cached !== undefined) {
+        if (sessionChanged()) {
+          throw new ApiError(401, 'SESSION_RETIRED', 'Session changed before response publication');
+        }
+        return cached as T;
+      }
     }
 
     if (!res.ok) {
@@ -3033,6 +3049,9 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         });
         if (retryRes.ok) {
           const retryText = await retryRes.text();
+          if (sessionChanged()) {
+            throw new ApiError(401, 'SESSION_RETIRED', 'Session changed before response publication');
+          }
           return (retryText ? JSON.parse(retryText) : null) as T;
         }
       }
@@ -3046,6 +3065,9 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         if (oldest !== undefined) responseCache.delete(oldest);
       }
       responseCache.set(cacheKey, data);
+    }
+    if (sessionChanged()) {
+      throw new ApiError(401, 'SESSION_RETIRED', 'Session changed before response publication');
     }
     return data as T;
   }

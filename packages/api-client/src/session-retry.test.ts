@@ -224,3 +224,55 @@ it('allows an authenticated response after a credential rotation within the same
   response.resolve(new Response(JSON.stringify({ sub: 'account-a', role: 'buyer' }), { status: 200 }));
   await expect(pending).resolves.toMatchObject({ sub: 'account-a', role: 'buyer' });
 });
+
+it('does not publish a successful 401-retry response after the session is retired', async () => {
+  let generation = 1;
+  let call = 0;
+  const retryStarted = deferred<void>();
+  const retryResponse = deferred<Response>();
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test',
+    getSessionGeneration: () => generation,
+    getToken: () => 'account-a-opaque',
+    onUnauthorized: async () => {},
+    fetchImpl: async () => {
+      call += 1;
+      if (call === 1) {
+        return new Response(JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'expired' } }), { status: 401 });
+      }
+      retryStarted.resolve(undefined);
+      return retryResponse.promise;
+    },
+  });
+  const pending = client.me().then(() => false, () => true);
+  await retryStarted.promise;
+  generation = 2;
+  retryResponse.resolve(new Response(JSON.stringify({ sub: 'account-a', role: 'buyer' }), { status: 200 }));
+  expect(await pending).toBe(true);
+});
+
+it('does not serve a cached 304 body after the session is retired', async () => {
+  let generation = 1;
+  let call = 0;
+  const notModifiedStarted = deferred<void>();
+  const notModified = deferred<Response>();
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test',
+    getSessionGeneration: () => generation,
+    getToken: () => 'account-a-opaque',
+    fetchImpl: async () => {
+      call += 1;
+      if (call === 1) {
+        return new Response(JSON.stringify({ sub: 'account-a', role: 'buyer' }), { status: 200 });
+      }
+      notModifiedStarted.resolve(undefined);
+      return notModified.promise;
+    },
+  });
+  await expect(client.me()).resolves.toMatchObject({ sub: 'account-a' });
+  const pending = client.me().then(() => false, () => true);
+  await notModifiedStarted.promise;
+  generation = 2;
+  notModified.resolve(new Response(null, { status: 304 }));
+  expect(await pending).toBe(true);
+});

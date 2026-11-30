@@ -78,8 +78,15 @@ async function verifyRestoredSession(token: string): Promise<{ ok: boolean; user
   }
 }
 
-async function saveTokens(token: string, refreshToken?: string): Promise<void> {
+async function saveTokens(
+  token: string,
+  refreshToken?: string,
+  guard?: () => boolean,
+): Promise<void> {
   return serializeStorage(async () => {
+    // Checked inside the serialized section: a superseded write must not land
+    // after the newer account's write.
+    if (guard && !guard()) return;
     await Promise.all([
       SecureStore.setItemAsync(TOKEN_KEY, token),
       refreshToken ? SecureStore.setItemAsync(REFRESH_KEY, refreshToken) : SecureStore.deleteItemAsync(REFRESH_KEY),
@@ -87,8 +94,9 @@ async function saveTokens(token: string, refreshToken?: string): Promise<void> {
   });
 }
 
-async function clearTokens(): Promise<void> {
+async function clearTokens(guard?: () => boolean): Promise<void> {
   return serializeStorage(async () => {
+    if (guard && !guard()) return;
     await Promise.all([
       SecureStore.deleteItemAsync(TOKEN_KEY),
       SecureStore.deleteItemAsync(REFRESH_KEY),
@@ -210,6 +218,10 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   // burn a single-use refresh credential twice, and a flight started by a
   // retired session must not be shared with the live one.
   const refreshInFlightRef = useRef<{ key: string | null; promise: Promise<void> } | null>(null);
+  // Synchronous lifecycle epoch: incremented before any awaited storage or
+  // network work so a refresh completion cannot publish or persist into a
+  // newer account. Independent of opaque credential rotation.
+  const sessionEpochRef = useRef(0);
 
   // Stable getToken that reads the LATEST token via ref — a plain closure would
   // capture the first render's null token and keep every API call unauthenticated.
@@ -305,6 +317,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   }
 
   async function runRefresh(reason: 'proactive' | 'unauthorized', startedToken: string | null): Promise<void> {
+    const epoch = sessionEpochRef.current;
     const rt = refreshTokenRef.current;
     if (rt) {
       try {
@@ -318,10 +331,17 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
         // The session that started this refresh may have been replaced (account
         // switch, sign-out) while the request was in flight. Its result belongs
         // to the retired session and must not overwrite the live one.
-        if (tokenRef.current !== startedToken) return;
+        if (tokenRef.current !== startedToken || sessionEpochRef.current !== epoch) return;
         // Refresh tokens are single-use: the server consumed rt and issued a
         // replacement, so save the new one — keeping rt strands the session.
-        await saveTokens(token, refreshToken ?? rt);
+        // Check and call in the same tick: a logout/account switch either
+        // happens before this write (and is seen here) or queues its own
+        // serialized storage operation after it.
+        if (sessionEpochRef.current !== epoch) return;
+        await saveTokens(token, refreshToken ?? rt, () => sessionEpochRef.current === epoch);
+        // A delayed SecureStore completion must not resurrect the retired
+        // session after logout/account switch changed the epoch.
+        if (tokenRef.current !== startedToken || sessionEpochRef.current !== epoch) return;
         refreshTokenRef.current = refreshToken ?? rt;
         if (typeof userId === 'string' && userId) setBuyerId(userId);
         parentSetToken(token);
@@ -332,11 +352,15 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     } else if (reason === 'proactive' || !tokenRef.current) {
       return;
     }
-    if (tokenRef.current !== startedToken) return;
+    if (tokenRef.current !== startedToken || sessionEpochRef.current !== epoch) return;
     await endSession('unauthorized');
   }
 
   async function endSession(reason: 'logout' | 'unauthorized'): Promise<void> {
+    // Retire the logical session synchronously, before any awaited storage or
+    // network work, so an in-flight refresh cannot publish into it.
+    const epoch = ++sessionEpochRef.current;
+    bumpSessionGeneration();
     const dying = tokenRef.current;
     if (dying) {
       const deviceToken = await SecureStore.getItemAsync(PUSH_TOKEN_KEY).catch(() => null);
@@ -349,7 +373,10 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
       // resume, cold start and before the next account signs in.
       void flushPendingLogoutRevocations().catch(() => false);
     }
-    await clearTokens();
+    await clearTokens(() => sessionEpochRef.current === epoch);
+    // A new sign-in started while the old session was being torn down; it owns
+    // the live state and storage now.
+    if (sessionEpochRef.current !== epoch) return;
     refreshTokenRef.current = null;
     setBuyerId(null);
     parentSetToken('');
@@ -363,6 +390,17 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   async function setToken(t: string, refreshToken?: string, userId?: string | null): Promise<void> {
     const previous = tokenRef.current;
     if (previous && previous !== t) {
+      // Synchronous epoch bump before storage/network awaits: any in-flight
+      // refresh or delayed write for the prior credential is now stale.
+      sessionEpochRef.current += 1;
+      // A different credential is not proof of the same buyer. Fence in-flight
+      // requests immediately, independent of opaque-token contents.
+      bumpSessionGeneration();
+    }
+    // Capture after the synchronous bump: a newer switch during the awaits
+    // below invalidates this write.
+    const writeEpoch = sessionEpochRef.current;
+    if (previous && previous !== t) {
       const deviceToken = await SecureStore.getItemAsync(PUSH_TOKEN_KEY).catch(() => null);
       await queuePendingLogoutRevocation(
         previous,
@@ -370,13 +408,13 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
         deviceToken,
       ).catch(() => undefined);
       await flushPendingLogoutRevocations().catch(() => false);
-      // A different credential is not proof of the same buyer. Fence in-flight
-      // requests immediately, independent of opaque-token contents.
-      bumpSessionGeneration();
     } else {
       await flushPendingLogoutRevocations().catch(() => false);
     }
-    await saveTokens(t, refreshToken);
+    await saveTokens(t, refreshToken, () => sessionEpochRef.current === writeEpoch);
+    // A newer account/sign-out superseded this write while SecureStore was
+    // completing; do not publish the stale credential into the live session.
+    if (sessionEpochRef.current !== writeEpoch) return;
     // Access-only sign-in starts a new session: the previous account's refresh
     // credential must not survive it.
     refreshTokenRef.current = refreshToken ?? null;
