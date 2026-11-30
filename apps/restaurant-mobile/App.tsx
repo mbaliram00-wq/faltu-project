@@ -535,14 +535,15 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   }, []);
   const retireSupport = useCallback(() => {
     supportReadId.current += 1;
-    supportFlight.current = null;
-    setSupportBusy('');
     confirmSupport(false);
     setStoreCases([]);
-    // Preserve an uncertain write during temporary outlet-read/board retirement.
+    // Keep a same-scope write locked until it settles. A temporary board
+    // retirement must not permit an inbox read to overtake that write.
   }, [confirmSupport]);
   const resetSupportScope = useCallback(() => {
     retireSupport();
+    supportFlight.current = null;
+    setSupportBusy('');
     publishSupportRetry(null);
     storeCasesScopeRef.current = '';
     setStoreCasesLoadError('');
@@ -2231,7 +2232,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       if (supportFlight.current === owner) {
         supportFlight.current = null;
         setSupportBusy('');
-        if (supportScopeCurrent()) void loadRef.current?.({ quiet: true });
+        // A board-filter change retires publication, not the current outlet's
+        // pending write. Reconcile it once settled using the latest loader.
+        if (loadGeneration === authGenerationRef.current && productsScopeRef.current === scope &&
+            storeCasesScopeRef.current === scope) void loadRef.current?.({ quiet: true });
       }
     }
   };

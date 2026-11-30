@@ -183,8 +183,9 @@ describe('support inbox submission recovery', () => {
   });
   it('retires stale owners without clearing uncertainty on a temporary board refresh', () => {
     const body = source.slice(source.indexOf('const retireSupport ='), source.indexOf('const resetSupportScope ='));
-    expect(body).toContain('supportFlight.current = null;');
+    expect(body).not.toContain('supportFlight.current = null;');
     expect(body).toContain('supportReadId.current += 1;');
+    expect(source).toContain("storeCasesScopeRef.current === scope) void loadRef.current?.({ quiet: true });");
     expect(body).not.toContain('publishSupportRetry(null)');
     expect(source).toContain("f[key] === submitted ? { ...f, [key]: '' } : f");
   });
