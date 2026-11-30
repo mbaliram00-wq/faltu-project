@@ -12,14 +12,18 @@ export function AddToCartButton({ productId, storeId, canAdd = true, orderabilit
   const updateQty = useStore((s) => s.updateCartItemQty);
   const removeItem = useStore((s) => s.removeCartItem);
   const [adding, setAdding] = useState(false);
+  const isRestaurant = useStore((s) => s.serviceMode === 'restaurants');
+  const deliveryPinKey = useStore((s) => s.deliveryPinKey ?? 'no-pin');
+  const detailDelivery = useStore((s) => s.storeDetailDelivery);
 
   const line = cart?.items?.find((i) => i.productId === productId);
   const qty = line?.quantity ?? 0;
-  // Positively-known closed only — unknown must not block ordering.
-  const storeClosed =
-    stores.find((s) => String(s.id) === String(storeId ?? cart?.storeId))?.openNow === false;
-
-  const addAllowed = canAdd && !storeClosed;
+  const targetStore = storeId ?? cart?.storeId;
+  const isRestaurantDetail = isRestaurant && window.location.pathname.startsWith('/store/');
+  const confirmedDetail = detailDelivery?.storeId === targetStore && detailDelivery?.pinKey === deliveryPinKey ? detailDelivery?.result : undefined;
+  const storeClosed = isRestaurantDetail ? confirmedDetail?.openNow === false
+    : stores.find((s) => String(s.id) === String(targetStore))?.openNow === false;
+  const addAllowed = canAdd && !storeClosed && (!isRestaurantDetail || confirmedDetail?.state === 'available');
 
   const handleAdd = async () => {
     if (!addAllowed) return;
