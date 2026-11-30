@@ -60,6 +60,7 @@ import { statusLabel } from './lib/labels';
 import { friendlyError } from './lib/errors';
 import { trapFocus } from './lib/focus';
 import { activeAddonChoices } from './lib/addon-selection';
+import { resolveOutletDelivery, unknownOutletDelivery, type OutletDelivery } from './lib/outlet-delivery';
 import { currentWebText } from './components/ui/LocaleProvider';
 import { toast, toastSuccess, toastError } from './lib/toast';
 import { onBreakpointChange } from './lib/responsive';
@@ -362,6 +363,7 @@ function applySelectedDeliveryAddress(address: any): boolean {
   pinLat = String(Number(address.lat));
   pinLng = String(Number(address.lng));
   pinLabel = String(address.label ?? '');
+  setSharedState({ deliveryPinKey: selectedSearchPin()?.key ?? 'no-pin' });
   if (typeof window !== 'undefined' && window.location.pathname === '/search' && (productQuery.trim() || productCategory)) {
     void loadProducts();
   }
@@ -375,6 +377,7 @@ function clearSelectedDeliveryAddress(): void {
   pinLat = '';
   pinLng = '';
   pinLabel = '';
+  setSharedState({ deliveryPinKey: 'no-pin' });
   if (hadPin && typeof window !== 'undefined' && window.location.pathname === '/search' && (productQuery.trim() || productCategory)) {
     void loadProducts();
   }
@@ -1037,6 +1040,30 @@ function selectedSearchPin(): { lat: number; lng: number; key: string } | null {
   return { lat, lng, key: String(lat) + ':' + String(lng) };
 }
 
+let detailDeliveryRequestId = 0;
+async function refreshStoreDetailDelivery(storeId: string): Promise<void> {
+  const pin = selectedSearchPin();
+  const pinKey = pin?.key ?? 'no-pin';
+  const path = window.location.pathname;
+  const startingToken = token;
+  const requestId = ++detailDeliveryRequestId;
+  const current = () => requestId === detailDeliveryRequestId && selectedStoreId === storeId &&
+    window.location.pathname === path && token === startingToken && serviceMode === 'restaurants' &&
+    (selectedSearchPin()?.key ?? 'no-pin') === pinKey;
+  const publish = (result: OutletDelivery) => setSharedState({
+    deliveryPinKey: pinKey, storeDetailDelivery: { storeId, pinKey, result },
+  });
+  if (!current()) return;
+  publish(pin ? { state: 'checking', openNow: null, etaMinutes: null } : unknownOutletDelivery());
+  if (!pin) return;
+  try {
+    const result = await client().checkServiceability({ lat: pin.lat, lng: pin.lng, storeId });
+    if (current()) publish(resolveOutletDelivery(result, storeId));
+  } catch {
+    if (current()) publish(unknownOutletDelivery());
+  }
+}
+
 /** Store-scoped search eligibility is a discovery hint; quote/checkout recheck it. */
 function refreshSearchOutletAvailability(storeIds: string[], searchReqId: number): void {
   const uniqueIds = [...new Set(storeIds.map((id) => String(id ?? '').trim()).filter(Boolean))];
@@ -1370,6 +1397,11 @@ async function addFlow(productId: string, explicitStoreId?: string): Promise<voi
     await addToCart(productId, storeId);
     return;
   }
+  const pin = selectedSearchPin();
+  if (!pin) {
+    setStatus(currentWebText('search.deliverySetAddress'), 'info');
+    return;
+  }
   if (addonFlowBusy) return;
   if (cart?.items?.length && cart.storeId && cart.storeId !== storeId) {
     setStatus(currentWebText('addon.otherStore'), 'info');
@@ -1378,7 +1410,7 @@ async function addFlow(productId: string, explicitStoreId?: string): Promise<voi
   const startingToken = token;
   const startingPath = window.location.pathname;
   const current = () => token === startingToken && window.location.pathname === startingPath &&
-    serviceMode === 'restaurants' && products.some((p) => p.id === productId &&
+    selectedSearchPin()?.key === pin.key && serviceMode === 'restaurants' && products.some((p) => p.id === productId &&
       p.storeId === storeId && p.listed !== false && p.pricePaisa === product.pricePaisa);
   addonFlowBusy = true;
   try {
@@ -1386,6 +1418,16 @@ async function addFlow(productId: string, explicitStoreId?: string): Promise<voi
     if (!current()) return;
     const chosen = rows.length ? await openAddonPicker(product.pricePaisa, rows) : [];
     if (chosen === null || !current()) return;
+    // Recheck the exact outlet and pin after customization, before any cart write.
+    let delivery = unknownOutletDelivery();
+    try {
+      delivery = resolveOutletDelivery(await client().checkServiceability({ lat: pin.lat, lng: pin.lng, storeId }), storeId);
+    } catch { /* an unavailable read is not confirmation */ }
+    if (!current()) return;
+    if (delivery.state !== 'available') {
+      setStatus(currentWebText(delivery.openNow === false ? 'store.closed' : delivery.state === 'unavailable' ? 'search.deliveryUnavailable' : 'search.deliveryUnknown'), 'info');
+      return;
+    }
     // Cart storage has one line per product; never silently merge another customization.
     if (cart?.items?.some((line) => line.productId === productId) ||
         (cart?.items?.length && cart.storeId && cart.storeId !== storeId)) {
@@ -5835,6 +5877,7 @@ function syncReactState(): void {
     notifications,
     notifUnread: notifications.filter((n) => !n.read).length,
     selectedStoreId,
+    deliveryPinKey: selectedSearchPin()?.key ?? 'no-pin',
     selectedCitySlug,
     cities: cities.map((c) => ({
       slug: c.slug,
@@ -5894,6 +5937,7 @@ function getReactHandlers(): Partial<AppState> {
       syncReactState();
       void refreshPaymentMethods().then(() => render());
     },
+    refreshStoreDetailDelivery,
     selectStore: async (id: string) => {
       selectedStoreId = id;
       productQuery = '';
