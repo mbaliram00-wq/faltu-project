@@ -165,3 +165,27 @@ describe('restaurant store control reconciliation', () => {
     expect(source).toContain('if (current() && confirmed && message) say(message');
   });
 });
+
+
+describe('support inbox submission recovery', () => {
+  it('serializes scoped mutations and marks uncertainty before dispatch', () => {
+    const body = source.slice(source.indexOf('const runSupportMutation ='), source.indexOf('const openSupportCase ='));
+    expect(body).toContain('!supportConfirmedRef.current || supportRetryRef.current || supportFlight.current');
+    expect(body).toContain('supportFlight.current === owner');
+    expect(body.indexOf("publishSupportRetry('refresh')")).toBeLessThan(body.indexOf('await write()'));
+    expect(body).toContain('if (!current()) return;');
+  });
+  it('requires a current inbox read and explicit review before retry', () => {
+    expect(source).toContain('supportRequest === supportReadId.current && !supportFlight.current');
+    expect(source).toContain("if (retrySnapshot && supportRetryRef.current === retrySnapshot) publishSupportRetry('review');");
+    expect(source).toContain("supportRetryRef.current !== 'review'");
+    expect(source.match(/disabled=\{!supportConfirmed \|\| !!supportRetry \|\| !!supportBusy\}/g)).toHaveLength(3);
+  });
+  it('retires stale owners without clearing uncertainty on a temporary board refresh', () => {
+    const body = source.slice(source.indexOf('const retireSupport ='), source.indexOf('const resetSupportScope ='));
+    expect(body).toContain('supportFlight.current = null;');
+    expect(body).toContain('supportReadId.current += 1;');
+    expect(body).not.toContain('publishSupportRetry(null)');
+    expect(source).toContain("f[key] === submitted ? { ...f, [key]: '' } : f");
+  });
+});

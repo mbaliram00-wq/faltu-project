@@ -517,6 +517,36 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [storeCases, setStoreCases] = useState<SupportCase[]>([]);
   const [storeCasesLoadError, setStoreCasesLoadError] = useState('');
   const storeCasesScopeRef = useRef('');
+  const supportReadId = useRef(0);
+  const supportFlight = useRef<{ key: string } | null>(null);
+  const supportConfirmedRef = useRef(false);
+  const [supportConfirmed, setSupportConfirmed] = useState(false);
+  const [supportBusy, setSupportBusy] = useState('');
+  // In-memory recovery only. A missing acknowledgement does not prove failure.
+  const supportRetryRef = useRef<'refresh' | 'review' | null>(null);
+  const [supportRetry, setSupportRetry] = useState<'refresh' | 'review' | null>(null);
+  const confirmSupport = useCallback((confirmed: boolean) => {
+    supportConfirmedRef.current = confirmed;
+    setSupportConfirmed(confirmed);
+  }, []);
+  const publishSupportRetry = useCallback((next: 'refresh' | 'review' | null) => {
+    supportRetryRef.current = next;
+    setSupportRetry(next);
+  }, []);
+  const retireSupport = useCallback(() => {
+    supportReadId.current += 1;
+    supportFlight.current = null;
+    setSupportBusy('');
+    confirmSupport(false);
+    setStoreCases([]);
+    // Preserve an uncertain write during temporary outlet-read/board retirement.
+  }, [confirmSupport]);
+  const resetSupportScope = useCallback(() => {
+    retireSupport();
+    publishSupportRetry(null);
+    storeCasesScopeRef.current = '';
+    setStoreCasesLoadError('');
+  }, [retireSupport, publishSupportRetry]);
   const [supportCaseFilter, setSupportCaseFilter] = useState<'all' | 'OPEN' | 'RESOLVED' | 'CLOSED'>('all');
   const [supportCaseSearch, setSupportCaseSearch] = useState('');
   const [categoryConfigs, setCategoryConfigs] = useState<CategoryConfig[]>([]);
@@ -555,8 +585,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setStore(null);
     closeDishEditor();
     retireCategory();
+    retireSupport();
     setBusy((value) => (intake && value === 'intake') || (addon && value === addon.key) ? '' : value);
-  }, [closeDishEditor, retireCategory]);
+  }, [closeDishEditor, retireCategory, retireSupport]);
   /** The store's add-on groups (the "Add-ons" tab). */
   const [storeAddons, setStoreAddons] = useState<{ name: string; count: number; pricePaisa: number; products: number }[]>([]);
   const [editImageUrlValue, setEditImageUrlValue] = useState('');
@@ -604,6 +635,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     retireStoreControls();
     setProducts([]);
     productsScopeRef.current = '';
+    resetSupportScope();
     setSettlements([]);
     setSettlementsLoadState('idle');
     setExportingStatements(false);
@@ -684,7 +716,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setLoading(false);
     setRefreshing(false);
     setLive(false);
-  }, [clearTimeline, closeDishEditor, publishBoardRows, publishBoardState, retireMenu, retireStoreControls]);
+  }, [clearTimeline, closeDishEditor, publishBoardRows, publishBoardState, retireMenu, retireStoreControls, resetSupportScope]);
 
   const api = useMemo(
     () =>
@@ -906,6 +938,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           productsScopeRef.current = productsScope;
           retireMenu();
           retireStoreControls();
+          resetSupportScope();
           reportFlight.current = null;
           reportRequestIds.current.business += 1;
           reportRequestIds.current.store += 1;
@@ -1156,6 +1189,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           if (OWNER_ROLES.has(String(u.role))) {
             const supportScopeKey = `${String(u.sub ?? '')}|${String(u.role ?? '')}|${sid}`;
             if (storeCasesScopeRef.current !== supportScopeKey) {
+              resetSupportScope();
               storeCasesScopeRef.current = supportScopeKey;
               setStoreCases([]);
               setStoreCasesLoadError('');
@@ -1181,15 +1215,26 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               if (!isCurrentSession()) return;
               setStoreLeaves([]);
             }
+            const supportRequest = supportFlight.current ? null : ++supportReadId.current;
+            const retrySnapshot = supportRetryRef.current;
+            const currentSupport = () => isCurrentSession() && storeCasesScopeRef.current === supportScopeKey &&
+              productsScopeRef.current === supportScopeKey && supportRequest !== null &&
+              supportRequest === supportReadId.current && !supportFlight.current;
             try {
-              const result = await api.getStoreSupportCases(sid);
+              const result = supportRequest === null ? null : await api.getStoreSupportCases(sid);
               if (!isCurrentSession()) return;
-              setStoreCases(result);
-              setStoreCasesLoadError('');
+              if (result !== null && currentSupport()) {
+                setStoreCases(result);
+                setStoreCasesLoadError('');
+                confirmSupport(true);
+                if (retrySnapshot && supportRetryRef.current === retrySnapshot) publishSupportRetry('review');
+              }
             } catch {
               if (!isCurrentSession()) return;
-              // Keep only the last confirmed snapshot for this authenticated subject/role/outlet.
-              setStoreCasesLoadError('Support cases could not be refreshed. Pull down to retry; showing the last confirmed cases.');
+              if (currentSupport()) {
+                confirmSupport(false);
+                setStoreCasesLoadError('Support cases could not be refreshed. Pull down to retry; showing the last confirmed cases.');
+              }
             }
             const categoryRequest = categoryFlight.current ? null : ++categoryReadId.current;
             const currentCategory = () => isCurrentSession() && categoryRequest !== null &&
@@ -1210,7 +1255,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setStoreLeaves([]);
             setStoreCases([]);
             setStoreCasesLoadError('');
-            storeCasesScopeRef.current = '';
+            resetSupportScope();
             setSupportCaseFilter('all');
             setSupportCaseSearch('');
             setOwnerForm((form) => Object.fromEntries(
@@ -1229,7 +1274,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setStoreLeaves([]);
           setStoreCases([]);
           setStoreCasesLoadError('');
-          storeCasesScopeRef.current = '';
+          resetSupportScope();
           setSupportCaseFilter('all');
           setSupportCaseSearch('');
           setOwnerForm((form) => Object.fromEntries(
@@ -1257,7 +1302,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
       }
     },
-    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu, retireMenu, confirmCategories, retireStoreControls, retireCategory],
+    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu, retireMenu, confirmCategories, retireStoreControls, retireCategory, confirmSupport, publishSupportRetry, resetSupportScope],
   );
   loadRef.current = load;
 
@@ -2148,39 +2193,76 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       return `Timings saved · ${name}`;
     });
 
-  const openSupportCase = () =>
-    run('case-open', async () => {
-      const topicId = ownerForm['case-topic'] ?? 'orders';
-      const topic = getPartnerSupportTopic(topicId);
-      const subject = formatPartnerSupportSubject(topicId, ownerForm['case-subject'] ?? '', lang);
-      const bodyMsg = formatPartnerSupportMessage(topicId, ownerForm['case-body'] ?? '', lang);
-      if (!topic) return 'Choose a support topic';
-      if (!subject || !bodyMsg) return 'Subject + message required';
-      if (!storeId) return 'No store';
-      await api.createStoreSupportCase(storeId, { subject, message: bodyMsg });
-      setOwnerForm((f) => ({ ...f, 'case-topic': 'orders', 'case-subject': '', 'case-body': '' }));
+  const supportScopeCurrent = () => loadGeneration === authGenerationRef.current &&
+    actionBoardVersion === boardVersionRef.current && !!storeId &&
+    productsScopeRef.current.endsWith(`|${storeId}`) &&
+    storeCasesScopeRef.current === productsScopeRef.current;
+
+  const acknowledgeSupportRetry = () => {
+    if (!supportScopeCurrent() || !supportConfirmedRef.current || supportFlight.current ||
+        supportRetryRef.current !== 'review') return;
+    publishSupportRetry(null);
+  };
+
+  // Serialize all inbox writes. Never automatically repeat an uncertain request.
+  const runSupportMutation = async (key: string, write: () => Promise<unknown>, confirmed: () => void, message: string) => {
+    if (!supportScopeCurrent() || !supportConfirmedRef.current || supportRetryRef.current || supportFlight.current) return;
+    const scope = productsScopeRef.current;
+    const owner = { key };
+    supportFlight.current = owner;
+    supportReadId.current += 1;
+    confirmSupport(false);
+    publishSupportRetry('refresh');
+    setSupportBusy(key);
+    const current = () => supportScopeCurrent() && productsScopeRef.current === scope && supportFlight.current === owner;
+    try {
+      await write();
+      if (!current()) return;
+      confirmed();
+      publishSupportRetry(null);
+      say(message, 'success');
+    } catch {
+      if (current()) {
+        setSupportCaseFilter('all');
+        setSupportCaseSearch('');
+        say(t(lang, 'support.sendUnconfirmed'), 'warning');
+      }
+    } finally {
+      if (supportFlight.current === owner) {
+        supportFlight.current = null;
+        setSupportBusy('');
+        if (supportScopeCurrent()) void loadRef.current?.({ quiet: true });
+      }
+    }
+  };
+
+  const openSupportCase = () => {
+    const submitted = ownerForm;
+    const topicId = submitted['case-topic'] ?? 'orders';
+    const topic = getPartnerSupportTopic(topicId);
+    const subject = formatPartnerSupportSubject(topicId, submitted['case-subject'] ?? '', lang);
+    const bodyMsg = formatPartnerSupportMessage(topicId, submitted['case-body'] ?? '', lang);
+    if (!topic || !subject || !bodyMsg) { say('Subject + message required', 'warning'); return; }
+    return runSupportMutation('case-open', () => api.createStoreSupportCase(storeId, { subject, message: bodyMsg }), () => {
+      setOwnerForm((f) => f['case-topic'] === submitted['case-topic'] && f['case-subject'] === submitted['case-subject'] &&
+        f['case-body'] === submitted['case-body'] ? { ...f, 'case-topic': 'orders', 'case-subject': '', 'case-body': '' } : f);
       setSupportCaseFilter('all');
       setSupportCaseSearch('');
-      await load({ quiet: true });
-      return 'Case opened';
-    });
+    }, 'Case opened');
+  };
 
   const closeSupportCase = (c: SupportCase) =>
-    run(`case-close:${c.id}`, async () => {
-      await api.patchStoreSupportCase(storeId, c.id, { status: 'RESOLVED' });
-      await load({ quiet: true });
-      return 'Case resolved';
-    });
+    runSupportMutation(`case-close:${c.id}`, () => api.patchStoreSupportCase(storeId, c.id, { status: 'RESOLVED' }), () => {}, 'Case resolved');
 
-  const replySupportCase = (c: SupportCase) =>
-    run(`case-reply:${c.id}`, async () => {
-      const bodyMsg = (ownerForm[`case-reply:${c.id}`] ?? '').trim();
-      if (!bodyMsg) return 'Reply text required';
-      await api.replyStoreSupportCase(storeId, c.id, { body: bodyMsg });
-      setOwnerForm((f) => ({ ...f, [`case-reply:${c.id}`]: '' }));
-      await load({ quiet: true });
-      return 'Reply sent';
-    });
+  const replySupportCase = (c: SupportCase) => {
+    const key = `case-reply:${c.id}`;
+    const submitted = ownerForm[key];
+    const bodyMsg = (submitted ?? '').trim();
+    if (!bodyMsg) { say('Reply text required', 'warning'); return; }
+    return runSupportMutation(key, () => api.replyStoreSupportCase(storeId, c.id, { body: bodyMsg }), () => {
+      setOwnerForm((f) => f[key] === submitted ? { ...f, [key]: '' } : f);
+    }, 'Reply sent');
+  };
 
   /** P2 Zomato parity: merchant reply to one buyer rating. */
   const replyRating = (f: (typeof feedback)[number]) =>
@@ -5198,6 +5280,18 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           {anchor('support', <SectionTitle>{t(lang, 'support.title')}</SectionTitle>)}
       <Card>
         <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'support.subtitle')}</Text>
+        {supportRetry && !supportBusy ? (
+          <View accessibilityRole="alert" style={{ gap: space.xs }}>
+            <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'support.sendUnconfirmed')}</Text>
+            <Btn title={t(lang, supportRetry === 'review' && supportConfirmed ? 'support.reviewed' : 'common.retry')}
+              compact variant="soft" onPress={supportRetry === 'review' && supportConfirmed ? acknowledgeSupportRetry : onRefresh} />
+          </View>
+        ) : !supportConfirmed && !supportBusy && !storeCasesLoadError ? (
+          <View style={{ gap: space.xs }}>
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'support.awaitConfirmation')}</Text>
+            <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={refreshing} onPress={onRefresh} />
+          </View>
+        ) : null}
         {storeCasesLoadError ? (
           <View style={{ gap: space.xs, padding: space.sm, borderRadius: radius.md, backgroundColor: colors.statusWarningSurface }}>
             <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'support.retry')}</Text>
@@ -5255,7 +5349,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     </View>
                     <Pill label={c.status} tone={c.status === 'OPEN' ? 'warning' : c.status === 'RESOLVED' ? 'success' : 'neutral'} />
                     {c.status === 'OPEN' ? (
-                      <Btn title="Resolve" compact variant="soft" loading={busy === `case-close:${c.id}`} onPress={() => void closeSupportCase(c)} accessibilityLabel="Resolve support case" />
+                      <Btn title="Resolve" compact variant="soft" loading={supportBusy === `case-close:${c.id}`} disabled={!supportConfirmed || !!supportRetry || !!supportBusy} onPress={() => void closeSupportCase(c)} accessibilityLabel="Resolve support case" />
                     ) : null}
                   </View>
                   {messages.map((m) => (
@@ -5280,7 +5374,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         maxLength={1000}
                         accessibilityLabel="Support reply"
                       />
-                      <Btn title="Send" compact variant="soft" loading={busy === `case-reply:${c.id}`} onPress={() => void replySupportCase(c)} accessibilityLabel="Send support reply" />
+                      <Btn title="Send" compact variant="soft" loading={supportBusy === `case-reply:${c.id}`} disabled={!supportConfirmed || !!supportRetry || !!supportBusy} onPress={() => void replySupportCase(c)} accessibilityLabel="Send support reply" />
                     </View>
                   ) : (
                     <Text style={{ color: colors.textMuted, fontSize: 11 }}>This case is {c.status.toLowerCase()}.</Text>
@@ -5333,7 +5427,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             accessibilityLabel={t(lang, 'support.message')}
           />
           <Text style={{ color: colors.statusWarning, fontSize: 11 }}>{t(lang, 'support.privacy')}</Text>
-          <Btn title={t(lang, 'support.newCase')} compact variant="primary" loading={busy === 'case-open'} onPress={() => void openSupportCase()} accessibilityLabel={t(lang, 'support.newCase')} />
+          <Btn title={t(lang, 'support.newCase')} compact variant="primary" loading={supportBusy === 'case-open'} disabled={!supportConfirmed || !!supportRetry || !!supportBusy} onPress={() => void openSupportCase()} accessibilityLabel={t(lang, 'support.newCase')} />
         </View>
       </Card>
         </>
