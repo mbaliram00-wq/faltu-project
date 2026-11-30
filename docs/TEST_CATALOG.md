@@ -102,7 +102,7 @@
 | `apps/buyer-mobile/src/screens/SearchScreen.voice.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/StoreDetailScreen.menu-ordering.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/address-selection.test.ts` | buyer-mobile | 8 tests |
-| `apps/buyer-mobile/src/screens/after-sales-read-safety.test.ts` | buyer-mobile | 5 tests |
+| `apps/buyer-mobile/src/screens/after-sales-read-safety.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/screens/checkout-address-recovery.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/checkout-location-source.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/screens/checkout-presentation.test.ts` | buyer-mobile | 5 tests |
