@@ -161,6 +161,16 @@ describe('lifecycle integration (optional)', () => {
     expect(order.deliveryFeePaisa).toBeGreaterThanOrEqual(0);
     expect(order.totalPaisa).toBe(SEED.productPricePaisa + order.deliveryFeePaisa);
 
+    // COD acceptance is an order transition, not evidence of cash collection
+    // or a captured online payment. Inspect the durable financial records.
+    expect(await prisma.order.findUnique({ where: { id: order.id } })).toMatchObject({
+      paymentMethod: 'COD',
+      codDuePaisa: order.totalPaisa,
+      codCollectedPaisa: 0,
+      codStatus: 'UNPAID',
+    });
+    expect(await prisma.payment.findUnique({ where: { orderId: order.id } })).toBeNull();
+
     const orderAfter = (await fetch(`${BASE}/orders/${order.id}`, { headers }).then((r) =>
       r.json(),
     )) as { status: string };
@@ -189,6 +199,17 @@ describe('lifecycle integration (optional)', () => {
     }).then((r) => r.json())) as { available: number; reserved: number };
     expect(invEnd.available).toBe(invBefore.available);
     expect(invEnd.reserved).toBe(invBefore.reserved);
+
+    // Cancelling an uncollected COD order cannot produce a PSP refund or
+    // manufacture collection evidence. Do not assume cancellation clears due.
+    expect(await prisma.order.findUnique({ where: { id: order.id } })).toMatchObject({
+      status: 'CANCELLED',
+      paymentMethod: 'COD',
+      codCollectedPaisa: 0,
+    });
+    expect(await prisma.payment.findUnique({ where: { orderId: order.id } })).toBeNull();
+    expect(await prisma.refund.count({ where: { orderId: order.id } })).toBe(0);
+    expect(await prisma.codCollection.count({ where: { orderId: order.id } })).toBe(0);
   });
 
   it('payments/checkout: invalid Idempotency-Key format → 400 BAD_REQUEST', async (ctx) => {
