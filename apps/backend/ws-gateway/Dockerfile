@@ -15,6 +15,7 @@ FROM node:26-slim
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder --chown=node:node /app .
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 USER node
 EXPOSE 3001
 CMD ["node", "apps/backend/ws-gateway/node_modules/tsx/dist/cli.mjs", "apps/backend/ws-gateway/dist/server.js"]

@@ -14,6 +14,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder --chown=node:node /app .
 RUN mkdir -p /app/uploads && chown node:node /app/uploads
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 USER node
 EXPOSE 3000
 CMD ["node", "apps/backend/monolith/node_modules/tsx/dist/cli.mjs", "apps/backend/monolith/dist/server.js"]
