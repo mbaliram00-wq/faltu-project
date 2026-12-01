@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 10
     env:
       POSTGRES_PASSWORD: ci-postgres-password-not-for-production
-      OTP_HMAC_SECRET: 0000000000000000000000000000000000000000000000000000000000000000
+      OTP_HMAC_SECRET: '0000000000000000000000000000000000000000000000000000000000000000'
       PAYMENT_WEBHOOK_SECRET: ci-payment-webhook-secret
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -98,7 +98,7 @@ jobs:
           tags: faltu-monolith:scan
           cache-from: type=gha
       - name: Scan monolith image
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
         with:
           image-ref: faltu-monolith:scan
           format: table
@@ -114,7 +114,7 @@ jobs:
           tags: faltu-ws-gateway:scan
           cache-from: type=gha
       - name: Scan gateway image
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
         with:
           image-ref: faltu-ws-gateway:scan
           format: table
@@ -127,7 +127,7 @@ jobs:
     timeout-minutes: 45
     env:
       POSTGRES_PASSWORD: ci-postgres-password-not-for-production
-      OTP_HMAC_SECRET: 0000000000000000000000000000000000000000000000000000000000000000
+      OTP_HMAC_SECRET: '0000000000000000000000000000000000000000000000000000000000000000'
       PAYMENT_WEBHOOK_SECRET: ci-payment-webhook-secret
       DATABASE_URL: postgresql://faltu:ci-postgres-password-not-for-production@localhost:5434/faltudb
       TEST_DATABASE_URL: postgresql://faltu:ci-postgres-password-not-for-production@localhost:5434/faltudb_test
@@ -158,6 +158,11 @@ jobs:
         run: |
           set -euo pipefail
           PGPASSWORD="$POSTGRES_PASSWORD" psql -h localhost -p 5434 -U faltu -d postgres -c "CREATE DATABASE faltudb_test;" || true
+      - name: Initialize databases
+        run: |
+          set -euo pipefail
+          DB_INIT_CONFIRM=yes DATABASE_URL="$DATABASE_URL" node scripts/init-database.mjs
+          DB_INIT_CONFIRM=yes DATABASE_URL="$TEST_DATABASE_URL" node scripts/init-database.mjs
       - name: Deploy migrations
         run: |
           set -euo pipefail
@@ -178,7 +183,7 @@ jobs:
     needs: [compose-validate]
     env:
       POSTGRES_PASSWORD: ci-postgres-password-not-for-production
-      OTP_HMAC_SECRET: 0000000000000000000000000000000000000000000000000000000000000000
+      OTP_HMAC_SECRET: '0000000000000000000000000000000000000000000000000000000000000000'
       PAYMENT_WEBHOOK_SECRET: ci-payment-webhook-secret
       AUTH_DEV_LOGIN: '0'
       RATE_LIMIT_MAX: '1000'
