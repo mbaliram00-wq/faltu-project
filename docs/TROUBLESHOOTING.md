@@ -20,7 +20,7 @@ Collect: `X-Request-Id`, HTTP status, response body `error.code`, recent deploy 
 
 | Symptom | Checks | Fix |
 | --- | --- | --- |
-| `pnpm install` fails | Check the local Node pin and exact pnpm 10.33.0; Corepack is not bundled with Node 26 | Follow [SETUP.md](./SETUP.md); install `pnpm@10.33.0` with npm in a user-owned Node 26 environment |
+| `pnpm install` fails | Node ≥24, pnpm 10.33 via Corepack | `corepack enable && corepack prepare pnpm@10.33.0 --activate` |
 | Docker services down | `docker compose ps` | `docker compose up -d` / `make setup` |
 | Port in use 3000/3001/5434/6379 | `ss -lptn \| grep -E '3000\|3001\|5434\|6379'` | Stop conflicting process or change env ports |
 | Packages not built | Import errors for `@faltu/*` | `pnpm build` or `pnpm eco dev` |
@@ -74,7 +74,7 @@ Collect: `X-Request-Id`, HTTP status, response body `error.code`, recent deploy 
 
 | Job step | Fix |
 | --- | --- |
-| typecheck | `pnpm typecheck` locally on Node 24 |
+| typecheck | `pnpm typecheck` locally on Node 26 |
 | lint | `pnpm lint` |
 | test | `pnpm test` |
 | build | `pnpm build` — fix package exports |
@@ -114,3 +114,14 @@ Search logs for that id across monolith access logs ([OBSERVABILITY.md](./OBSERV
 - [FAILURE_MODES.md](./FAILURE_MODES.md)
 - [BACKUP_RESTORE.md](./BACKUP_RESTORE.md)
 - [ERROR_HANDLING.md](./ERROR_HANDLING.md)
+
+## Docker and CI debugging
+
+- Validate configuration: `docker compose config --quiet`
+- Inspect service state: `docker compose ps`
+- View backend logs: `docker compose logs -f monolith ws-gateway`
+- Rebuild images: `docker compose build --no-cache monolith ws-gateway`
+- Reset disposable local state: `docker compose down -v`
+- Run the GitHub Docker workflow locally by reproducing its commands in order: compose validation, image builds, startup smoke, integration tests.
+- CI image scans fail on `HIGH` or `CRITICAL` findings; update base images or dependencies and rerun.
+- GHCR publishing is manual via `workflow_dispatch` and requires typing `publish`; it uses the repository `GITHUB_TOKEN` with `packages: write` only in that job.

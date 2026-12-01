@@ -1,13 +1,15 @@
-FROM node:24-slim AS builder
+FROM node:26-slim AS builder
 WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
+RUN npm install -g corepack@latest && corepack enable && corepack prepare pnpm@10.33.0 --activate
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/backend/monolith/package.json apps/backend/monolith/
-RUN pnpm fetch
 COPY . .
-RUN pnpm install --offline --frozen-lockfile && pnpm -r --filter "./packages/**" --filter "./apps/buyer-app" build && pnpm --filter @faltu/monolith build
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    PNPM_STORE_DIR=/pnpm/store pnpm install --frozen-lockfile
+RUN pnpm -r --filter "./packages/**" --filter "./apps/buyer-app" build
+RUN pnpm --filter @faltu/monolith build
 
-FROM node:24-slim
+FROM node:26-slim
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder --chown=node:node /app .
