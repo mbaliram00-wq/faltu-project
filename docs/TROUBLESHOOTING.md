@@ -114,3 +114,14 @@ Search logs for that id across monolith access logs ([OBSERVABILITY.md](./OBSERV
 - [FAILURE_MODES.md](./FAILURE_MODES.md)
 - [BACKUP_RESTORE.md](./BACKUP_RESTORE.md)
 - [ERROR_HANDLING.md](./ERROR_HANDLING.md)
+
+## Docker and CI debugging
+
+- Validate configuration: `docker compose config --quiet`
+- Inspect service state: `docker compose ps`
+- View backend logs: `docker compose logs -f monolith ws-gateway`
+- Rebuild images: `docker compose build --no-cache monolith ws-gateway`
+- Reset disposable local state: `docker compose down -v`
+- Run the GitHub Docker workflow locally by reproducing its commands in order: compose validation, image builds, startup smoke, integration tests.
+- CI image scans fail on `HIGH` or `CRITICAL` findings; update base images or dependencies and rerun.
+- GHCR publishing is manual via `workflow_dispatch` and requires typing `publish`; it uses the repository `GITHUB_TOKEN` with `packages: write` only in that job.
