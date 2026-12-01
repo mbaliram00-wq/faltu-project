@@ -85,3 +85,13 @@ intentional shutdown, and fails the run if the monolith exits on its own.
 
 Revert the two commits below; the change is additive (one new script, one doc)
 plus fixture/test/harness edits. No schema, migration or API contract changes.
+
+## Task C2 evidence — WebSocket smoke
+
+Previously `skipped` because the prepaid demo e2e failed first. With the COD
+smoke in place it runs again and exposed a real bug: `scripts/ws-smoke.mjs`
+chained `.catch(...)` outside the Promise executor, where `timer` and `reject`
+are not in scope, so every run ended in `ReferenceError: timer is not defined`
+after a successful connect and publish. The catch is removed; the executor
+already rejects. CI run 46674054254 step 18 (COD smoke) passed; step 19
+(WebSocket smoke) failed for this reason.

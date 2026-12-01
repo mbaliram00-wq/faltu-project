@@ -105,9 +105,6 @@ async function main() {
           resolve(undefined);
         }
       });
-    }).catch((e) => {
-      clearTimeout(timer);
-      reject(e);
     });
   console.log('\nWS smoke OK');
 }
