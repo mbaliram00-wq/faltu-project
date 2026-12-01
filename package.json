@@ -13,6 +13,7 @@
     "eco": "node scripts/eco.js",
     "mint-token": "node scripts/mint-token.mjs",
     "demo:e2e": "node scripts/demo-e2e.mjs",
+    "demo:cod": "node scripts/demo-cod-e2e.mjs",
     "ws:smoke": "node scripts/ws-smoke.mjs",
     "typesense:reindex": "node scripts/typesense-reindex.mjs",
     "typecheck": "tsc --noEmit",
