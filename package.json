@@ -57,6 +57,7 @@
       "@prisma/engines"
     ],
     "overrides": {
+      "body-parser": "^2.4.0",
       "shell-quote": "^1.11.0",
       "tar": "^7.5.19",
       "@faltu/buyer-mobile>react": "19.3.0",
@@ -68,7 +69,11 @@
       "@faltu/dark-store-mobile>react": "19.3.0",
       "@faltu/dark-store-mobile>react-dom": "19.3.0",
       "@faltu/restaurant-mobile>react": "19.3.0",
-      "@faltu/restaurant-mobile>react-dom": "19.3.0"
+      "@faltu/restaurant-mobile>react-dom": "19.3.0",
+      "fast-uri": "^3.1.7",
+      "source-map-js": "^1.2.2",
+      "@sentry/cli>undici": "^6.29.1",
+      "@prisma/config>effect": "^3.22.1"
     }
   },
   "devDependencies": {
