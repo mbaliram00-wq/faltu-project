@@ -157,20 +157,14 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build workspace packages
         run: pnpm build:packages
-      - name: Create test database
-        run: |
-          set -euo pipefail
-          PGPASSWORD="$POSTGRES_PASSWORD" psql -h localhost -p 5434 -U faltu -d postgres -c "CREATE DATABASE faltudb_test;" || true
-      - name: Initialize databases
+      - name: Initialize development database
         run: |
           set -euo pipefail
           DB_INIT_CONFIRM=yes DATABASE_URL="$DATABASE_URL" node scripts/init-database.mjs
-          DB_INIT_CONFIRM=yes DATABASE_URL="$TEST_DATABASE_URL" node scripts/init-database.mjs
-      - name: Deploy migrations
+      - name: Deploy development migrations
         run: |
           set -euo pipefail
           DATABASE_URL="$DATABASE_URL" pnpm db:deploy
-          DATABASE_URL="$TEST_DATABASE_URL" pnpm db:deploy
       - name: Seed development database
         run: ALLOW_DEMO_SEED=yes DATABASE_URL="$DATABASE_URL" pnpm db:seed
       - name: Run integration tests
