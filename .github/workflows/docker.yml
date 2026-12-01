@@ -168,7 +168,7 @@ jobs:
       - name: Seed development database
         run: ALLOW_DEMO_SEED=yes DATABASE_URL="$DATABASE_URL" pnpm db:seed
       - name: Run integration tests
-        run: pnpm test:integration
+        run: npx vitest run --config vitest.integration.ts
       - name: Tear down
         if: always()
         run: |
