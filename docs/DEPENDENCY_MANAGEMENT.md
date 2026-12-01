@@ -11,7 +11,7 @@
 | --- | --- |
 | Package manager | `pnpm@10.33.0` only |
 | Lockfile | Single root `pnpm-lock.yaml`; CI uses `pnpm install --frozen-lockfile`. |
-| Runtime | Node `>=24` per root `engines`. |
+| Runtime | Node `>=26` per root `engines`. |
 
 ## 2. Pull-request and scheduled automation
 

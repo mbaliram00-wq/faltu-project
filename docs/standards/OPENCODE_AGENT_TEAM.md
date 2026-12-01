@@ -2,6 +2,20 @@
 
 # Faltu OpenCode Agent Team — Architecture and Role Contracts
 
+## Reusable skill routing
+
+Five task-loaded project skills live under `.opencode/skills/`. They complement but do not expand agent V2 frontmatter authority. The coordinator loads only relevant skills and hands a bounded contract to the named specialist; a shared skill does not turn its user into another domain owner.
+
+| Skill ID | Owner or reviewers | Use and explicit boundary |
+| --- | --- | --- |
+| `faltu-engineering-delivery` | `faltu-lead` + one implementer and independent QA | Branch, source, scope, integration, exact-head evidence; not a merge or production approval |
+| `faltu-commerce-integrity` | Order, Fulfilment, Serviceability, Dispatch and Payments as triggered | Checkout, state, inventory and financial proof; never bypass composition-root injection |
+| `faltu-ux-acceptance` | Mobile UX/Web and Test Automation, QA | Named role app, loading/empty/error/offline, accessibility, device acceptance; does not create missing backend endpoints |
+| `faltu-verification-evidence` | QA, Security, DevOps and Test Automation | Exact-head command/job/physical-device evidence; static checks do not prove runtime readiness |
+| `faltu-rea-observation` | REA Researcher + Product Architect | Dated, authorized competitor observations; never auto-enable MCP or extract private internals |
+
+The skill path and discovery format follow the current OpenCode skills documentation. `pnpm check:agents` validates static existence/frontmatter/index references; only local OpenCode runtime skill loading, least-privilege probes and actual tests can establish execution. No automatic REA enrollment, all-agent fan-out or skill-triggered escalation.
+
 ## Objective
 
 Operate an auditable OpenCode V2 team for Faltu with domain ownership based on its actual modular-monolith structure and publicly documented marketplace/fulfilment patterns. Faltu is limited to Bihar-first grocery/quick commerce and restaurant delivery. Swiggy is a source of observable product/engineering patterns, not a target microservice topology.

@@ -12,7 +12,7 @@
 
 | Fact | Evidence |
 |---|---|
-| Root stack | Node `>=24.3.0`, pnpm `10.33.0` (`packageManager`), vitest 4.1.10, ESLint 10, TypeScript (`typescript@npm:@typescript/typescript6@^6.0.2` + `@typescript/native` alias to TS `^7.0.2` — dual-version setup), Husky + lint-staged |
+| Root stack | Node `>=26.0.0`, pnpm `10.33.0` (`packageManager`), vitest 4.1.10, ESLint 10, TypeScript (`typescript@npm:@typescript/typescript6@^6.0.2` + `@typescript/native` alias to TS `^7.0.2` — dual-version setup), Husky + lint-staged |
 | Lockfile | `pnpm-lock.yaml`, `lockfileVersion: '9.0'`; `autoInstallPeers: true` |
 | Workspaces | `apps/*`, `apps/backend/*`, `packages/**/*` |
 | Applications | 20 app workspaces: 9 Vite web (`*-web`), 9 Expo mobile (`*-mobile`), 2 TS domain shells (`buyer-app`, `delivery-app`) |

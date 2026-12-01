@@ -94,7 +94,7 @@ Merge → Build & Tag → Deploy to Staging → E2E Tests →
 
 ```dockerfile
 # Stage 1: Install dependencies + build
-FROM node:24-alpine AS builder
+FROM node:26-alpine AS builder
 WORKDIR /app
 COPY pnpm-lock.yaml ./
 RUN corepack enable && pnpm fetch
@@ -102,7 +102,7 @@ COPY . .
 RUN pnpm build --filter @faltu/order-service
 
 # Stage 2: Production runtime — only dist + production deps
-FROM node:24-alpine AS runner
+FROM node:26-alpine AS runner
 WORKDIR /app
 COPY --from=builder /app/apps/backend/order/dist ./dist
 COPY --from=builder /app/node_modules/.pnpm ./node_modules/.pnpm

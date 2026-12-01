@@ -15,6 +15,7 @@ describe('already-placed quoted checkout', () => {
       createPaymentCheckout: vi.fn(),
       confirmPayment: vi.fn(),
       openRazorpay: vi.fn(),
+      onlineSandboxEnabled: true,
     };
     let caught: unknown;
     try {

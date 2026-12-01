@@ -65,3 +65,7 @@ Never infer the cause of CI failure when job steps/logs are missing. Do not reco
 
 ## Handoff
 Rank findings; cite workflow/config paths and exact lines; describe risk, blast radius, cost, minimal remediation and rollback; list checks actually run and unknowns.
+
+## Task-loaded engineering skill
+
+For CI, delivery or release review, load `faltu-verification-evidence`. Separate failed GitHub workflow metadata from jobs that actually executed; zero-step failures cannot certify code or tests. Inspect exact-head run logs/artifacts, migration rollback, mobile build provenance, SLOs and cloud/unit cost before recommendations. No production deployments without approval.

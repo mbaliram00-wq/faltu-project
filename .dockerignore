@@ -1,8 +1,11 @@
 node_modules
+**/node_modules
+dist
+**/dist
 .git
 .gitignore
-dist
 *.tsbuildinfo
+**/*.tsbuildinfo
 *.md
 .env
 .env.*
@@ -24,23 +27,24 @@ docker-compose.yml
 opencode.json
 .pnpm-store
 .cache
-
-# Backend image builds do not need agent runtime/tooling or audit screenshots.
-# Keep docs/openapi.json and package sources available to the monolith.
 .agents/
 .opencode/
 docs/assets/
 docs/audit/
 docs/research/
-
-# GitHub workflows and local AI/MCP manifests never belong in API images.
 .github/
 .mcp.json
 skills-lock.json
-
-# Untracked local root screenshots should also stay outside Docker contexts.
+.worktrees/
+e2e-artifacts/
+qa/
+.venv/
+.code-review-graph/
 /*.png
 /*.jpg
 /*.jpeg
 /*.webp
 /*.gif
+apps/*
+!apps/backend/
+!apps/buyer-app/

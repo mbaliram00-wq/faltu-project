@@ -2,6 +2,18 @@
 
 # Faltu Agent Operations
 
+## Task-loaded engineering skills
+
+Load a task-specific `.opencode/skills/<id>/SKILL.md` through the OpenCode skill tool only when relevant. The profiles remain the executable permission authority; a skill cannot grant edit, shell, subagent, production or MCP access. The five Faltu skills are:
+
+- `faltu-engineering-delivery` — repository truth, bounded owner handoff, integration and exact-head reporting.
+- `faltu-commerce-integrity` — money/order/inventory/checkout/dispatch integrity, including YouPI advisory callbacks versus bank evidence.
+- `faltu-ux-acceptance` — actual buyer, rider, partner and picker/dark-store app journeys and low-end Android conditions.
+- `faltu-verification-evidence` — independent QA/security/CI classification and executed versus blocked checks.
+- `faltu-rea-observation` — explicitly authorized, dated product research; REA remains disabled until its separate runtime/authorization gates pass.
+
+Skills are installed in project `.opencode/skills/`, not the generic training `.agents/skills/`. Verify current OpenCode client loading via a supported skill-tool invocation before claiming the skill has run. Run `pnpm check:agents` for static inventory and routing consistency, then the locally configured client probes for discovery and permission behavior.
+
 ## Purpose
 
 Define how ChatGPT and the local OpenCode V2 team coordinate work in Faltu. GitHub is the durable record for issues, branches, pull requests and CI. OpenCode subagents are local child sessions; actual model, MCP access and tool availability depend on the active developer configuration. The root `opencode.json` denies `external_directory` access for all profiles, keeping agent file operations inside the project workspace.

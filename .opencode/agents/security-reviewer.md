@@ -40,3 +40,7 @@ Do not convert generic best practices into vulnerabilities. Every finding must i
 
 ## Handoff
 Return severity-sorted findings, evidence references, exploitability, recommended fix, regression test suggestion and explicit statement of what was not reviewed.
+
+## Task-loaded engineering skill
+
+For risk review, load `faltu-verification-evidence`, and `faltu-commerce-integrity` when examining money, inventory, order transitions or callbacks. Check the reachable raw-body signature and advisory-only YouPI webhook path, legacy ledger preservation, cross-store authorization, replay and PII retention. Report supported exploit paths, not generic speculative findings.

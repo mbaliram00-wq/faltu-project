@@ -172,12 +172,13 @@ async function main() {
 
   const store = await prisma.store.upsert({
     where: { id: SEED.storeId },
-    update: { name: 'Faltu Demo Store', location: 'Gurgaon Sector 29', partnerId: SEED.partnerId, cuisine: null },
+    update: { name: 'Faltu Demo Store', location: 'Gurgaon Sector 29', partnerId: SEED.partnerId, cuisine: null, citySlug: 'gurgaon' },
     create: {
       id: SEED.storeId,
       name: 'Faltu Demo Store',
       location: 'Gurgaon Sector 29',
       partnerId: SEED.partnerId,
+      citySlug: 'gurgaon',
     },
   });
 
@@ -584,6 +585,7 @@ async function main() {
       lat: r.lat,
       lng: r.lng,
       partnerId: SEED.partnerId,
+      citySlug: 'gurgaon',
       // Demo restaurants are curated fixtures, not pending partner signups.
       // Keep them admin-approved so food discovery/E2E can place orders.
       approvedAt: new Date(),

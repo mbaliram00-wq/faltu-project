@@ -33,12 +33,12 @@ The Expo Doctor `appConfigFieldsNotSyncedCheck` is disabled intentionally becaus
 
 ## Node version floor (verified)
 
-The root `engines.node >= 24.3.0` is set by the toolchain, not by preference. Installed dependency engines (read from this lockfile's node_modules) all exclude Node 24.0–24.2:
+The root `engines.node >= 26.0.0` is set by the toolchain, not by preference. Installed dependency engines (read from this lockfile's node_modules) all exclude Node 24.0–24.2:
 
 - `expo` 58.0.22: `^22.13.0 || ^24.3.0 || ^26.0.0 || >=27.0.0`
 - `react-native` 0.88.1 and the Metro suite it ships: `^22.13.0 || ^24.3.0 || >= 26.0.0`
 
-No workspace dependency requires anything newer than 24.3 (`eslint` allows `>=24`). `.npmrc` sets no `engine-strict`, so the declaration records the verified floor rather than enforcing it. CI pins `setup-node` 24 (resolves the latest 24.x, ≥ 24.3); local development verified on 26.7.0. `eas.json` declares no node version — the EAS builder image is selected remotely, so confirm the actual EAS node at the first EAS build (already part of the device/EAS release gate below). Caveat, kept as-is by design: `>=24.3.0` also admits Node 25.x, which Expo/RN/Metro do not support; the true supported set is 24.x ≥ 24.3 and ≥ 26.
+No workspace dependency requires anything newer than 26.0 (`eslint` allows `>=24`). `.npmrc` sets no `engine-strict`, so the declaration records the verified floor rather than enforcing it. CI pins `setup-node` 26 (resolves the latest 26.x); local development verified on 26.7.0. `eas.json` declares no node version — the EAS builder image is selected remotely, so confirm the actual EAS node at the first EAS build (already part of the device/EAS release gate below). Caveat, kept as-is by design: the true supported set is Node 26.x only; Node 25.x is not supported by Expo/RN/Metro.
 
 ## Notification-permission payload handling per app (kept separate)
 

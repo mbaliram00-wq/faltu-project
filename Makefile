@@ -33,7 +33,7 @@ help:
 setup:
 	@node scripts/guard-local-maintenance.mjs setup
 	@echo "==> Checking prerequisites..."
-	@node -e 'const [major, minor] = process.versions.node.split(".").map(Number); if (!((major === 24 && minor >= 3) || major >= 26)) { console.error("Node.js 24.3+ (24.x) or Node.js 26+ required"); process.exit(1); }'
+	@node -e 'const [major] = process.versions.node.split(".").map(Number); if (major < 26) { console.error("Node.js 26+ required"); process.exit(1); }'
 	@pnpm --version 2>/dev/null | grep -q "10.33" || (echo "Installing pnpm..."; corepack enable && corepack prepare pnpm@10.33.0 --activate)
 	@docker info >/dev/null 2>&1 || (echo "Docker required"; exit 1)
 	@echo "==> Configuring environment..."

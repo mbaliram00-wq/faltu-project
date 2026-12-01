@@ -9,7 +9,7 @@
 
 | Tool | Required version | Verify |
 | --- | --- | --- |
-| Node.js | `>=24.3.0` (CI uses 24) | `node --version` |
+| Node.js | `>=26.0.0` (CI uses 26) | `node --version` |
 | pnpm | `10.33.0` | `pnpm --version` |
 | Corepack | Bundled with supported Node distributions | `corepack --version` |
 | Docker Engine or Docker Desktop | Compose v2 | `docker compose version` |
@@ -72,6 +72,22 @@ To inspect the containers:
 ```bash
 docker compose ps
 ```
+
+Rebuild the backend images after Dockerfile or dependency changes:
+
+```bash
+docker compose build monolith ws-gateway
+docker compose up -d
+```
+
+View logs and stop the stack:
+
+```bash
+docker compose logs -f monolith ws-gateway
+docker compose down
+```
+
+The CI workflow `.github/workflows/docker.yml` validates Compose configuration, builds both backend images and runs a startup smoke test. It does not publish images.
 
 ## 4. Start the backend
 

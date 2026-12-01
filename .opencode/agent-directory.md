@@ -2,6 +2,20 @@
 
 Executable agent profiles live only in the sibling `agents/` directory. This file is a human-readable roster and routing index; it is deliberately outside that directory so OpenCode cannot load it as an agent. The filename of each profile is its agent ID. Profiles use V2 frontmatter (`mode`, `steps`, and ordered `permissions` rules); do not mix them with V1's legacy `permission` object.
 
+## Reusable Faltu engineering skills
+
+The task-specific OpenCode skills live in [`.opencode/skills/`](skills/), separate from executable agent profiles. OpenCode discovers them by filename/ID and loads a skill on demand. These are workflows, **not** permission overrides or additional agents. The agent's V2 profile and root AGENTS.md remain authoritative.
+
+| Skill ID | When to load | Accountable roles |
+| --- | --- | --- |
+| `faltu-engineering-delivery` | Bounded feature/bug/PR work, integration and scoped engineering audits | Coordinator, owning specialist, architecture reviewer |
+| `faltu-commerce-integrity` | Checkout, serviceability/stock, order state, dispatch, payments, refund or settlement seams | Commerce domain owners with backend, quality and payments review as applicable |
+| `faltu-ux-acceptance` | Mobile/web buyer, partner, picker, rider and staff journeys and release states | Mobile UX, web frontend, mobile platform, quality review |
+| `faltu-verification-evidence` | PR verification, CI runner triage, security review, incident checks and release gates | Quality reviewer, security reviewer, DevOps/observability, test automation |
+| `faltu-rea-observation` | Explicitly approved competitor-product study with dated, versioned evidence | REA researcher and product architect |
+
+Discoverability is not proof the local OpenCode client loaded these skills. Validate with an installed client's skill listing and load action, and the repo check `pnpm check:agents`. Do not activate REA or claim device/test access merely because a skill exists.
+
 ## Source of truth
 
 - Root [`AGENTS.md`](../AGENTS.md) defines repository-wide engineering invariants, safety rules and instruction precedence.

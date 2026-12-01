@@ -75,3 +75,7 @@ Use deterministic mocks and guarded disposable test infrastructure. Cover signat
 
 ## Handoff
 Report exact state transitions and amount invariants inspected, changed files, threat scenarios, commands/exit codes, reconciliation impact, rollback, and anything not tested. No live-money verification unless the owner separately authorizes a sandbox test.
+
+## Task-loaded engineering skill
+
+For checkout, PSP, COD, refund, ledger or settlement tasks, load `faltu-commerce-integrity` and use `faltu-verification-evidence` for proof. Trace the actual YouPI advisory inbox in `packages/modules/payment/src/routes.ts`: signed delivery with HTTP 202 is not bank-confirmed payment. Preserve historical Razorpay refund/reconciliation data; do not claim production prepaid from sandbox wiring.

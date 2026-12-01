@@ -36,6 +36,8 @@ export default defineConfig({
     env: {
       API_URL: baseUrl,
       MONOLITH_BASE_URL: baseUrl,
+      EXPO_PUBLIC_API_URL: baseUrl,
+      FALTU_INTEGRATION_TEST: '1',
       // The suite must talk to the test database, not the working dev one.
       DATABASE_URL: testDbUrl ?? '',
       DEV_DATABASE_URL: devDbUrl ?? '',
@@ -48,6 +50,14 @@ export default defineConfig({
       OTP_HMAC_SECRET: resolveOtpHmacSecret(),
       // The spawned monolith reads the same secret the tests sign with.
       PAYMENT_WEBHOOK_SECRET: readRootEnv('PAYMENT_WEBHOOK_SECRET') ?? 'dev-webhook-secret-change-me',
+      YOUPI_SANDBOX_ENABLED: '1',
+      YOUPI_API_URL: 'http://127.0.0.1:8123',
+      YOUPI_CHECKOUT_ORIGIN: 'http://127.0.0.1:8123',
+      YOUPI_MERCHANT_ID: 'test-merchant',
+      YOUPI_MERCHANT_API_KEY: 'test-key',
+      YOUPI_WEBHOOK_SECRET: 'test-webhook-secret',
+      YOUPI_RETURN_URL: 'http://127.0.0.1:8123/return',
+
       RATE_LIMIT_MAX: '100000',
       AUTH_DEV_LOGIN: readRootEnv('AUTH_DEV_LOGIN') ?? '1',
     },

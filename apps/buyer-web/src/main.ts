@@ -4,6 +4,7 @@
  */
 import {
   createApiClient,
+  getAlreadyPlacedCheckoutOrderId,
   type Store,
   type StoreProduct,
   type Order,
@@ -1578,6 +1579,7 @@ async function checkoutCartAndPay() {
   setSharedState({ paymentStatus: 'idle' });
   let overlay: HTMLElement | null = null;
   let checkoutSubmitted = false;
+  let createdOrderId: string | null = null;
   let checkoutOptions: ReturnType<typeof checkoutQuoteOptions>;
   try {
     const api = client();
@@ -1644,6 +1646,7 @@ async function checkoutCartAndPay() {
       ...checkoutOptions,
       quoteId: quote.quoteId,
     });
+    createdOrderId = order.id;
     activeCheckoutQuote = null;
     if (checkoutOptions.paymentMethod === 'COD') {
       lastOrder = await api.getOrder(order.id);
@@ -1666,9 +1669,22 @@ async function checkoutCartAndPay() {
     window.location.assign(url);
     return;
   } catch (e) {
-    const error = e as { code?: string; details?: { code?: string }; message?: string };
-    const code = error.code ?? error.details?.code ?? '';
-    if (checkoutSubmitted && (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED')) {
+    const error = (e ?? {}) as { code?: string; details?: { code?: string }; message?: string };
+    const existingOrderId = createdOrderId ?? (checkoutSubmitted ? getAlreadyPlacedCheckoutOrderId(e) : null);
+    const code = error.details?.code ?? error.code ?? '';
+    if (existingOrderId) {
+      activeCheckoutQuote = null;
+      checkoutStep = null;
+      setSharedState({ paymentStatus: 'idle' });
+      try {
+        lastOrder = await client().getOrder(existingOrderId);
+        await Promise.allSettled([loadCart(), loadOrders(), loadNotifications()]);
+        setStatus('Order already placed. Check its current order and payment status.', 'info');
+      } catch {
+        setStatus('Your order already exists. Open Orders to check its status before retrying.', 'error');
+      }
+      if (reactShell) navigate('/orders/' + encodeURIComponent(existingOrderId));
+    } else if (checkoutSubmitted && (code === 'CHECKOUT_QUOTE_CHANGED' || code === 'CHECKOUT_QUOTE_EXPIRED')) {
       setSharedState({ paymentStatus: 'idle' });
       activeCheckoutQuote = null;
       await loadCart();

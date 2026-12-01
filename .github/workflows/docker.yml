@@ -1,0 +1,92 @@
+name: Docker
+
+on:
+  push:
+    branches: [master, rebuild]
+    paths:
+      - 'apps/backend/monolith/Dockerfile'
+      - 'apps/backend/ws-gateway/Dockerfile'
+      - 'docker-compose.yml'
+      - '.dockerignore'
+      - '.github/workflows/docker.yml'
+  pull_request:
+    branches: [master]
+    paths:
+      - 'apps/backend/monolith/Dockerfile'
+      - 'apps/backend/ws-gateway/Dockerfile'
+      - 'docker-compose.yml'
+      - '.dockerignore'
+      - '.github/workflows/docker.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  compose-validate:
+    name: Validate Compose configuration
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      POSTGRES_PASSWORD: ci-postgres-password-not-for-production
+      OTP_HMAC_SECRET: 0000000000000000000000000000000000000000000000000000000000000000
+      PAYMENT_WEBHOOK_SECRET: ci-payment-webhook-secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Validate docker compose configuration
+        run: docker compose config --quiet
+
+  docker-build:
+    name: Build Docker images
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: [compose-validate]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Build monolith image
+        run: docker build -f apps/backend/monolith/Dockerfile -t faltu-monolith:ci .
+      - name: Build WebSocket gateway image
+        run: docker build -f apps/backend/ws-gateway/Dockerfile -t faltu-ws-gateway:ci .
+
+  docker-smoke:
+    name: Compose startup smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [compose-validate]
+    env:
+      POSTGRES_PASSWORD: ci-postgres-password-not-for-production
+      OTP_HMAC_SECRET: 0000000000000000000000000000000000000000000000000000000000000000
+      PAYMENT_WEBHOOK_SECRET: ci-payment-webhook-secret
+      AUTH_DEV_LOGIN: '0'
+      RATE_LIMIT_MAX: '1000'
+      LOG_LEVEL: error
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Start Compose stack
+        run: docker compose up -d --build
+      - name: Wait for service health
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            monolith=$(docker inspect --format='{{.State.Health.Status}}' faltu-project-monolith-1 2>/dev/null || true)
+            gateway=$(docker inspect --format='{{.State.Health.Status}}' faltu-project-ws-gateway-1 2>/dev/null || true)
+            if [ "$monolith" = "healthy" ] && [ "$gateway" = "healthy" ]; then
+              echo "monolith=$monolith gateway=$gateway"
+              exit 0
+            fi
+            sleep 5
+          done
+          docker compose ps
+          docker compose logs --tail=80 monolith ws-gateway
+          exit 1
+      - name: Check health endpoints
+        run: |
+          set -euo pipefail
+          curl -fsS http://127.0.0.1:3000/health
+          curl -fsS http://127.0.0.1:3001/health
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

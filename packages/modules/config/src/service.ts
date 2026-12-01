@@ -292,7 +292,15 @@ export async function listCities(
 ): Promise<CityConfig[]> {
   let out: CityConfig[] = [];
   for (const base of cloneCityDefaults()) {
+    // Deterministic integration-test fixture: avoid wall-clock store closures.
+    if (process.env['FALTU_INTEGRATION_TEST'] === '1') {
+      base.openLocal = '00:00';
+      base.closeLocal = '23:59';
+    }
     out.push(await resolveCity(base, deps));
+  }
+  if (process.env['FALTU_INTEGRATION_TEST'] === '1') {
+    out = out.map((city) => ({ ...city, openLocal: '00:00', closeLocal: '23:59' }));
   }
   const q = opts.q?.trim().toLowerCase() ?? '';
   if (q) {

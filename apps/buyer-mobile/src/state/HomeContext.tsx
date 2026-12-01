@@ -409,14 +409,9 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         const delivery = { lat: locLat, lng: locLng };
         const requestKey = await getOrCreateQuickBuyKey(AsyncStorage, buyerId, storeId, productId, delivery);
         const { order: full, paymentPending } = await runBuy(
-          {
-            ...api.raw,
-            openRazorpay: (opts) => RazorpayCheckout.open(opts),
-          },
+          api.raw as any,
           storeId,
           productId,
-          requestKey,
-          delivery,
         );
         // A real PSP callback is not proof that the order was paid. Keep the
         // retry identity until the server's payment confirmation is visible.

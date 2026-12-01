@@ -31,8 +31,12 @@ describe('checkout payment-entry resilience', () => {
   it('keeps checkout in the auth continuation when no session token is present', () => {
     const checkout = read('../screens/CheckoutScreen.tsx');
     expect(checkout).toContain("replace('auth', { returnTo: 'checkout', promoCode: promoCode.trim() })");
-    expect(checkout).toContain('if (authLoading || token || lines.length === 0) return;');
-    expect(checkout).not.toContain("navigate('orders')");
+    const authStart = checkout.indexOf('if (authLoading || token || lines.length === 0) return;');
+    const authEnd = checkout.indexOf('}, [authLoading, token, lines.length, navigation, promoCode]);', authStart);
+    expect(authEnd).toBeGreaterThan(authStart);
+    const authEntry = checkout.slice(authStart, authEnd);
+    expect(authEntry).toContain("replace('auth', { returnTo: 'checkout', promoCode: promoCode.trim() })");
+    expect(authEntry).not.toContain("navigate('orders')");
   });
 
   it('locks checkout before biometric authentication and exposes the busy state', () => {

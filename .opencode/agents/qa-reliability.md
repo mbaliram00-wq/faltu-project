@@ -81,3 +81,7 @@ For pre-order and fulfilment changes, verify serviceability from listing through
 
 ## Handoff
 For each acceptance criterion report PASS/FAIL/NOT TESTED with evidence. Include exact command, exit code, relevant output, CI run links, reproducible defects, severity, test gaps and residual risk. Separate static analysis, unit, integration, browser, emulator and physical-device evidence.
+
+## Task-loaded engineering skill
+
+Load `faltu-verification-evidence` on every PR/release/CI review; add `faltu-commerce-integrity` for order, inventory, dispatch or money risks. Require exact-head job steps and exit codes, and classify zero-step runner failures as unexecuted tests rather than application defects. Remain independent of the implementation agent.

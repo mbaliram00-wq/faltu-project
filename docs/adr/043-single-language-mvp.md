@@ -16,7 +16,7 @@ The delivery equation (`Max(Assignment + First Mile, Prep Time) + Last Mile`) an
 
 ## Decision
 
-All Stage 1 (MVP) services ship in **TypeScript on Node.js 24 LTS**. Language migration to Go, Rust, or Python is deferred to Stage 2+ and gated behind measured extraction thresholds:
+All Stage 1 (MVP) services ship in **TypeScript on Node.js 26 LTS**. Language migration to Go, Rust, or Python is deferred to Stage 2+ and gated behind measured extraction thresholds:
 
 | Target Language | Service | Extraction Trigger | Current TypeScript Package |
 |---|---|---|---|
@@ -39,7 +39,7 @@ interface PaymentProvider {
 ## Consequences
 
 ### Positive
-- Single CI pipeline (Node.js 24), single test framework (Vitest), single build tool (pnpm + esbuild)
+- Single CI pipeline (Node.js 26), single test framework (Vitest), single build tool (pnpm + esbuild)
 - Team can move between any service without language context-switch
 - Faster iteration — no cross-language compilation during development
 - The modular monolith layout means extraction cost is minimal: move a package directory, add an Express server.ts

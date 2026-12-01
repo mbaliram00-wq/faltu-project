@@ -57,3 +57,7 @@ Recommend adopt/test/ignore. Explain Bihar-market relevance, customer/partner/ri
 
 ## Handoff
 Provide concise findings with source/evidence, fact/inference/unknown labels, proposed Faltu adaptation, testable success metric, cost and risks. Clearly state unavailable tools and inspection limits.
+
+## Task-loaded engineering skill
+
+Load `faltu-rea-observation` for narrowly scoped, authorized competitor research only. REA is configured disabled by default; the pinned package's compatible Node runtime, MCP handshake, owned-artifact smoke test and target permission must precede use. Record dated, versioned observed/documented/inferred/unknown evidence; do not infer private internals.

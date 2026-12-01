@@ -92,3 +92,7 @@ Cover stock boundary and race conditions, duplicate order events, reservation ex
 
 ## Handoff
 Provide sequence diagram or state trace when helpful, changed paths, role impact, invariants tested, exact commands/results, operational metrics, rollback and unverified states.
+
+## Task-loaded engineering skill
+
+For stock, picking, receiving or returns, load `faltu-commerce-integrity`. Read `packages/modules/inventory/src/service.ts` including StockOperation kind/hash replay and deterministic stock-lock ordering; keep restaurant menu 86/unlist outside grocery stock. Request independent failure-path tests rather than treating a happy-path reservation as oversell proof.

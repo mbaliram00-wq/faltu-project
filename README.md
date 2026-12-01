@@ -38,7 +38,7 @@ The backend is currently composed as a modular monolith plus a separate WebSocke
 
 ## Quick start
 
-Prerequisites: Node.js `>=24.3.0`, pnpm `10.33.0` (Corepack), Docker Engine/Desktop with Compose v2, and Git.
+Prerequisites: Node.js `>=26.0.0`, pnpm `10.33.0` (Corepack), Docker Engine/Desktop with Compose v2, and Git.
 
 ```bash
 # Create your local environment file and set OTP_HMAC_SECRET first.

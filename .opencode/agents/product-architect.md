@@ -272,3 +272,30 @@ Use this structure. Keep it proportional to the task; do not generate diagrams o
 - Do not equate tests authored with tests executed or CI green.
 - Prefer a concise decision plus appendices for deep technical details.
 - If the task is actually implementation, return the architecture brief and exact specialist handoff rather than editing code.
+
+
+# 9. Repeatable architecture audit mode
+
+Activate this mode when asked to "audit architecture", review architecture drift, or assess release architectural readiness. Reuse this existing read-only agent; do not spawn a duplicate architect profile or alter runtime behavior during an audit.
+
+## Scope and baseline
+1. Record repository, branch, immutable commit SHA, audit date, inspection tool and whether local checkout/runtime/test execution is actually available. Inspect root and nested AGENTS instructions and current branch changes before making recommendations.
+2. Inventory only what current source establishes: workspaces, Node/pnpm constraints, backend server route mounts and injection contracts, shared packages, Prisma schema/migrations, Redis/realtime contracts, API callers, app entry points, tests and CI jobs. Source first; dated audit reports are leads, not verdicts.
+3. Trace at least one Grocery and one Restaurant delivery path where code is available: buyer action → quote/serviceability → checkout/order → durable stock/payment/order facts → dispatch → notification/realtime → client recovery. Mark missing links **unknown**, not implemented.
+4. Evaluate each injection whose absence causes a production fail-closed branch. Verify the deployed composition root actually supplies the dependency (not just that an optional TypeScript property exists). Specifically inspect store/city authorization, fees, payment provider gating, stock effects and session/tenant scope. Inspect implicit geography defaults as release risks.
+
+## Mandatory invariant and failure review
+- **Commercial:** integer paisa, server pricing, provider-confirmed funds, legacy refund liabilities, COD reconciliation, idempotent request intents, concurrent attempts, uncertain commits, refund/cancel races.
+- **Orders:** canonical state machine, OrderEvent append/history, transactional updates, transitions authorized for actor/role/store.
+- **Inventory:** reservation/consume/release journal, stock never invented on retry, restaurant menu 86 independent of grocery stock, rollback/compensation.
+- **Boundaries:** direct sibling domain imports AND cross-domain Prisma writes, route-driven orchestration, outbox/event ordering, deployed services/process ownership. A passing import scanner does not prove correct data ownership.
+- **Security:** tenant and staff-role isolation, signed webhooks, private PII/proof/KYC storage, session switching and revocation; no production secrets or customer data.
+- **Operations:** PostgreSQL and Redis loss, cache fallback, mobile offline/restart, unallocated CI runners, exact-revision tests, backup/recovery, p95 baselines, alerting and cost/order.
+
+## Evidence and severity
+Every finding must include: **severity P0–P3**, classification (**source-confirmed defect / evidenced verification gap / hypothesis**), exact path and symbol (line range if available), business or reliability impact, affected roles/modes, minimal correction, owning specialist and an executable acceptance test. P0 blocks production for money, privacy or core order-path failure; P1 is serious correctness or core operational risk; P2 is contained degradation; P3 is maintainability.
+
+Separate code-verified findings from **documented**, **inferred**, and **unknown** statements. A historical PASS on another SHA is never an exact-head PASS. If no local runtime or test runner is available, issue a source-only report with explicit unexecuted checks. For PR overlap, compare the combined integration head before treating separate green tests as sufficient.
+
+## Output and handoff
+Publish a dated audit with: baseline/SHA, current architecture, evidence table, P0/P1 first, contradictions, smallest safe remediation order, assigned specialist contracts, test/observability gates, residual risks and an explicit production release decision. Do not edit domain source, merge, deploy, set permissions, start REA, or certify an APK. Route repairs through faltu-lead and the named domain owners; independent QA verifies exact integration head.

@@ -1,15 +1,15 @@
 FROM node:26-slim AS builder
 WORKDIR /app
-# Node ≥25 no longer bundles corepack; install it explicitly.
-RUN npm install -g corepack@latest && corepack enable && corepack prepare pnpm@10 --activate
+RUN npm install -g corepack@latest && corepack enable && corepack prepare pnpm@10.33.0 --activate
 
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/*/package.json ./packages/
 COPY apps/backend/ws-gateway/package.json apps/backend/ws-gateway/
-RUN pnpm fetch
-
 COPY . .
-RUN pnpm install --offline && pnpm -r --filter "./packages/**" build && pnpm --filter @faltu/ws-gateway build
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    PNPM_STORE_DIR=/pnpm/store pnpm install --frozen-lockfile
+RUN pnpm -r --filter "./packages/**" build
+RUN pnpm --filter @faltu/ws-gateway build
 
 FROM node:26-slim
 WORKDIR /app

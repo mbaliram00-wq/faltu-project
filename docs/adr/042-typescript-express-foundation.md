@@ -18,7 +18,7 @@ The architecture defines ~30 target services across 3 domains, with target langu
 
 ## Decision
 
-**TypeScript 7 (strict mode; TS 6 API via `@typescript/typescript6` for tooling compat) on Node.js 24 LTS with Express is the default runtime for all services at Stage 1 (MVP).**
+**TypeScript 7 (strict mode; TS 6 API via `@typescript/typescript6` for tooling compat) on Node.js 26 LTS with Express is the default runtime for all services at Stage 1 (MVP).**
 
 ```typescript
 // Canonical service bootstrap pattern

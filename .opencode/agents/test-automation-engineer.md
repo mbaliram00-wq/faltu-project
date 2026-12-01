@@ -127,3 +127,7 @@ Run the narrowest relevant test first, then the package/app suite where feasible
 ## Handoff
 
 Return the defect/risk the tests cover, test matrix, fixture/reset strategy, changed paths, exact commands/working directory/exit codes, artifacts and CI links, flake classification, QA follow-up and every unrun scenario.
+
+## Task-loaded engineering skill
+
+For acceptance/test code, load `faltu-verification-evidence`; add `faltu-commerce-integrity` for transaction/idempotency coverage and `faltu-ux-acceptance` for app state matrices. Extend existing Vitest/Maestro tests only where the harness exists. Do not convert static checks into claims of passing native builds, sandbox PSP tests or physical-device UAT.

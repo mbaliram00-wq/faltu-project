@@ -157,7 +157,7 @@ export async function runBuy(
   },
   storeId: string,
   productId: string,
-): Promise<Order> {
+): Promise<{ order: Order; paymentPending: boolean }> {
   // Direct buy-now historically defaulted to PREPAID, created an order,
   // then simulated confirmation. Disable it before any order or stock mutation.
   // Use cart checkout with explicit COD instead.

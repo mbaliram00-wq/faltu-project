@@ -59,11 +59,12 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 vi.mock('react-native', () => ({ Alert: { alert: vi.fn() } }));
+vi.mock('react-native-razorpay', () => ({ default: { open: vi.fn() } }));
 vi.mock('../theme/ThemeProvider', () => ({
   useTheme: () => ({ colors: {}, isDark: false }),
 }));
 vi.mock('../domain/checkout', () => ({
-  runBuy: vi.fn(async () => mocks.placedOrder),
+  runBuy: vi.fn(async () => ({ order: mocks.placedOrder, paymentPending: false })) ,
 }));
 vi.mock('../hooks/useBuyerApi', () => ({
   useBuyerApi: () => mocks.api,
@@ -86,7 +87,7 @@ vi.mock('./ServiceContext', () => ({
   useService: () => ({ mode: mocks.mode, setMode: vi.fn() }),
 }));
 vi.mock('./LocationContext', () => ({
-  useLocation: () => ({ citySlug: mocks.citySlug }),
+  useLocation: () => ({ citySlug: mocks.citySlug, lat: 25.6, lng: 85.1, serviceable: true }),
 }));
 vi.mock('../components/ToastContainer', () => ({ toast: vi.fn() }));
 vi.mock('../observability/logger', () => ({ logEvent: vi.fn() }));
@@ -254,7 +255,7 @@ describe('recent order recovery', () => {
 
 describe('order placement and eventually consistent history', () => {
   it('keeps a newly placed order visible until the history endpoint includes it', async () => {
-    mocks.token = 'tok';
+    mocks.token = BUYER_A_TOKEN;
     mocks.api.loadOrders.mockResolvedValue([]);
     render(tree());
     await waitFor(() => expect(ctx.loading).toBe(false));

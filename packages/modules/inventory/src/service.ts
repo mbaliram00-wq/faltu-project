@@ -553,6 +553,8 @@ export async function softReserveLines(
   }
 }
 
+class NoLiveSoftHold extends Error {}
+
 export async function promoteLines(
   storeId: string,
   lines: { productId: string; quantity: number }[],
@@ -571,10 +573,10 @@ export async function promoteLines(
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
-          where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity } },
-          data: { quantity: { decrement: quantity }, reservedUntil: null },
+          where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity }, reservedUntil: { gt: new Date() } },
+          data: { quantity: { decrement: quantity } },
         });
-        if (dec.count !== 1) throw new Error('No soft hold');
+        if (dec.count !== 1) throw new NoLiveSoftHold('No soft hold');
         await tx.stockSlot.upsert({
           where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: SHARED_HOLDER } },
           create: { storeId, productId, quantity, status: 'HARD', holderKey: SHARED_HOLDER },
@@ -584,7 +586,7 @@ export async function promoteLines(
       await recordOperation(tx, operationKey, storeId, 'promote', hash, [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity })));
     });
     return true;
-  } catch {
+  } catch (error) {
     // Any failure inside the transaction (domain error or unique violation)
     // may be the result of a concurrent commit that landed first. Re-check
     // the durable journal before reporting failure: a committed row with a
@@ -593,7 +595,8 @@ export async function promoteLines(
       const replayed = await replayCommittedOperation(operationKey, hash, 'promote');
       if (replayed !== null) return replayed;
     }
-    return false;
+    if (error instanceof NoLiveSoftHold) return false;
+    throw error;
   }
 }
 
@@ -615,7 +618,7 @@ export async function releaseSoftLines(
       for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
         const dec = await tx.stockSlot.updateMany({
           where: { storeId, productId, status: 'SOFT', holderKey, quantity: { gte: quantity } },
-          data: { quantity: { decrement: quantity }, reservedUntil: null },
+          data: { quantity: { decrement: quantity } },
         });
         if (dec.count !== 1) throw new Error('No soft hold');
         await tx.stockSlot.upsert({

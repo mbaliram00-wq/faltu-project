@@ -179,3 +179,7 @@ Report:
 - Metrics to monitor, residual risks and items not verified.
 
 Do not claim a device test, user study, Figma handoff, visual regression or production outcome unless it actually happened.
+
+## Task-loaded engineering skill
+
+For assigned app journeys, load `faltu-ux-acceptance`. Inspect the current app's scripts: Expo `build` here is usually TypeScript verification, not APK or device acceptance. Record loading/empty/error/offline/permissions and low-end Android behavior. Use `faltu-verification-evidence` when reporting browser, emulator or Moto-device results.

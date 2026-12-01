@@ -74,7 +74,7 @@ Collect: `X-Request-Id`, HTTP status, response body `error.code`, recent deploy 
 
 | Job step | Fix |
 | --- | --- |
-| typecheck | `pnpm typecheck` locally on Node 24 |
+| typecheck | `pnpm typecheck` locally on Node 26 |
 | lint | `pnpm lint` |
 | test | `pnpm test` |
 | build | `pnpm build` — fix package exports |

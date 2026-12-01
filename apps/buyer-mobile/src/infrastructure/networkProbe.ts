@@ -11,8 +11,10 @@ const PROBE_TIMEOUT_MS = 5_000;
  * This intentionally describes API reachability, not device internet status:
  * a backend outage and a device network outage look identical to this probe.
  */
+export type NetworkProbeFetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
 export async function probeApiHealth(
-  fetcher: typeof fetch = fetch,
+  fetcher: NetworkProbeFetcher = fetch,
   baseUrl?: string,
   timeoutMs = PROBE_TIMEOUT_MS,
 ): Promise<NetworkState> {

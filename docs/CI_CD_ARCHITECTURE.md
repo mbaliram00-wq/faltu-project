@@ -136,7 +136,7 @@ This is a documented human process only. It does not technically prevent direct 
 
 | Failure | First action |
 | --- | --- |
-| typecheck/lint | Fix locally with same Node 24 |
+| typecheck/lint | Fix locally with same Node 26 |
 | unit test | Run `pnpm test` path; check flake vs real regression |
 | contract check | Update `openapi.yml` + matrix + handlers together |
 | docs check | Fix broken links / required headers |

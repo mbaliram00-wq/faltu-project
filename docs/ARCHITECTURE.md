@@ -302,8 +302,8 @@ DLQ messages include original headers, error details, and retry count. A cron jo
 
 | Component | Language/Framework | Rationale |
 |---|---|---|
-| Monolith (Stage 1) | Node.js 24, Express, TypeScript 7 | HTTP composition root `:3000`; 22 imported module namespaces and 19 router mounts in the 2026-11-13 inventory (not a readiness count) |
-| WS Gateway (Stage 1) | Node.js 24 LTS, ws, TypeScript 7 | WebSocket push `:3001`, Firestore fallback |
+| Monolith (Stage 1) | Node.js 26, Express, TypeScript 7 | HTTP composition root `:3000`; 22 imported module namespaces and 19 router mounts in the 2026-11-13 inventory (not a readiness count) |
+| WS Gateway (Stage 1) | Node.js 26 LTS, ws, TypeScript 7 | WebSocket push `:3001`, Firestore fallback |
 | Mobile Apps | Expo / React Native | Cross-platform, OTA updates via EAS |
 | Search Engine | Typesense (Rust single binary) | Sub-20ms p99, minimal ops |
 | Event Bus | Redpanda (C++, Kafka API-compatible) | 1–3 ms latency, no JVM |
@@ -1706,14 +1706,14 @@ terraform/
 
 ```dockerfile
 # Multi-stage build (example: order-service)
-FROM node:24-alpine AS builder
+FROM node:26-alpine AS builder
 WORKDIR /app
 COPY pnpm-lock.yaml ./
 RUN pnpm fetch
 COPY . .
 RUN pnpm build --filter @faltu/order-service
 
-FROM node:24-alpine AS runner
+FROM node:26-alpine AS runner
 COPY --from=builder /app/apps/backend/order/dist ./dist
 CMD ["node", "dist/server.js"]
 ```

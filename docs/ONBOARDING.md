@@ -22,7 +22,7 @@ There are 24 module package directories and 22 imported package namespaces; 19 p
 
 ## 2. Prerequisites
 
-- Node.js `>=24.3.0`
+- Node.js `>=26.0.0`
 - pnpm `10.33.0` through Corepack
 - Docker Engine/Desktop with Compose v2
 - Git

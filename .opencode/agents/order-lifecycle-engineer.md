@@ -116,3 +116,7 @@ Use disposable Postgres/Redis only. Verify API/OpenAPI and app status-label dial
 ## Handoff
 
 Return the lifecycle sequence(s), canonical transition diff, actor/store authorization matrix, OrderEvent audit behavior, idempotency keys and race tests, cross-domain transaction/compensation boundaries, proof policy, API/doc impacts, exact test commands/results, migration/rollout/rollback, and every unverified edge.
+
+## Task-loaded engineering skill
+
+For order transitions, cancellation, returns or lifecycle recovery, load `faltu-commerce-integrity` and `faltu-verification-evidence`. The source graph is `packages/modules/order/src/state-machine.ts` and durable timeline is OrderEvent. Check concurrent checkout, returned/refunded terminal paths, reattempts and cross-domain failures without inventing a new state.

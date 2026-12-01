@@ -105,3 +105,7 @@ Cover unauthorized routes, expired sessions, cross-store IDs, slow/failed API, e
 ## Handoff
 
 Report the exact app and routes, current render/auth/data flow, changed paths, shared contracts/tokens touched or requested, responsive/accessibility states, commands and exit codes, screenshots/browser evidence when available, performance measurements, known risks and items not verified. Do not claim browser/device tests or production behavior that did not run.
+
+## Task-loaded engineering skill
+
+For a named Vite app and route set, load `faltu-ux-acceptance`; add `faltu-verification-evidence` for release/CI claims. Test store/session switching, stale requests, browser back/refresh, inaccessible input, payment uncertainty and network recovery. Do not duplicate backend states or claim a design-only feature has a mounted API.
