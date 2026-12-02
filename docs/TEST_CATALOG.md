@@ -82,10 +82,11 @@
 | `apps/buyer-mobile/src/hooks/useAI.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/i18n/account.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/i18n/navigation.test.ts` | buyer-mobile | 2 tests |
+| `apps/buyer-mobile/src/infrastructure/apiClient.generation.test.ts` | buyer-mobile | 1 tests |
 | `apps/buyer-mobile/src/infrastructure/biometric.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/infrastructure/cartQueue.test.ts` | buyer-mobile | 15 tests |
 | `apps/buyer-mobile/src/infrastructure/networkProbe.test.ts` | buyer-mobile | 5 tests |
-| `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` | buyer-mobile | 8 tests |
+| `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` | buyer-mobile | 9 tests |
 | `apps/buyer-mobile/src/nav/cartKind.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/nav/tabBarColors.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/nav/tabVisibility.test.ts` | buyer-mobile | 2 tests |
