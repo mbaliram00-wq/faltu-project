@@ -139,8 +139,10 @@ export async function queuePendingLogoutRevocation(
     try {
       raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
     } catch {
-      // A read failure must not throw away the record we are about to add.
-      raw = null;
+      // Writing here would replace a queue we could not read and destroy
+      // revocations that were never sent. Skip; retried on the next sign-out.
+      logEvent('logout_revocation_enqueue_unreadable', {});
+      return;
     }
     const now = Date.now();
     const parsed = parsePendingQueue(raw, now);
@@ -153,17 +155,21 @@ export async function queuePendingLogoutRevocation(
     const pending = (parsed ?? []).filter((item) => item.accessToken !== accessToken);
     pending.push(record);
     let retained = pending;
+    let dropped = 0;
     if (retained.length > MAX_PENDING_LOGOUTS) {
       retained = [...retained].sort((a, b) => a.expiresAt - b.expiresAt).slice(-MAX_PENDING_LOGOUTS);
-      // Never drop an unresolved revocation silently: it is observable and the
-      // server-side family TTL still bounds the exposure.
-      logEvent('logout_revocation_evicted', { dropped: pending.length - retained.length });
+      dropped = pending.length - retained.length;
     }
     try {
       await SecureStore.setItemAsync(PENDING_LOGOUT_KEY, JSON.stringify(retained));
+      // Never drop an unresolved revocation silently: it is observable and the
+      // server-side family TTL still bounds the exposure. Reported only after
+      // the eviction actually reached storage.
+      if (dropped > 0) logEvent('logout_revocation_evicted', { dropped });
     } catch {
       // The caller cannot retry a record that never reached storage; keep the
       // in-memory flow alive rather than blocking sign-in.
+      logEvent('logout_revocation_enqueue_failed', {});
     }
   });
 }
@@ -410,10 +416,10 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     if (previous && previous !== t) {
       const deviceToken = await SecureStore.getItemAsync(PUSH_TOKEN_KEY).catch(() => null);
       await queuePendingLogoutRevocation(previous, previousRefresh, deviceToken).catch(() => undefined);
-      await flushPendingLogoutRevocations().catch(() => false);
-    } else {
-      await flushPendingLogoutRevocations().catch(() => false);
     }
+    // Never hold sign-in on the network: the queue is durable and
+    // NotificationProvider drains it before binding this device's push token.
+    void flushPendingLogoutRevocations().catch(() => false);
     if (generation !== sessionGenerationRef.current) return;
     await withTokenStorageLock(async () => {
       if (generation !== sessionGenerationRef.current) return;

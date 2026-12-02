@@ -12,6 +12,7 @@ import { withRetry } from './retryingFetch';
 
 let _client: FaltuApiClient | null = null;
 let _getToken: (() => string | null) = () => null;
+let _getSessionGeneration: (() => number) | null = null;
 let _onUnauthorized: (() => void | Promise<void>) | null = null;
 
 export function initApiClient(
@@ -19,11 +20,15 @@ export function initApiClient(
   getSessionGeneration?: () => number,
 ): FaltuApiClient {
   _getToken = getToken;
+  if (getSessionGeneration) _getSessionGeneration = getSessionGeneration;
   if (!_client) {
     _client = createApiClient({
       baseUrl: apiBaseUrl(),
       getToken: () => _getToken(),
-      getSessionGeneration,
+      // Resolved per call: a child effect can create this singleton before
+      // SecureAuthProvider registers the real generation source, and the
+      // client would then never see a generation at all.
+      getSessionGeneration: () => _getSessionGeneration?.() ?? null,
       fetchImpl: withRetry(fetch, { maxRetries: 1 }),
       get onUnauthorized() { return _onUnauthorized ?? undefined; },
     });

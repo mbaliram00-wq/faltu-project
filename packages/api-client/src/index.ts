@@ -3002,8 +3002,10 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         const hasGeneration = !!options.getSessionGeneration;
         if (hasGeneration) {
           // Reject if the logical session changed while refresh was in flight.
-          // Asynchronous rotation within the same session is legitimate.
-          if (genBefore !== null && genBefore !== genAfter) {
+          // Asynchronous rotation within the same session is legitimate. A
+          // null generation on both sides means no source is registered yet,
+          // which is not a session change.
+          if (genBefore !== genAfter) {
             throw new ApiError(res.status, code, message, err?.error?.details);
           }
         } else if (refresh.sync !== refresh.post) {

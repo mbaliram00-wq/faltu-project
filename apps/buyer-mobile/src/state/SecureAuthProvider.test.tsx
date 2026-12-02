@@ -565,6 +565,49 @@ describe('pending logout queue — serialized storage', () => {
       props: { dropped: 1 },
     });
   });
+
+  it('keeps existing records when the queue cannot be read during an enqueue', async () => {
+    store.set(PENDING, JSON.stringify([{
+      accessToken: 'opaque-access-a', refreshToken: null, deviceToken: null, expiresAt: Date.now() + 60_000,
+    }]));
+    vi.mocked(SecureStore.getItemAsync).mockRejectedValueOnce(new Error('storage unavailable'));
+
+    await queuePendingLogoutRevocation('opaque-access-b', null, null);
+
+    // Overwriting a queue we could not read would destroy a revocation that
+    // was never sent; the enqueue is skipped and reported instead.
+    expect(readPending().map((record) => record.accessToken)).toEqual(['opaque-access-a']);
+    expect(logged.events).toContainEqual({ name: 'logout_revocation_enqueue_unreadable', props: {} });
+  });
+
+  it('reports an enqueue that could not be persisted', async () => {
+    vi.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(new Error('disk full'));
+
+    await queuePendingLogoutRevocation('opaque-access-a', null, null);
+
+    expect(store.has(PENDING)).toBe(false);
+    expect(logged.events).toContainEqual({ name: 'logout_revocation_enqueue_failed', props: {} });
+  });
+
+  it('does not delete a replacement of the same access token completed during a flush', async () => {
+    store.set(PENDING, JSON.stringify([{
+      accessToken: 'opaque-access-a', refreshToken: 'opaque-refresh-old', deviceToken: null,
+      expiresAt: Date.now() + 60_000,
+    }]));
+    const request = deferred<Response>();
+    vi.stubGlobal('fetch', vi.fn(async () => request.promise));
+
+    const flushing = flushPendingLogoutRevocations();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    // The same session is re-queued with its rotated refresh credential.
+    await queuePendingLogoutRevocation('opaque-access-a', 'opaque-refresh-new', null);
+    request.resolve(new Response('{}', { status: 200 }));
+
+    await expect(flushing).resolves.toBe(false);
+    expect(readPending()).toEqual([
+      expect.objectContaining({ accessToken: 'opaque-access-a', refreshToken: 'opaque-refresh-new' }),
+    ]);
+  });
 });
 
 describe('SecureAuthProvider — session generation', () => {
