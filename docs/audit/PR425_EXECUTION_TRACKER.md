@@ -716,3 +716,52 @@ handling is what forced `--legacy` in the first place.
 | Pull request dependency review | `403` on the dependency-graph compare API (no GHAS entitlement) | Fail-closed replacement proposed; needs owner approval |
 | Docker Trivy HIGH,CRITICAL | 50 unfixed Debian trixie advisories, 0 with a fix available | Base-image risk register in Phase 4; no suppression added |
 
+## Phase 7 — independent QA verdict and the findings it produced
+
+Independent `qa-reliability` review at `2feda2c3`, review-only, ten claims:
+
+| Claim | Verdict |
+| --- | --- |
+| C1 serialized queue, network outside the lock, re-read, exact-record removal, coalesced flush | PASS |
+| C2 record survives storage and network failure, removed only on 2xx | PASS (expiry has a deliberate no-network exception) |
+| C3 bounded at 5, eviction logged after the write, unreadable read skips the write | PASS |
+| C4 unparseable blob cleared instead of blocking forever | PASS |
+| C5 generation fence, single-flight refresh, generation resolved per call | PASS (qualified: a client with no generation source skips the final fence) |
+| C6 no unkeyed mutation replay, including `Request`-carried methods | PASS |
+| C7 the eleven test files only gained the environment docblock | PASS — diff is 11 files, +1 line, 0 deletions |
+| C8 `waitForAssigned` weakens no assertion | PASS |
+| C9 no vulnerability suppression added | PASS — `ignore-unfixed` 0 matches, no allowlist file |
+| C10 workflow parses, SBOM passed via `scan-ref`, `--source-sha` names the head | PASS |
+
+QA also ran the suites itself: 44 targeted provider/transport tests, 52 api-client
+tests, and the full 120-file / 911-test app suite, all passing.
+
+### Fixed from the QA findings
+
+| Finding | Fix |
+| --- | --- |
+| The `/auth/logout` fetch had no timeout, so a hung request kept `flushInFlight` set forever and wedged every later flush | `AbortController` with a 10 s bound; the record survives, as with any other network failure |
+| When the session ended during a refresh, the 401 retry copied the original headers and replayed the retired bearer | The header api-client injected is removed when no current token exists; a caller-supplied `Authorization` is left alone |
+
+Both have regression tests that were checked against the pre-fix code: the
+retired-bearer test fails with the fix removed, and the timeout test fails
+(plus seven cascading failures, because the hung flush poisons later tests).
+
+### Confirmed in CI at `2feda2c3`
+
+| Check | Result |
+| --- | --- |
+| Security — container/SBOM | success; artifact `source.sha = 2feda2c3…`, 280 npm / 80 deb |
+| CI | success — `integration` green, so `waitForAssigned` holds under CI |
+| Mobile CI — buyer-mobile tests | success |
+| Mobile CI — native Android debug builds | restaurant, delivery, dark-store, picker success; buyer-mobile in progress at the time of writing |
+
+### Not fixed, recorded
+
+Shuffled execution (`--sequence.shuffle --sequence.seed=777`) makes two
+unrelated suites fail: `biometric.test.ts` ("requireBiometric returns false when
+auth fails") and `HomeContext.test.tsx` (pull-to-refresh retry). Neither touches
+the session code and neither fails in the normal order, so they are pre-existing
+within-file isolation defects, not regressions from this PR. Seed 1 passes all
+120 files.
+

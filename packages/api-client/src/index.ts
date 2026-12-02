@@ -3023,6 +3023,13 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       }
         const retryHeaders: Record<string, string> = { ...allHeaders };
         if (retryToken) retryHeaders.Authorization = `Bearer ${retryToken}`;
+        // `token` was the header we injected. If the session ended while the
+        // refresh ran, retrying under the retired bearer is worse than
+        // retrying anonymously (the server refuses it either way).
+        else if (token) delete retryHeaders.Authorization;
+        // `token` was the header we injected. If the session ended while the
+        // refresh ran, retrying under the retired bearer is worse than
+        // retrying anonymously (the server refuses it either way).
         const retryRes = await fetchImpl(`${baseUrl}${path}`, {
           method,
           headers: retryHeaders,

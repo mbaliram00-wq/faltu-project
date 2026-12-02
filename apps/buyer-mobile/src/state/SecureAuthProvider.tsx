@@ -23,6 +23,8 @@ const PENDING_LOGOUT_KEY = 'faltu_pending_logout_revocations';
 const TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24h — server opaque access-session TTL
 const REFRESH_BEFORE_MS = 5 * 60 * 1000; // refresh 5 min before expiry
 const MAX_PENDING_LOGOUTS = 5;
+/** A hung logout call must not wedge every later flush. */
+const LOGOUT_FETCH_TIMEOUT_MS = 10_000;
 
 interface PendingLogoutRevocation {
   accessToken: string;
@@ -225,6 +227,10 @@ async function runFlush(): Promise<boolean> {
   // Network runs outside the lock so an enqueue is never blocked on HTTP.
   const completed = new Set<string>();
   for (const item of snapshot.records) {
+    // A request that never settles would keep flushInFlight set forever and
+    // wedge every later flush onto it. Bound it like any other network call.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), LOGOUT_FETCH_TIMEOUT_MS);
     try {
       const res = await fetch(`${apiBaseUrl()}/auth/logout`, {
         method: 'POST',
@@ -236,10 +242,13 @@ async function runFlush(): Promise<boolean> {
           ...(item.refreshToken ? { token: item.refreshToken } : {}),
           ...(item.deviceToken ? { deviceToken: item.deviceToken } : {}),
         }),
+        signal: controller.signal,
       });
       if (res.ok) completed.add(pendingRecordKey(item));
     } catch {
-      // Offline: keep the record for the next foreground/cold start.
+      // Offline or timed out: keep the record for the next foreground/cold start.
+    } finally {
+      clearTimeout(timer);
     }
   }
   if (completed.size === 0) return false;

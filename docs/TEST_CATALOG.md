@@ -313,7 +313,7 @@
 | `packages/ai-gateway/src/phase-a.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
-| `packages/api-client/src/api-client.test.ts` | api-client | 30 tests |
+| `packages/api-client/src/api-client.test.ts` | api-client | 31 tests |
 | `packages/api-client/src/checkout-recovery.test.ts` | api-client | 3 tests |
 | `packages/api-client/src/payment-methods.test.ts` | api-client | 2 tests |
 | `packages/api-client/src/session-retry.test.ts` | api-client | 7 tests |

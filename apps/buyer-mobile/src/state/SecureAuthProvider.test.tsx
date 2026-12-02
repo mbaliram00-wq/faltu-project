@@ -223,6 +223,7 @@ describe('SecureAuthProvider — session lifecycle (bearer-only, AD-02)', () => 
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid-jwt' },
       body: '{}',
+      signal: expect.any(AbortSignal),
     }));
   });
 
@@ -285,6 +286,7 @@ describe('SecureAuthProvider — session lifecycle (bearer-only, AD-02)', () => 
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer old-account-jwt' },
       body: JSON.stringify({ deviceToken: 'native-device-token' }),
+      signal: expect.any(AbortSignal),
     });
     expect(store.has('faltu_pending_logout_revocations')).toBe(false);
     expect(ctx.token).toBe('new-account-jwt');
@@ -523,6 +525,27 @@ describe('pending logout queue — serialized storage', () => {
 
     await expect(flushPendingLogoutRevocations()).resolves.toBe(false);
     expect(readPending()).toHaveLength(1);
+  });
+
+  it('gives up on a hung logout call instead of wedging every later flush', async () => {
+    store.set(PENDING, JSON.stringify([{
+      accessToken: 'opaque-access-a', refreshToken: null, deviceToken: null, expiresAt: Date.now() + 60_000,
+    }]));
+    vi.useFakeTimers();
+    try {
+      // Never settles on its own; only the abort signal ends it.
+      vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      })));
+
+      const flushing = flushPendingLogoutRevocations();
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      await expect(flushing).resolves.toBe(false);
+      expect(readPending()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('returns false when a completed record cannot be removed from storage', async () => {
