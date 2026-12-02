@@ -765,3 +765,21 @@ the session code and neither fails in the normal order, so they are pre-existing
 within-file isolation defects, not regressions from this PR. Seed 1 passes all
 120 files.
 
+### Integration determinism repaired after the first attempt at `9721e303`
+
+`integration` failed again, in a different file and the opposite direction:
+`dispatch-assignment-recovery.integration.test.ts` asserted exact **global**
+sweep counts (`{stalled: 1, reconciled: 1}` and `{stalled: 0, reconciled: 0}`),
+while `reconcileStalledAssignments` scans the whole shared database. A fixture
+belonging to another file changed the global total.
+
+This is the same class the lessons ledger already records. Fixed the same way:
+assert on the fixture's own `status`/`version` and on
+`reconciled >= 1`, and prove idempotence by showing the fixture does not move
+again. No assertion about this fixture was removed.
+
+Verified locally against a harness-provisioned disposable database
+(`TEST_DATABASE_URL=…faltudb_test_pr425`, dedicated Redis on 6390):
+15 tests / 1 file pass. A dedicated Redis was used rather than flushing the
+shared instance.
+
