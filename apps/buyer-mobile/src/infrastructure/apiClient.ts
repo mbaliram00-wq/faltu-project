@@ -14,12 +14,16 @@ let _client: FaltuApiClient | null = null;
 let _getToken: (() => string | null) = () => null;
 let _onUnauthorized: (() => void | Promise<void>) | null = null;
 
-export function initApiClient(getToken: () => string | null): FaltuApiClient {
+export function initApiClient(
+  getToken: () => string | null,
+  getSessionGeneration?: () => number,
+): FaltuApiClient {
   _getToken = getToken;
   if (!_client) {
     _client = createApiClient({
       baseUrl: apiBaseUrl(),
       getToken: () => _getToken(),
+      getSessionGeneration,
       fetchImpl: withRetry(fetch, { maxRetries: 1 }),
       get onUnauthorized() { return _onUnauthorized ?? undefined; },
     });

@@ -41,8 +41,21 @@ vi.mock('../infrastructure/apiClient', () => ({
   getApiClient: vi.fn(),
 }));
 
+const logged = vi.hoisted(() => ({ events: [] as { name: string; props?: Record<string, unknown> }[] }));
+vi.mock('../observability/logger', () => ({
+  logEvent: (name: string, props?: Record<string, unknown>) => { logged.events.push({ name, props }); },
+  logError: vi.fn(),
+}));
+
+import * as SecureStore from 'expo-secure-store';
 import { AuthProvider } from '../hooks/useAuth';
-import { flushPendingLogoutRevocations, SecureAuthProvider, useSecureAuth, type SecureAuthContextValue } from './SecureAuthProvider';
+import {
+  flushPendingLogoutRevocations,
+  queuePendingLogoutRevocation,
+  SecureAuthProvider,
+  useSecureAuth,
+  type SecureAuthContextValue,
+} from './SecureAuthProvider';
 
 let ctx: SecureAuthContextValue;
 function Probe() {
@@ -277,7 +290,9 @@ describe('SecureAuthProvider — session lifecycle (bearer-only, AD-02)', () => 
     expect(ctx.token).toBe('new-account-jwt');
   });
 
-  it('drops a queued logout when the previous session is already revoked', async () => {
+  it('keeps a queued logout on 401 because the handler may never have run', async () => {
+    // expressAuth rejects an unresolved/retired bearer before /auth/logout
+    // executes, so a generic 401 does not prove the session family was revoked.
     store.set('faltu_pending_logout_revocations', JSON.stringify([{
       accessToken: 'already-revoked-jwt',
       refreshToken: null,
@@ -290,8 +305,8 @@ describe('SecureAuthProvider — session lifecycle (bearer-only, AD-02)', () => 
       json: async () => ({ error: { code: 'UNAUTHORIZED' } }),
     })));
 
-    await expect(flushPendingLogoutRevocations()).resolves.toBe(true);
-    expect(store.has('faltu_pending_logout_revocations')).toBe(false);
+    await expect(flushPendingLogoutRevocations()).resolves.toBe(false);
+    expect(store.has('faltu_pending_logout_revocations')).toBe(true);
   });
 
   it('keeps the session when the backend is unreachable during sign-in', async () => {
@@ -408,5 +423,244 @@ describe('SecureAuthProvider — single-use refresh credentials', () => {
     expect(sent).toEqual([]);
     expect(ctx.token).toBe('');
     expect(store.has('faltu_refresh_token')).toBe(false);
+  });
+});
+
+// Deterministic lifecycle barriers for the offline logout queue and the
+// provider's session generation. No real network or credentials.
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+const PENDING = 'faltu_pending_logout_revocations';
+
+function readPending(): { accessToken: string; refreshToken: string | null; deviceToken: string | null; expiresAt: number }[] {
+  const raw = store.get(PENDING);
+  return raw ? JSON.parse(raw) : [];
+}
+
+describe('pending logout queue — serialized storage', () => {
+  beforeEach(() => {
+    vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key: string) => store.get(key) ?? null);
+    vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key: string, value: string) => { store.set(key, value); });
+    vi.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key: string) => { store.delete(key); });
+    logged.events.length = 0;
+  });
+
+  it('retains both records when two sign-outs enqueue concurrently', async () => {
+    const gate = deferred<void>();
+    let firstPendingRead = true;
+    vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key: string) => {
+      if (key === PENDING && firstPendingRead) {
+        firstPendingRead = false;
+        await gate.promise;
+      }
+      return store.get(key) ?? null;
+    });
+
+    const a = queuePendingLogoutRevocation('opaque-access-a', null, null);
+    const b = queuePendingLogoutRevocation('opaque-access-b', null, null);
+    gate.resolve();
+    await Promise.all([a, b]);
+
+    expect(readPending().map((record) => record.accessToken).sort())
+      .toEqual(['opaque-access-a', 'opaque-access-b']);
+  });
+
+  it('does not delete a record added while a flush is awaiting the network', async () => {
+    store.set(PENDING, JSON.stringify([{
+      accessToken: 'opaque-access-a', refreshToken: null, deviceToken: null, expiresAt: Date.now() + 60_000,
+    }]));
+    const request = deferred<Response>();
+    let requests = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => { requests += 1; return request.promise; }));
+
+    const flushing = flushPendingLogoutRevocations();
+    await vi.waitFor(() => expect(requests).toBe(1));
+    await queuePendingLogoutRevocation('opaque-access-b', null, null);
+    request.resolve(new Response('{}', { status: 200 }));
+
+    await expect(flushing).resolves.toBe(false);
+    expect(readPending().map((record) => record.accessToken)).toEqual(['opaque-access-b']);
+  });
+
+  it('coalesces concurrent flushes into one network pass', async () => {
+    store.set(PENDING, JSON.stringify([{
+      accessToken: 'opaque-access-a', refreshToken: null, deviceToken: null, expiresAt: Date.now() + 60_000,
+    }]));
+    const request = deferred<Response>();
+    let requests = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => { requests += 1; return request.promise; }));
+
+    const first = flushPendingLogoutRevocations();
+    const second = flushPendingLogoutRevocations();
+    expect(second).toBe(first);
+    await vi.waitFor(() => expect(requests).toBe(1));
+    request.resolve(new Response('{}', { status: 200 }));
+
+    await expect(first).resolves.toBe(true);
+    expect(store.has(PENDING)).toBe(false);
+  });
+
+  it('preserves the queue when secure storage cannot be read', async () => {
+    store.set(PENDING, JSON.stringify([{
+      accessToken: 'opaque-access-a', refreshToken: null, deviceToken: null, expiresAt: Date.now() + 60_000,
+    }]));
+    vi.mocked(SecureStore.getItemAsync).mockRejectedValueOnce(new Error('storage unavailable'));
+
+    await expect(flushPendingLogoutRevocations()).resolves.toBe(false);
+    expect(readPending()).toHaveLength(1);
+  });
+
+  it('preserves the queue on a network failure', async () => {
+    store.set(PENDING, JSON.stringify([{
+      accessToken: 'opaque-access-a', refreshToken: null, deviceToken: null, expiresAt: Date.now() + 60_000,
+    }]));
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network down'); }));
+
+    await expect(flushPendingLogoutRevocations()).resolves.toBe(false);
+    expect(readPending()).toHaveLength(1);
+  });
+
+  it('returns false when a completed record cannot be removed from storage', async () => {
+    store.set(PENDING, JSON.stringify([
+      { accessToken: 'opaque-access-a', refreshToken: null, deviceToken: null, expiresAt: Date.now() + 60_000 },
+      { accessToken: 'opaque-access-b', refreshToken: null, deviceToken: null, expiresAt: Date.now() + 60_000 },
+    ]));
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => (
+      new Headers(init?.headers).get('authorization') === 'Bearer opaque-access-a'
+        ? new Response('{}', { status: 200 })
+        : new Response('{}', { status: 500 })
+    )));
+    vi.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(new Error('disk full'));
+
+    await expect(flushPendingLogoutRevocations()).resolves.toBe(false);
+    expect(readPending()).toHaveLength(2);
+  });
+
+  it('drops an expired record without any network call', async () => {
+    store.set(PENDING, JSON.stringify([{
+      accessToken: 'opaque-access-a', refreshToken: null, deviceToken: null, expiresAt: Date.now() - 1,
+    }]));
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(flushPendingLogoutRevocations()).resolves.toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(store.has(PENDING)).toBe(false);
+  });
+
+  it('bounds retention and reports the eviction instead of dropping silently', async () => {
+    for (let index = 0; index < 6; index += 1) {
+      await queuePendingLogoutRevocation(`opaque-access-${index}`, null, null);
+    }
+    const pending = readPending();
+    expect(pending).toHaveLength(5);
+    expect(pending.map((record) => record.accessToken)).not.toContain('opaque-access-0');
+    expect(logged.events).toContainEqual({
+      name: 'logout_revocation_evicted',
+      props: { dropped: 1 },
+    });
+  });
+});
+
+describe('SecureAuthProvider — session generation', () => {
+  beforeEach(() => {
+    vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key: string) => store.get(key) ?? null);
+    vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key: string, value: string) => { store.set(key, value); });
+    vi.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key: string) => { store.delete(key); });
+    logged.events.length = 0;
+  });
+
+  it('lets the last of two concurrent initial sign-ins own state and storage', async () => {
+    renderProvider();
+    await flush();
+    await act(async () => {
+      await Promise.all([ctx.setToken('opaque-access-a'), ctx.setToken('opaque-access-b')]);
+    });
+
+    expect(ctx.token).toBe('opaque-access-b');
+    expect(store.get('faltu_auth_token')).toBe('opaque-access-b');
+  });
+
+  it('does not publish a restore that resolves after a newer sign-in', async () => {
+    store.set('faltu_auth_token', 'restored-access');
+    store.set('faltu_refresh_token', 'restored-refresh');
+    const gate = deferred<void>();
+    let restoreRead = true;
+    vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key: string) => {
+      if (key === 'faltu_auth_token' && restoreRead) {
+        restoreRead = false;
+        await gate.promise;
+      }
+      return store.get(key) ?? null;
+    });
+
+    renderProvider();
+    await act(async () => { await ctx.setToken('fresh-access', 'fresh-refresh'); });
+    gate.resolve();
+    await flush();
+
+    expect(ctx.token).toBe('fresh-access');
+    expect(store.get('faltu_auth_token')).toBe('fresh-access');
+    expect(store.get('faltu_refresh_token')).toBe('fresh-refresh');
+  });
+
+  it('snapshots the refresh credential before logout awaits device storage', async () => {
+    store.set('faltu_push_device_token', 'native-device-token');
+    await signedIn('opaque-access-a', 'opaque-refresh-a');
+
+    const refreshResponse = deferred<Response>();
+    const pushRead = deferred<void>();
+    let refreshStarted!: () => void;
+    const started = new Promise<void>((resolve) => { refreshStarted = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/auth/refresh')) {
+        refreshStarted();
+        return refreshResponse.promise;
+      }
+      // Offline: the queued revocation must survive for the next retry.
+      throw new TypeError('network down');
+    }));
+    vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key: string) => {
+      if (key === 'faltu_push_device_token') await pushRead.promise;
+      return store.get(key) ?? null;
+    });
+
+    let refreshing!: Promise<void>;
+    await act(async () => {
+      refreshing = Promise.resolve(hook.onUnauthorized!());
+      await started;
+    });
+    let loggingOut!: Promise<void>;
+    await act(async () => { loggingOut = ctx.clearToken(); });
+
+    refreshResponse.resolve(new Response(
+      JSON.stringify({ token: 'rotated-access', refreshToken: 'rotated-refresh' }),
+      { status: 200 },
+    ));
+    await act(async () => { await refreshing; });
+    pushRead.resolve();
+    await act(async () => { await loggingOut; });
+
+    expect(readPending()).toHaveLength(1);
+    expect(readPending()[0]!.accessToken).toBe('opaque-access-a');
+    expect(readPending()[0]!.refreshToken).toBe('opaque-refresh-a');
+    expect(ctx.token).toBe('');
+  });
+
+  it('publishes a new generation to the API client on sign-in and logout', async () => {
+    const { initApiClient } = await import('../infrastructure/apiClient');
+    await signedIn('opaque-access-a');
+    const getGeneration = vi.mocked(initApiClient).mock.calls.at(-1)![1] as () => number;
+    const afterSignIn = getGeneration();
+
+    await act(async () => { await ctx.clearToken(); });
+    const afterLogout = getGeneration();
+
+    expect(afterSignIn).not.toBe(afterLogout);
   });
 });
