@@ -90,10 +90,23 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v4.2.2
+      - name: Report runner disk before builds
+        run: |
+          df -h /
+          docker system df
       - name: Build monolith image
         run: docker build -t faltu/monolith:security -f apps/backend/monolith/Dockerfile .
       - name: Build WebSocket gateway image
         run: docker build -t faltu/ws-gateway:security -f apps/backend/ws-gateway/Dockerfile .
+      # The Java vulnerability DB download previously died with "no space left
+      # on device" after both images filled the runner. The images are built;
+      # the build cache is no longer needed, so reclaim it before Trivy instead
+      # of skipping any scanner.
+      - name: Reclaim build cache before scanning
+        run: |
+          docker builder prune -f
+          df -h /
+          docker system df
       - name: Fail on critical monolith image vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # aquasecurity/trivy-action v0.36.0
         with:
