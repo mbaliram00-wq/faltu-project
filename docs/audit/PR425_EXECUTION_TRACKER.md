@@ -368,7 +368,157 @@ repository-wide `pnpm audit --prod --audit-level=high` job is retained; Trivy
 is not a substitute for it.
 
 CI: `security.yml` now generates both SBOMs from the built images with
-`--expect` lists and scans each SBOM independently (CRITICAL, `ignore-unfixed`
-mirroring the existing image-scan policy). Missing packages, malformed
-manifests or an empty inventory fail the job before the scan. Direct
-`trivy image` scanning and the Java DB are unchanged.
+`--expect` lists and scans each SBOM independently (CRITICAL). Missing
+packages, malformed manifests or an empty inventory fail the job before the
+scan. Direct `trivy image` scanning and the Java DB are unchanged. The
+`ignore-unfixed: true` option was removed from all four CRITICAL gates so an
+unfixed critical finding fails closed instead of being silently ignored.
+
+### Phase 1 verification — npm components reach vulnerability analysis
+
+- `trivy sbom` reads the monolith SBOM as two targets: `Node.js`
+  (`node-pkg`, **292 packages**, 0 findings) and `debian 13` (80 packages, 21
+  findings). The gateway SBOM reports `node-pkg` with **184 packages**.
+- Negative control (throwaway image, never committed, never a production
+  image): `lodash@4.17.20` + `minimist@1.2.0` produced 6 JavaScript findings
+  including `CVE-2021-23337` (HIGH) and `CVE-2021-44906` (CRITICAL).
+- Control with `ws@7.5.13` produced **0** findings because Trivy's database
+  does not carry GHSA-37g9-w4hg-h9qr for npm. Trivy is not a substitute for
+  `pnpm audit --prod --audit-level=high`, which is retained.
+- Provenance: both images are locally built, so the SBOM sets
+  `faltu:image.digest.source = unavailable-local-id-only` and omits
+  `faltu:image.digest`. The containerd store reports `name@sha256:<config
+  digest>` equal to the image ID; that is never labelled a manifest digest.
+- Dependency graph: the root container component `dependsOn` the 36 direct npm
+  refs (monolith) and 4 (gateway); every dependency target resolves to a
+  declared component.
+- Fail-closed exits re-executed: missing expected package 1, malformed
+  `package.json` 1, empty inventory 1, image not inspectable 2.
+
+## Phase 2/3 — authentication reconciliation
+
+PR #408 (`fix/361-session-isolation`, head `93a030ef`) and #409
+(`integration/lead-exec-20261129`, head `dee95fae`) overlap on nine files with
+divergent implementations. #409's buyer identity stays as-is: no JWT decoding
+is used as identity authority for opaque credentials. The explicit session
+generation is provider-owned instead.
+
+Implemented:
+
+- `packages/api-client`: a 401 retry must still belong to the active session.
+  The failing credential is compared with the active one, anonymous mutations
+  are never replayed, and refresh is single-flighted per logical session
+  generation (`getSessionGeneration`) so an async rotation is not mistaken for
+  an account switch.
+- `apps/buyer-mobile` logout queue: one storage lock serializes every
+  read/modify/write; the snapshot is taken under the lock; network runs
+  outside it; reconciliation re-reads and removes only exact completed
+  records; concurrent flushes coalesce; storage and network failures keep the
+  records; retention is bounded at 5 with an observable
+  `logout_revocation_evicted` event.
+- A 401 no longer counts as revocation proof. `expressAuth` rejects a retired
+  bearer before `/auth/logout` runs, so the handler may never have revoked the
+  family. Only an explicit 2xx completes a record; the 24-hour record expiry is
+  the bound.
+- Provider session generation: sign-in, account switch and logout bump it
+  synchronously; restore and refresh publish only if their generation is still
+  current; the refresh credential pair is snapshotted before logout awaits
+  device storage; concurrent initial sign-ins resolve to the last one.
+
+Deterministic regression tests (deferred storage/HTTP barriers, synthetic
+credentials, no network): concurrent enqueue, enqueue during flush,
+single-flight flush, storage read failure, network failure, storage write
+failure, expiry, bounded retention with eviction, 401 retention, concurrent
+initial sign-ins, restore-after-sign-in, logout credential snapshot, and
+generation publication to the API client.
+
+Results:
+
+| Gate | Result |
+| --- | --- |
+| `pnpm --filter @faltu/buyer-mobile test:tsx` | 24 files, 250 tests pass |
+| `pnpm test` | 433 files, 4351 pass, 1 expected fail, 1 skipped |
+| `pnpm lint` | 0 errors (293 warnings) |
+| `pnpm --filter @faltu/buyer-mobile exec tsc --noEmit` | 0 |
+| `pnpm verify` | **0** (build, typecheck, coverage, buyer tests, app coverage, hygiene, lint, build, workspace, env, API contract, hook order, migrations, docs, agents) |
+| `node scripts/sync-test-catalog.mjs` | regenerated |
+
+## Phase 4 — remaining security blockers
+
+### Debian HIGH findings
+
+The monolith image reports **50 HIGH / 0 CRITICAL**, all Debian trixie OS
+packages, none with a fixed version in Trivy's database. 19 packages, 13
+unique CVEs:
+
+| Package | Installed | Fixed | CVEs |
+| --- | --- | --- | --- |
+| util-linux suite (`bsdutils`, `libblkid1`, `liblastlog2-2`, `libmount1`, `libsmartcols1`, `libuuid1`, `login`, `mount`, `util-linux`) | 2.41.5-0+deb13u1 | none | CVE-2026-76642, CVE-2026-78408, CVE-2026-78409, CVE-2026-78410 |
+| `libsqlite3-0` | 3.46.1-7+deb13u2 | none | CVE-2026-119373, CVE-2026-119374, CVE-2026-119379 |
+| `libssl3t64`, `openssl-provider-legacy` | 3.5.9-1~deb13u1 | none | CVE-2026-107494, CVE-2026-124709 |
+| `libsystemd0`, `libudev1` | 257.13-1~deb13u1 | none | CVE-2026-16742 |
+| `libacl1` | 2.3.2-2+b1 | none | CVE-2026-54369 |
+| `libtinfo6`, `ncurses-base`, `ncurses-bin` | 6.5+20250216-2 | none | CVE-2025-69720 |
+| `perl-base` | 5.40.1-6+deb13u1 | none | CVE-2026-9538 |
+
+Base-image evaluation:
+
+| Base | HIGH | CRITICAL | Fixed available | Unfixed |
+| --- | --- | --- | --- | --- |
+| `node:26-slim` (pulled 2026-12-01) | 51 | 0 | 1 (`libzstd1`) | 50 |
+| `node:26-bookworm-slim` | 38 | 1 | 6 | 33 |
+
+The built image already ships the fixed `libzstd1` (`1.5.7+dfsg-1+deb13u1`),
+so refreshing the base changes nothing. Bookworm trades 12 HIGH for a
+CRITICAL and an older base; not adopted.
+
+Package-removal evaluation (reverse dependencies inside the image):
+`util-linux`, `bsdutils`, `perl-base`, `ncurses-base` and `ncurses-bin` are
+Debian `Essential: yes`; `login`, `mount` and `passwd` (which pulls
+`libacl1`) are `Priority: required`. `libsqlite3-0` is required by
+`liblastlog2-2`, itself part of util-linux. `libssl3t64` and
+`libsystemd0`/`libudev1` are required by `apt`/`libapt-pkg7.0`; Node does not
+link system OpenSSL (`ldd node` shows no `libssl`/`libcrypto`). Purging apt and
+its library chain would remove 4 unique CVEs but makes the image unpatchable
+with apt and is not adopted without owner approval.
+
+Runtime exposure, stated as risk rather than an exception: the process runs as
+uid 1000, Node bundles its own OpenSSL 3.5.9, Prisma uses its own engine, and
+the vulnerable utilities are not invoked by the request path. A local shell is
+still available (`/bin/sh`, `/usr/bin/bash`), so local-privilege-escalation
+classes remain reachable by anyone who already has code execution in the
+container.
+
+Risk register: **drafted, not approved**. No `trivy` ignore file, no severity
+relaxation and no `ignore-unfixed` option was added. The strict
+`docker.yml` HIGH/CRITICAL gate remains red until a fixed base exists or the
+owner accepts the register.
+
+### Gitleaks 14 vs 12
+
+Reconciled exactly. The local clone had 5597 commits and 3 refs; after
+`git fetch` of all remote branches (6969 commits) the same
+`gitleaks:v8.30.1 detect` run reports **14**, matching the CI run at
+`a9e439a1` (6956 commits, 14). The two extra findings are
+`packages/modules/supplier/src/routes.receipt-idempotency.test.ts:116` on
+commits `aec6253c` and `4b419934`, which are not ancestors of the PR branch.
+All 14 are synthetic test fixtures or README examples (`generic-api-key` on
+idempotency keys, one `curl-auth-header` placeholder in `README.md`); no live
+credential was found and none was suppressed.
+
+### dependency-review
+
+`actions/dependency-review-action` fails with
+`403 Forbidden` on
+`GET /repos/{owner}/{repo}/dependency-graph/compare/{basehead}`. The private
+repository has no GitHub Advanced Security / dependency-review entitlement, so
+the action cannot run; this is an eligibility blocker, not a code defect.
+
+Proposed fail-closed alternative (needs owner approval before implementation):
+replace the job with a PR lockfile-diff audit that runs
+`pnpm audit --prod --json` at the head revision, fails on any high/critical
+advisory, fails closed when the audit endpoint is unavailable, and compares
+advisory identifiers against the base revision so a new advisory introduced by
+the PR is distinguishable from a pre-existing one. The existing
+`production-dependency-audit` job already gates the whole tree and is
+retained.
