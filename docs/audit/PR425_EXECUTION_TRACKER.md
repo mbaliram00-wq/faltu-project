@@ -228,6 +228,10 @@ network. No production service, secret or real customer data was used.
 4. Pre-existing and unchanged: dependency-review 403 (private-repo
    eligibility), 12 gitleaks findings in unreachable `.pnpm-store` blobs,
    buyer-mobile Android CI disk failure.
+5. Pre-existing and unchanged: `security.yml` scans CRITICAL only with
+   `ignore-unfixed: true`. This change neither widened nor added that
+   relaxation, but the strict HIGH/CRITICAL gate with a real exit code lives in
+   `docker.yml`; the two policies should be reconciled by the owner.
 
 ### Rollback
 
@@ -235,3 +239,23 @@ Each change is independently revertible: drop the `react-native>ws` override and
 re-run `pnpm install`; restore the previous Dockerfile `COPY`/`CMD` lines; remove
 the two `df`/`prune` steps and the action pin. No schema, data, contract or
 environment variable changed, so no migration or data rollback is involved.
+
+### Independent QA
+
+`qa-reliability` (read-only) re-checked the change at `00979a43` and reported
+**no blocking defect**:
+
+| Item | Verdict |
+| --- | --- |
+| TypeScript/native-compiler prune and builder-side `/out` prune | PASS |
+| Build artifacts (`src`, `Dockerfile`, `docker-setup.sh`, `tsbuildinfo`) removed | PASS |
+| Image-level evidence (sizes, IDs, health, OpenAPI, uid, COD, WS) | PASS — both smokes re-run independently, exit 0 |
+| `security.yml` not weakened | PASS — only `df`, `docker system df`, `builder prune` added |
+| `trivy-action` pin matches between workflows | PASS |
+
+QA also noted, non-blocking: a few dangling symlinks and ~3 MB of leftover
+entries (`@prisma/dev`, `@electric-sql+pglite-tools`, `valibot`) remain in the
+image; one `P2028` refund-outbox log line appeared in 20 minutes of container
+logs but the same error exists in pre-image host logs and the database was
+healthy; and the images were built from the working tree minutes before the
+commits, so no CI artifact ties the digests to a commit.
