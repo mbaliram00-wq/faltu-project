@@ -86,8 +86,17 @@ function idempotent(kv: InventoryIdempotencyKv | undefined, tag: string) {
     if (!kv || !user?.sub) return next();
 
     void (async () => {
-      const existing = await kv.get(key).catch(() => null);
+      let existing: string | null;
+      try {
+        existing = await kv.get(key);
+      } catch {
+        // Cache unavailable: the authenticated handler and durable stock journal
+        // still own the operation. Do not claim or clean up an unknown cache key.
+        return next();
+      }
       if (existing) {
+        // A cached response must never bypass current store authorization.
+        if (!(await canManageStore(user, storeId))) throw forbidden('Not allowed for this store');
         let record: IdemRecord | null = null;
         if (existing !== IDEM_CLAIM) {
           try {
@@ -108,8 +117,16 @@ function idempotent(kv: InventoryIdempotencyKv | undefined, tag: string) {
         next(conflict('Idempotency-Key already claimed by an in-flight request', { code: 'IDEMPOTENCY_IN_PROGRESS' }));
         return;
       }
-      const claimed = await kv.setNx(key, IDEM_CLAIM, IDEM_TTL_SEC).catch(() => false);
+      let claimed: boolean;
+      try {
+        claimed = await kv.setNx(key, IDEM_CLAIM, IDEM_TTL_SEC);
+      } catch {
+        // A transport failure is not a competing claim. Keep the durable key
+        // and let the stock transaction resolve any concurrent or committed write.
+        return next();
+      }
       if (!claimed) {
+        if (!(await canManageStore(user, storeId))) throw forbidden('Not allowed for this store');
         next(conflict('Idempotency-Key already claimed', { code: 'IDEMPOTENCY_IN_PROGRESS' }));
         return;
       }
