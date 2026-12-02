@@ -626,3 +626,93 @@ survives until its 24-hour expiry and keeps `NotificationProvider` from
 binding a new push token for that window. This is bounded and fail-closed; the
 alternative (treating 401 as success) would declare unrevoked sessions
 revoked.
+
+## Phase 6 — CI execution at the PR revision
+
+### Workflow results
+
+First run on `698aa89f` (all four workflows triggered):
+
+| Workflow | Result | Detail |
+| --- | --- | --- |
+| Security | failure | **Container/SBOM job passed** for the first time; secret scan and dependency review still fail (pre-existing, owner decision) |
+| CI | failure → **success on re-run** | `journeys.integration.test.ts` J10 flake; re-run of the same SHA passed |
+| Docker | failure | build, integration and compose smoke all pass; Trivy `HIGH,CRITICAL` gate fails on the 50 unfixed Debian advisories already recorded in Phase 4 |
+| Mobile CI | **buyer-mobile now passes** | was failing on every prior commit |
+
+### Defects CI exposed, and their fixes
+
+**1. The SBOM scan never read the SBOM.** `trivy-action` builds its command
+positionally as `trivy "$scanType" "$scanRef"` with
+`scanRef="${INPUT_SCAN_REF:-.}"`; the `input` field is only a tar-file
+reference and is ignored for `scan-type: sbom`. Both steps silently ran
+`trivy sbom .` and died with `SBOM decode error: unknown scanning is not yet
+supported`. Fixed by passing the path through `scan-ref` (commit `698aa89f`).
+
+**2. Provenance pointed at a commit that does not exist on the branch.**
+On a `pull_request` event `github.sha` is GitHub's synthetic merge commit. The
+first green SBOM recorded `faltu:source.sha = eb21ef94…`, which is not
+`698aa89f` and is not on any branch. Fixed to
+`${{ github.event.pull_request.head.sha || github.sha }}` so a PR artifact names
+the head commit and a push/schedule artifact still names its own SHA.
+
+**3. Eleven buyer-mobile suites had never executed.** `pnpm verify` runs only
+`test:tsx`; the app's default `pnpm test` runs only in `mobile-ci.yml`, where
+eleven files failed to load with `ERR_INVALID_URL_SCHEME` because
+`readFileSync(new URL('./X', import.meta.url))` is given a non-`file:` URL under
+happy-dom. They were missing the `// @vitest-environment node` docblock that the
+other source-contract suites already carry. Added to all eleven; no assertion
+changed. Result: 120 files / 911 tests pass.
+
+**4. A journey test asserted a status the server reaches asynchronously.**
+`assignOrder` commits the `DispatchAssignment` row and then performs the
+`PACKED → ASSIGNED` order transition as a separate write, with a CAS-recovery
+branch for the concurrent case. `getAssignedRider` polls the assignment, so the
+test could read the order while it was still `PACKED`. The same file already
+documents and polls this race inside `pickPackAndAssign`; two call sites did
+not. Extracted that loop as `waitForAssigned` and used it in all three places.
+
+### SBOM artifacts produced by CI
+
+| Artifact field | Monolith | Gateway |
+| --- | --- | --- |
+| image id | `sha256:6f262ee9c07a…` | `sha256:3d0f695e36ce…` |
+| digest source | `unavailable-local-id-only` | `unavailable-local-id-only` |
+| npm components | 280 (36 direct) | 172 (5 direct) |
+| deb components | 80 | 80 |
+| scan target | `node-pkg` present, 0 findings | `node-pkg` present, 0 findings |
+
+The scan step now reports `scan-ref: monolith-sbom.cdx.json` in its resolved
+inputs, and the Trivy output lists `app/node_modules/.pnpm/…` `node-pkg`
+targets, so the JavaScript closure is inside the scan.
+
+### Measured limit: the npm count is a `.pnpm` population count
+
+The local build at `5bbd07c4` reported 292 npm components and the CI build
+reported 280 for the same source. The delta is twelve packages present in the
+local image's `node_modules/.pnpm` — `react`, `react-dom`, `scheduler`,
+`@types/react-dom`, `source-map-js`, `magicast`, `@babel/parser`,
+`@babel/types`, and four `@babel/*` helpers. `node_modules/.pnpm` in the local
+image holds exactly 292 entries, matching the reported count, and
+`require.resolve('react')` from `/app` fails, so at least some of those entries
+are present but unreachable.
+
+Cause: `pnpm deploy --prod --legacy` copies the installed tree rather than
+resolving a fresh production closure, so a warm pnpm store yields a superset.
+The CI image is leaner (280) and its compose startup smoke passes.
+
+This is recorded as a known limit rather than fixed: over-reporting packages in
+a vulnerability SBOM is the safe direction, and no reachable package is
+missing — the `--expect` gate passed in both builds. The count must not be read
+as a reachable-dependency count. A future change to `pnpm deploy` without
+`--legacy` would need its own verification, because the workspace-symlink
+handling is what forced `--legacy` in the first place.
+
+### Still red, unchanged, and why
+
+| Check | Cause | Disposition |
+| --- | --- | --- |
+| Secret history scan | 14 synthetic fixtures/placeholders across full history | Fixing means rewriting history or a config allowlist; both need owner approval |
+| Pull request dependency review | `403` on the dependency-graph compare API (no GHAS entitlement) | Fail-closed replacement proposed; needs owner approval |
+| Docker Trivy HIGH,CRITICAL | 50 unfixed Debian trixie advisories, 0 with a fix available | Base-image risk register in Phase 4; no suppression added |
+

@@ -127,19 +127,21 @@ jobs:
       # image scan sees OS packages only. These SBOMs are built from the
       # installed node_modules inside each image, which is the real runtime
       # closure, and fail closed if an expected package is missing.
+      # On a pull_request, github.sha is GitHub's synthetic merge commit, which
+      # is not a commit on the branch and cannot be traced back to the head.
       - name: Generate monolith runtime SBOM
         run: >
           node scripts/image-runtime-sbom.mjs
           --image faltu/monolith:security
           --output monolith-sbom.cdx.json
-          --source-sha "${{ github.sha }}"
+          --source-sha "${{ github.event.pull_request.head.sha || github.sha }}"
           --expect express,@prisma/client,sharp,ioredis,pino,@faltu/modules/order,@faltu/buyer-app
       - name: Generate WebSocket runtime SBOM
         run: >
           node scripts/image-runtime-sbom.mjs
           --image faltu/ws-gateway:security
           --output ws-gateway-sbom.cdx.json
-          --source-sha "${{ github.sha }}"
+          --source-sha "${{ github.event.pull_request.head.sha || github.sha }}"
           --expect ioredis,@prisma/client,@faltu/modules/event-bus,ws,@faltu/utils
       - name: Scan monolith runtime SBOM
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # aquasecurity/trivy-action v0.36.0
