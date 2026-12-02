@@ -1,6 +1,6 @@
 # PR #425 execution tracker — Docker/CI integration remediation
 
-**Status:** Partial — infrastructure fixes verified locally at `c3f69d51`; GitHub checks at the new head not yet re-run
+**Status:** Partial — infrastructure fixes verified locally at `a9e439a1` (session 2); container CVE rescan and the GitHub gates at the new head are not run
 
 Sanitized, append-only record for the PR #425 engineering session. Statuses:
 **VERIFIED** (executed evidence at the SHA below), **PARTIAL**, **BLOCKED**, **NOT RUN**.
@@ -95,3 +95,139 @@ are not in scope, so every run ended in `ReferenceError: timer is not defined`
 after a successful connect and publish. The catch is removed; the executor
 already rejects. CI run 46674054254 step 18 (COD smoke) passed; step 19
 (WebSocket smoke) failed for this reason.
+
+## Session 2 — P0 dependency and container remediation (base `a9e439a1`)
+
+### Task 1 — GHSA-37g9-w4hg-h9qr (`ws`)
+
+- Chain confirmed from the lockfile: `react-native@0.88.1 → ws@7.5.13`; a patched
+  `ws@7.5.14` was already in the graph. `ws@8.x` is a separate gateway dependency
+  and was not touched.
+- Fix: one scoped override, `pnpm.overrides["react-native>ws"] = "^7.5.14"`.
+  Lockfile now resolves a single `ws@7.5.14`; no `ws@7.5.13` entry remains.
+- `pnpm install --frozen-lockfile`: exit 0.
+- `pnpm audit --prod`: exit 0, **0 high / 0 critical**, 1 low + 4 moderate
+  (minimatch, glob, terser, node-forge — unrelated to this advisory).
+- `@faltu/buyer-mobile` typecheck (`build`): exit 0.
+- Buyer-mobile tests are **red at the base SHA too**: Mobile CI run 46764091157
+  (commit `a9e439a1`) fails the same `checkout-already-placed`, `checkout-youpi`,
+  `account` i18n, `retryingFetch`, `SecureAuthProvider` and
+  `ServiceSwitcher.accessibility` cases. Local run: 12 failed / 850 passed
+  (unit) and 5 failed / 233 passed (tsx). The subset in `session-retry`,
+  `retryingFetch` and `eta` is PR #408's auth/retry work; none of these files
+  import `ws`.
+- Native Android: Mobile CI at `a9e439a1` fails `:app:mergeDebugNativeLibs`
+  because the runner ran out of disk (`No space left on device`), not on a code
+  or dependency error. A local `assembleDebug` was started and killed by an
+  environment restart; it is **not** claimed as passing.
+
+### Task 2 — production-only container runtime
+
+Both Dockerfiles copied the whole builder workspace (devDependencies, five
+mobile apps, Gradle wrappers, esbuild/tsx, TypeScript) into the runtime stage
+and started the app through `tsx`.
+
+- Runtime is now a `pnpm deploy --prod --legacy` closure: compiled workspace
+  `dist`, Prisma client (generated into `packages/db/src/generated/prisma` and
+  compiled), `sharp`/`@img/sharp-linux-x64`, the buyer-app workspace dependency
+  and the OpenAPI documents only.
+- `node dist/server.js` alone cannot resolve `@faltu/modules/<name>`: pnpm
+  creates `node_modules/@faltu/modules` as a symlink directory with no manifest,
+  so Node treats it as a directory import (`ERR_UNSUPPORTED_DIR_IMPORT`,
+  reproduced locally). The runtime stage writes a wildcard `exports` manifest
+  for that directory, so the compiled entrypoint works without tsx.
+- TypeScript is an optional peer of `@prisma/client`; it is removed from the
+  runtime closure explicitly. esbuild/tsx never enter it.
+- Verification against the deploy closure (no tsx/esbuild/typescript):
+  - health `{"status":"ok","checks":{"database":"ok","redis":"ok"}}`;
+  - `GET /openapi.json` and `/openapi.yaml`: 200;
+  - `pnpm demo:cod`: exit 0 (out-of-zone refusal, full COD lifecycle, keyed
+    replay, inventory consumption, 10 canonical events);
+  - `pnpm ws:smoke` against the gateway closure: exit 0 (authenticated
+    subscription acknowledged, correlated `order.status` received).
+- Before sizes (local compose images): monolith 1.34 GB, gateway 1.34 GB.
+- Verified rebuild before the final prune relocation: monolith 916 MB
+  (`sha256:20e5973abe98`), gateway 190 MB (`sha256:48483a2702fa`). The monolith
+  image ran the full COD smoke (exit 0); the gateway image ran the WebSocket
+  smoke (exit 0); both ran as uid 1000 with no tsx/esbuild/typescript.
+- The Prisma CLI/migrate/studio stack, its `effect`/`pglite` deps, the
+  TypeScript 7 native compiler and npm are pruned inside the deploy output, so
+  the runtime COPY layer does not contain them. Final rebuilt images:
+
+  | Image | Size | Image ID | Smoke |
+  | --- | --- | --- | --- |
+  | monolith (before) | 1.34 GB | `sha256:6045800ba54b…` | — |
+  | monolith (after) | 648 MB | `sha256:f3395afdd516…` | health ok, OpenAPI 200, COD exit 0 |
+  | ws-gateway (before) | 1.34 GB | `sha256:7ac3d0f620fc…` | — |
+  | ws-gateway (after) | 588 MB | `sha256:80c0f7f10d45…` | health ok, WS smoke exit 0 |
+
+  Both run as uid 1000; `prisma`, `@prisma/studio-core`,
+  `@typescript/typescript-linux-x64`, `typescript` and npm are absent from the
+  runtime filesystems. Docker layers are additive, so the prune had to move
+  into the builder's `/out`; pruning in a later layer left the image size
+  unchanged.
+- Image-level smokes ran against a disposable Postgres 17 + Redis on an
+  isolated Docker network, with the guarded demo seed.
+
+### Task 3 — Trivy disk exhaustion
+
+The failure is exact: Trivy downloaded `trivy-java-db` to
+`~/.cache/trivy/java-db/trivy-java.db` and hit `no space left on device` after
+both 1.34 GB images were built. Fix keeps full scanner coverage: the workflow
+now reports `df -h /` and `docker system df` before the builds and runs
+`docker builder prune -f` after them (images are already built) before any
+scan. No `ignore-unfixed`, severity or scanner exclusion was added, and the
+Java DB is still downloaded. `docker.yml` now pins `trivy-action` to the same
+commit already pinned in `security.yml` instead of the mutable `v0.36.0` tag.
+
+### Environment incident
+
+During the final rebuild, Docker Desktop restarted and reset its state: local
+images, containers, networks and volumes (including the disposable Postgres
+and Redis used for these smokes) were removed by the daemon. This is an
+environment event, not a repository change. The pre-reset image evidence above
+is retained; the final rebuild and re-provisioning were re-run from scratch.
+
+### Session 2 verification log
+
+All commands ran in `/home/bali/bali/faltu-project` against the healthy checkout
+at `a9e439a1` with `pnpm --dir /home/bali/faltu-clean-20261201`.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `pnpm install --frozen-lockfile` | 0 | lockfile consistent with the override |
+| `pnpm audit --prod` | 0 | 0 high / 0 critical |
+| `pnpm --filter @faltu/buyer-mobile build` | 0 | typecheck only |
+| `pnpm check:docs` | 0 | 195 pass / 48 warn |
+| `docker build -f apps/backend/monolith/Dockerfile` | 0 | 648 MB, `sha256:f3395afdd516…` |
+| `docker build -f apps/backend/ws-gateway/Dockerfile` | 0 | 588 MB, `sha256:80c0f7f10d45…` |
+| `demo-cod-e2e.mjs` vs monolith image | 0 | full COD lifecycle, 10 canonical events |
+| `ws-smoke.mjs` vs gateway image | 0 | authenticated subscription + correlated `order.status` |
+
+Image smokes used a disposable Postgres 17 (`faltudb_dist_test`, created by
+`prisma db push` + guarded seed) and a throwaway Redis on an isolated Docker
+network. No production service, secret or real customer data was used.
+
+### Remaining blockers (release-gated)
+
+1. **Pre-push gate.** The pre-push hook runs `pnpm verify`, which is red on the
+   pre-existing `session-retry`, `retryingFetch` and `eta` failures owned by
+   PR #408. `--no-verify` is not used, so these commits stay local until that
+   dependency lands or the owner authorizes a different path.
+2. **Container CVE rescan.** No `trivy` binary exists locally, so the new
+   digests have not been rescanned. The 50 unfixed Debian HIGH findings from
+   `CVE-2026-76642` (util-linux) and `CVE-2026-54369` (libacl1) remain until a
+   fixed base image exists or the owner approves a risk register. The scan stays
+   release-blocking; no `ignore-unfixed`/severity relaxation was added.
+3. **SBOM + digest evidence** must come from the CI run, because the scanner is
+   only available there.
+4. Pre-existing and unchanged: dependency-review 403 (private-repo
+   eligibility), 12 gitleaks findings in unreachable `.pnpm-store` blobs,
+   buyer-mobile Android CI disk failure.
+
+### Rollback
+
+Each change is independently revertible: drop the `react-native>ws` override and
+re-run `pnpm install`; restore the previous Dockerfile `COPY`/`CMD` lines; remove
+the two `df`/`prune` steps and the action pin. No schema, data, contract or
+environment variable changed, so no migration or data rollback is involved.
