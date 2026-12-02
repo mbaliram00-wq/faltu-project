@@ -202,7 +202,8 @@ at `a9e439a1` with `pnpm --dir /home/bali/faltu-clean-20261201`.
 | `pnpm check:monorepo` | 0 | workspace, API, env, docs, migrations, agents all pass |
 | `pnpm check:repo-hygiene` | 0 | no tracked build output, screenshots or env files |
 | `pnpm lint` | 1 | 2 pre-existing errors in unmodified PR #408 files (`LocationContext.tsx:115`, `favoritesSession.ts:14`); no changed file is linted |
-| `pnpm check:app-coverage` | 1 | requires `pnpm test --coverage` output; not generated because the unit suite is red on PR #408 |
+| `pnpm test --coverage` | 1 | 8 failed / 4343 passed, 3 files, all introduced by PR #408 commit `06ce45d2` |
+| `pnpm check:app-coverage` | 1 | `coverage/coverage-summary.json` was not produced by the failing run |
 | `docker build -f apps/backend/monolith/Dockerfile` | 0 | 648 MB, `sha256:f3395afdd516…` |
 | `docker build -f apps/backend/ws-gateway/Dockerfile` | 0 | 588 MB, `sha256:80c0f7f10d45…` |
 | `demo-cod-e2e.mjs` vs monolith image | 0 | full COD lifecycle, 10 canonical events |
@@ -216,8 +217,12 @@ network. No production service, secret or real customer data was used.
 
 1. **Pre-push gate.** The pre-push hook runs `pnpm verify`, which is red on the
    pre-existing `session-retry`, `retryingFetch` and `eta` failures owned by
-   PR #408. `--no-verify` is not used, so these commits stay local until that
-   dependency lands or the owner authorizes a different path.
+   PR #408 (`06ce45d2`). `--no-verify` is not used, so these commits stay local
+   until that dependency lands or the owner authorizes a different path. The
+   failing set is `packages/api-client/src/session-retry.test.ts` (5),
+   `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` (2) and
+   `packages/modules/eta/src/eta.test.ts` (1); none of them imports `ws`, the
+   Dockerfiles or the workflows.
 2. **Container CVE rescan.** No `trivy` binary exists locally, so the new
    digests have not been rescanned. The 50 unfixed Debian HIGH findings from
    `CVE-2026-76642` (util-linux) and `CVE-2026-54369` (libacl1) remain until a
