@@ -956,3 +956,45 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Fix:** `git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master`; re-checked tree SHAs through the API.
 - **Prevention rule:** establish remote truth with `git ls-remote` and the hosting API before declaring a history rewrite, and compare **tree** SHAs — not local object metadata — to prove a merged commit matches the verified revision. Never treat a shallow local object as evidence of authorship or parentage.
 - **Verification:** master `9f8be765c` tree `1b58afafb` equals verified head `7139d687a` tree `1b58afafb` (GitHub API).
+
+## 2026-12-02 — trivy-action ignored the SBOM path and scanned the repository
+
+- **Symptom:** the Security workflow's SBOM steps failed with `SBOM decode error:
+  unknown scanning is not yet supported`. The action log showed `Running Trivy
+  with options: trivy sbom .` even though the step passed
+  `input: monolith-sbom.cdx.json`.
+- **Root cause:** the pinned `aquasecurity/trivy-action` entrypoint builds the
+  command positionally as `trivy "$scanType" "$scanRef"`, where
+  `scanRef="${INPUT_SCAN_REF:-.}"`. The `input` field is only a tar-file
+  reference and is never read for `scan-type: sbom`, so the target silently
+  defaulted to the repository root.
+- **Fix:** pass the SBOM path through `scan-ref:` on both SBOM steps.
+- **Prevention rule:** for a pinned third-party action, read its `entrypoint` to
+  confirm which input actually becomes the command argument. A step that accepts
+  an unknown input does not fail — it falls back to a default and scans the
+  wrong thing. Local reproduction must use the same argument shape
+  (`trivy sbom <path>`), not just the same flags.
+- **Verification:** `trivy sbom --format table --severity CRITICAL
+  /tmp/opencode/mono-final-sbom.json` exit 0 locally; workflow re-run pending.
+
+## 2026-12-02 — eleven buyer-mobile suites had never executed in CI
+
+- **Symptom:** `Mobile typecheck + tests (buyer-mobile)` failed with eleven
+  `ERR_INVALID_URL_SCHEME` load errors and four `TypeError: The URL must be of
+  scheme file` failures, while `pnpm --filter @faltu/buyer-mobile test:tsx`
+  passed 24 files / 254 tests locally.
+- **Root cause:** those suites read source files with
+  `readFileSync(new URL('./X.tsx', import.meta.url))`. The app's default Vitest
+  environment is `happy-dom`, which does not give `import.meta.url` a `file:`
+  scheme, so the read throws. The repository's convention for source-contract
+  tests is a `// @vitest-environment node` docblock — the suites that already
+  carry it pass — and these eleven were missing it.
+- **Fix:** added the docblock to the eleven files. No assertion changed.
+- **Prevention rule:** `pnpm verify` runs only `test:tsx` for this app, so the
+  default `pnpm test` suite is executed **only** by `mobile-ci.yml`. A green
+  `pnpm verify` does not mean the app suite is green; run
+  `cd apps/buyer-mobile && pnpm test` before claiming mobile tests pass.
+  Any test that reads a file from disk needs the `node` environment docblock.
+- **Verification:** `cd apps/buyer-mobile && pnpm test` → 120 files / 911 tests
+  passed (previously 11 failed / 109 passed). `test:tsx` still 24 / 254.
+

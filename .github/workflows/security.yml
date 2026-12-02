@@ -145,7 +145,9 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # aquasecurity/trivy-action v0.36.0
         with:
           scan-type: sbom
-          input: monolith-sbom.cdx.json
+          # The pinned action builds `trivy sbom <scan-ref>` positionally;
+          # `input` is only a tar-file reference and is ignored here.
+          scan-ref: monolith-sbom.cdx.json
           format: table
           severity: CRITICAL
           exit-code: "1"
@@ -153,7 +155,7 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # aquasecurity/trivy-action v0.36.0
         with:
           scan-type: sbom
-          input: ws-gateway-sbom.cdx.json
+          scan-ref: ws-gateway-sbom.cdx.json
           format: table
           severity: CRITICAL
           exit-code: "1"
