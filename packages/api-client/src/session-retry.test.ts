@@ -46,7 +46,7 @@ function setup(initialToken: string | null, rotateTo?: string) {
   };
 }
 
-it('permits a bounded retry after successful same-session credential rotation', async () => {
+it('permits bounded retry and delayed reads after same-session credential rotation', async () => {
   const h = setup('account-a-old', 'account-a-new');
   const pending = h.client.clearCart();
   await h.started;
@@ -57,6 +57,66 @@ it('permits a bounded retry after successful same-session credential rotation', 
     { method: 'DELETE', authorization: 'Bearer account-a-new' },
   ]);
   expect(h.refreshCalls()).toBe(1);
+
+  // A second authenticated read may receive its old-token 401 after the
+  // first read has already refreshed. The logical session stays unchanged.
+  let token = 'account-a-old';
+  let refreshCalls = 0;
+  const bothStarted = deferred<void>();
+  const me401 = deferred<Response>();
+  const orders401 = deferred<Response>();
+  const calls: Array<{ path: string; authorization: string | null }> = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    const authorization = new Headers(init?.headers).get('authorization');
+    calls.push({ path, authorization });
+    if (calls.length === 2) bothStarted.resolve(undefined);
+    if (authorization === 'Bearer account-a-old') {
+      return path === '/me' ? me401.promise : orders401.promise;
+    }
+    if (authorization !== 'Bearer account-a-new') {
+      return new Response('{}', { status: 401 });
+    }
+    return new Response(JSON.stringify(path === '/me' ? { id: 'buyer-a' } : []), { status: 200 });
+  };
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test',
+    getToken: () => token,
+    getSessionGeneration: () => 7,
+    onUnauthorized: async () => {
+      refreshCalls += 1;
+      token = 'account-a-new';
+    },
+    fetchImpl,
+  });
+  const unauthorized = () => new Response(
+    JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'expired' } }),
+    { status: 401 },
+  );
+  // Attach handlers at admission, so a failing regression is not an
+  // unhandled rejection. Release the second response only after refresh.
+  const me = client.me().then(
+    (value) => ({ ok: true, value }),
+    () => ({ ok: false }),
+  );
+  const orders = client.listOrders().then(
+    (value) => ({ ok: true, value }),
+    () => ({ ok: false }),
+  );
+  await bothStarted.promise;
+  me401.resolve(unauthorized());
+  const meOutcome = await me;
+  orders401.resolve(unauthorized());
+  const ordersOutcome = await orders;
+  expect(meOutcome).toEqual({ ok: true, value: { id: 'buyer-a' } });
+  expect(ordersOutcome).toEqual({ ok: true, value: [] });
+  expect(refreshCalls).toBe(1);
+  expect(calls).toEqual([
+    { path: '/me', authorization: 'Bearer account-a-old' },
+    { path: '/orders', authorization: 'Bearer account-a-old' },
+    { path: '/me', authorization: 'Bearer account-a-new' },
+    { path: '/orders', authorization: 'Bearer account-a-new' },
+  ]);
 });
 
 async function assertNoReplay(initial: string | null, next: string | null) {
