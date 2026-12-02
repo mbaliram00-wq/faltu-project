@@ -164,6 +164,11 @@ jobs:
         run: pnpm --filter @faltu/db exec prisma db seed
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
+          # seedVerticalKvs only runs when REDIS_URL is exported. Without it the
+          # 24h demo-city overlay is never written, DEFAULT_CITIES.gurgaon
+          # (07:00-23:30 IST) applies, and the COD smoke fails 409 STORE_CLOSED
+          # outside that window.
+          REDIS_URL: redis://localhost:6379
           ALLOW_DEMO_SEED: yes
       - name: Start server
         run: |

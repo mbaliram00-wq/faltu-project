@@ -287,3 +287,33 @@ image; one `P2028` refund-outbox log line appeared in 20 minutes of container
 logs but the same error exists in pre-image host logs and the database was
 healthy; and the images were built from the working tree minutes before the
 commits, so no CI artifact ties the digests to a commit.
+
+## Session 3 — CI COD determinism, runtime SBOM, auth unblock
+
+### Task 2 — CI COD smoke determinism (root cause verified)
+
+`packages/db/prisma/seed.ts` writes the 24-hour demo-city overlay only inside
+`if (process.env['REDIS_URL'])`. The CI seed step exported `DATABASE_URL` and
+`ALLOW_DEMO_SEED` but not `REDIS_URL`, so `faltu:city:gurgaon` was never
+written and `DEFAULT_CITIES.gurgaon` (07:00–23:30 Asia/Kolkata) applied. The COD
+smoke's in-zone order then hit `cityHoursOpen=false` → `openNow=false` → 409
+`STORE_CLOSED`. Reproduced at 06:26 IST, outside the default window.
+
+Fix is confined to the CI fixture: the seed step now exports
+`REDIS_URL: redis://localhost:6379`, and the smoke asserts the 24-hour overlay
+before ordering so a missing fixture reports its cause instead of a 409. No
+serviceability rule, city default or operating hour was changed.
+
+| Check (disposable DB `faltudb_ci_seedtest`, Redis `:6381`) | Result |
+| --- | --- |
+| seed without `REDIS_URL` | exit 0, overlay absent — silent skip confirmed |
+| smoke with overlay absent | exit 1, `faltu:city:gurgaon 24h overlay missing — seed with REDIS_URL exported` |
+| serviceability at 06:30 IST, default `07:00–23:30` | `openNow=false`, `serviceable=false` — the 409 condition |
+| serviceability at 06:30 IST, overnight `20:00–07:00` | `openNow=true`, `serviceable=true` |
+| serviceability, `00:00–00:00` | `openNow=true`, `serviceable=true` |
+| seed with `REDIS_URL` | exit 0, overlay `{"openLocal":"00:00","closeLocal":"00:00"}`, TTL 7,776,000 s |
+| COD smoke, CI config (`RATE_LIMIT_MAX=100000`) | exit 0 — overlay ok, out-of-zone refused, full lifecycle, 10 events |
+
+Note: a repeated local smoke inside one minute hit the 30 req/min
+`ordersPostLimiter` because the container ran with `RATE_LIMIT_MAX=1000`; CI
+sets `100000`, which puts the per-endpoint limiters in test scale.

@@ -125,6 +125,15 @@ async function main() {
   }
   console.log('✓ health', health.status);
 
+  // The guarded seed writes the 24h demo-city overlay only when REDIS_URL is
+  // exported. Without it real Gurgaon hours (07:00-23:30 IST) apply and the
+  // in-zone order fails 409 STORE_CLOSED at night. Fail with the cause instead.
+  const cityOverlay = JSON.parse((await kv.get('faltu:city:gurgaon')) ?? 'null');
+  if (cityOverlay?.openLocal !== '00:00' || cityOverlay?.closeLocal !== '00:00') {
+    throw new Error('faltu:city:gurgaon 24h overlay missing — seed with REDIS_URL exported (ci.yml seed step)');
+  }
+  console.log('✓ demo city overlay is 24h');
+
   const buyer = await signToken({ sub: SEED.buyerId, role: 'buyer' });
   const admin = await signToken({ sub: SEED.adminId, role: 'admin' });
   const partner = await signToken({ sub: SEED.partnerId, role: 'partner', storeId: SEED.storeId });
