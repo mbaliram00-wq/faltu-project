@@ -216,9 +216,12 @@ describe('POST /inventory/:storeId/:productId/restock — Idempotency-Key', () =
     expect(vi.mocked(prisma.stockSlot.upsert).mock.calls.length).toBe(callsAfterFirst);
   });
 
-  it('does not report a competing claim when the Redis idempotency cache is unavailable', async () => {
-    ctx.kv.get = async () => { throw new Error('fixture cache unavailable'); };
-    ctx.kv.setNx = async () => { throw new Error('fixture cache unavailable'); };
+  it.each(['GET', 'SETNX'] as const)('does not report a competing claim when Redis %s fails', async (operation) => {
+    if (operation === 'GET') {
+      ctx.kv.get = async () => { throw new Error('fixture cache unavailable'); };
+    } else {
+      ctx.kv.setNx = async () => { throw new Error('fixture cache unavailable'); };
+    }
     const response = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'idempotency-key': 'cache_unavailable_restock' },
@@ -227,6 +230,30 @@ describe('POST /inventory/:storeId/:productId/restock — Idempotency-Key', () =
     expect(response.status).toBe(200);
     await response.json();
     expect(vi.mocked(prisma.stockSlot.upsert).mock.calls.length).toBe(1);
+  });
+
+  it('preserves conflict for a genuine competing cache claim', async () => {
+    ctx.kv.setNx = async () => false;
+    const response = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'competing_restock_claim' },
+      body: JSON.stringify({ quantity: 10 }),
+    });
+    expect(response.status).toBe(409);
+    expect(vi.mocked(prisma.stockSlot.upsert)).not.toHaveBeenCalled();
+  });
+
+  it('still denies unauthorized mutations during cache failure', async () => {
+    actingRole = 'partner';
+    vi.mocked(prisma.store.findUnique).mockResolvedValueOnce(null);
+    ctx.kv.get = async () => { throw new Error('fixture cache unavailable'); };
+    const response = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'unauthorized_cache_failure' },
+      body: JSON.stringify({ quantity: 10 }),
+    });
+    expect(response.status).toBe(403);
+    expect(vi.mocked(prisma.stockSlot.upsert)).not.toHaveBeenCalled();
   });
 
 });
