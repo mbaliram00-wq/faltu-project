@@ -222,7 +222,10 @@ network. No production service, secret or real customer data was used.
    failing set is `packages/api-client/src/session-retry.test.ts` (5),
    `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` (2) and
    `packages/modules/eta/src/eta.test.ts` (1); none of them imports `ws`, the
-   Dockerfiles or the workflows.
+   Dockerfiles or the workflows. `git push origin HEAD` was attempted without
+   `--no-verify` and was rejected by the hook: `husky - pre-push script failed
+   (code 1)`, `error: failed to push some refs`. The remote branch is unchanged;
+   all seven commits remain local.
 2. **Container CVE rescan.** No `trivy` binary exists locally, so the new
    digests have not been rescanned. The 50 unfixed Debian HIGH findings from
    `CVE-2026-76642` (util-linux) and `CVE-2026-54369` (libacl1) remain until a
