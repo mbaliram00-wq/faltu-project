@@ -522,3 +522,107 @@ advisory identifiers against the base revision so a new advisory introduced by
 the PR is distinguishable from a pre-existing one. The existing
 `production-dependency-audit` job already gates the whole tree and is
 retained.
+
+## Phase 5 — final verification at the PR revision
+
+### Gates
+
+| Gate | Command | Result |
+| --- | --- | --- |
+| Full repository gate | `pnpm verify` | **0** — 434 test files, 4353 pass, 1 expected fail, 1 skipped |
+| Buyer-mobile TSX suite | `pnpm --filter @faltu/buyer-mobile test:tsx` | 24 files, 254 pass |
+| Provider lifecycle | `vitest run src/state/SecureAuthProvider.test.tsx` | 35 pass |
+| Shared client | `vitest run packages/api-client/src` | 52 pass |
+| Transport | `vitest run src/infrastructure/retryingFetch.test.ts` | 9 pass |
+| Typecheck (root) | `tsc --noEmit` | 0 |
+| Typecheck (app) | `@faltu/buyer-mobile exec tsc --noEmit` | 0 |
+| Lint | `pnpm lint` | 0 errors, 293 warnings |
+| Production audit | `pnpm audit --prod --audit-level=high` | 0 (1 low, 4 moderate — below the gate) |
+| Docs | `bash docs/scripts/check-docs.sh` | PASS=195 FAIL=0 |
+| Agent policy | `pnpm check:agents` / `check:agent-instructions` | 20 profiles, PASS=179 FAIL=0 |
+| Test catalog | `node scripts/sync-test-catalog.mjs` | regenerated (gate fails if stale) |
+
+### Images rebuilt at the PR revision
+
+| Image | Tag | Image ID | Size | npm | deb | native |
+| --- | --- | --- | --- | --- | --- | --- |
+| Monolith | `faltu-monolith:pr425final` | `sha256:22a2d9f588d4…` | 648 MB | 292 (36 direct) | 80 | 2 (`@img/sharp-linux-x64`, `@img/sharp-libvips-linux-x64`) |
+| WebSocket gateway | `faltu-ws-gateway:pr425final` | `sha256:fa0a354f93db…` | 588 MB | 184 (5 direct) | 80 | 0 |
+
+Both built from `5bbd07c4`, the last commit that touches backend or shared
+runtime code; `apps/buyer-mobile` and `packages/api-client` are not in either
+image's closure (no backend package depends on `@faltu/api-client`). The SBOMs
+record `source.sha = 5bbd07c4…`. The only later commit is this documentation
+update, which cannot enter the image closure.
+
+These are local builds, so the SBOMs set
+`faltu:image.digest.source = unavailable-local-id-only` and claim no manifest
+digest; the containerd store's `name@sha256:<config digest>` equals the image
+ID and is never reported as a registry digest.
+
+### Runtime verification against the rebuilt monolith
+
+Started on the disposable CI database (`faltudb_ci_seedtest`) with
+`NODE_ENV=test`, `RATE_LIMIT_MAX=100000`, the same Redis instance the CI job
+uses. `NODE_ENV=production` refuses to boot with local secrets by design
+(production requires `rediss://` with a 32-character password and HTTPS
+origins), which is why the smoke runs in `test` mode.
+
+| Check | Result |
+| --- | --- |
+| `GET /health` | 200 |
+| `GET /openapi.json` | 200 |
+| `GET /openapi.yaml` | 200 (the route is `.yaml`; `.yml` is 404) |
+| `pnpm demo:cod` | **0** — 24 h overlay, out-of-zone `NOT_SERVICEABLE`, COD order `27a324a5` for 7400 paisa, dark-store auto-accept, pick/pack, assignment, buyer-OTP delivery, idempotent COD replay, amount-mismatch key reuse rejected, inventory 40 → 39, 10 canonical events, 8 buyer notifications |
+| `pnpm ws:smoke` | **0** — health, authenticated handshake, subscription ack, Redis publish with ≈2 receivers, correlated `order.status` |
+| Serviceability windows | 100 pass across 3 files (`packages/modules/config`) |
+
+### Scan coverage at the PR revision
+
+| Scan | Result |
+| --- | --- |
+| `trivy image` monolith | 50 HIGH, 0 CRITICAL, 0 with a fixed version |
+| `trivy image` gateway | 50 HIGH, 0 CRITICAL, 0 with a fixed version |
+| `trivy sbom` monolith | `node-pkg` 292 packages, 0 findings; Debian 21 findings (4 HIGH) |
+| `trivy sbom` gateway | `node-pkg` 184 packages, 0 findings; Debian 21 findings (4 HIGH) |
+
+Known limit, measured rather than assumed: the SBOM OS scan reports **4 HIGH**
+where the direct image scan reports **50 HIGH** for the same 80 Debian
+packages. The purls do not carry the source-package metadata Trivy needs to
+match the Debian security tracker, so the SBOM scan under-reports OS
+advisories. Both scans are retained; the SBOM scan is the JavaScript coverage
+path, the image scan is the OS authority. Neither replaces
+`pnpm audit --prod`.
+
+### Security review disposition
+
+Nine findings from an independent read-only review of the auth diff. Six were
+fixed in `20aa13e2`:
+
+| # | Finding | Action |
+| --- | --- | --- |
+| F1 | Account switch kept the previous buyer's cached orders and search history | Cleared on the switch path, as `endSession` already did |
+| F2 | One transient keychain read failure cost a revocation outright | Read retried once; the misleading "retried on the next sign-out" comment removed |
+| F3 | A refresh could queue a record pairing the retired access token with the new refresh token | Rotated access credential published in the same critical section as storage |
+| F4 | `withRetry` read the method from `init` only, so a `Request`-carried POST was retried as a read | `Request.method` used when `init` omits it; regression test added |
+| F5 | An unparseable queue blob blocked push registration indefinitely | Blob cleared with an event; nothing is revocable from it |
+| F7 | Generation re-check was skipped between reading the retry token and sending the retry | Generation re-checked immediately before the retry |
+
+Accepted, with rationale:
+
+- **F6** (401 retry replays a mutation without an idempotency key): the retry
+  only runs after a successful refresh, and `expressAuth` rejects the request
+  before any handler executes, so the first attempt did not commit. Refusing
+  the retry would break ordinary recovery from an expired access token.
+- **F8** (expired records linger in storage until the next read; the push
+  device token is never deleted): the push token is the installation's own
+  identifier, not a credential, and pruning happens on the next flush.
+- **F9** (miscellaneous): eviction is logged; the anonymous 401 retry costs one
+  request and heals a mid-flight token load.
+
+Residual risk carried forward: a queued record whose access credential was
+already retired by a rotation cannot authenticate to `/auth/logout`, so it
+survives until its 24-hour expiry and keeps `NotificationProvider` from
+binding a new push token for that window. This is bounded and fail-closed; the
+alternative (treating 401 as success) would declare unrevoked sessions
+revoked.
