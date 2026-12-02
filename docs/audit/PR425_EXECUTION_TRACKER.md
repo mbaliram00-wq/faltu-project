@@ -199,6 +199,10 @@ at `a9e439a1` with `pnpm --dir /home/bali/faltu-clean-20261201`.
 | `pnpm audit --prod` | 0 | 0 high / 0 critical |
 | `pnpm --filter @faltu/buyer-mobile build` | 0 | typecheck only |
 | `pnpm check:docs` | 0 | 195 pass / 48 warn |
+| `pnpm check:monorepo` | 0 | workspace, API, env, docs, migrations, agents all pass |
+| `pnpm check:repo-hygiene` | 0 | no tracked build output, screenshots or env files |
+| `pnpm lint` | 1 | 2 pre-existing errors in unmodified PR #408 files (`LocationContext.tsx:115`, `favoritesSession.ts:14`); no changed file is linted |
+| `pnpm check:app-coverage` | 1 | requires `pnpm test --coverage` output; not generated because the unit suite is red on PR #408 |
 | `docker build -f apps/backend/monolith/Dockerfile` | 0 | 648 MB, `sha256:f3395afdd516…` |
 | `docker build -f apps/backend/ws-gateway/Dockerfile` | 0 | 588 MB, `sha256:80c0f7f10d45…` |
 | `demo-cod-e2e.mjs` vs monolith image | 0 | full COD lifecycle, 10 canonical events |
