@@ -317,3 +317,58 @@ serviceability rule, city default or operating hour was changed.
 Note: a repeated local smoke inside one minute hit the 30 req/min
 `ordersPostLimiter` because the container ran with `RATE_LIMIT_MAX=1000`; CI
 sets `100000`, which puts the per-endpoint limiters in test scale.
+
+### Task 3 — runtime JavaScript SBOM (implemented and verified)
+
+`scripts/image-runtime-inventory.cjs` runs **inside** the image and reads the
+installed `node_modules` (top level, pnpm content store, and nested workspace
+namespaces such as `@faltu/modules/<name>`), the dpkg database and
+`/etc/os-release`. `scripts/image-runtime-sbom.mjs` merges that into CycloneDX
+1.5 and validates it before writing.
+
+Measured against the current images (`source.sha 3fa9bf87`):
+
+| Image | npm | direct | deb | native | image id |
+| --- | --- | --- | --- | --- | --- |
+| `faltu-monolith:final2` | 292 | 36 | 80 | `@img/sharp-linux-x64@0.35.5`, `@img/sharp-libvips-linux-x64@1.3.4` | `sha256:f3395afd…6611c` |
+| `faltu-ws-gateway:final3` | 184 | 4 | 80 | none | `sha256:80c0f7f1…7da6` |
+
+Provenance is explicit: both images are locally built, so the SBOM records
+`faltu:image.digest.source = unavailable-local-id-only` and **no**
+`faltu:image.digest`. The containerd store reports `name@sha256:<config digest>`
+for local builds, which equals the image ID; the script refuses to present that
+as a registry manifest digest. A pushed image gets the real digest.
+
+Validation performed:
+- CycloneDX 1.5 structure, unique `bom-ref`s, `pkg:npm`/`pkg:deb` purls, root
+  `dependencies` entry with 36 direct npm refs, and declared-vs-actual npm count
+  all asserted before the file is written.
+- Trivy 0.77 `sbom` scan reads the file as a `Node.js` / `node-pkg` target with
+  **292 packages** and a `debian 13` target with 80 packages, so JavaScript
+  components reach vulnerability analysis.
+
+Fail-closed behaviour, each executed:
+
+| Case | Exit |
+| --- | --- |
+| expected package absent (`definitely-not-installed`) | 1 |
+| malformed `package.json` inside the image | 1 |
+| no JavaScript packages found | 1 |
+| image cannot be inspected | 2 |
+
+Negative control (isolated, never committed, never in a production image):
+a throwaway `node:26-slim` image with `lodash@4.17.20` and `minimist@1.2.0`.
+Its SBOM produced a `node-pkg` target with 6 findings including
+`CVE-2021-23337` (HIGH) and `CVE-2021-44906` (CRITICAL), proving the SBOM path
+actually detects JavaScript vulnerabilities.
+
+Known limit: the same control with `ws@7.5.13` returned **0** findings — Trivy's
+database does not carry GHSA-37g9-w4hg-h9qr for npm. That is why the
+repository-wide `pnpm audit --prod --audit-level=high` job is retained; Trivy
+is not a substitute for it.
+
+CI: `security.yml` now generates both SBOMs from the built images with
+`--expect` lists and scans each SBOM independently (CRITICAL, `ignore-unfixed`
+mirroring the existing image-scan policy). Missing packages, malformed
+manifests or an empty inventory fail the job before the scan. Direct
+`trivy image` scanning and the Java DB are unchanged.

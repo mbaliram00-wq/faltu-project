@@ -125,22 +125,42 @@ jobs:
           severity: CRITICAL
           ignore-unfixed: true
           exit-code: "1"
-      - name: Generate monolith CycloneDX SBOM
+      # The production images ship compiled output and no lockfile, so Trivy's
+      # image scan sees OS packages only. These SBOMs are built from the
+      # installed node_modules inside each image, which is the real runtime
+      # closure, and fail closed if an expected package is missing.
+      - name: Generate monolith runtime SBOM
+        run: >
+          node scripts/image-runtime-sbom.mjs
+          --image faltu/monolith:security
+          --output monolith-sbom.cdx.json
+          --source-sha "${{ github.sha }}"
+          --expect express,@prisma/client,sharp,ioredis,pino,@faltu/modules/order,@faltu/buyer-app
+      - name: Generate WebSocket runtime SBOM
+        run: >
+          node scripts/image-runtime-sbom.mjs
+          --image faltu/ws-gateway:security
+          --output ws-gateway-sbom.cdx.json
+          --source-sha "${{ github.sha }}"
+          --expect ioredis,@prisma/client,@faltu/modules/event-bus,ws,@faltu/utils
+      - name: Scan monolith runtime SBOM
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # aquasecurity/trivy-action v0.36.0
         with:
-          scan-type: image
-          image-ref: faltu/monolith:security
-          format: cyclonedx
-          output: monolith-sbom.cdx.json
-          scanners: vuln
-      - name: Generate WebSocket CycloneDX SBOM
+          scan-type: sbom
+          input: monolith-sbom.cdx.json
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Scan WebSocket runtime SBOM
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # aquasecurity/trivy-action v0.36.0
         with:
-          scan-type: image
-          image-ref: faltu/ws-gateway:security
-          format: cyclonedx
-          output: ws-gateway-sbom.cdx.json
-          scanners: vuln
+          scan-type: sbom
+          input: ws-gateway-sbom.cdx.json
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
       - name: Upload SBOMs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # actions/upload-artifact v4.6.2
