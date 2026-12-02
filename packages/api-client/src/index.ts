@@ -8,6 +8,12 @@ export interface ApiClientOptions {
   baseUrl: string;
   /** Opaque bearer session credential; omit when using HttpOnly cookie auth or public routes. */
   getToken?: () => string | null | Promise<string | null>;
+  /**
+   * Logical session generation; changes on account switch/logout, stable across
+   * credential refresh. Lets a 401 retry detect that the initiating session was
+   * retired instead of inferring it from token inequality.
+   */
+  getSessionGeneration?: () => string | number | null;
   fetchImpl?: typeof fetch;
   /** Called on 401 — use to refresh token before retry. */
   onUnauthorized?: () => void | Promise<void>;
@@ -2870,6 +2876,37 @@ export interface DispatchQueueItem {
 export function createApiClient(options: ApiClientOptions): FaltuApiClient {
   const baseUrl = options.baseUrl.replace(/\/$/, '');
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+  // Single-flight refresh keyed by logical session generation so a new account
+  // cannot inherit a retired account's recovery flight.
+  interface RefreshResult { sync: string | null; post: string | null }
+  interface RefreshFlight { generation: string | number | null; promise: Promise<RefreshResult> }
+  let refreshInFlight: RefreshFlight | null = null;
+  function currentGeneration(): string | number | null {
+    return options.getSessionGeneration ? options.getSessionGeneration() : null;
+  }
+  function startRefresh(): Promise<RefreshResult> {
+    const gen = currentGeneration();
+    if (refreshInFlight && refreshInFlight.generation === gen) {
+      return refreshInFlight.promise;
+    }
+    const p = (async (): Promise<RefreshResult> => {
+      const userPromise = options.onUnauthorized?.() ?? Promise.resolve();
+      // Capture synchronously after onUnauthorized is invoked but before its
+      // awaited work resolves: a synchronous rotation lands here, while an
+      // external/account mutation during the await shows up in `post`.
+      const sync = options.getToken ? await options.getToken() : null;
+      await userPromise;
+      const post = options.getToken ? await options.getToken() : null;
+      return { sync, post };
+    })();
+    refreshInFlight = { generation: gen, promise: p };
+    p.finally(() => {
+      if (refreshInFlight?.generation === gen) refreshInFlight = null;
+    }).catch(() => {
+      if (refreshInFlight?.generation === gen) refreshInFlight = null;
+    });
+    return p;
+  }
   // Last 200 body per GET path. React Native's fetch revalidates with
   // If-None-Match, so a 304 arrives with an empty body; without this cache
   // every poll looks like "no data" and callers clear their lists (the rider
@@ -2943,19 +2980,36 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       // The retry still runs for anonymous 401s: it heals when the token
       // finished loading mid-flight.
       if (res.status === 401 && options.onUnauthorized) {
-      // A delayed 401 for a mutation whose active session has changed (account
-      // switch, logout) must not be retried under the new credentials: the
-      // original mutation belongs to the prior session and must be rejected.
-      // GET/HEAD requests still retry so an anonymous request can heal when a
-      // token becomes available mid-flight.
       const isMutation = method !== 'GET' && method !== 'HEAD';
-      if (isMutation) {
-        const tokenAtFailure = options.getToken ? await options.getToken() : null;
-        if (tokenAtFailure !== token) {
+      const tokenAtFailure = options.getToken ? await options.getToken() : null;
+      // A delayed 401 for a request whose active session has changed (account
+      // switch, logout) must not be retried under the new credentials: the
+      // original request belongs to the prior session and must be rejected.
+      // Anonymous requests (initial token null) may still heal when a token
+      // becomes available mid-flight, but only for reads.
+      if (token !== null && tokenAtFailure !== token) {
+        throw new ApiError(res.status, code, message, err?.error?.details);
+      }
+      // Anonymous mutations are never retried: there is no session to bind
+      // the mutation to and replaying could create a duplicate write.
+      if (isMutation && token === null) {
+        throw new ApiError(res.status, code, message, err?.error?.details);
+      }
+      if (token) {
+        const genBefore = currentGeneration();
+        const refresh = await startRefresh();
+        const genAfter = currentGeneration();
+        const hasGeneration = !!options.getSessionGeneration;
+        if (hasGeneration) {
+          // Reject if the logical session changed while refresh was in flight.
+          // Asynchronous rotation within the same session is legitimate.
+          if (genBefore !== null && genBefore !== genAfter) {
+            throw new ApiError(res.status, code, message, err?.error?.details);
+          }
+        } else if (refresh.sync !== refresh.post) {
           throw new ApiError(res.status, code, message, err?.error?.details);
         }
       }
-      if (token) await options.onUnauthorized();
       const retryToken = options.getToken ? await options.getToken() : null;
         const retryHeaders: Record<string, string> = { ...allHeaders };
         if (retryToken) retryHeaders.Authorization = `Bearer ${retryToken}`;

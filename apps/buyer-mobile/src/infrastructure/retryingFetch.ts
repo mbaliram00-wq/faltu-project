@@ -33,6 +33,10 @@ export function withRetry(
     init?: Parameters<typeof globalThis.fetch>[1],
   ): ReturnType<typeof globalThis.fetch> {
     let lastError: unknown;
+    // A generic transport cannot know whether the server committed a write, so
+    // an unkeyed mutation is never resent. Reads keep the bounded retry.
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const retryable = method === 'GET' || method === 'HEAD';
 
     return (async () => {
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -41,7 +45,7 @@ export function withRetry(
             input instanceof URL ? input.toString() : input,
             init,
           );
-          if (res.ok || !isTransientStatus(res.status)) {
+          if (res.ok || !isTransientStatus(res.status) || !retryable) {
             return res;
           }
           if (attempt === maxRetries) {
@@ -50,7 +54,7 @@ export function withRetry(
           lastError = new Error(`HTTP ${res.status} ${res.statusText}`);
         } catch (e) {
           lastError = e;
-          if (!isTransientError(e) || attempt === maxRetries) throw e;
+          if (!retryable || !isTransientError(e) || attempt === maxRetries) throw e;
         }
 
         if (attempt < maxRetries) {
