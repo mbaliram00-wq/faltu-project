@@ -6,7 +6,7 @@
  * restock — the concurrency-safety of `service.reserveLines` alone cannot give
  * that guarantee across two separate HTTP calls.
  */
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express, { type Express } from 'express';
 import type { Server } from 'node:http';
 
@@ -106,8 +106,10 @@ describe('POST /inventory/:storeId/:productId/restock — Idempotency-Key', () =
     vi.clearAllMocks();
   });
 
-  afterAll(() => {
-    ctx.server.close();
+  afterEach(async () => {
+    await new Promise<void>((resolve, reject) => {
+      ctx.server.close((error) => error ? reject(error) : resolve());
+    });
   });
 
   it('a duplicate request replays the recorded response without re-applying stock', async () => {
@@ -190,4 +192,41 @@ describe('POST /inventory/:storeId/:productId/restock — Idempotency-Key', () =
     });
     expect(retry.status).toBe(200);
   });
+
+  it('denies a previously authorized partner replay after store ownership is revoked', async () => {
+    actingRole = 'partner';
+    vi.mocked(prisma.store.findUnique)
+      .mockResolvedValueOnce({ partnerId: 'partner-1' } as never)
+      .mockResolvedValueOnce(null);
+    const url = `${ctx.base}/inventory/${storeId}/${productId}/restock`;
+    const request = {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'revoked_partner_replay' },
+      body: JSON.stringify({ quantity: 10 }),
+    };
+
+    const first = await fetch(url, request);
+    expect(first.status).toBe(200);
+    await first.json();
+    await settle();
+    const callsAfterFirst = vi.mocked(prisma.stockSlot.upsert).mock.calls.length;
+
+    const denied = await fetch(url, request);
+    expect(denied.status).toBe(403);
+    expect(vi.mocked(prisma.stockSlot.upsert).mock.calls.length).toBe(callsAfterFirst);
+  });
+
+  it('does not report a competing claim when the Redis idempotency cache is unavailable', async () => {
+    ctx.kv.get = async () => { throw new Error('fixture cache unavailable'); };
+    ctx.kv.setNx = async () => { throw new Error('fixture cache unavailable'); };
+    const response = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'cache_unavailable_restock' },
+      body: JSON.stringify({ quantity: 10 }),
+    });
+    expect(response.status).toBe(200);
+    await response.json();
+    expect(vi.mocked(prisma.stockSlot.upsert).mock.calls.length).toBe(1);
+  });
+
 });
