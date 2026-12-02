@@ -226,17 +226,37 @@ network. No production service, secret or real customer data was used.
    `--no-verify` and was rejected by the hook: `husky - pre-push script failed
    (code 1)`, `error: failed to push some refs`. The remote branch is unchanged;
    all seven commits remain local.
-2. **Container CVE rescan.** No `trivy` binary exists locally, so the new
-   digests have not been rescanned. The 50 unfixed Debian HIGH findings from
-   `CVE-2026-76642` (util-linux) and `CVE-2026-54369` (libacl1) remain until a
-   fixed base image exists or the owner approves a risk register. The scan stays
-   release-blocking; no `ignore-unfixed`/severity relaxation was added.
-3. **SBOM + digest evidence** must come from the CI run, because the scanner is
-   only available there.
-4. Pre-existing and unchanged: dependency-review 403 (private-repo
+2. **Container CVE rescan — measured.** Trivy 0.77.0 was installed to
+   `/tmp/opencode` (outside the repo) and both final images were rescanned at
+   `HIGH,CRITICAL`:
+
+   | Image | HIGH | CRITICAL | fixed | unfixed |
+   | --- | --- | --- | --- | --- |
+   | `faltu-monolith:final2` | 50 | 0 | 0 | 50 |
+   | `faltu-ws-gateway:final3` | 50 | 0 | 0 | 50 |
+
+   Every finding is a Debian 13 OS package with no fixed version (util-linux
+   `CVE-2026-76642`, `CVE-2026-78408/78409/78410`, libacl1 `CVE-2026-54369`,
+   ncurses, perl-base, openssl-provider-legacy). They stay release-blocking
+   until a fixed base image exists or the owner approves a risk register; no
+   `ignore-unfixed` or severity relaxation was added.
+3. **Scan-coverage change the owner must accept.** Trivy reports **0 npm
+   findings** for both images because the production closure ships no
+   `pnpm-lock.yaml`, and Trivy's Node.js analyzer only enumerates lockfiles.
+   The previous images copied the whole workspace, so they did surface npm
+   findings — including build-only packages such as esbuild that were never
+   needed at runtime. JavaScript coverage is still gated by the
+   `production-dependency-audit` job (`pnpm audit --prod --audit-level=high`,
+   0 high / 0 critical) and by dependency-review, but the CycloneDX SBOM is now
+   OS-only. Restoring a production-only JS SBOM needs a decision, because
+   copying the workspace lockfile would also report dev-only packages that the
+   image does not contain.
+4. **CI SBOM + digest artifact** must still come from the workflow run; the
+   local scan proves the counts but is not a CI artifact.
+5. Pre-existing and unchanged: dependency-review 403 (private-repo
    eligibility), 12 gitleaks findings in unreachable `.pnpm-store` blobs,
    buyer-mobile Android CI disk failure.
-5. Pre-existing and unchanged: `security.yml` scans CRITICAL only with
+6. Pre-existing and unchanged: `security.yml` scans CRITICAL only with
    `ignore-unfixed: true`. This change neither widened nor added that
    relaxation, but the strict HIGH/CRITICAL gate with a real exit code lives in
    `docker.yml`; the two policies should be reconciled by the owner.
