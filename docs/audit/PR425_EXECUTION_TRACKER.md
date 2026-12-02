@@ -783,3 +783,61 @@ Verified locally against a harness-provisioned disposable database
 15 tests / 1 file pass. A dedicated Redis was used rather than flushing the
 shared instance.
 
+## Phase 8 — final state
+
+`83975d58` is the last commit that changes code. Everything below was measured
+at that SHA. The commits after it are documentation only.
+
+| Workflow | Job | Result |
+| --- | --- | --- |
+| CI | gate, docker, integration, Required CI result | **success** |
+| Security | container/SBOM | **success** |
+| Security | production dependency audit | success |
+| Security | secret history scan | failure — 14 synthetic fixtures (owner decision) |
+| Security | pull request dependency review | failure — 403, no GHAS entitlement (owner decision) |
+| Docker | validate, build, integration, compose smoke | **success** |
+| Docker | Trivy `HIGH,CRITICAL` | failure — 50 unfixed Debian advisories (Phase 4) |
+| Mobile CI | buyer-mobile, picker, dark-store, restaurant, delivery tests | **success** |
+| Mobile CI | Android debug: picker, delivery, restaurant, dark-store | **success** |
+| Mobile CI | Android debug: buyer-mobile | failure — pre-existing |
+
+Two failures in this table were infrastructure, not code, and both were re-run:
+
+- The first `Compose startup smoke` attempt died on
+  `failed to resolve reference "docker.io/moby/buildkit:buildx-stable-1"` — a
+  Docker Hub auth/network failure on the runner, followed by
+  `No such container: redis-test`. The re-run passed.
+- The same run's Trivy job was `cancelled`; the re-run executed and failed on
+  the known advisories, which is the expected result.
+
+### The buyer-mobile Android failure is pre-existing
+
+It fails or is cancelled on every recent commit, including `e2031b46`, which
+predates the auth, SBOM and test fixes:
+
+| Commit | Job | Window |
+| --- | --- | --- |
+| `e2031b46` | failure | 03:35:37 → 03:58:54 |
+| `698aa89f` | cancelled | 07:15:02 → 07:36:03 |
+| `2feda2c3` | cancelled | 07:36:06 → 08:00:12 |
+| `9721e303` | cancelled | 08:00:14 → 08:12:20 |
+| `83975d58` | failure | 08:12:26 → 08:38:26 |
+
+Each attempt ends after roughly 23–26 minutes with `Gradle assembleDebug` still
+running, against a 45-minute job budget, and the job log blob for the failed run
+is not retrievable (`BlobNotFound`). The cause is therefore **unknown, not
+claimed** — it is not reproduced by the other four apps, whose Android builds
+pass on the same commit. The earlier audit recorded a disk-space failure for
+this job; no disk message appears in the retrievable logs, so that explanation
+is not confirmed here.
+
+### What remains unverified
+
+- No CI run has executed the new SBOM/digest artifacts on a pushed branch other
+  than this one, and `docker builder prune -f` sufficiency on a cold runner is
+  still untested.
+- The `401`-forever residual risk (a record whose credential was rotated before
+  the flush) is unchanged and bounded by the 24 h TTL.
+- The two genuine test-isolation defects found by shuffling
+  (`biometric.test.ts`, `HomeContext.test.tsx`) are unfixed and out of scope.
+
