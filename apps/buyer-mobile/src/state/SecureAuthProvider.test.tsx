@@ -570,7 +570,9 @@ describe('pending logout queue — serialized storage', () => {
     store.set(PENDING, JSON.stringify([{
       accessToken: 'opaque-access-a', refreshToken: null, deviceToken: null, expiresAt: Date.now() + 60_000,
     }]));
-    vi.mocked(SecureStore.getItemAsync).mockRejectedValueOnce(new Error('storage unavailable'));
+    vi.mocked(SecureStore.getItemAsync)
+      .mockRejectedValueOnce(new Error('storage unavailable'))
+      .mockRejectedValueOnce(new Error('storage unavailable'));
 
     await queuePendingLogoutRevocation('opaque-access-b', null, null);
 
@@ -587,6 +589,19 @@ describe('pending logout queue — serialized storage', () => {
 
     expect(store.has(PENDING)).toBe(false);
     expect(logged.events).toContainEqual({ name: 'logout_revocation_enqueue_failed', props: {} });
+  });
+
+  it('clears an unparseable queue instead of blocking forever', async () => {
+    store.set(PENDING, 'not a queue');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Nothing can be revoked from an unparseable blob; keeping it would block
+    // push registration for this installation indefinitely.
+    await expect(flushPendingLogoutRevocations()).resolves.toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(store.has(PENDING)).toBe(false);
+    expect(logged.events).toContainEqual({ name: 'logout_revocation_queue_unparseable', props: {} });
   });
 
   it('does not delete a replacement of the same access token completed during a flush', async () => {

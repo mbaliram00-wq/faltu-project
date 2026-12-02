@@ -139,10 +139,16 @@ export async function queuePendingLogoutRevocation(
     try {
       raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
     } catch {
-      // Writing here would replace a queue we could not read and destroy
-      // revocations that were never sent. Skip; retried on the next sign-out.
-      logEvent('logout_revocation_enqueue_unreadable', {});
-      return;
+      // One retry: a transient keychain hiccup must not cost a revocation.
+      try {
+        raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
+      } catch {
+        // Writing would replace a queue we cannot see, destroying revocations
+        // that were never sent. The new record is lost instead — the smaller
+        // loss, and it is reported rather than silent.
+        logEvent('logout_revocation_enqueue_unreadable', {});
+        return;
+      }
     }
     const now = Date.now();
     const parsed = parsePendingQueue(raw, now);
@@ -200,7 +206,13 @@ async function runFlush(): Promise<boolean> {
       return { ok: false as const };
     }
     const records = parsePendingQueue(raw, Date.now());
-    if (records === null) return { ok: false as const };
+    if (records === null) {
+      // Nothing can be revoked from an unparseable blob, and keeping it would
+      // block push registration for this installation indefinitely.
+      logEvent('logout_revocation_queue_unparseable', {});
+      await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY).catch(() => undefined);
+      return { ok: true as const, records: [] };
+    }
     if (records.length === 0 && raw) {
       // Expired records cannot be revoked any more; drop the dead blob.
       await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY).catch(() => undefined);
@@ -366,6 +378,9 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
           // replacement, so save the new one — keeping rt strands the session.
           await saveTokens(token, rotated);
           refreshTokenRef.current = rotated;
+          // Same critical section as storage: a logout racing this refresh must
+          // not snapshot the access credential the server just retired.
+          tokenRef.current = token;
           parentSetToken(token);
         });
         return;
@@ -416,6 +431,10 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     if (previous && previous !== t) {
       const deviceToken = await SecureStore.getItemAsync(PUSH_TOKEN_KEY).catch(() => null);
       await queuePendingLogoutRevocation(previous, previousRefresh, deviceToken).catch(() => undefined);
+      // Account switch without an explicit sign-out: never carry the previous
+      // buyer's orders or search history into the new session.
+      clearCachedOrders();
+      void clearRecentSearches();
     }
     // Never hold sign-in on the network: the queue is durable and
     // NotificationProvider drains it before binding this device's push token.

@@ -2995,10 +2995,12 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (isMutation && token === null) {
         throw new ApiError(res.status, code, message, err?.error?.details);
       }
+      let genAtRefresh: string | number | null = null;
       if (token) {
         const genBefore = currentGeneration();
         const refresh = await startRefresh();
         const genAfter = currentGeneration();
+        genAtRefresh = genAfter;
         const hasGeneration = !!options.getSessionGeneration;
         if (hasGeneration) {
           // Reject if the logical session changed while refresh was in flight.
@@ -3013,6 +3015,12 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         }
       }
       const retryToken = options.getToken ? await options.getToken() : null;
+      // The account can change while the token is read; the retry must not be
+      // replayed under the next session's credentials.
+      if (genAtRefresh !== null && options.getSessionGeneration
+        && currentGeneration() !== genAtRefresh) {
+        throw new ApiError(res.status, code, message, err?.error?.details);
+      }
         const retryHeaders: Record<string, string> = { ...allHeaders };
         if (retryToken) retryHeaders.Authorization = `Bearer ${retryToken}`;
         const retryRes = await fetchImpl(`${baseUrl}${path}`, {

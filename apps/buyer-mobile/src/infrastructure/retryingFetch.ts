@@ -35,7 +35,8 @@ export function withRetry(
     let lastError: unknown;
     // A generic transport cannot know whether the server committed a write, so
     // an unkeyed mutation is never resent. Reads keep the bounded retry.
-    const method = (init?.method ?? 'GET').toUpperCase();
+    const carried = typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET';
+    const method = (init?.method ?? carried).toUpperCase();
     const retryable = method === 'GET' || method === 'HEAD';
 
     return (async () => {
