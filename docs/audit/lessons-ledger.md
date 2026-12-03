@@ -998,3 +998,28 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Verification:** `cd apps/buyer-mobile && pnpm test` → 120 files / 911 tests
   passed (previously 11 failed / 109 passed). `test:tsx` still 24 / 254.
 
+## 2026-12-03 — a pushed test commit had never been executed at its own revision
+
+- **Symptom:** PR #425 head `43d7b948a` added a delayed-401 case to
+  `packages/api-client/src/session-retry.test.ts`. The last full gate had run at
+  `83975d58`, before that commit. Running the file at the head failed
+  deterministically (1 of 9): `expected { ok: false } to deeply equal
+  { ok: true, value: [] }`.
+- **Root cause:** the new test exposed a real client gap. A request sent before
+  a same-session credential rotation could receive its 401 after another request
+  had already refreshed. The client compared only the current token with the
+  token sent, so it rejected a legitimate delayed read instead of consulting the
+  stable logical session generation. The commit was pushed without executing the
+  new test at that revision.
+- **Fix:** capture the generation at send; allow one retry, without a second
+  refresh, only when the generation is configured, non-null and unchanged; keep
+  the post-read fence and every existing refusal. Added negative tests for
+  account switch, logout and a change during the retry read.
+- **Prevention rule:** "test added" is not "test passed". Run the new file,
+  `pnpm typecheck` and the owning suite at the commit that adds it, and record
+  the exit code. A full gate at an older SHA does not cover a later test commit.
+  Prove the guard by mutation: remove it and require the new test to fail.
+- **Verification:** `session-retry.test.ts` 12/12; `packages/api-client/src`
+  53/53; `pnpm typecheck` 0; removing the post-read generation fence fails the
+  retry-read case. Commit `67dc13227`.
+

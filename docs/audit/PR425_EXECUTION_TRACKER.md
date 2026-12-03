@@ -1,6 +1,6 @@
 # PR #425 execution tracker — Docker/CI integration remediation
 
-**Status:** Partial — infrastructure fixes verified locally at `a9e439a1` (session 2); container CVE rescan and the GitHub gates at the new head are not run
+**Status:** Partial — local gates green at `43d7b948a` plus the same-session 401 retry fix recorded in Session 4; exact-head GitHub checks are blocked before runner allocation by account billing (0 executed steps).
 
 Sanitized, append-only record for the PR #425 engineering session. Statuses:
 **VERIFIED** (executed evidence at the SHA below), **PARTIAL**, **BLOCKED**, **NOT RUN**.
@@ -840,4 +840,104 @@ is not confirmed here.
   the flush) is unchanged and bounded by the 24 h TTL.
 - The two genuine test-isolation defects found by shuffling
   (`biometric.test.ts`, `HomeContext.test.tsx`) are unfixed and out of scope.
+
+## Session 4 — 2026-12-03 — post-Phase-8 test commit and same-session 401 retry
+
+**Start head:** `43d7b948a` on `infra/docker-github-integration-master`
+(32 commits ahead of `master` `e6168545`). Phase 8 was measured at `83975d58`;
+three commits followed: `bb3b45a65` (docs), `7c62ed688` (biometric test fixture)
+and `43d7b948a` (delayed-read test). The first full gate in this session ran
+after the implementation fix below and **before** its three negative tests.
+
+### Defect found at the head
+
+The test added in `43d7b948a` failed deterministically in two executions
+(1 of 9 tests): `AssertionError: expected { ok: false } to deeply equal
+{ ok: true, value: [] }` at `session-retry.test.ts:112`.
+
+Sequence: two authenticated reads start with `account-a-old`. `/me` receives its
+401, refreshes to `account-a-new` and retries successfully. `/orders` receives
+its old-token 401 only after that refresh. The client rejected it because
+`tokenAtFailure !== token` was checked before the stable logical session
+generation, so a same-session rotation was indistinguishable from an account
+switch.
+
+### Fix — commit `67dc13227`
+
+`packages/api-client/src/index.ts`:
+
+- capture `genAtSend` together with the sent token;
+- on 401, when the token changed but `getSessionGeneration` is configured,
+  `genAtSend` is non-null and still equals the current generation, allow one
+  retry without starting a second refresh;
+- keep the post-read generation fence, the no-generation rejection, the
+  anonymous mutation refusal and the single-retry bound.
+
+`packages/api-client/src/session-retry.test.ts`: negative coverage for an
+account switch, a logout and a generation change during the retry-credential
+read. Removing the post-read fence makes the last case fail; the test is not
+decorative.
+
+### Local evidence
+
+| Command | cwd | Exit | Result |
+| --- | --- | --- | --- |
+| `pnpm exec vitest run packages/api-client/src/session-retry.test.ts` | worktree | 0 | 12/12 |
+| `pnpm exec vitest run packages/api-client/src` | worktree | 0 | 4 files, 53/53 |
+| `pnpm typecheck` | worktree | 0 | clean |
+| `pnpm exec eslint packages/api-client/src/index.ts` | worktree | 0 | clean; the test file matches the repo ignore pattern |
+| `pnpm check:monorepo` | worktree | 0 | PASS=195, FAIL=0, WARN=48 |
+| `docker compose config --quiet` (CI env values) | worktree | 0 | valid |
+| `pnpm verify` | worktree | 0 | 434 files / 4354 pass, 1 expected fail, 1 skipped; buyer-mobile 24 files / 255 pass. Run after the implementation fix, before the three negative tests |
+| second `pnpm verify` | worktree | 137 | killed during `eslint` when the tool server restarted; host had 1.7 GiB available and 3.6/4.0 GiB swap in use. Not counted as a code failure; the affected gates were run individually above |
+
+### Historical credential scan
+
+A redacted `gitleaks:v8.30.1` run against the local object store reported
+**12** findings, all `private-key` / `generic-api-key` / `sentry-access-token` /
+`gcp-api-key` patterns inside `.pnpm-store/v10/files/...` blobs at unreachable
+commit `f76837e0a`. The tracker's reconciled total is **14**; the two extra are
+synthetic idempotency fixtures in
+`packages/modules/supplier/src/routes.receipt-idempotency.test.ts` on commits
+not reachable from this branch. No value was printed, no live credential was
+found, and nothing was suppressed.
+
+### Exact-head GitHub Actions — still blocked
+
+Re-ran CI run `46964650813` at `43d7b948a` (attempt 2). All four jobs completed
+in 2 seconds with `runner_id: 0`, an empty runner name and **0 steps**:
+
+> The job was not started because recent account payments have failed or your
+> spending limit needs to be increased. Please check the 'Billing & plans'
+> section in your settings
+
+The same pattern held for the Docker, Security and Mobile CI runs created at
+`2026-12-02T20:33:30Z`. This is an account-level blocker; no workflow or gate was
+weakened and no rerun produced application output.
+
+### PR reconciliation (measured, not merged)
+
+| PR | State | Files | Shared with #425 | Disposition |
+| --- | --- | --- | --- | --- |
+| #408 | open, draft | 9 | 9 | Same auth surface, no commit ancestry. #425 carries the later reviewed implementation (late generation resolution, logout bound, QA/security fixes). Do not merge both; after #425 lands, rebase #408 to drop the duplicated files. Owner decision |
+| #409 | open, draft | 86 | 18 | Broad feature integration; shares auth/checkout files but is not an ancestor. Do not combine; rebase after #425 |
+| #424 | open, CONFLICTING | 68 | 6 | Docker workflow duplicate. #425 supersedes it with compose validation, image build, integration, startup smoke and Trivy jobs. Recommend close after #425; not closed here |
+| #429 | open, draft | 2 | 0 | Independent inventory idempotency work. Must not be combined |
+
+### Merge disposition
+
+**BLOCKED.** The PR remains draft; every exact-head required workflow executes
+zero steps because of account billing; there is no approving review. Merging
+would require bypassing the required checks, which this session did not do.
+
+### Not re-run in this session
+
+- Backend integration suite, COD lifecycle smoke and authenticated WebSocket
+  smoke: no backend or script changed after `83975d58`; the Phase 8 runs
+  (`pnpm test:integration`, `pnpm demo:cod`, `pnpm ws:smoke`) remain the latest
+  evidence. The delta in this session is `packages/api-client` and its test.
+- Docker image rebuild and Trivy rescan: no Dockerfile, compose or runtime
+  dependency changed after `83975d58`; Phase 5/8 image and scan evidence stands.
+- Android debug builds: no production mobile code changed in this session (one
+  test fixture only); CI remains blocked before runner allocation.
 
