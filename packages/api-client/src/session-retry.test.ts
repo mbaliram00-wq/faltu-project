@@ -204,6 +204,74 @@ it.each([
   expect(h.calls).toEqual([{ method: 'GET', authorization: 'Bearer account-a-old' }]);
 });
 
+// The same-session allow-branch must fail closed when the logical generation
+// changes; without this, deleting the generation equality check stays green.
+it.each([
+  { label: 'account switch', next: 'account-b', nextGeneration: 8 },
+  { label: 'logout', next: null, nextGeneration: 8 },
+])('does not recover a delayed GET when $label changes the generation', async ({ next, nextGeneration }) => {
+  let token: string | null = 'account-a-old';
+  let generation = 7;
+  let refreshCalls = 0;
+  let fetches = 0;
+  const started = deferred<void>();
+  const first = deferred<Response>();
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test',
+    getToken: () => token,
+    getSessionGeneration: () => generation,
+    onUnauthorized: async () => { refreshCalls += 1; },
+    fetchImpl: async () => {
+      fetches += 1;
+      started.resolve(undefined);
+      return first.promise;
+    },
+  });
+  const pending = client.me().then(() => 'ok', () => 'rejected');
+  await started.promise;
+  token = next;
+  generation = nextGeneration;
+  first.resolve(new Response(
+    JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'expired' } }),
+    { status: 401 },
+  ));
+  expect(await pending).toBe('rejected');
+  expect(refreshCalls).toBe(0);
+  expect(fetches).toBe(1);
+});
+
+it('does not retry when the session changes while the retry credential is read', async () => {
+  let token: string | null = 'account-a-old';
+  let generation = 7;
+  let newTokenReads = 0;
+  let fetches = 0;
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test',
+    getToken: () => {
+      if (token === 'account-a-new') {
+        newTokenReads += 1;
+        // The second read is the retry read, after the pending-claim check.
+        if (newTokenReads === 2) generation = 8;
+      }
+      return token;
+    },
+    getSessionGeneration: () => generation,
+    onUnauthorized: async () => { token = 'account-a-new'; },
+    fetchImpl: async () => {
+      fetches += 1;
+      // Simulate a concurrent request that already refreshed the credential.
+      token = 'account-a-new';
+      return new Response(
+        JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'expired' } }),
+        { status: 401 },
+      );
+    },
+  });
+  await expect(client.me()).rejects.toMatchObject({ status: 401 });
+  expect(fetches).toBe(1);
+  expect(generation).toBe(8);
+});
+
 it('does not replay a mutation with no bearer or trusted session continuity', async () => {
   // Cookie-only callers also have a null bearer. This fixture does not
   // simulate cookies; it covers the shared client's missing-proof branch.
