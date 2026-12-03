@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { NextFunction, Request, Response } from 'express';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { validate } from '@faltu/utils/validate';
 import { requireAuth } from '@faltu/utils/auth';
 import { asyncHandler, forbidden, conflict, badRequest } from '@faltu/utils/error';
@@ -46,6 +46,8 @@ export interface InventoryIdempotencyKv {
   setNx(key: string, value: string, ttlSec: number): Promise<boolean>;
   set(key: string, value: string, ttlSec: number): Promise<void>;
   del(key: string): Promise<void>;
+  /** Atomic conditional delete: removes the key only while it still holds `expectedValue`. */
+  compareAndDelete(key: string, expectedValue: string): Promise<boolean>;
 }
 
 export interface InventoryRouteDeps {
@@ -55,9 +57,17 @@ export interface InventoryRouteDeps {
 /** Same accepted charset/length as `POST /orders` (8–128 of [A-Za-z0-9._:-]). */
 const IDEM_KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
 const IDEM_TTL_SEC = 86400;
+// A claim lease is deliberately shorter than the recorded-response TTL: a lost
+// claim acknowledgement or a crash after the journal commit must expire, not
+// block retries for a day.
+const IDEM_CLAIM_TTL_SEC = 60;
 const IDEM_CLAIM = 'PENDING';
 
 interface IdemRecord { h: string; s: number; b: unknown }
+
+function isPendingClaim(value: string): boolean {
+  return value === IDEM_CLAIM || value.startsWith(`${IDEM_CLAIM}:`);
+}
 
 /**
  * Idempotency middleware for one stock mutation. Claimed via SETNX before the
@@ -85,6 +95,20 @@ function idempotent(kv: InventoryIdempotencyKv | undefined, tag: string) {
 
     if (!kv || !user?.sub) return next();
 
+    // Record a successful response for later replay. Also used when a retry
+    // repairs a stale claim whose durable operation already committed.
+    const cacheSuccess = (onJson?: (succeeded: boolean) => void) => {
+      const origJson = res.json.bind(res);
+      res.json = ((body: unknown) => {
+        const succeeded = res.statusCode < 400;
+        if (succeeded) {
+          void kv.set(key, JSON.stringify({ h: hash, s: res.statusCode, b: body }), IDEM_TTL_SEC).catch(() => undefined);
+        }
+        onJson?.(succeeded);
+        return origJson(body as never);
+      }) as typeof res.json;
+    };
+
     void (async () => {
       let existing: string | null;
       try {
@@ -98,7 +122,7 @@ function idempotent(kv: InventoryIdempotencyKv | undefined, tag: string) {
         // A cached response must never bypass current store authorization.
         if (!(await canManageStore(user, storeId))) throw forbidden('Not allowed for this store');
         let record: IdemRecord | null = null;
-        if (existing !== IDEM_CLAIM) {
+        if (!isPendingClaim(existing)) {
           try {
             record = JSON.parse(existing) as IdemRecord;
           } catch {
@@ -113,13 +137,26 @@ function idempotent(kv: InventoryIdempotencyKv | undefined, tag: string) {
           }
           return;
         }
-        // naked claim marker or corrupt record → attempt in flight
+        // Pending claim or corrupt record: the claim may outlive a committed
+        // write whose response was lost, so the journal decides replay versus a
+        // genuine in-flight request. A DB failure propagates to the error path.
+        const journal = await prisma.stockOperation.findUnique({
+          where: { operationKey: key },
+          select: { status: true },
+        });
+        if (journal?.status === 'committed') {
+          // Replay through the authorized handler and repair the 24h cache. The
+          // stale claim belongs to the crashed request; overwrite it, don't delete.
+          cacheSuccess();
+          return next();
+        }
         next(conflict('Idempotency-Key already claimed by an in-flight request', { code: 'IDEMPOTENCY_IN_PROGRESS' }));
         return;
       }
+      const claimToken = `${IDEM_CLAIM}:${randomUUID()}`;
       let claimed: boolean;
       try {
-        claimed = await kv.setNx(key, IDEM_CLAIM, IDEM_TTL_SEC);
+        claimed = await kv.setNx(key, claimToken, IDEM_CLAIM_TTL_SEC);
       } catch {
         // A transport failure is not a competing claim. Keep the durable key
         // and let the stock transaction resolve any concurrent or committed write.
@@ -131,19 +168,17 @@ function idempotent(kv: InventoryIdempotencyKv | undefined, tag: string) {
         return;
       }
       let stored = false;
+      let released = false;
       const finish = (succeeded: boolean) => {
-        if (claimed && !succeeded) void kv.del(key).catch(() => undefined);
+        // Conditional delete: a retry may already own a newer claim.
+        if (!claimed || succeeded || released) return;
+        released = true;
+        void kv.compareAndDelete(key, claimToken).catch(() => undefined);
       };
-      const origJson = res.json.bind(res);
-      (req as unknown as { inventoryOperationKey?: string }).inventoryOperationKey = key;
-      res.json = ((body: unknown) => {
-        if (res.statusCode < 400) {
-          stored = true;
-          void kv.set(key, JSON.stringify({ h: hash, s: res.statusCode, b: body }), IDEM_TTL_SEC).catch(() => undefined);
-        }
+      cacheSuccess((succeeded) => {
+        stored = succeeded;
         finish(stored);
-        return origJson(body as never);
-      }) as typeof res.json;
+      });
       res.on('close', () => finish(stored));
       next();
     })().catch((e) => next(e));
