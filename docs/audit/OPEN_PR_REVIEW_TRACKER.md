@@ -49,7 +49,11 @@ Statuses: **VERIFIED** (executed at the recorded SHA), **PARTIAL**, **BLOCKED**,
 1. **#425** — fixes the eight `master` test failures (same-session 401 retry, ambiguous unkeyed mutation, negative ETA) and carries the Docker/GHCR integration. `pnpm verify` exit 0 at `81d9571fb`; earlier CI at `bb3b45a65` was green for docker, gate, integration and Required CI. Draft and unapproved.
 2. Rebase and re-run **#429** on the post-#425 master. Its only diff is inventory routes/tests; its pre-push failure is entirely the master baseline. Independent QA PASS at `244c52d95`.
 3. Rebase the independent small PRs **#402, #410, #411** and run their app-specific gates.
-4. **#422** is the canonical consolidation of #409 + #420 + #417. It must rebase on #425 and adopt #425’s newer auth retry implementation; its current `api-client` still rejects a same-session rotation and lacks the pre-dispatch generation fence added in #425. Two real failures remain:
+4. **#422** is the canonical consolidation of #409 + #420 + #417. It must rebase on #425 and **merge the two auth implementations**, not take either side:
+   - #422 has the pre-dispatch `generationAtStart` fence, the 304-cache publication fence and the retired-response fence.
+   - #425 has the same-session rotated-credential retry and the post-read retry fence.
+   - #422 currently rejects any same-session token rotation, so it would fail #425’s regression tests; #425 currently lacks the pre-dispatch and 304-cache fences, so it would fail #422’s `does not dispatch a retired mutation after initial async credential acquisition` and cached-304 tests. Combine both, then run both test sets.
+   - Two real failures remain:
    - Docker: `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY` from `pnpm prune --prod`; #425 replaces this with `pnpm deploy --prod`.
    - Integration: `POST /orders → 409 ONLINE_PAYMENT_UNAVAILABLE` because the demo happy path creates a default PREPAID order while CI has no YouPI provider. This needs an owner decision (local PSP stub or a COD-based demo); do not fake a payment.
 5. Only after #422 lands, close **#409, #420, #417** (fully contained) and reconcile **#404, #408**.
