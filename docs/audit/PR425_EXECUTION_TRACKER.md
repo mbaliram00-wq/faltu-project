@@ -1,6 +1,8 @@
 # PR #425 execution tracker — Docker/CI integration remediation
 
-**Status:** Partial — local gates green at `43d7b948a` plus the same-session 401 retry fix recorded in Session 4; exact-head GitHub checks are blocked before runner allocation by account billing (0 executed steps).
+**Status:** Partial — local gates green at `81d9571fb` (including the same-session 401 retry fix and its negative tests); exact-head GitHub checks are blocked before runner allocation by account billing (0 executed steps).
+
+Cross-PR disposition: [`OPEN_PR_REVIEW_TRACKER.md`](OPEN_PR_REVIEW_TRACKER.md).
 
 Sanitized, append-only record for the PR #425 engineering session. Statuses:
 **VERIFIED** (executed evidence at the SHA below), **PARTIAL**, **BLOCKED**, **NOT RUN**.
