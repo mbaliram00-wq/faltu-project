@@ -1,0 +1,54 @@
+name: Publish to GHCR (manual, authorized)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type "publish" to authorize image publishing
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghcr-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and push images to GHCR
+    if: ${{ inputs.confirm == 'publish' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push monolith
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/backend/monolith/Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository }}/monolith:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build and push WebSocket gateway
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/backend/ws-gateway/Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository }}/ws-gateway:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

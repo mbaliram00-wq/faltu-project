@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Source-contract tests for exact-outlet eligibility on Product Detail.
 import { describe, expect, it } from 'vitest';
 import path from 'node:path';

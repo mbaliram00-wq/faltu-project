@@ -100,6 +100,20 @@ describe('withRetry — ambiguous mutation outcomes', () => {
     expect(result).toBe(unavailable);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
+
+  it('does not retry a mutation whose method is carried by the Request', async () => {
+    // init.method is absent here, so the method must come from the Request.
+    const busy = new Response('{}', { status: 503 });
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(busy)
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    const retrying = withRetry(fetchImpl, { maxRetries: 1, baseDelayMs: 0 });
+
+    const result = await retrying(new Request('https://api.example.test/orders', { method: 'POST', body: '{}' }));
+
+    expect(result).toBe(busy);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('withRetry — cancellation', () => {

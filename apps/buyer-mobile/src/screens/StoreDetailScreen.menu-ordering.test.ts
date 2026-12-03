@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Source-contract regression tests: Grocery store menu searches must be latest-request-wins.
 import { describe, expect, it } from 'vitest';
 import path from 'node:path';

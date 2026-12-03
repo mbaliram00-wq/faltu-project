@@ -10,7 +10,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { useAuth } from '../hooks/useAuth';
-import { initApiClient, noteSessionIdentity, bumpSessionGeneration, setOnUnauthorized } from '../infrastructure/apiClient';
+import { initApiClient, setOnUnauthorized } from '../infrastructure/apiClient';
 import { apiBaseUrl } from '../config/apiBaseUrl';
 import { clearCachedOrders } from './recentOrdersCache';
 import { clearRecentSearches } from './recentSearches';
@@ -23,6 +23,8 @@ const PENDING_LOGOUT_KEY = 'faltu_pending_logout_revocations';
 const TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24h — server opaque access-session TTL
 const REFRESH_BEFORE_MS = 5 * 60 * 1000; // refresh 5 min before expiry
 const MAX_PENDING_LOGOUTS = 5;
+/** A hung logout call must not wedge every later flush. */
+const LOGOUT_FETCH_TIMEOUT_MS = 10_000;
 
 interface PendingLogoutRevocation {
   accessToken: string;
@@ -41,13 +43,55 @@ export interface SecureAuthContextValue {
 
 const SecureAuthCtx = createContext<SecureAuthContextValue | null>(null);
 
-// Serialized SecureStore access: concurrent save/clear operations must not
-// interleave and corrupt the persisted credential pair (E03.7 session vault).
+// Serializes every read/modify/write of the pending-logout queue. Without it a
+// concurrent enqueue and flush both read the same snapshot and the later write
+// silently deletes the other side's records.
 let storageTail: Promise<unknown> = Promise.resolve();
-function serializeStorage<T>(fn: () => Promise<T>): Promise<T> {
-  const p = storageTail.then(fn, fn);
-  storageTail = p.then(() => undefined, () => undefined);
-  return p;
+function withStorageLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = storageTail.then(fn, fn);
+  storageTail = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+// Serializes token persistence so the last sign-in/clear wins on disk as well
+// as in React state when two lifecycle actions interleave.
+let tokenStorageTail: Promise<unknown> = Promise.resolve();
+function withTokenStorageLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = tokenStorageTail.then(fn, fn);
+  tokenStorageTail = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+function isPendingRecord(item: unknown, now: number): item is PendingLogoutRevocation {
+  if (typeof item !== 'object' || item === null) return false;
+  const record = item as PendingLogoutRevocation;
+  return (
+    typeof record.accessToken === 'string' &&
+    typeof record.expiresAt === 'number' &&
+    record.expiresAt > now &&
+    (record.refreshToken === null || typeof record.refreshToken === 'string') &&
+    (record.deviceToken === null || typeof record.deviceToken === 'string')
+  );
+}
+
+/** Exact credential identity — a replacement with new credentials is a new key. */
+function pendingRecordKey(record: PendingLogoutRevocation): string {
+  return JSON.stringify([record.accessToken, record.refreshToken, record.deviceToken]);
+}
+
+/**
+ * Parse a stored queue. `null` means the blob is not a queue at all: the caller
+ * must fail closed instead of treating corruption as "nothing to revoke".
+ */
+function parsePendingQueue(raw: string | null, now: number): PendingLogoutRevocation[] | null {
+  if (raw === null || raw === '') return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter((item): item is PendingLogoutRevocation => isPendingRecord(item, now));
+  } catch {
+    return null;
+  }
 }
 
 async function loadTokens(): Promise<{ token: string | null; refreshToken: string | null }> {
@@ -78,30 +122,18 @@ async function verifyRestoredSession(token: string): Promise<{ ok: boolean; user
   }
 }
 
-async function saveTokens(
-  token: string,
-  refreshToken?: string,
-  guard?: () => boolean,
-): Promise<void> {
-  return serializeStorage(async () => {
-    // Checked inside the serialized section: a superseded write must not land
-    // after the newer account's write.
-    if (guard && !guard()) return;
-    await Promise.all([
-      SecureStore.setItemAsync(TOKEN_KEY, token),
-      refreshToken ? SecureStore.setItemAsync(REFRESH_KEY, refreshToken) : SecureStore.deleteItemAsync(REFRESH_KEY),
-    ]);
-  });
+async function saveTokens(token: string, refreshToken?: string): Promise<void> {
+  await Promise.all([
+    SecureStore.setItemAsync(TOKEN_KEY, token),
+    refreshToken ? SecureStore.setItemAsync(REFRESH_KEY, refreshToken) : SecureStore.deleteItemAsync(REFRESH_KEY),
+  ]);
 }
 
-async function clearTokens(guard?: () => boolean): Promise<void> {
-  return serializeStorage(async () => {
-    if (guard && !guard()) return;
-    await Promise.all([
-      SecureStore.deleteItemAsync(TOKEN_KEY),
-      SecureStore.deleteItemAsync(REFRESH_KEY),
-    ]);
-  });
+async function clearTokens(): Promise<void> {
+  await Promise.all([
+    SecureStore.deleteItemAsync(TOKEN_KEY),
+    SecureStore.deleteItemAsync(REFRESH_KEY),
+  ]);
 }
 
 /**
@@ -110,73 +142,112 @@ async function clearTokens(guard?: () => boolean): Promise<void> {
  * refresh credentials are stored only in SecureStore and expire from this
  * queue no later than the access-token lifetime (24 hours).
  */
-async function queuePendingLogoutRevocation(
+export async function queuePendingLogoutRevocation(
   accessToken: string,
   refreshToken: string | null,
   deviceToken: string | null,
 ): Promise<void> {
-  const now = Date.now();
-  let pending: PendingLogoutRevocation[] = [];
-  try {
-    const raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as unknown;
-      if (Array.isArray(parsed)) {
-        pending = parsed.filter((item): item is PendingLogoutRevocation =>
-          typeof item === 'object' &&
-          item !== null &&
-          typeof (item as PendingLogoutRevocation).accessToken === 'string' &&
-          typeof (item as PendingLogoutRevocation).expiresAt === 'number' &&
-          (item as PendingLogoutRevocation).expiresAt > now,
-        );
-      }
-    }
-  } catch {
-    pending = [];
-  }
-  pending = pending.filter((item) => item.accessToken !== accessToken);
-  pending.push({
+  const record: PendingLogoutRevocation = {
     accessToken,
     refreshToken,
     deviceToken,
-    expiresAt: now + TOKEN_TTL_MS,
+    expiresAt: Date.now() + TOKEN_TTL_MS,
+  };
+  await withStorageLock(async () => {
+    let raw: string | null;
+    try {
+      raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
+    } catch {
+      // One retry: a transient keychain hiccup must not cost a revocation.
+      try {
+        raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
+      } catch {
+        // Writing would replace a queue we cannot see, destroying revocations
+        // that were never sent. The new record is lost instead — the smaller
+        // loss, and it is reported rather than silent.
+        logEvent('logout_revocation_enqueue_unreadable', {});
+        return;
+      }
+    }
+    const now = Date.now();
+    const parsed = parsePendingQueue(raw, now);
+    if (parsed === null) {
+      // Corrupt storage cannot be merged; the explicit new record replaces it.
+      logEvent('logout_revocation_queue_corrupt', {});
+    }
+    // A session has at most one live revocation record: a newer credential
+    // pair for the same access token replaces the stale one.
+    const pending = (parsed ?? []).filter((item) => item.accessToken !== accessToken);
+    pending.push(record);
+    let retained = pending;
+    let dropped = 0;
+    if (retained.length > MAX_PENDING_LOGOUTS) {
+      retained = [...retained].sort((a, b) => a.expiresAt - b.expiresAt).slice(-MAX_PENDING_LOGOUTS);
+      dropped = pending.length - retained.length;
+    }
+    try {
+      await SecureStore.setItemAsync(PENDING_LOGOUT_KEY, JSON.stringify(retained));
+      // Never drop an unresolved revocation silently: it is observable and the
+      // server-side family TTL still bounds the exposure. Reported only after
+      // the eviction actually reached storage.
+      if (dropped > 0) logEvent('logout_revocation_evicted', { dropped });
+    } catch {
+      // The caller cannot retry a record that never reached storage; keep the
+      // in-memory flow alive rather than blocking sign-in.
+      logEvent('logout_revocation_enqueue_failed', {});
+    }
   });
-  await SecureStore.setItemAsync(
-    PENDING_LOGOUT_KEY,
-    JSON.stringify(pending.slice(-MAX_PENDING_LOGOUTS)),
-  );
 }
 
-export async function flushPendingLogoutRevocations(): Promise<boolean> {
-  let pending: PendingLogoutRevocation[] = [];
-  const now = Date.now();
-  let raw: string | null;
-  try {
-    raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
-  } catch {
-    // A transient secure-storage read failure must not destroy a retry record.
-    return false;
-  }
-  if (!raw) return true;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (Array.isArray(parsed)) {
-      pending = parsed.filter((item): item is PendingLogoutRevocation =>
-        typeof item === 'object' &&
-        item !== null &&
-        typeof (item as PendingLogoutRevocation).accessToken === 'string' &&
-        typeof (item as PendingLogoutRevocation).expiresAt === 'number' &&
-        (item as PendingLogoutRevocation).expiresAt > now,
-      );
-    }
-  } catch {
-    // Invalid records are discarded; credentials are never retained indefinitely.
-    await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY).catch(() => undefined);
-    return true;
-  }
+let flushInFlight: Promise<boolean> | null = null;
 
-  const remaining: PendingLogoutRevocation[] = [];
-  for (const item of pending) {
+/**
+ * Drain queued logout revocations. Only an explicit 2xx from the authenticated
+ * logout handler proves the session family was revoked: a 401 can be produced
+ * by the auth middleware before the handler runs (retired access credential,
+ * still-live family), so it keeps the record for a bounded retry.
+ */
+export function flushPendingLogoutRevocations(): Promise<boolean> {
+  if (flushInFlight) return flushInFlight;
+  const run = runFlush().finally(() => {
+    if (flushInFlight === run) flushInFlight = null;
+  });
+  flushInFlight = run;
+  return run;
+}
+
+async function runFlush(): Promise<boolean> {
+  const snapshot = await withStorageLock(async () => {
+    let raw: string | null;
+    try {
+      raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
+    } catch {
+      return { ok: false as const };
+    }
+    const records = parsePendingQueue(raw, Date.now());
+    if (records === null) {
+      // Nothing can be revoked from an unparseable blob, and keeping it would
+      // block push registration for this installation indefinitely.
+      logEvent('logout_revocation_queue_unparseable', {});
+      await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY).catch(() => undefined);
+      return { ok: true as const, records: [] };
+    }
+    if (records.length === 0 && raw) {
+      // Expired records cannot be revoked any more; drop the dead blob.
+      await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY).catch(() => undefined);
+    }
+    return { ok: true as const, records };
+  });
+  if (!snapshot.ok) return false;
+  if (snapshot.records.length === 0) return true;
+
+  // Network runs outside the lock so an enqueue is never blocked on HTTP.
+  const completed = new Set<string>();
+  for (const item of snapshot.records) {
+    // A request that never settles would keep flushInFlight set forever and
+    // wedge every later flush onto it. Bound it like any other network call.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), LOGOUT_FETCH_TIMEOUT_MS);
     try {
       const res = await fetch(`${apiBaseUrl()}/auth/logout`, {
         method: 'POST',
@@ -188,24 +259,40 @@ export async function flushPendingLogoutRevocations(): Promise<boolean> {
           ...(item.refreshToken ? { token: item.refreshToken } : {}),
           ...(item.deviceToken ? { deviceToken: item.deviceToken } : {}),
         }),
+        signal: controller.signal,
       });
-      // A 401 means the old session is already expired/revoked. The
-      // next authenticated account can safely claim the unique device token.
-      if (!res.ok && res.status !== 401) remaining.push(item);
+      if (res.ok) completed.add(pendingRecordKey(item));
     } catch {
-      remaining.push(item);
+      // Offline or timed out: keep the record for the next foreground/cold start.
+    } finally {
+      clearTimeout(timer);
     }
   }
-  try {
-    if (remaining.length > 0) {
-      await SecureStore.setItemAsync(PENDING_LOGOUT_KEY, JSON.stringify(remaining));
-    } else {
-      await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY);
+  if (completed.size === 0) return false;
+
+  // Re-read under the lock and delete only the exact records we completed, so
+  // a record added or replaced while the requests were in flight survives.
+  return withStorageLock(async () => {
+    let raw: string | null;
+    try {
+      raw = await SecureStore.getItemAsync(PENDING_LOGOUT_KEY);
+    } catch {
+      return false;
     }
-  } catch {
-    return false;
-  }
-  return remaining.length === 0;
+    const current = parsePendingQueue(raw, Date.now());
+    if (current === null) return false;
+    const remaining = current.filter((item) => !completed.has(pendingRecordKey(item)));
+    try {
+      if (remaining.length > 0) {
+        await SecureStore.setItemAsync(PENDING_LOGOUT_KEY, JSON.stringify(remaining));
+      } else {
+        await SecureStore.deleteItemAsync(PENDING_LOGOUT_KEY);
+      }
+    } catch {
+      return false;
+    }
+    return remaining.length === 0;
+  });
 }
 
 export function SecureAuthProvider({ children }: { children: React.ReactNode }) {
@@ -214,14 +301,13 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   const [buyerId, setBuyerId] = useState<string | null>(null);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshTokenRef = useRef<string | null>(null);
-  // One refresh flight per initiating session token: concurrent 401s must not
-  // burn a single-use refresh credential twice, and a flight started by a
-  // retired session must not be shared with the live one.
-  const refreshInFlightRef = useRef<{ key: string | null; promise: Promise<void> } | null>(null);
-  // Synchronous lifecycle epoch: incremented before any awaited storage or
-  // network work so a refresh completion cannot publish or persist into a
-  // newer account. Independent of opaque credential rotation.
-  const sessionEpochRef = useRef(0);
+  // Explicit logical session generation. It changes on sign-in, account switch
+  // and logout, but not on credential rotation, so an in-flight restore or
+  // refresh from a retired session cannot publish over the live one.
+  const sessionGenerationRef = useRef(0);
+  // One refresh flight per generation: concurrent 401s must not burn a
+  // single-use refresh credential twice.
+  const refreshInFlightRef = useRef<{ generation: number; promise: Promise<void> } | null>(null);
 
   // Stable getToken that reads the LATEST token via ref — a plain closure would
   // capture the first render's null token and keep every API call unauthenticated.
@@ -230,13 +316,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   const getToken = () => tokenRef.current;
 
   useEffect(() => {
-    // Verified buyer identity, not credential value: a refresh rotation must
-    // not retire the session for the client's 401-retry fence.
-    noteSessionIdentity(buyerId);
-  }, [buyerId]);
-
-  useEffect(() => {
-    initApiClient(getToken);
+    initApiClient(getToken, () => sessionGenerationRef.current);
     setOnUnauthorized(() => refreshAccessToken('unauthorized'));
     return () => { setOnUnauthorized(null); };
   }, []);
@@ -248,35 +328,47 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     const appStateSubscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') void flushPendingLogoutRevocations().catch(() => false);
     });
+    const generation = sessionGenerationRef.current;
     let done = false;
     const finish = async (token: string | null, refreshToken: string | null) => {
       if (done) return;
-      // Verify the restored token against the server before admitting it.
-      // A token that fails /me (expired, revoked, restricted account) is
-      // cleared instead of being silently admitted (E03.7 buyer-session).
-      let admittedToken: string | null = token;
-      let admittedRefresh: string | null = refreshToken;
+      done = true;
+      // Verify the restored token against the server before admitting it. A
+      // token that fails /me (expired, revoked, restricted account) is cleared
+      // instead of being silently admitted (E03.7 buyer-session).
+      let admittedToken = token;
+      let admittedRefresh = refreshToken;
       let admittedBuyerId: string | null = null;
       if (token) {
         const verified = await verifyRestoredSession(token);
         if (!verified.ok) {
           admittedToken = null;
           admittedRefresh = null;
-          await clearTokens().catch(() => undefined);
+          // Never clear a credential a newer sign-in already owns: the restore
+          // belongs to a retired generation.
+          if (generation === sessionGenerationRef.current) {
+            await withTokenStorageLock(async () => {
+              if (generation !== sessionGenerationRef.current) return;
+              const current = await SecureStore.getItemAsync(TOKEN_KEY).catch(() => null);
+              if (current === token) await clearTokens();
+            });
+          }
         } else {
           admittedBuyerId = verified.userId;
         }
       }
-      if (done) return; // timeout may have fired during verification
-      done = true;
-      if (admittedToken) {
-        parentSetToken(admittedToken);
-        // No cookie teardown on launch: revoking the restored token's session
-        // would kill the session we just restored (the API then answers 401
-        // and the app signs the buyer out on every cold start).
+      // A sign-in that started while SecureStore or /me was resolving owns the
+      // session; publishing the restored credential now would replace it.
+      if (generation === sessionGenerationRef.current) {
+        if (admittedToken) {
+          parentSetToken(admittedToken);
+          // No cookie teardown on launch: revoking the restored token's session
+          // would kill the session we just restored (the API then answers 401
+          // and the app signs the buyer out on every cold start).
+        }
+        if (admittedRefresh) refreshTokenRef.current = admittedRefresh;
+        setBuyerId(admittedBuyerId);
       }
-      setBuyerId(admittedBuyerId);
-      if (admittedRefresh) refreshTokenRef.current = admittedRefresh;
       setLoading(false);
     };
     void loadTokens().then(({ token, refreshToken }) => { void finish(token, refreshToken); });
@@ -306,18 +398,17 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
    * server says otherwise, so the session must survive.
    */
   function refreshAccessToken(reason: 'proactive' | 'unauthorized'): Promise<void> {
-    const startedToken = tokenRef.current;
+    const generation = sessionGenerationRef.current;
     const inFlight = refreshInFlightRef.current;
-    if (inFlight && inFlight.key === startedToken) return inFlight.promise;
-    const promise = runRefresh(reason, startedToken).finally(() => {
+    if (inFlight && inFlight.generation === generation) return inFlight.promise;
+    const promise = runRefresh(reason, generation).finally(() => {
       if (refreshInFlightRef.current?.promise === promise) refreshInFlightRef.current = null;
     });
-    refreshInFlightRef.current = { key: startedToken, promise };
+    refreshInFlightRef.current = { generation, promise };
     return promise;
   }
 
-  async function runRefresh(reason: 'proactive' | 'unauthorized', startedToken: string | null): Promise<void> {
-    const epoch = sessionEpochRef.current;
+  async function runRefresh(reason: 'proactive' | 'unauthorized', generation: number): Promise<void> {
     const rt = refreshTokenRef.current;
     if (rt) {
       try {
@@ -327,24 +418,28 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
           body: JSON.stringify({ token: rt }),
         });
         if (!res.ok) throw new Error(`refresh ${res.status}`);
-        const { token, refreshToken, userId } = await res.json() as { token: string; refreshToken: string | null; userId?: unknown };
-        // The session that started this refresh may have been replaced (account
-        // switch, sign-out) while the request was in flight. Its result belongs
-        // to the retired session and must not overwrite the live one.
-        if (tokenRef.current !== startedToken || sessionEpochRef.current !== epoch) return;
-        // Refresh tokens are single-use: the server consumed rt and issued a
-        // replacement, so save the new one — keeping rt strands the session.
-        // Check and call in the same tick: a logout/account switch either
-        // happens before this write (and is seen here) or queues its own
-        // serialized storage operation after it.
-        if (sessionEpochRef.current !== epoch) return;
-        await saveTokens(token, refreshToken ?? rt, () => sessionEpochRef.current === epoch);
-        // A delayed SecureStore completion must not resurrect the retired
-        // session after logout/account switch changed the epoch.
-        if (tokenRef.current !== startedToken || sessionEpochRef.current !== epoch) return;
-        refreshTokenRef.current = refreshToken ?? rt;
-        if (typeof userId === 'string' && userId) setBuyerId(userId);
-        parentSetToken(token);
+        const { token, refreshToken, userId } = await res.json() as {
+          token: string;
+          refreshToken: string | null;
+          userId?: unknown;
+        };
+        // The session that started this refresh may have been replaced
+        // (account switch, sign-out) while the request was in flight. Its
+        // result belongs to the retired session and must not be published.
+        if (generation !== sessionGenerationRef.current) return;
+        const rotated = refreshToken ?? rt;
+        await withTokenStorageLock(async () => {
+          if (generation !== sessionGenerationRef.current) return;
+          // Refresh tokens are single-use: the server consumed rt and issued a
+          // replacement, so save the new one — keeping rt strands the session.
+          await saveTokens(token, rotated);
+          refreshTokenRef.current = rotated;
+          // Same critical section as storage: a logout racing this refresh must
+          // not snapshot the access credential the server just retired.
+          tokenRef.current = token;
+          parentSetToken(token);
+          if (typeof userId === 'string' && userId) setBuyerId(userId);
+        });
         return;
       } catch {
         // refresh failed — fall through: clear tokens, require re-login
@@ -352,86 +447,80 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     } else if (reason === 'proactive' || !tokenRef.current) {
       return;
     }
-    if (tokenRef.current !== startedToken || sessionEpochRef.current !== epoch) return;
+    if (generation !== sessionGenerationRef.current) return;
     await endSession('unauthorized');
   }
 
   async function endSession(reason: 'logout' | 'unauthorized'): Promise<void> {
-    // Retire the logical session synchronously, before any awaited storage or
-    // network work, so an in-flight refresh cannot publish into it.
-    const epoch = ++sessionEpochRef.current;
-    bumpSessionGeneration();
+    // Starting the end of a session is synchronous: any refresh or restore
+    // still in flight becomes stale before it can publish.
+    const generation = ++sessionGenerationRef.current;
     const dying = tokenRef.current;
+    // Snapshot the credential pair before any await; a refresh completing in
+    // the meantime must not hand its successor to the dying session's record.
+    const dyingRefresh = refreshTokenRef.current;
     if (dying) {
       const deviceToken = await SecureStore.getItemAsync(PUSH_TOKEN_KEY).catch(() => null);
-      await queuePendingLogoutRevocation(
-        dying,
-        refreshTokenRef.current,
-        deviceToken,
-      ).catch(() => undefined);
+      await queuePendingLogoutRevocation(dying, dyingRefresh, deviceToken).catch(() => undefined);
       // Do not hold the UI on a network request. The saved queue retries on
       // resume, cold start and before the next account signs in.
       void flushPendingLogoutRevocations().catch(() => false);
     }
-    await clearTokens(() => sessionEpochRef.current === epoch);
-    // A new sign-in started while the old session was being torn down; it owns
-    // the live state and storage now.
-    if (sessionEpochRef.current !== epoch) return;
-    refreshTokenRef.current = null;
-    setBuyerId(null);
-    parentSetToken('');
-    clearCachedOrders();
-    // Search history is device-global storage — never hand buyer A's queries
-    // to buyer B (same account-switch boundary as the cart and order caches).
-    void clearRecentSearches();
-    if (reason === 'logout') logEvent('logout_completed', {});
+    await withTokenStorageLock(async () => {
+      if (generation !== sessionGenerationRef.current) return;
+      await clearTokens();
+      refreshTokenRef.current = null;
+      setBuyerId(null);
+      parentSetToken('');
+      clearCachedOrders();
+      // Search history is device-global storage — never hand buyer A's queries
+      // to buyer B (same account-switch boundary as the cart and order caches).
+      void clearRecentSearches();
+      if (reason === 'logout') logEvent('logout_completed', {});
+    });
   }
 
   async function setToken(t: string, refreshToken?: string, userId?: string | null): Promise<void> {
+    // A sign-in is a new logical session, claimed synchronously so a pending
+    // restore or refresh from the previous session cannot publish afterwards.
+    const generation = ++sessionGenerationRef.current;
     const previous = tokenRef.current;
-    if (previous && previous !== t) {
-      // Synchronous epoch bump before storage/network awaits: any in-flight
-      // refresh or delayed write for the prior credential is now stale.
-      sessionEpochRef.current += 1;
-      // A different credential is not proof of the same buyer. Fence in-flight
-      // requests immediately, independent of opaque-token contents.
-      bumpSessionGeneration();
-    }
-    // Capture after the synchronous bump: a newer switch during the awaits
-    // below invalidates this write.
-    const writeEpoch = sessionEpochRef.current;
+    const previousRefresh = refreshTokenRef.current;
     if (previous && previous !== t) {
       const deviceToken = await SecureStore.getItemAsync(PUSH_TOKEN_KEY).catch(() => null);
-      await queuePendingLogoutRevocation(
-        previous,
-        refreshTokenRef.current,
-        deviceToken,
-      ).catch(() => undefined);
-      await flushPendingLogoutRevocations().catch(() => false);
-    } else {
-      await flushPendingLogoutRevocations().catch(() => false);
+      await queuePendingLogoutRevocation(previous, previousRefresh, deviceToken).catch(() => undefined);
+      // Account switch without an explicit sign-out: never carry the previous
+      // buyer's orders or search history into the new session.
+      clearCachedOrders();
+      void clearRecentSearches();
     }
-    await saveTokens(t, refreshToken, () => sessionEpochRef.current === writeEpoch);
-    // A newer account/sign-out superseded this write while SecureStore was
-    // completing; do not publish the stale credential into the live session.
-    if (sessionEpochRef.current !== writeEpoch) return;
-    // Access-only sign-in starts a new session: the previous account's refresh
-    // credential must not survive it.
-    refreshTokenRef.current = refreshToken ?? null;
-    if (userId) setBuyerId(userId);
-    else setBuyerId(null);
-    void (async () => {
-      if (userId) return;
-      const verified = await verifyRestoredSession(t);
-      if (verified.ok && tokenRef.current === t) setBuyerId(verified.userId);
-    })();
-    // No session-cookie teardown here: the server revokes the session id
-    // carried by the presented token, so calling /auth/logout with the NEW
-    // token killed the session this call just created (every API call after
-    // it answered 401 and the app signed itself out). The old cookie cannot
-    // outlive the new one anyway — the login response overwrites the jar
-    // entry with the same cookie name.
-    parentSetToken(t);
+    // Never hold sign-in on the network: the queue is durable and
+    // NotificationProvider drains it before binding this device's push token.
+    void flushPendingLogoutRevocations().catch(() => false);
+    if (generation !== sessionGenerationRef.current) return;
+    await withTokenStorageLock(async () => {
+      if (generation !== sessionGenerationRef.current) return;
+      await saveTokens(t, refreshToken);
+      // Access-only sign-in starts a new session: the previous account's
+      // refresh credential must not survive it.
+      refreshTokenRef.current = refreshToken ?? null;
+      // No session-cookie teardown here: the server revokes the session id
+      // carried by the presented token, so calling /auth/logout with the NEW
+      // token killed the session this call just created (every API call after
+      // it answered 401 and the app signed itself out). The old cookie cannot
+      // outlive the new one anyway — the login response overwrites the jar
+      // entry with the same cookie name.
+      parentSetToken(t);
+      setBuyerId(userId ?? null);
+    });
+    // Server is authoritative for buyer identity: access-only sign-ins have no
+    // caller-supplied id, so verify the new credential before trusting one.
+    if (!userId) {
+      void (async () => {
+        const verified = await verifyRestoredSession(t);
+        if (verified.ok && tokenRef.current === t) setBuyerId(verified.userId);
+      })();
+    }
   }
 
   async function clearToken(): Promise<void> {
@@ -445,13 +534,12 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   );
 }
 
-export function useBuyerId(): string | null {
-  const ctx = useContext(SecureAuthCtx);
-  return ctx?.buyerId ?? null;
-}
-
 export function useSecureAuth(): SecureAuthContextValue {
   const ctx = useContext(SecureAuthCtx);
   if (!ctx) throw new Error('useSecureAuth must be used inside SecureAuthProvider');
   return ctx;
+}
+
+export function useBuyerId(): string | null {
+  return useSecureAuth().buyerId;
 }

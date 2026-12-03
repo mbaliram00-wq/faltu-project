@@ -176,6 +176,19 @@ async function getAssignedRider(orderId: string, riderToken: string): Promise<st
   throw new Error(`No rider assigned to order ${orderId}`);
 }
 
+/**
+ * The assignment row and the order CAS are separate writes, so a rider can be
+ * resolvable while the order is still PACKED. Poll the order itself.
+ */
+async function waitForAssigned(orderId: string, token: Token): Promise<void> {
+  for (let i = 0; i < 40; i++) {
+    const current = await call('GET', `/orders/${orderId}`, { token });
+    if (current.body?.status === 'ASSIGNED') return;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`order ${orderId} did not reach ASSIGNED after assignment`);
+}
+
 /** COD order: no PSP step — the server confirms it at creation. */
 async function createCodOrder(
   buyerToken: string,
@@ -233,14 +246,8 @@ async function pickPackAndAssign(
   const deliveryToken =
     assignedRiderId === SEED.riderId ? riderToken : await mint(assignedRiderId, 'rider');
   expect(deliveryToken, 'no token for the assigned rider').toBeTruthy();
-  // The assignment row and the order CAS are separate writes: wait for the
-  // order itself to be ASSIGNED before the rider tries PICKED_UP.
-  for (let i = 0; i < 40; i++) {
-    const current = await call('GET', `/orders/${orderId}`, { token: pickerToken });
-    if (current.body?.status === 'ASSIGNED') return deliveryToken!;
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  throw new Error(`order ${orderId} did not reach ASSIGNED after assignment`);
+  await waitForAssigned(orderId, pickerToken);
+  return deliveryToken!;
 }
 
 /**
@@ -410,6 +417,7 @@ describe('E2E journeys (optional, live server)', () => {
 
     // Dispatch: the PACKED transition offers riders (or auto-assigns at peak).
     const assignedRiderId = await getAssignedRider(order.id, rider);
+    await waitForAssigned(order.id, buyer);
     const assigned = await call('GET', `/orders/${order.id}`, { token: buyer });
     expect(assigned.body.status).toBe('ASSIGNED');
     // The delivery leg belongs to the ASSIGNED rider — not to any rider.
@@ -984,6 +992,7 @@ describe('E2E journeys (optional, live server)', () => {
       assignedRiderId === SEED.riderId ? rider : await mint(assignedRiderId, 'rider');
     expect(deliveryToken, 'no token for the assigned food rider').toBeTruthy();
 
+    await waitForAssigned(order.id, buyer);
     const assigned = await call('GET', `/orders/${order.id}`, { token: buyer });
     expect(assigned.body.status).toBe('ASSIGNED');
     await failRetryAndReturn(order.id, deliveryToken!, buyer);

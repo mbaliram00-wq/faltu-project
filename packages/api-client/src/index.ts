@@ -2948,6 +2948,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     if (token) {
       allHeaders.Authorization = `Bearer ${token}`;
     }
+    const genAtSend = currentGeneration();
     // CSRF: read faltu_csrf cookie and attach for state-mutating requests
     if (method !== 'GET' && method !== 'HEAD') {
       const g = globalThis as { document?: { cookie: string } };
@@ -3007,9 +3008,14 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       // A delayed 401 for a request whose active session has changed (account
       // switch, logout) must not be retried under the new credentials: the
       // original request belongs to the prior session and must be rejected.
+      // A stable logical generation means the token merely rotated within the
+      // same session, so the already-refreshed credential is safe to retry.
       // Anonymous requests (initial token null) may still heal when a token
       // becomes available mid-flight, but only for reads.
-      if (token !== null && tokenAtFailure !== token) {
+      const rotatedWithinSession = token !== null && tokenAtFailure !== token
+        && !!options.getSessionGeneration && genAtSend != null
+        && genAtSend === currentGeneration();
+      if (token !== null && tokenAtFailure !== token && !rotatedWithinSession) {
         throw new ApiError(res.status, code, message, err?.error?.details);
       }
       // Anonymous mutations are never retried: there is no session to bind
@@ -3017,15 +3023,21 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       if (isMutation && token === null) {
         throw new ApiError(res.status, code, message, err?.error?.details);
       }
-      if (token) {
+      // A same-session rotation already produced a fresh credential; retry
+      // with it instead of starting a second refresh.
+      let genAtRefresh: string | number | null = rotatedWithinSession ? genAtSend : null;
+      if (token && !rotatedWithinSession) {
         const genBefore = currentGeneration();
         const refresh = await startRefresh();
         const genAfter = currentGeneration();
+        genAtRefresh = genAfter;
         const hasGeneration = !!options.getSessionGeneration;
         if (hasGeneration) {
           // Reject if the logical session changed while refresh was in flight.
-          // Asynchronous rotation within the same session is legitimate.
-          if (genBefore !== null && genBefore !== genAfter) {
+          // Asynchronous rotation within the same session is legitimate. A
+          // null generation on both sides means no source is registered yet,
+          // which is not a session change.
+          if (genBefore !== genAfter) {
             throw new ApiError(res.status, code, message, err?.error?.details);
           }
         } else if (refresh.sync !== refresh.post) {
@@ -3033,9 +3045,18 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         }
       }
       const retryToken = options.getToken ? await options.getToken() : null;
+      // The account can change while the token is read; the retry must not be
+      // replayed under the next session's credentials.
+      if (genAtRefresh !== null && options.getSessionGeneration
+        && currentGeneration() !== genAtRefresh) {
+        throw new ApiError(res.status, code, message, err?.error?.details);
+      }
         const retryHeaders: Record<string, string> = { ...allHeaders };
         if (retryToken) retryHeaders.Authorization = `Bearer ${retryToken}`;
-        else delete retryHeaders.Authorization;
+        // `token` was the header we injected. If the session ended while the
+        // refresh ran, retrying under the retired bearer is worse than
+        // retrying anonymously (the server refuses it either way).
+        else if (token) delete retryHeaders.Authorization;
         // Never carry a stale CSRF token into the retry; re-read the cookie.
         const freshCsrf = readCsrfToken();
         if (freshCsrf) retryHeaders['x-csrf-token'] = freshCsrf;
