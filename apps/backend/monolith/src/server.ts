@@ -2340,6 +2340,19 @@ app.use(
         ...(ev.note ? { note: ev.note } : {}),
       }));
     },
+    // P0: a linked order needs real ownership — buyer, the rider's CURRENT
+    // assignment, or an ops role. A shared store is not access.
+    canAccessOrder: async (orderId, viewer) => {
+      if (viewer.role === 'support' || viewer.role === 'admin') {
+        // Same role matrix as the order-read routes, not an unconditional bypass.
+        return policyEnforcer({ role: viewer.role, sub: viewer.id })('order', 'read');
+      }
+      if (viewer.role !== 'buyer' && viewer.role !== 'rider') return false;
+      const order = await getOrder(orderId);
+      if (!order) return false;
+      if (viewer.role === 'buyer') return order.buyerId === viewer.id;
+      return (await getAssignment(orderId))?.riderId === viewer.id;
+    },
   }),
 );
 // Seed riders — least-load (+ distance when locations known) auto-assign
