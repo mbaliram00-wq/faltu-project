@@ -1,9 +1,10 @@
 // Source-contract tests for the grocery category browser.
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync(new URL('./CategoryGridScreen.tsx', import.meta.url), 'utf8');
+const source = readFileSync(path.join(import.meta.dirname, './CategoryGridScreen.tsx'), 'utf8');
 
 describe('grocery category discovery', () => {
   it('keeps product and brand search reachable from both category states', () => {

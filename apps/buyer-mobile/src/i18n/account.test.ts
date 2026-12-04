@@ -1,4 +1,6 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { DICTS, LOCALES, t } from './account';
 import { formatGeocode } from '../utils/addressDisplay';
@@ -92,7 +94,7 @@ describe('account i18n', () => {
   });
 
   it('keeps each source dictionary free of duplicate keys', () => {
-    const source = readFileSync(new URL('./account.ts', import.meta.url), 'utf8');
+    const source = readFileSync(path.join(import.meta.dirname, './account.ts'), 'utf8');
     const lines = source.split('\\n');
     const keysFor = (name: 'EN' | 'HI' | 'BHO', end: string) => {
       const start = lines.findIndex((line) => line.startsWith(`const ${name}:`));

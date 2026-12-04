@@ -63,7 +63,7 @@ describe('lifecycle integration (optional)', () => {
     }
   });
 
-  it('COD order → auto-accept → cancel releases stock', async (ctx) => {
+  it('unavailable prepaid leaves stock untouched; COD auto-accept and cancellation release stock', async (ctx) => {
     if (!live || !token) {
       ctx.skip();
       return;
@@ -112,6 +112,38 @@ describe('lifecycle integration (optional)', () => {
     expect(invBefore.available).toBe(10);
     expect(invBefore.reserved).toBe(0);
 
+    // The integration monolith explicitly disables YouPI. Reject both the
+    // legacy omitted tender and explicit PREPAID before any durable writes.
+    for (const paymentMethod of [undefined, 'PREPAID'] as const) {
+      const key = randomUUID();
+      const rejected = await fetch(`${BASE}/orders`, {
+        method: 'POST',
+        headers: { ...headers, 'Idempotency-Key': key },
+        body: JSON.stringify({
+          storeId: SEED.storeId,
+          paymentMethod,
+          items: [{ productId, quantity: 1 }],
+        }),
+      });
+      expect(rejected.status).toBe(409);
+      expect(await rejected.json()).toMatchObject({
+        error: { details: { code: 'ONLINE_PAYMENT_UNAVAILABLE' } },
+      });
+      expect(await prisma.orderCreationIdempotency.count({
+        where: { buyerId: SEED.buyerId, key },
+      })).toBe(0);
+      expect(await prisma.orderItem.count({ where: { productId } })).toBe(0);
+
+      const invRejected = await fetch(`${BASE}/inventory/${SEED.storeId}/${productId}`, {
+        headers: adminHeaders,
+      });
+      expect(invRejected.status).toBe(200);
+      expect(await invRejected.json()).toMatchObject({
+        available: invBefore.available,
+        reserved: invBefore.reserved,
+      });
+    }
+
     const orderRes = await fetch(`${BASE}/orders`, {
       method: 'POST',
       headers,
@@ -128,6 +160,16 @@ describe('lifecycle integration (optional)', () => {
     expect(Number.isSafeInteger(order.deliveryFeePaisa)).toBe(true);
     expect(order.deliveryFeePaisa).toBeGreaterThanOrEqual(0);
     expect(order.totalPaisa).toBe(SEED.productPricePaisa + order.deliveryFeePaisa);
+
+    // COD acceptance is an order transition, not evidence of cash collection
+    // or a captured online payment. Inspect the durable financial records.
+    expect(await prisma.order.findUnique({ where: { id: order.id } })).toMatchObject({
+      paymentMethod: 'COD',
+      codDuePaisa: order.totalPaisa,
+      codCollectedPaisa: 0,
+      codStatus: 'UNPAID',
+    });
+    expect(await prisma.payment.findUnique({ where: { orderId: order.id } })).toBeNull();
 
     const orderAfter = (await fetch(`${BASE}/orders/${order.id}`, { headers }).then((r) =>
       r.json(),
@@ -157,6 +199,17 @@ describe('lifecycle integration (optional)', () => {
     }).then((r) => r.json())) as { available: number; reserved: number };
     expect(invEnd.available).toBe(invBefore.available);
     expect(invEnd.reserved).toBe(invBefore.reserved);
+
+    // Cancelling an uncollected COD order cannot produce a PSP refund or
+    // manufacture collection evidence. Do not assume cancellation clears due.
+    expect(await prisma.order.findUnique({ where: { id: order.id } })).toMatchObject({
+      status: 'CANCELLED',
+      paymentMethod: 'COD',
+      codCollectedPaisa: 0,
+    });
+    expect(await prisma.payment.findUnique({ where: { orderId: order.id } })).toBeNull();
+    expect(await prisma.refund.count({ where: { orderId: order.id } })).toBe(0);
+    expect(await prisma.codCollection.count({ where: { orderId: order.id } })).toBe(0);
   });
 
   it('payments/checkout: invalid Idempotency-Key format → 400 BAD_REQUEST', async (ctx) => {

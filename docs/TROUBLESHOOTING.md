@@ -1,6 +1,6 @@
 # Troubleshooting Guide (Stage 1)
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-12-01
 **Status: Implemented** — covers Stage 1 monolith, ws-gateway, Postgres, Redis, CI.
 
 > **Related:** [ONBOARDING.md](./ONBOARDING.md) · [SETUP.md](./SETUP.md) · [RUNBOOK.md](./RUNBOOK.md) · [API.md](./API.md) · [OBSERVABILITY.md](./OBSERVABILITY.md) · [ENV.md](./ENV.md)
@@ -20,8 +20,8 @@ Collect: `X-Request-Id`, HTTP status, response body `error.code`, recent deploy 
 
 | Symptom | Checks | Fix |
 | --- | --- | --- |
-| `pnpm install` fails | Check the local Node pin and exact pnpm 10.33.0; Corepack is not bundled with Node 26 | Follow [SETUP.md](./SETUP.md); install `pnpm@10.33.0` with npm in a user-owned Node 26 environment |
-| Docker services down | `docker compose ps` | `docker compose up -d` / `make setup` |
+| `pnpm install` fails | Verify Node against `.node-version` / Makefile and pnpm `10.33.0` | Use a user-owned Node installation; `npm install --global pnpm@10.33.0` if needed, or activate the pinned version with already-installed Corepack. Node 26 does not bundle Corepack. |
+| Docker services down | `docker compose ps` | `docker compose up -d`; for first-time guarded setup, follow [SETUP.md](./SETUP.md) |
 | Port in use 3000/3001/5434/6379 | `ss -lptn \| grep -E '3000\|3001\|5434\|6379'` | Stop conflicting process or change env ports |
 | Packages not built | Import errors for `@faltu/*` | `pnpm build` or `pnpm eco dev` |
 
@@ -74,7 +74,7 @@ Collect: `X-Request-Id`, HTTP status, response body `error.code`, recent deploy 
 
 | Job step | Fix |
 | --- | --- |
-| typecheck | `pnpm typecheck` locally on Node 24 |
+| typecheck | `pnpm typecheck` locally on Node 26 |
 | lint | `pnpm lint` |
 | test | `pnpm test` |
 | build | `pnpm build` — fix package exports |
@@ -114,3 +114,15 @@ Search logs for that id across monolith access logs ([OBSERVABILITY.md](./OBSERV
 - [FAILURE_MODES.md](./FAILURE_MODES.md)
 - [BACKUP_RESTORE.md](./BACKUP_RESTORE.md)
 - [ERROR_HANDLING.md](./ERROR_HANDLING.md)
+
+## Docker and CI debugging
+
+- Validate configuration: `docker compose config --quiet`
+- Inspect service state: `docker compose ps`
+- View backend logs: `docker compose logs -f monolith ws-gateway`
+- Rebuild images: `docker compose build --no-cache monolith ws-gateway`
+- Routine shutdown: `docker compose down` (preserves named database volumes).
+- Destructive disposable-state cleanup: `docker compose down -v` removes Compose volumes; use only after confirming the local project/context and that the volumes contain no data to retain.
+- Run the GitHub Docker workflow locally by reproducing its commands in order: compose validation, image builds, startup smoke, integration tests.
+- CI image scans fail on `HIGH` or `CRITICAL` findings; update base images or dependencies and rerun.
+- GHCR publishing is manual via `workflow_dispatch` and requires typing `publish`; it uses the repository `GITHUB_TOKEN` with `packages: write` only in that job.

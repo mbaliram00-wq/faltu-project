@@ -1,9 +1,11 @@
+// @vitest-environment node
 // Source-contract tests for exact-outlet eligibility on Product Detail.
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync(new URL('./ProductDetailScreen.tsx', import.meta.url), 'utf8');
-const stepper = readFileSync(new URL('../components/CartStepper.tsx', import.meta.url), 'utf8');
+const source = readFileSync(path.join(import.meta.dirname, './ProductDetailScreen.tsx'), 'utf8');
+const stepper = readFileSync(path.join(import.meta.dirname, '../components/CartStepper.tsx'), 'utf8');
 
 describe('product detail outlet eligibility', () => {
   it('checks the resolved product store against the selected coordinates', () => {

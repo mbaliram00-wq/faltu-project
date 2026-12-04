@@ -1,10 +1,11 @@
 // Source-contract tests for the buyer Profile hub.
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync(new URL('./ProfileScreen.tsx', import.meta.url), 'utf8');
-const ordersSource = readFileSync(new URL('../state/OrdersContext.tsx', import.meta.url), 'utf8');
+const source = readFileSync(path.join(import.meta.dirname, './ProfileScreen.tsx'), 'utf8');
+const ordersSource = readFileSync(path.join(import.meta.dirname, '../state/OrdersContext.tsx'), 'utf8');
 
 describe('buyer profile data trust', () => {
   it('clears private profile reads across credential changes and abandons old focus reads', () => {

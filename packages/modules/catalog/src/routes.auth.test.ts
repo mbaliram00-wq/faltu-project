@@ -4,9 +4,8 @@ import { AppError } from '@faltu/utils/error';
 import type { Server } from 'node:http';
 
 vi.mock('@faltu/db', () => {
-  return {
-    prisma: {
-      store: {
+  const prismaMock: Record<string, any> = {
+    store: {
         findUnique: vi.fn(),
         findFirst: vi.fn(),
         findMany: vi.fn(),
@@ -17,11 +16,15 @@ vi.mock('@faltu/db', () => {
       product: { findMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() },
       addon: { findMany: vi.fn(), create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() },
       order: { findMany: vi.fn() },
-      supportCase: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
-      supportCaseMessage: { create: vi.fn() },
+      supportCase: { findMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
+      supportCaseMessage: { findFirst: vi.fn(), create: vi.fn() },
       leaveSchedule: { findMany: vi.fn(), create: vi.fn(), findFirst: vi.fn(), delete: vi.fn() },
-    },
   };
+  // Support-case creation is wrapped in prisma.$transaction.
+  prismaMock.$queryRaw = async () => [];
+  prismaMock.refund = { findFirst: vi.fn().mockResolvedValue(null) };
+  prismaMock.$transaction = async (fn: (tx: unknown) => unknown) => fn(prismaMock);
+  return { prisma: prismaMock };
 });
 
 import { prisma } from '@faltu/db';
@@ -343,6 +346,130 @@ describe('catalog route authorization', () => {
     storePartnerId = 'partner-2';
     vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({ id: '44444444-4444-4444-8444-444444444444', storeId: '22222222-2222-4222-8222-222222222222', subject: 'x', status: 'OPEN', messages: [] } as never);
     expect(await req('GET', '/catalog/stores/22222222-2222-4222-8222-222222222222/support-cases/44444444-4444-4444-8444-444444444444')).toBe(403);
+  });
+
+  // Issue #403 — durable idempotency for store support-case creation.
+  const STORE = '22222222-2222-4222-8222-222222222222';
+  const CASES = `/catalog/stores/${STORE}/support-cases`;
+  const fingerprintOf = async (payload: { subject: string; message: string }) => {
+    const { createHash } = await import('node:crypto');
+    return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+  };
+
+  it('creates a support case and never returns the internal idempotency columns', async () => {
+    vi.mocked(prisma.supportCase.findFirst).mockResolvedValue(null as never);
+    vi.mocked(prisma.supportCase.create).mockResolvedValue({
+      id: 'case-1',
+      storeId: STORE,
+      subject: 'Refund',
+      status: 'OPEN',
+      idempotencyKey: 'key-abc',
+      idempotencyHash: 'hash-1',
+      messages: [{ id: 'm-1', body: 'please refund', idempotencyKey: 'key-abc', idempotencyHash: 'hash-1' }],
+    } as never);
+
+    const res = await fetch(`${base}${CASES}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ subject: 'Refund', message: 'please refund', idempotencyKey: 'key-abc' }),
+    });
+    const body = await res.json() as Record<string, any>;
+
+    expect(res.status).toBe(201);
+    expect(body.idempotencyKey).toBeUndefined();
+    expect(body.idempotencyHash).toBeUndefined();
+    expect(body.messages[0].idempotencyKey).toBeUndefined();
+    // The durable key and its fingerprint are persisted, not just echoed.
+    const createArg = vi.mocked(prisma.supportCase.create).mock.calls[0]?.[0] as any;
+    expect(createArg.data.idempotencyKey).toBe('key-abc');
+    expect(createArg.data.idempotencyHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('replays the existing case for an identical idempotency key', async () => {
+    const payload = { subject: 'Refund', message: 'please refund' };
+    vi.mocked(prisma.supportCase.findFirst).mockResolvedValue({
+      id: 'case-1',
+      storeId: STORE,
+      subject: payload.subject,
+      status: 'OPEN',
+      idempotencyKey: 'key-abc',
+      idempotencyHash: await fingerprintOf(payload),
+      messages: [],
+    } as never);
+
+    const res = await fetch(`${base}${CASES}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...payload, idempotencyKey: 'key-abc' }),
+    });
+    const body = await res.json() as Record<string, any>;
+
+    expect(res.status).toBe(200);
+    expect(body.id).toBe('case-1');
+    expect(body.idempotencyHash).toBeUndefined();
+    expect(prisma.supportCase.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a reused idempotency key with a different payload', async () => {
+    vi.mocked(prisma.supportCase.findFirst).mockResolvedValue({
+      id: 'case-1',
+      storeId: STORE,
+      status: 'OPEN',
+      idempotencyKey: 'key-abc',
+      idempotencyHash: await fingerprintOf({ subject: 'Refund', message: 'original' }),
+      messages: [],
+    } as never);
+
+    const res = await fetch(`${base}${CASES}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ subject: 'Refund', message: 'different', idempotencyKey: 'key-abc' }),
+    });
+
+    expect(res.status).toBe(409);
+    expect(prisma.supportCase.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed idempotency key', async () => {
+    const res = await fetch(`${base}${CASES}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ subject: 'Refund', idempotencyKey: 'bad key with spaces' }),
+    });
+
+    expect(res.status).toBe(400);
+  });
+
+  it('strips idempotency columns from PATCH responses', async () => {
+    const caseId = '44444444-4444-4444-8444-444444444444';
+    vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({
+      id: caseId,
+      storeId: STORE,
+      subject: 'x',
+      status: 'OPEN',
+      messages: [],
+    } as never);
+    vi.mocked(prisma.supportCase.update).mockResolvedValue({
+      id: caseId,
+      storeId: STORE,
+      subject: 'y',
+      status: 'RESOLVED',
+      idempotencyKey: 'key-abc',
+      idempotencyHash: 'hash-1',
+      messages: [{ id: 'm-1', body: 'hi', idempotencyKey: 'key-abc', idempotencyHash: 'hash-1' }],
+    } as never);
+
+    const res = await fetch(`${base}/catalog/stores/${STORE}/support-cases/${caseId}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'RESOLVED' }),
+    });
+    const body = await res.json() as Record<string, any>;
+
+    expect(res.status).toBe(200);
+    expect(body.idempotencyKey).toBeUndefined();
+    expect(body.idempotencyHash).toBeUndefined();
+    expect(body.messages[0].idempotencyKey).toBeUndefined();
   });
 
   it.each(['picker', 'packer', 'kitchen', 'supplier', 'rider', 'buyer'])(

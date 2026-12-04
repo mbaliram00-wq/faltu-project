@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   codOutstandingPaisa,
+  orderBoardEmptyState,
+  orderSlaMinutes,
   handoverCodeDisplay,
   handoverEligible,
   imagePreviewUri,
@@ -20,7 +22,9 @@ describe('laneOf', () => {
     expect(laneOf('PICKING')).toBe('preparing');
     expect(laneOf('PACKING')).toBe('preparing');
     expect(laneOf('PACKED')).toBe('ready');
-    expect(laneOf('ASSIGNED')).toBe('picked');
+    expect(laneOf('ASSIGNED')).toBe('ready');
+    expect(inLane('ASSIGNED', 'picked')).toBe(false);
+    expect(inLane('ASSIGNED', 'ready')).toBe(true);
     expect(laneOf('PICKED_UP')).toBe('picked');
     expect(laneOf('IN_TRANSIT')).toBe('picked');
     expect(laneOf('REFUNDED')).toBe('cancelled');
@@ -183,5 +187,38 @@ describe('handoverCodeDisplay', () => {
   it('trims and uppercases, never logs', () => {
     expect(handoverCodeDisplay('  ab12  ')).toBe('AB12');
     expect(handoverCodeDisplay(null)).toBe('');
+  });
+});
+
+describe('order board empty state', () => {
+  for (const board of ['unknown', 'confirmed', 'unavailable'] as const) {
+    for (const refreshing of [false, true]) {
+      for (const filtered of [false, true]) {
+        it(`renders ${board} with refreshing=${refreshing}, filtered=${filtered}`, () => {
+          const expected = board === 'confirmed'
+            ? (filtered ? 'filtered' : 'empty')
+            : (refreshing ? 'loading' : 'unavailable');
+          expect(orderBoardEmptyState(board, refreshing, filtered)).toBe(expected);
+        });
+      }
+    }
+  }
+});
+
+describe('outlet-scoped order SLA', () => {
+  it('uses only the matching loaded outlet SLA', () => {
+    expect(orderSlaMinutes('a', 'a', { id: 'a', slaMinutes: 20 })).toBe(20);
+    expect(orderSlaMinutes('b', 'a', { id: 'a', slaMinutes: 20 })).toBe(0);
+    expect(orderSlaMinutes('b', 'b', { id: 'a', slaMinutes: 20 })).toBe(0);
+    expect(orderSlaMinutes('a', 'a', null)).toBe(0);
+    expect(orderSlaMinutes(null, 'a', { id: 'a', slaMinutes: 20 })).toBe(0);
+    expect(orderSlaMinutes('', '', { id: '', slaMinutes: 20 })).toBe(0);
+  });
+  it('does not substitute delivery ETA or invalid SLA values', () => {
+    const etaOnly = { id: 'a', etaMinutes: 35 };
+    expect(orderSlaMinutes('a', 'a', etaOnly)).toBe(0);
+    for (const slaMinutes of [undefined, null, 0, -1, NaN, Infinity]) {
+      expect(orderSlaMinutes('a', 'a', { id: 'a', slaMinutes })).toBe(0);
+    }
   });
 });

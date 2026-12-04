@@ -6620,7 +6620,11 @@ paths:
       tags:
       - Catalog
       summary: Open a store support case
-      description: Body `{ subject, message? }` → 201 OPEN case; the first message is stored as a SupportCaseMessage authored by the JWT sub.
+      description: |
+        Body `{ subject, message? }` → 201 OPEN case; the first message is stored as a
+        SupportCaseMessage authored by the JWT sub. Replaying the same `Idempotency-Key`
+        with the same payload returns the existing case as 200; reusing the key with a
+        different payload returns 409. The key is scoped to the store.
       operationId: createStoreSupportCase
       security:
       - bearerAuth: []
@@ -6631,6 +6635,14 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: 1-128 chars of `[A-Za-z0-9._:-]`; enables durable replay.
+        schema:
+          type: string
+          maxLength: 128
+          pattern: '^[A-Za-z0-9._:-]+$'
       requestBody:
         required: true
         content:
@@ -6646,13 +6658,24 @@ paths:
                 message:
                   type: string
                   maxLength: 1000
+                idempotencyKey:
+                  type: string
+                  description: Alternative to the `Idempotency-Key` header.
       responses:
+        '200':
+          description: Replayed case for an identical Idempotency-Key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportCase'
         '201':
           description: Open case
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SupportCase'
+        '409':
+          description: Idempotency-Key reused with a different payload
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -6716,7 +6739,10 @@ paths:
       tags:
       - Catalog
       summary: Append a merchant reply to a store support case
-      description: Body `{ body | message }` → appends a SupportCaseMessage (authorId = sub, authorRole = JWT role).
+      description: |
+        Body `{ body | message }` → appends a SupportCaseMessage (authorId = sub,
+        authorRole = JWT role). Replaying the same `Idempotency-Key` from the same
+        author returns the existing reply as 200; a different payload returns 409.
       operationId: replyStoreSupportCase
       security:
       - bearerAuth: []
@@ -6733,6 +6759,14 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: 1-128 chars of `[A-Za-z0-9._:-]`; scoped to case + author.
+        schema:
+          type: string
+          maxLength: 128
+          pattern: '^[A-Za-z0-9._:-]+$'
       requestBody:
         required: true
         content:
@@ -6748,13 +6782,24 @@ paths:
                 message:
                   type: string
                   maxLength: 1000
+                idempotencyKey:
+                  type: string
+                  description: Alternative to the `Idempotency-Key` header.
       responses:
+        '200':
+          description: Replayed reply for an identical Idempotency-Key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportCase'
         '201':
           description: Case with the appended message
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SupportCase'
+        '409':
+          description: Idempotency-Key reused with a different payload
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':

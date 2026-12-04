@@ -13,6 +13,7 @@ export {
   attachAvailableStock,
   reindexProductsToTypesense,
   isUuid,
+  assertRestaurantProductsSellable,
 } from './service.js';
 export type {
   ProductQuery,

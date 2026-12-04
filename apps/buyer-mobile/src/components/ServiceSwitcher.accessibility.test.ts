@@ -1,7 +1,9 @@
+// @vitest-environment node
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const source = readFileSync(new URL('./ServiceSwitcher.tsx', import.meta.url), 'utf8');
+const source = readFileSync(path.join(import.meta.dirname, './ServiceSwitcher.tsx'), 'utf8');
 
 describe('service switch accessibility contract', () => {
   it('reports the same disabled state to touch and assistive technology', () => {

@@ -49,3 +49,14 @@ export function staffCreateInput(
 export function canReactivateStaff(actorRole: string): boolean {
   return actorRole === 'admin';
 }
+
+/** Keep non-critical report reads sequential and stop dispatch after scope retirement. */
+export async function runScopedReportReads(
+  isCurrent: () => boolean,
+  reads: readonly (() => Promise<void>)[],
+): Promise<void> {
+  for (const read of reads) {
+    if (!isCurrent()) return;
+    await read();
+  }
+}
