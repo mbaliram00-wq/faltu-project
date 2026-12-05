@@ -210,7 +210,7 @@ The OTP registration/send/verify endpoints are also unauthenticated entry points
 
 ### Protected endpoints
 
-Authentication and authorization are applied per route. Do not infer a uniform role or ownership rule for an entire mount such as `/orders`, `/inventory`, `/support` or `/payouts`. Use [API_CONTRACT_MATRIX.md](./API_CONTRACT_MATRIX.md) and the corresponding route validator/handler for the current requirement.
+Authentication and authorization are applied per route. Do not infer a uniform role or ownership rule for an entire mount such as `/orders`, `/inventory`, `/support` or `/payouts`. Use [API_CONTRACT_MATRIX.md](./API_CONTRACT_MATRIX.md) and the corresponding route validator/handler for the current requirement. A support case's optional order link is authorized when the case is created and re-authorized on every timeline read; see [modules/support.md](./modules/support.md).
 
 ### Auth error shape
 

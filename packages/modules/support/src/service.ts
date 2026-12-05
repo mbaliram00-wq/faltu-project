@@ -10,6 +10,12 @@ import type {
 } from './types.js';
 import { SUPPORT_CASE_STATUSES, canTransitionSupportCase } from './types.js';
 
+/** Authenticated viewer used for linked-order authorization at the support seam. */
+export interface SupportOrderViewer {
+  role: string;
+  id: string;
+}
+
 export interface SupportServiceDeps {
   /**
    * Routing-intent classifier injected at the composition root (monolith
@@ -24,6 +30,14 @@ export interface SupportServiceDeps {
    * the timeline is empty, the case itself still works.
    */
   orderTimeline?: (orderId: string) => Promise<SupportTimelineEntry[]>;
+  /**
+   * Composition-root authorization for a linked order. Returns true only when
+   * this viewer may read that order (buyer ownership, the rider's current
+   * assignment, or an authorized ops role) — shared-store membership is not
+   * enough. Absent or false fails closed: order-linked case creation is
+   * refused and the timeline omits order events.
+   */
+  canAccessOrder?: (orderId: string, viewer: SupportOrderViewer) => Promise<boolean>;
 }
 
 /** One entry of a case timeline: an order event (or a case message). */
@@ -38,6 +52,8 @@ export interface SupportTimelineEntry {
 }
 
 export interface CreateCaseInput {
+  /** Authenticated actor opening the case; attribution must match this identity. */
+  viewer: SupportOrderViewer;
   buyerId?: string;
   riderId?: string;
   subject: string;
@@ -157,6 +173,25 @@ export async function createCase(
   if (!input.buyerId && !input.riderId) {
     throw badRequest('buyerId or riderId is required');
   }
+  if (input.buyerId && input.riderId) {
+    throw badRequest('buyerId and riderId are mutually exclusive');
+  }
+  // Attribution is bound to the authenticated actor: a caller cannot open a
+  // case for a different buyer/rider and inherit that identity's order access.
+  const actorRole = input.buyerId ? 'buyer' : 'rider';
+  const actorId = (input.buyerId ?? input.riderId) as string;
+  if (input.viewer.role !== actorRole || input.viewer.id !== actorId) {
+    throw forbidden('Support case actor mismatch');
+  }
+  if (input.orderId) {
+    // Fail closed: the order must belong to this buyer or be the rider's
+    // current assignment. Same refusal for missing and foreign orders so the
+    // response cannot confirm that an unrelated order exists.
+    const allowed = deps.canAccessOrder
+      ? await deps.canAccessOrder(input.orderId, input.viewer).catch(() => false)
+      : false;
+    if (!allowed) throw forbidden('Linked order not accessible');
+  }
   let intent: SupportIntent = 'other';
   try {
     const c = await deps.classify(`${input.subject} ${input.message}`);
@@ -239,6 +274,7 @@ export async function listCases(opts: {
 export async function getCaseTimeline(
   id: string,
   deps: SupportServiceDeps = { classify: async () => ({ intent: 'other' }) },
+  viewer?: SupportOrderViewer,
 ): Promise<{ caseId: string; orderId: string | null; entries: SupportTimelineEntry[] }> {
   const supportCase = await getCase(id);
   if (!supportCase) throw notFound('Support case not found');
@@ -253,12 +289,21 @@ export async function getCaseTimeline(
     });
   }
   if (supportCase.orderId && deps.orderTimeline) {
-    try {
-      for (const ev of await deps.orderTimeline(supportCase.orderId)) {
-        entries.push(ev);
+    // Re-authorize on every read: a case can predate linked-order validation,
+    // and rider assignment can change after the case was opened. A failed
+    // check degrades to the case messages instead of confirming the order.
+    const allowed =
+      viewer && deps.canAccessOrder
+        ? await deps.canAccessOrder(supportCase.orderId, viewer).catch(() => false)
+        : false;
+    if (allowed) {
+      try {
+        for (const ev of await deps.orderTimeline(supportCase.orderId)) {
+          entries.push(ev);
+        }
+      } catch {
+        // The order trail is best-effort: a missing order must not hide the case.
       }
-    } catch {
-      // The order trail is best-effort: a missing order must not hide the case.
     }
   }
   entries.sort((a, b) => a.at.localeCompare(b.at));

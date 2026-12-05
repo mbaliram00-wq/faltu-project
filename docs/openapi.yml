@@ -14510,7 +14510,7 @@ paths:
       tags:
       - Support
       summary: Open a support case
-      description: 'Buyer opens a ticket with an initial message. Intent is set by the deterministic ticket classifier (routing hint, advisory).'
+      description: 'Buyer or rider opens a ticket with an initial message. Intent is set by the deterministic ticket classifier (routing hint, advisory). Case attribution must equal the authenticated actor. A supplied orderId must belong to the buyer, or be the rider''s current dispatch assignment; missing, foreign and unowned orders return the same 403 without creating a case.'
       operationId: createSupportCase
       security:
       - bearerAuth: []
@@ -14645,8 +14645,10 @@ paths:
       summary: Case timeline (messages + order event trail)
       description: 'Stage 1 W7 — the case messages merged with the order''s AUTHORITATIVE event
         trail, ordered by time. The order events are the truth about what happened to the
-        order; the messages are what the buyer said about it. Empty order trail when the
-        case has no order (or the order trail is unavailable).'
+        order; the messages are what the buyer said about it. The linked order is
+        re-authorized on every read; when the caller may no longer access it (foreign link,
+        reassigned rider, unavailable order service), the case messages are still returned
+        and the order trail is omitted. Empty order trail when the case has no order.'
       operationId: getSupportCaseTimeline
       security:
       - bearerAuth: []
