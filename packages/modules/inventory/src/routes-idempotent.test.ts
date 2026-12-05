@@ -6,8 +6,9 @@
  * restock — the concurrency-safety of `service.reserveLines` alone cannot give
  * that guarantee across two separate HTTP calls.
  */
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express, { type Express } from 'express';
+import { createHash } from 'node:crypto';
 import type { Server } from 'node:http';
 
 vi.mock('@faltu/db', () => {
@@ -66,6 +67,11 @@ function fakeKv() {
       map.delete(k);
       return Promise.resolve();
     },
+    compareAndDelete: (k: string, expectedValue: string) => {
+      if (map.get(k) !== expectedValue) return Promise.resolve(false);
+      map.delete(k);
+      return Promise.resolve(true);
+    },
     map,
   };
 }
@@ -106,8 +112,10 @@ describe('POST /inventory/:storeId/:productId/restock — Idempotency-Key', () =
     vi.clearAllMocks();
   });
 
-  afterAll(() => {
-    ctx.server.close();
+  afterEach(async () => {
+    await new Promise<void>((resolve, reject) => {
+      ctx.server.close((error) => error ? reject(error) : resolve());
+    });
   });
 
   it('a duplicate request replays the recorded response without re-applying stock', async () => {
@@ -190,4 +198,137 @@ describe('POST /inventory/:storeId/:productId/restock — Idempotency-Key', () =
     });
     expect(retry.status).toBe(200);
   });
+
+  it('denies a previously authorized partner replay after store ownership is revoked', async () => {
+    actingRole = 'partner';
+    vi.mocked(prisma.store.findUnique)
+      .mockResolvedValueOnce({ partnerId: 'partner-1' } as never)
+      .mockResolvedValueOnce(null);
+    const url = `${ctx.base}/inventory/${storeId}/${productId}/restock`;
+    const request = {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'revoked_partner_replay' },
+      body: JSON.stringify({ quantity: 10 }),
+    };
+
+    const first = await fetch(url, request);
+    expect(first.status).toBe(200);
+    await first.json();
+    await settle();
+    const callsAfterFirst = vi.mocked(prisma.stockSlot.upsert).mock.calls.length;
+
+    const denied = await fetch(url, request);
+    expect(denied.status).toBe(403);
+    expect(vi.mocked(prisma.stockSlot.upsert).mock.calls.length).toBe(callsAfterFirst);
+  });
+
+  it.each(['GET', 'SETNX'] as const)('does not report a competing claim when Redis %s fails', async (operation) => {
+    if (operation === 'GET') {
+      ctx.kv.get = async () => { throw new Error('fixture cache unavailable'); };
+    } else {
+      ctx.kv.setNx = async () => { throw new Error('fixture cache unavailable'); };
+    }
+    const response = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'cache_unavailable_restock' },
+      body: JSON.stringify({ quantity: 10 }),
+    });
+    expect(response.status).toBe(200);
+    await response.json();
+    expect(vi.mocked(prisma.stockSlot.upsert).mock.calls.length).toBe(1);
+  });
+
+  it('preserves conflict for a genuine competing cache claim', async () => {
+    ctx.kv.setNx = async () => false;
+    const response = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'competing_restock_claim' },
+      body: JSON.stringify({ quantity: 10 }),
+    });
+    expect(response.status).toBe(409);
+    expect(vi.mocked(prisma.stockSlot.upsert)).not.toHaveBeenCalled();
+  });
+
+  it('still denies unauthorized mutations during cache failure', async () => {
+    actingRole = 'partner';
+    vi.mocked(prisma.store.findUnique).mockResolvedValueOnce(null);
+    ctx.kv.get = async () => { throw new Error('fixture cache unavailable'); };
+    const response = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'unauthorized_cache_failure' },
+      body: JSON.stringify({ quantity: 10 }),
+    });
+    expect(response.status).toBe(403);
+    expect(vi.mocked(prisma.stockSlot.upsert)).not.toHaveBeenCalled();
+  });
+
+  it('repairs a stale claim from the committed journal without re-applying stock', async () => {
+    const key = `faltu:idem:inventory:restock:admin-1:${storeId}p.${productId}:stale_claim_replay`;
+    ctx.kv.map.set(key, 'PENDING:crashed-request');
+    const serviceHash = createHash('sha256')
+      .update(JSON.stringify({ storeId, lines: [[productId, 10]] }))
+      .digest('hex');
+    const committed = {
+      status: 'committed',
+      kind: 'restock',
+      requestHash: serviceHash,
+      response: { ok: true, lines: [[productId, 10]] },
+    };
+    // First read is the middleware claim check, second is the service replay.
+    vi.mocked(prisma.stockOperation.findUnique)
+      .mockResolvedValueOnce(committed as never)
+      .mockResolvedValueOnce(committed as never);
+
+    const response = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'stale_claim_replay' },
+      body: JSON.stringify({ quantity: 10 }),
+    });
+    expect(response.status).toBe(200);
+    expect(vi.mocked(prisma.stockSlot.upsert)).not.toHaveBeenCalled();
+    await settle();
+    expect(JSON.parse(ctx.kv.map.get(key) ?? '{}')).toMatchObject({ s: 200 });
+  });
+
+  it('keeps a genuine in-flight claim when the journal has not committed', async () => {
+    const key = `faltu:idem:inventory:restock:admin-1:${storeId}p.${productId}:inflight_claim`;
+    ctx.kv.map.set(key, 'PENDING:other-request');
+    vi.mocked(prisma.stockOperation.findUnique).mockResolvedValueOnce(null);
+
+    const response = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'inflight_claim' },
+      body: JSON.stringify({ quantity: 10 }),
+    });
+    expect(response.status).toBe(409);
+    expect(ctx.kv.map.get(key)).toBe('PENDING:other-request');
+    expect(vi.mocked(prisma.stockSlot.upsert)).not.toHaveBeenCalled();
+  });
+
+  it('releases only its own claim token after a failed attempt', async () => {
+    let claim = '';
+    const realSetNx = ctx.kv.setNx;
+    ctx.kv.setNx = async (k, v, ttl) => {
+      claim = v;
+      return realSetNx(k, v, ttl);
+    };
+    const released: [string, string][] = [];
+    ctx.kv.compareAndDelete = async (k, expectedValue) => {
+      released.push([k, expectedValue]);
+      return true;
+    };
+
+    actingRole = 'buyer';
+    const denied = await fetch(`${ctx.base}/inventory/${storeId}/${productId}/restock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'own_claim_release' },
+      body: JSON.stringify({ quantity: 10 }),
+    });
+    expect(denied.status).toBe(403);
+    await settle();
+    expect(claim).toMatch(/^PENDING:/);
+    expect(released).toHaveLength(1);
+    expect(released[0]?.[1]).toBe(claim);
+  });
+
 });
