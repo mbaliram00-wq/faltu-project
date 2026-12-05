@@ -80,7 +80,7 @@ jobs:
           docker run --rm
           -v "${GITHUB_WORKSPACE}:/repo"
           ghcr.io/gitleaks/gitleaks:v8.30.1
-          detect --source=/repo --redact --gitleaks-ignore-path=/repo/.gitleaksignore --exit-code=1
+          detect --source=/repo --redact --config=/repo/.gitleaks.toml --exit-code=1
 
   container-scan-and-sbom:
     name: Container critical vulnerability scan and SBOM
