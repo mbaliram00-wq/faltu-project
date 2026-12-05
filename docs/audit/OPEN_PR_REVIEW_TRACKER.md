@@ -88,7 +88,32 @@ Statuses: **VERIFIED** (executed at the recorded SHA), **PARTIAL**, **BLOCKED**,
 - No exact-head required check has executed on any PR since the billing block began; all “failure” rollups at current heads are pre-runner provisioning failures unless a run id above says otherwise.
 - No local integration suite, COD/WebSocket smoke, Maestro/emulator journey, browser run or native Android build was repeated for this review. #425’s earlier Phase 8 evidence and the `bb3b45a65` CI success cover the pre-auth revision only.
 - #402, #410, #411, #412–#416 were reviewed at head/topology/diff-summary level, not line-by-line; none has executed evidence at its current head.
-- Branch protection and rulesets cannot be read or enforced on this plan; “required checks” are a repository convention, not a server-side gate.
+## #422+#430 integration + #426 cart fence (2026-12-05)
+
+**Branch:** `integrate/422-430-support-authz` · **Base:** `692bdadb6` (#422 on #425) · **Head:** `bbcb8350f`
+**Verify:** exit 0 (437 files / 4484 pass + 1 expected fail + 1 skip; buyer-mobile 24/257).
+
+### #422+#430 (support authz + idempotency)
+- Merged `fix/427-support-linked-order-authz` into `integrate/422-on-425`.
+- Order: actor binding → linked-order authz → classify → idempotency replay (scoped to principal+payload) → persist.
+- 4 combined regression tests: replay returns original, hash conflict 409, no-replay-after-revocation 403, cross-principal no leak.
+- Support tests: 54 (50 + 4). Integration: 10/10.
+- Invariant documented: create-time replay must run after actor binding.
+
+### #426 (cart mutation idempotency fences)
+- FAILED idempotency records now retryable (delete + recreate) instead of permanently blocking.
+- PENDING records with a stored result now return it (mutation-succeeded/completion-failed recovery).
+- Cart tests: 119/119. Build 0, eslint 0.
+
+### Merge graph
+1. #425 first (fixes master's 8 red tests, Docker/GHCR).
+2. #429 rebase on #425 (inventory authz, zero file overlap).
+3. #422 (canonical consolidation) rebase on #425; merge #430 authz.
+4. #430 standalone (or superseded by integration branch).
+5. #426 cart fence (this branch, independent of above except shared cart module).
+
+### CI status
+Billing blocked: no runs created (`runner_id: 0`, `steps: 0`). No merge authorized. Local verify is evidence only, not a substitute for required checks.
 
 ## #427 — linked-order authorization (2026-12-04)
 
