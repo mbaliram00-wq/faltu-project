@@ -110,6 +110,11 @@ async function seedVerticalKvs(redisUrl: string): Promise<void> {
   const now = new Date().toISOString();
   const set = (k: string, v: unknown) => redisSetEx(redisUrl, k, JSON.stringify(v), ttl);
 
+  // The demo city is open around the clock so lifecycle smokes and the
+  // integration suite never depend on the wall clock. 00:00-00:00 is the
+  // documented 24h schedule; real cities keep their configured window.
+  await set('faltu:city:gurgaon', { openLocal: '00:00', closeLocal: '00:00' });
+
   // Store rating aggregates (FOOD_HOME.md) — shape {sum,count} per rating.ts
   for (const r of RESTAURANTS) {
     if (r.rating) await set(`faltu:store:rating:${r.id}`, { sum: r.rating.sum, count: r.rating.count });
@@ -172,12 +177,28 @@ async function main() {
 
   const store = await prisma.store.upsert({
     where: { id: SEED.storeId },
-    update: { name: 'Faltu Demo Store', location: 'Gurgaon Sector 29', partnerId: SEED.partnerId, cuisine: null },
+    // A city-scoped outlet must carry its own coordinates: without them the
+    // serviceability contract fails closed for every address (config/service.ts).
+    // Sector 29 anchor, matching DEFAULT_CITIES.gurgaon and its 3 km radius.
+    update: {
+      name: 'Faltu Demo Store',
+      location: 'Gurgaon Sector 29',
+      partnerId: SEED.partnerId,
+      cuisine: null,
+      citySlug: 'gurgaon',
+      lat: 28.4595,
+      lng: 77.0266,
+      radiusKm: 3,
+    },
     create: {
       id: SEED.storeId,
       name: 'Faltu Demo Store',
       location: 'Gurgaon Sector 29',
       partnerId: SEED.partnerId,
+      citySlug: 'gurgaon',
+      lat: 28.4595,
+      lng: 77.0266,
+      radiusKm: 3,
     },
   });
 

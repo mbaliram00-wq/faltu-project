@@ -83,4 +83,28 @@ describe('support case order filter route contract', () => {
       expect(supportService.listCases).not.toHaveBeenCalled();
     },
   );
+
+  it('forwards the authenticated viewer to timeline authorization', async () => {
+    supportService.getCase.mockResolvedValue({
+      id: 'c1',
+      buyerId: null,
+      riderId: null,
+      orderId: 'ord-1',
+    });
+    supportService.getCaseTimeline.mockResolvedValue({
+      caseId: 'c1',
+      orderId: 'ord-1',
+      entries: [],
+    });
+
+    const response = await fetch(`${baseUrl}/support/c1/timeline`);
+    await response.arrayBuffer();
+
+    expect(response.status).toBe(200);
+    expect(supportService.getCaseTimeline).toHaveBeenCalledWith(
+      'c1',
+      expect.anything(),
+      { role: 'support', id: 'support-1' },
+    );
+  });
 });
