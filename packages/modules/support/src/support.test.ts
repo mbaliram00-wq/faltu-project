@@ -16,6 +16,7 @@ vi.mock('@faltu/db', () => ({
   prisma: {
     supportCase: {
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
       findMany: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
@@ -206,6 +207,116 @@ describe('createCase', () => {
       expect(deps.canAccessOrder).not.toHaveBeenCalled();
       expect(deps.classify).not.toHaveBeenCalled();
       expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('replays an idempotent linked case without creating a duplicate', async () => {
+      const tx = mockSupportTransaction();
+      (tx.supportCase.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ...caseRow,
+        id: 'c-existing',
+        orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        idempotencyKey: 'key-1',
+        idempotencyHash: JSON.stringify({
+          subject: 'Missing item',
+          message: 'Milk carton missing',
+          orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        }),
+        messages: [{ id: 'm1', body: 'Milk carton missing', createdAt: new Date() }],
+      });
+      const out = await createCase(
+        {
+          viewer: { role: 'buyer', id: 'b1' },
+          buyerId: 'b1',
+          subject: 'Missing item',
+          message: 'Milk carton missing',
+          orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          idempotencyKey: 'key-1',
+        },
+        deps,
+      );
+      expect(out.id).toBe('c-existing');
+      expect(tx.supportCase.create).not.toHaveBeenCalled();
+      expect(deps.canAccessOrder).toHaveBeenCalledWith('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', {
+        role: 'buyer',
+        id: 'b1',
+      });
+    });
+
+    it('rejects idempotency replay with a changed payload', async () => {
+      const tx = mockSupportTransaction();
+      (tx.supportCase.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ...caseRow,
+        id: 'c-existing',
+        orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        idempotencyKey: 'key-1',
+        idempotencyHash: JSON.stringify({
+          subject: 'Different subject',
+          message: 'Different message',
+          orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        }),
+        messages: [],
+      });
+      await expect(
+        createCase(
+          {
+            viewer: { role: 'buyer', id: 'b1' },
+            buyerId: 'b1',
+            subject: 'Missing item',
+            message: 'Milk carton missing',
+            orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            idempotencyKey: 'key-1',
+          },
+          deps,
+        ),
+      ).rejects.toMatchObject({ statusCode: 409 });
+      expect(tx.supportCase.create).not.toHaveBeenCalled();
+    });
+
+    it('does not replay after linked-order access is revoked', async () => {
+      const revoked = { ...deps, canAccessOrder: vi.fn(async () => false) };
+      await expect(
+        createCase(
+          {
+            viewer: { role: 'rider', id: 'r1' },
+            riderId: 'r1',
+            subject: 'Late delivery',
+            message: 'Order 45 min late',
+            orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            idempotencyKey: 'key-2',
+          },
+          revoked,
+        ),
+      ).rejects.toMatchObject({ statusCode: 403 });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('does not leak another principal case via a replayed key', async () => {
+      const tx = mockSupportTransaction();
+      // buyer A's case exists with key-3; buyer B presents the same key
+      (tx.supportCase.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+      (tx.supportCase.create as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ...caseRow,
+        id: 'c-b',
+        buyerId: 'b2',
+      });
+      const out = await createCase(
+        {
+          viewer: { role: 'buyer', id: 'b2' },
+          buyerId: 'b2',
+          subject: 'Missing item',
+          message: 'Milk carton missing',
+          idempotencyKey: 'key-3',
+        },
+        deps,
+      );
+      expect(out.id).toBe('c-b');
+      // The replay lookup is scoped to the calling principal, so buyer A's
+      // case (buyerId=b1) can never be returned to buyer B.
+      expect(tx.supportCase.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ buyerId: 'b2', idempotencyKey: 'key-3' }),
+        }),
+      );
     });
 
     it('refuses to attribute a case to a different actor', async () => {
