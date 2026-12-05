@@ -189,3 +189,39 @@ The receipt resolver must check an existing `receiptId` first, because an idempo
 ## Dispatch escalation tenant scope — 2026-11-06
 
 The shared Redis escalation log is not itself an authorization boundary. Partner and manager access to `GET /dispatch/escalations` is filtered by each event's target order and the persisted target-store entitlement. The `POST /dispatch/escalations/:id/resolve` and `POST /dispatch/escalations/:id/reassign` routes must verify that same target order before mutating the escalation or assigning a rider. Missing target-store authorization fails closed. Admin/support retain global dispatch access. A session `storeId` or client-supplied store identifier is not proof of escalation ownership.
+
+## 3. Trusted role provisioning (P0 #32)
+
+Roles are **database-backed**, not client-granted. There is no self-service or
+client-supplied role elevation endpoint.
+
+| Mechanism | Who sets the role | Notes |
+| --- | --- | --- |
+| Database seed / migration | Operator (infra) | Seeds demo/ops accounts with a fixed role. |
+| `POST /auth/dev-login` | Local dev only (`AUTH_DEV_LOGIN=1`) | Requires the user to already exist in `User`; role comes from the DB row, never from the request body. |
+| OTP `acceptRoles` | Caller hint | Constrains which stored role may sign in; never sets or upgrades the role. |
+| Store staff roster | Partner/admin | Creates `Staff` rows scoped to a store; does not change `User.role`. |
+
+`ALLOW_ROLES` (monolith) is the exhaustive set of valid role strings. Any role
+not in this set is rejected at dev-login. In production, only the seeded/admin-set
+DB value is authoritative; the session is revalidated against `User.role` on
+every request (see §1).
+
+### Route-role matrix (live HTTP)
+
+The exhaustive per-route role allowlist is maintained in
+[`API_CONTRACT_MATRIX.md`](./API_CONTRACT_MATRIX.md). Ownership and store-scope
+checks are enforced per handler via `requireAuth` + `requireRole` or DB-backed
+guards (`canManageStore`, `ownsStore`, active `Staff` assignment). Failed
+ownership typically surfaces as `404` (not `403`) to avoid existence leaks.
+
+### Planned vs implemented
+
+| Control | Status |
+| --- | --- |
+| Role strings allowlist | Implemented |
+| Session role revalidation | Implemented |
+| Store-scoped staff assignment | Implemented |
+| Partner store ownership | Implemented |
+| MFA / step-up for privileged ops | Not implemented (see PRIVILEGED_OPERATION_MATRIX.md) |
+| Self-service role provisioning | Not implemented (intentional) |
