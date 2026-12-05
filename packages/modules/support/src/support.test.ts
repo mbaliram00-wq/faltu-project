@@ -203,6 +203,8 @@ describe('createCase', () => {
           deps,
         ),
       ).rejects.toMatchObject({ statusCode: 400 });
+      expect(deps.canAccessOrder).not.toHaveBeenCalled();
+      expect(deps.classify).not.toHaveBeenCalled();
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
