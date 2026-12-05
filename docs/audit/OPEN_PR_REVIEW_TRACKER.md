@@ -88,3 +88,61 @@ Statuses: **VERIFIED** (executed at the recorded SHA), **PARTIAL**, **BLOCKED**,
 - No local integration suite, COD/WebSocket smoke, Maestro/emulator journey, browser run or native Android build was repeated for this review. #425’s earlier Phase 8 evidence and the `bb3b45a65` CI success cover the pre-auth revision only.
 - #402, #410, #411, #412–#416 were reviewed at head/topology/diff-summary level, not line-by-line; none has executed evidence at its current head.
 - Branch protection and rulesets cannot be read or enforced on this plan; “required checks” are a repository convention, not a server-side gate.
+
+## #427 — linked-order authorization (2026-12-04)
+
+**Branch:** `fix/427-support-linked-order-authz` · **Base:** `79bbab929` (#425, verified) · **Head:** `eea9a8eb5`
+**Issue:** P0 security — authorize the linked order before support-case creation and timeline reads.
+**Scope:** 11 files, +667/−29. No schema/migration, no new dependency, no env change.
+
+### Defect
+
+`createCase` validated only the UUID shape of an optional `orderId`, and
+`getCaseTimeline` merged the order's `OrderEvent` trail by that id without
+re-authorizing it. A case owned by buyer B (or by a rider whose assignment had
+changed) could disclose another buyer's order history.
+
+### Fix
+
+- `createCase` binds attribution to the authenticated actor, rejects both
+  `buyerId` and `riderId` together, then requires the buyer to own the order or
+  the rider to hold its **current** `DispatchAssignment` through the injected
+  `canAccessOrder` port. Missing/foreign/throwing/unconfigured cases fail
+  closed; missing vs foreign return the same `403 Linked order not accessible`
+  and persist no case.
+- `getCaseTimeline` re-authorizes the linked order on every read; denial omits
+  the order trail and keeps case messages. Ops uses the same `order:read` role
+  matrix as the order routes; shared-store membership grants nothing.
+- Support still imports no sibling domain (ADR-013); only the composition root
+  resolves `getOrder` + `getAssignment`.
+- Docs: support module, OpenAPI, API.md, API contract matrix, TEST_CATALOG.
+- Future create-time idempotency (PR #422) must replay only after actor binding,
+  scoped to the same principal and payload.
+
+### Executed evidence at `eea9a8eb5`
+
+| Command (cwd `.worktrees/pr427-support-authz`) | Result |
+| --- | --- |
+| `pnpm exec vitest run packages/modules/support` | **exit 0**, 2 files / **50 tests** |
+| Guarded integration (disposable Postgres + fresh Redis, `apps/backend/monolith/src/support-order-authz.integration.test.ts`) | **exit 0**, 1 file / **10 tests** (run by coordinator at exact head) |
+| `pnpm --filter @faltu/monolith build` | **exit 0** |
+| `pnpm exec eslint packages/modules/support/src` | **exit 0** |
+| `pnpm check:module-boundaries` | **exit 0** |
+| `pnpm check:docs` (incl. OpenAPI/route/matrix sync) | **exit 0** |
+| `pnpm verify` | **exit 0**, 434 files / 4369 pass + 1 expected fail + 1 skip; buyer-mobile 24/255 |
+
+### Independent review
+
+- Security: **APPROVE** (full review + delta recheck; one Low finding closed by
+  the dual-id guard; no reachable bypass found).
+- QA: unit suite **exit 0 / 50 tests** executed by QA; guarded integration
+  blocked only on a non-compliant disposable DB name (test-input issue, not code);
+  coordinator's integration run at the same head is the runtime evidence.
+
+### Merge constraints
+
+1. Rebase after #425 lands (already based on it).
+2. On #422 integration, keep actor binding **before** idempotency replay and
+   scope replay to the same principal + payload; add the reassignment-replay
+   test.
+3. No merge until Actions can allocate a runner and the required checks run.
