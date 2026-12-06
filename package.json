@@ -13,6 +13,7 @@
     "eco": "node scripts/eco.js",
     "mint-token": "node scripts/mint-token.mjs",
     "demo:e2e": "node scripts/demo-e2e.mjs",
+    "demo:cod": "node scripts/demo-cod-e2e.mjs",
     "ws:smoke": "node scripts/ws-smoke.mjs",
     "typesense:reindex": "node scripts/typesense-reindex.mjs",
     "typecheck": "tsc --noEmit",
@@ -68,7 +69,14 @@
       "@faltu/dark-store-mobile>react": "19.3.0",
       "@faltu/dark-store-mobile>react-dom": "19.3.0",
       "@faltu/restaurant-mobile>react": "19.3.0",
-      "@faltu/restaurant-mobile>react-dom": "19.3.0"
+      "@faltu/restaurant-mobile>react-dom": "19.3.0",
+      "cross-spawn": "^7.1.0",
+      "fast-uri": "^3.1.9",
+      "body-parser": "^2.4.0",
+      "effect": "^3.22.1",
+      "undici": "^6.29.1",
+      "source-map-js": "^1.2.2",
+      "react-native>ws": "^7.5.14"
     }
   },
   "devDependencies": {

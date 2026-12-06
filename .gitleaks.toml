@@ -1,0 +1,8 @@
+[allowlist]
+description = "Allowlisted false positives: third-party pnpm store test fixtures and synthetic idempotency keys in supplier tests"
+paths = [
+  '''\.pnpm-store/''',
+]
+regexes = [
+  '''receipt-header-key-0001''',
+]

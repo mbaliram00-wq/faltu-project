@@ -37,6 +37,7 @@ vi.mock('@faltu/db', () => ({
 
 const deps = {
   classify: vi.fn(async () => ({ intent: 'refund' as const })),
+  canAccessOrder: vi.fn(async () => true),
 };
 
 const caseRow = {
@@ -83,7 +84,12 @@ describe('createCase', () => {
       async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
     );
     const out = await createCase(
-      { buyerId: 'b1', subject: 'Missing item', message: 'Milk carton missing' },
+      {
+        viewer: { role: 'buyer', id: 'b1' },
+        buyerId: 'b1',
+        subject: 'Missing item',
+        message: 'Milk carton missing',
+      },
       deps,
     );
     expect(deps.classify).toHaveBeenCalledWith('Missing item Milk carton missing');
@@ -105,7 +111,10 @@ describe('createCase', () => {
       async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
     );
     const boom = { classify: vi.fn(async () => { throw new Error('down'); }) };
-    await createCase({ buyerId: 'b1', subject: 'x y', message: 'z w' }, boom);
+    await createCase(
+      { viewer: { role: 'buyer', id: 'b1' }, buyerId: 'b1', subject: 'x y', message: 'z w' },
+      boom,
+    );
     expect(tx.supportCase.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ intent: 'other' }),
     });
@@ -120,7 +129,15 @@ describe('createCase', () => {
     (prisma.$transaction as ReturnType<typeof vi.fn>).mockImplementation(
       async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
     );
-    await createCase({ riderId: 'r1', subject: 'Late delivery', message: 'Order 45 min late' }, deps);
+    await createCase(
+      {
+        viewer: { role: 'rider', id: 'r1' },
+        riderId: 'r1',
+        subject: 'Late delivery',
+        message: 'Order 45 min late',
+      },
+      deps,
+    );
     expect(tx.supportCase.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ riderId: 'r1', buyerId: null }),
     });
@@ -131,8 +148,169 @@ describe('createCase', () => {
 
   it('rejects when neither buyerId nor riderId is given', async () => {
     await expect(
-      createCase({ subject: 'x y z', message: 'hello there' }, deps),
+      createCase(
+        {
+          viewer: { role: 'buyer', id: 'b1' },
+          subject: 'x y z',
+          message: 'hello there',
+        },
+        deps,
+      ),
     ).rejects.toThrow();
+  });
+
+  describe('linked order authorization (#427)', () => {
+    function mockTransaction() {
+      const tx = {
+        supportCase: { create: vi.fn(async () => caseRow) },
+        supportCaseMessage: { create: vi.fn(async () => ({ id: 'm1' })) },
+      };
+      (prisma.$transaction as ReturnType<typeof vi.fn>).mockImplementation(
+        async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
+      );
+      return tx;
+    }
+
+    it('authorizes the buyer before persisting an order-linked case', async () => {
+      const tx = mockTransaction();
+      const orderId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      await createCase(
+        {
+          viewer: { role: 'buyer', id: 'b1' },
+          buyerId: 'b1',
+          subject: 'Missing item',
+          message: 'Milk carton missing',
+          orderId,
+        },
+        deps,
+      );
+      expect(deps.canAccessOrder).toHaveBeenCalledWith(orderId, { role: 'buyer', id: 'b1' });
+      expect(tx.supportCase.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ buyerId: 'b1', orderId }),
+      });
+    });
+
+    it('rejects a case claiming both a buyer and a rider', async () => {
+      await expect(
+        createCase(
+          {
+            viewer: { role: 'buyer', id: 'b1' },
+            buyerId: 'b1',
+            riderId: 'r1',
+            subject: 'Missing item',
+            message: 'Milk carton missing',
+          },
+          deps,
+        ),
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect(deps.canAccessOrder).not.toHaveBeenCalled();
+      expect(deps.classify).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('refuses to attribute a case to a different actor', async () => {
+      await expect(
+        createCase(
+          {
+            viewer: { role: 'buyer', id: 'b2' },
+            buyerId: 'b1',
+            subject: 'Missing item',
+            message: 'Milk carton missing',
+          },
+          deps,
+        ),
+      ).rejects.toMatchObject({ statusCode: 403 });
+      expect(deps.canAccessOrder).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('authorizes a rider against the current assignment', async () => {
+      const tx = mockTransaction();
+      const orderId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      await createCase(
+        {
+          viewer: { role: 'rider', id: 'r1' },
+          riderId: 'r1',
+          subject: 'Late delivery',
+          message: 'Order 45 min late',
+          orderId,
+        },
+        deps,
+      );
+      expect(deps.canAccessOrder).toHaveBeenCalledWith(orderId, { role: 'rider', id: 'r1' });
+      expect(tx.supportCase.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a foreign or missing order link without creating a case', async () => {
+      const foreign = {
+        classify: vi.fn(async () => ({ intent: 'other' as const })),
+        canAccessOrder: vi.fn(async () => false),
+      };
+      await expect(
+        createCase(
+          {
+            viewer: { role: 'buyer', id: 'b1' },
+            buyerId: 'b1',
+            subject: 'Missing item',
+            message: 'Milk carton missing',
+            orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          },
+          foreign,
+        ),
+      ).rejects.toMatchObject({ statusCode: 403 });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('fails closed when order authorization is not configured', async () => {
+      await expect(
+        createCase(
+          {
+            viewer: { role: 'buyer', id: 'b1' },
+            buyerId: 'b1',
+            subject: 'Missing item',
+            message: 'Milk carton missing',
+            orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          },
+          { classify: async () => ({ intent: 'other' as const }) },
+        ),
+      ).rejects.toMatchObject({ statusCode: 403 });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('fails closed when order authorization throws', async () => {
+      await expect(
+        createCase(
+          {
+            viewer: { role: 'buyer', id: 'b1' },
+            buyerId: 'b1',
+            subject: 'Missing item',
+            message: 'Milk carton missing',
+            orderId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          },
+          {
+            classify: async () => ({ intent: 'other' as const }),
+            canAccessOrder: async () => {
+              throw new Error('order module unavailable');
+            },
+          },
+        ),
+      ).rejects.toMatchObject({ statusCode: 403 });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('keeps unlinked support cases working without the authorization port', async () => {
+      const tx = mockTransaction();
+      await createCase(
+        {
+          viewer: { role: 'buyer', id: 'b1' },
+          buyerId: 'b1',
+          subject: 'Missing item',
+          message: 'Milk carton missing',
+        },
+        { classify: async () => ({ intent: 'other' as const }) },
+      );
+      expect(tx.supportCase.create).toHaveBeenCalledTimes(1);
+    });
   });
 });
 
@@ -724,16 +902,23 @@ describe('case timeline (Stage 1 W7)', () => {
         actorId: 'rider-1',
       },
     ]);
-    const out = await getCaseTimeline('c1', {
-      classify: async () => ({ intent: 'other' as const }),
-      orderTimeline,
-    });
+    const canAccessOrder = vi.fn(async () => true);
+    const out = await getCaseTimeline(
+      'c1',
+      {
+        classify: async () => ({ intent: 'other' as const }),
+        orderTimeline,
+        canAccessOrder,
+      },
+      { role: 'buyer', id: 'b1' },
+    );
     expect(out.orderId).toBe('ord-1');
     expect(out.entries.map((e) => e.label)).toEqual([
       'STORE_ACCEPTED',
       'buyer',
       'PICKED_UP',
     ]);
+    expect(canAccessOrder).toHaveBeenCalledWith('ord-1', { role: 'buyer', id: 'b1' });
     expect(orderTimeline).toHaveBeenCalledWith('ord-1');
   });
 
@@ -767,13 +952,85 @@ describe('case timeline (Stage 1 W7)', () => {
       orderId: 'ord-1',
       messages: [],
     } as never);
-    const out = await getCaseTimeline('c1', {
-      classify: async () => ({ intent: 'other' as const }),
-      orderTimeline: async () => {
-        throw new Error('order gone');
+    const out = await getCaseTimeline(
+      'c1',
+      {
+        classify: async () => ({ intent: 'other' as const }),
+        canAccessOrder: async () => true,
+        orderTimeline: async () => {
+          throw new Error('order gone');
+        },
       },
-    });
+      { role: 'buyer', id: 'b1' },
+    );
     expect(out.entries).toEqual([]);
     expect(out.orderId).toBe('ord-1');
+  });
+
+  it('omits order events when a pre-existing link fails re-authorization', async () => {
+    vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({
+      ...caseRow,
+      orderId: 'foreign-order',
+      messages: [
+        {
+          id: 'm1',
+          caseId: 'c1',
+          authorId: 'b1',
+          authorRole: 'buyer',
+          body: 'My order is late',
+          createdAt: new Date('2026-10-22T10:05:00Z'),
+        },
+      ],
+    } as never);
+    const orderTimeline = vi.fn();
+    const out = await getCaseTimeline(
+      'c1',
+      {
+        classify: async () => ({ intent: 'other' as const }),
+        canAccessOrder: async () => false,
+        orderTimeline,
+      },
+      { role: 'buyer', id: 'b1' },
+    );
+    expect(out.entries.map((e) => e.kind)).toEqual(['case']);
+    expect(orderTimeline).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when no viewer is supplied for a linked case', async () => {
+    vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({
+      ...caseRow,
+      orderId: 'ord-1',
+      messages: [],
+    } as never);
+    const orderTimeline = vi.fn();
+    const out = await getCaseTimeline('c1', {
+      classify: async () => ({ intent: 'other' as const }),
+      canAccessOrder: async () => true,
+      orderTimeline,
+    });
+    expect(out.entries).toEqual([]);
+    expect(orderTimeline).not.toHaveBeenCalled();
+  });
+
+  it('degrades to case messages when order authorization throws', async () => {
+    vi.mocked(prisma.supportCase.findUnique).mockResolvedValue({
+      ...caseRow,
+      orderId: 'ord-1',
+      messages: [],
+    } as never);
+    const orderTimeline = vi.fn();
+    const out = await getCaseTimeline(
+      'c1',
+      {
+        classify: async () => ({ intent: 'other' as const }),
+        canAccessOrder: async () => {
+          throw new Error('order service down');
+        },
+        orderTimeline,
+      },
+      { role: 'buyer', id: 'b1' },
+    );
+    expect(out.entries).toEqual([]);
+    expect(orderTimeline).not.toHaveBeenCalled();
   });
 });
