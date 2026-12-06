@@ -10,7 +10,7 @@ Statuses: **VERIFIED** (executed at the recorded SHA), **PARTIAL**, **BLOCKED**,
 | Field | Value |
 | --- | --- |
 | Repository | `mbaliram00-wq/faltu-project` (public) |
-| `master` | `0d3fb3ed2` |
+| `master` | `af6f4df71` |
 | Actions | runners allocate; `CI` and `Security` are green on `master` |
 | Branch protection / rulesets | unavailable to this account (HTTP 403); required checks are not enforced server-side |
 | Approving reviews | none recorded on any PR; independent QA/security notes are in the PR bodies |
@@ -22,6 +22,7 @@ Statuses: **VERIFIED** (executed at the recorded SHA), **PARTIAL**, **BLOCKED**,
 | #430 | `1b14d29d0` | CI ✅, Security ✅ (Gitleaks allowlist), Mobile CI ✅. Support 50/50 unit, 10/10 guarded integration; independent security review APPROVE. |
 | #415 | `d5e4f43f4` | CI ✅, Mobile CI ✅, Security ✅. Vite 8.4.1 in the seven web apps plus lockfile; the full gate builds all of them. |
 | #429 | `0d3fb3ed2` | CI ✅ (gate, integration, image builds), Security ✅. At head `13333df06`: inventory 78/78 unit and 57/57 guarded integration on disposable Postgres 17 + Redis 7 (DB created, seeded, dropped by the harness). Independent security review APPROVE WITH RESIDUAL RISK. |
+| #434 | `af6f4df71` | CI ✅, Security ✅. Cart 127/127 (4 new recovery tests), pre-push `pnpm verify` exit 0 at `e85910f13`. Mobile CI red only on the Gradle plugin-resolution flake below; the change is backend-only. |
 
 #429 was opened with "DO NOT MERGE" in the title pending real-DB evidence. That evidence was executed before merging; the residual risks are recorded below.
 
@@ -59,7 +60,6 @@ Statuses: **VERIFIED** (executed at the recorded SHA), **PARTIAL**, **BLOCKED**,
 
 | PR | Head | Status | Next action |
 | --- | --- | --- | --- |
-| #434 cart idempotency recovery | `e85910f13` | **VERIFIED locally** (cart 127/127, `pnpm verify` exit 0) / CI pending | Merge when CI + Security are green. |
 | #422 consolidated candidate | `692bdadb6` | **BLOCKED** | Duplicates open #409/#420/#417 and carries the support-case idempotency migration. Do not merge as-is; split the unique support migration/route work onto `master`. |
 | #420 tender guard | `0952d6bff` | **PARTIAL** | Contained in #422; close only after the split. |
 | #417 buyer tracking | `1a13c6a23` | **BLOCKED** | Contained in #422. |
