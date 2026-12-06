@@ -38,7 +38,7 @@
     "expo-speech-recognition": "~58.1.2",
     "expo-updates": "~58.0.23",
     "react": "19.3.1",
-    "react-dom": "19.3.0",
+    "react-dom": "19.3.1",
     "react-native": "0.88.1",
     "react-native-maps": "1.29.11",
     "react-native-razorpay": "3.0.0",
