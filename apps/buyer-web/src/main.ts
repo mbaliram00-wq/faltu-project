@@ -59,6 +59,9 @@ import { productBadges } from './lib/product-badges';
 import { statusLabel } from './lib/labels';
 import { friendlyError } from './lib/errors';
 import { trapFocus } from './lib/focus';
+import { activeAddonChoices, selectedAddonsUnchanged } from './lib/addon-selection';
+import { resolveOutletDelivery, unknownOutletDelivery, type OutletDelivery } from './lib/outlet-delivery';
+import { currentWebText } from './components/ui/LocaleProvider';
 import { toast, toastSuccess, toastError } from './lib/toast';
 import { onBreakpointChange } from './lib/responsive';
 import { retry } from './lib/retry';
@@ -360,6 +363,7 @@ function applySelectedDeliveryAddress(address: any): boolean {
   pinLat = String(Number(address.lat));
   pinLng = String(Number(address.lng));
   pinLabel = String(address.label ?? '');
+  setSharedState({ deliveryPinKey: selectedSearchPin()?.key ?? 'no-pin' });
   if (typeof window !== 'undefined' && window.location.pathname === '/search' && (productQuery.trim() || productCategory)) {
     void loadProducts();
   }
@@ -373,6 +377,7 @@ function clearSelectedDeliveryAddress(): void {
   pinLat = '';
   pinLng = '';
   pinLabel = '';
+  setSharedState({ deliveryPinKey: 'no-pin' });
   if (hadPin && typeof window !== 'undefined' && window.location.pathname === '/search' && (productQuery.trim() || productCategory)) {
     void loadProducts();
   }
@@ -1035,6 +1040,30 @@ function selectedSearchPin(): { lat: number; lng: number; key: string } | null {
   return { lat, lng, key: String(lat) + ':' + String(lng) };
 }
 
+let detailDeliveryRequestId = 0;
+async function refreshStoreDetailDelivery(storeId: string): Promise<void> {
+  const pin = selectedSearchPin();
+  const pinKey = pin?.key ?? 'no-pin';
+  const path = window.location.pathname;
+  const startingToken = token;
+  const requestId = ++detailDeliveryRequestId;
+  const current = () => requestId === detailDeliveryRequestId && selectedStoreId === storeId &&
+    window.location.pathname === path && token === startingToken && serviceMode === 'restaurants' &&
+    (selectedSearchPin()?.key ?? 'no-pin') === pinKey;
+  const publish = (result: OutletDelivery) => setSharedState({
+    deliveryPinKey: pinKey, storeDetailDelivery: { storeId, pinKey, result },
+  });
+  if (!current()) return;
+  publish(pin ? { state: 'checking', openNow: null, etaMinutes: null } : unknownOutletDelivery());
+  if (!pin) return;
+  try {
+    const result = await client().checkServiceability({ lat: pin.lat, lng: pin.lng, storeId });
+    if (current()) publish(resolveOutletDelivery(result, storeId));
+  } catch {
+    if (current()) publish(unknownOutletDelivery());
+  }
+}
+
 /** Store-scoped search eligibility is a discovery hint; quote/checkout recheck it. */
 function refreshSearchOutletAvailability(storeIds: string[], searchReqId: number): void {
   const uniqueIds = [...new Set(storeIds.map((id) => String(id ?? '').trim()).filter(Boolean))];
@@ -1190,7 +1219,8 @@ async function loadProducts() {
     return;
   }
   if (!selectedStoreId) return;
-  if (serviceMode === 'restaurants' && searchMode === 'restaurants' && productQuery) {
+  const isStoreDetail = typeof window !== 'undefined' && window.location.pathname.startsWith('/store/');
+  if (!isStoreDetail && serviceMode === 'restaurants' && searchMode === 'restaurants' && productQuery) {
     const q = productQuery.toLowerCase();
     const match = stores.find(
       (s) =>
@@ -1210,19 +1240,20 @@ async function loadProducts() {
   if (listEl) listEl.innerHTML = skeletonRows(4, 'li');
   const reqId = ++productsRequestId;
   const isHomeCatalog = typeof window !== 'undefined' && window.location.pathname === '/';
-  const result = await client().searchCatalog(selectedStoreId, {
+  const requestedStoreId = selectedStoreId;
+  const result = await client().searchCatalog(requestedStoreId, {
     ...(isHomeCatalog ? { limit: HOME_CATALOG_PAGE_SIZE, offset: 0 } : {}),
     // Grocery search is product search — send q always. Restaurants mode with
     // searchMode='restaurants' treats q as a store name (handled above) and
     // must not filter products by it.
-    ...(productQuery && (searchMode === 'dishes' || serviceMode === 'grocery') ? { q: productQuery } : {}),
+    ...(!isStoreDetail && productQuery && (searchMode === 'dishes' || serviceMode === 'grocery') ? { q: productQuery } : {}),
     ...(productCategory ? { category: productCategory } : {}),
     ...(productInStockOnly ? { inStock: true } : {}),
     ...(productSort && productSort !== 'name' ? { sort: productSort } : {}),
   });
-productsLoading = false;
+  if (reqId !== productsRequestId || requestedStoreId !== selectedStoreId) return; // stale request
+  productsLoading = false;
   listLoading = false;
-  if (reqId !== productsRequestId) return; // stale — newer request in flight
   products = result.products;
   categories = result.categories ?? [];
   searchBackend = result.backend ?? '';
@@ -1231,9 +1262,10 @@ productsLoading = false;
   // and count impressions; anything else leaves the organic order untouched.
   sponsored = new Map();
   try {
-    const placed = (await client().rankAds(selectedStoreId))
+    const placed = (await client().rankAds(requestedStoreId))
       .filter((r) => r.score > 0)
       .slice(0, 2);
+    if (reqId !== productsRequestId || requestedStoreId !== selectedStoreId) return;
     sponsored = new Map(placed.map((r) => [r.productId, r.campaignId]));
     if (sponsored.size) {
       const reordered = products.filter((p) => sponsored.has(String(p.id)));
@@ -1249,6 +1281,7 @@ productsLoading = false;
   } catch {
     // ads down → organic feed untouched
   }
+  if (reqId !== productsRequestId || requestedStoreId !== selectedStoreId) return;
   // Callers that fire-and-forget need the DOM updated here anyway; the patch is
   // list-region-only and idempotent for callers that render afterwards.
   patchProductList();
@@ -1345,87 +1378,129 @@ async function placeAndPay(_productId: string) {
   setStatus('Add the item to your cart and review the total before choosing a payment method.', 'info');
 }
 
-/** Available add-ons per dish, cached per product id ([] = none / no access). */
-const dishAddonsCache = new Map<string, AddonRow[]>();
-const addonPickerSel = new Set<string>();
+/** One first-add workflow at a time; options are fetched afresh. */
+let addonFlowBusy = false;
 /** Cart-total helper: priced customizations ride on the line (order-side fold). */
 function addonPaisaOf(customizations?: { pricePaisa?: number }[] | null): number {
   return (customizations ?? []).reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
 }
 
-/** Zomato Add flow: dishes without add-ons add straight away; else open picker. */
-async function addFlow(productId: string): Promise<void> {
-  if (!selectedStoreId) return;
-  let rows = dishAddonsCache.get(productId);
-  if (rows === undefined) {
-    try {
-      rows = ((await client().listProductAddons(selectedStoreId, productId)) as AddonRow[]).filter(
-        (a) => a.active,
-      );
-    } catch {
-      rows = [];
-    }
-    dishAddonsCache.set(productId, rows);
-  }
-  if (!rows.length) {
-    void addToCart(productId);
+/** Use the same first-add workflow from both buyer-web shells. */
+async function addFlow(productId: string, explicitStoreId?: string): Promise<void> {
+  const product = products.find((p) => p.id === productId);
+  const storeId = explicitStoreId ?? product?.storeId ?? selectedStoreId;
+  if (!storeId || !product || product.storeId !== storeId || product.listed === false) {
+    setStatus(currentWebText('addon.itemChanged'), 'error');
     return;
   }
-  openAddonPicker(productId, rows);
+  if (serviceMode !== 'restaurants') {
+    await addToCart(productId, storeId);
+    return;
+  }
+  const pin = selectedSearchPin();
+  if (!pin) {
+    setStatus(currentWebText('search.deliverySetAddress'), 'info');
+    return;
+  }
+  if (addonFlowBusy) return;
+  if (cart?.items?.length && cart.storeId && cart.storeId !== storeId) {
+    setStatus(currentWebText('addon.otherStore'), 'info');
+    return;
+  }
+  const startingToken = token;
+  const startingPath = window.location.pathname;
+  const current = () => token === startingToken && window.location.pathname === startingPath &&
+    selectedSearchPin()?.key === pin.key && serviceMode === 'restaurants' && products.some((p) => p.id === productId &&
+      p.storeId === storeId && p.listed !== false && p.pricePaisa === product.pricePaisa);
+  addonFlowBusy = true;
+  try {
+    const rows = activeAddonChoices(await client().listProductAddons(storeId, productId), storeId, productId);
+    if (!current()) return;
+    const chosen = rows.length ? await openAddonPicker(product.pricePaisa, rows) : [];
+    if (chosen === null || !current()) return;
+    // Recheck the exact outlet and pin after customization, before any cart write.
+    let delivery = unknownOutletDelivery();
+    try {
+      delivery = resolveOutletDelivery(await client().checkServiceability({ lat: pin.lat, lng: pin.lng, storeId }), storeId);
+    } catch { /* an unavailable read is not confirmation */ }
+    if (!current()) return;
+    if (delivery.state !== 'available') {
+      setStatus(currentWebText(delivery.openNow === false ? 'store.closed' : delivery.state === 'unavailable' ? 'search.deliveryUnavailable' : 'search.deliveryUnknown'), 'info');
+      return;
+    }
+    // Optional selected add-ons may change while the picker is open. Revalidate only
+    // nonempty selections; a failed read cannot confirm the previously shown price.
+    if (chosen.length) {
+      const fresh = activeAddonChoices(await client().listProductAddons(storeId, productId), storeId, productId);
+      if (!current()) return;
+      if (!selectedAddonsUnchanged(chosen, rows, fresh)) {
+        setStatus(currentWebText('addon.optionsChanged'), 'info');
+        return;
+      }
+    }
+    // Cart storage has one line per product; never silently merge another customization.
+    if (cart?.items?.some((line) => line.productId === productId) ||
+        (cart?.items?.length && cart.storeId && cart.storeId !== storeId)) {
+      setStatus(currentWebText('addon.cartChanged'), 'info');
+      return;
+    }
+    await addToCart(productId, storeId, chosen);
+  } catch {
+    if (current()) setStatus(currentWebText('addon.readFailed'), 'error');
+  } finally {
+    addonFlowBusy = false;
+  }
 }
 
-function openAddonPicker(productId: string, rows: AddonRow[]): void {
-  addonPickerSel.clear();
-  const base = products.find((p) => p.id === productId)?.pricePaisa ?? 0;
-  const dialog = document.createElement('div');
-  dialog.className = 'cart-clear-confirm';
-  dialog.setAttribute('role', 'dialog');
-  dialog.setAttribute('aria-modal', 'true');
-  dialog.setAttribute('aria-label', 'Choose add-ons');
-  dialog.innerHTML = `<div class="cart-clear-dialog">
-      <h3>Add-ons</h3>
-      <div class="row" style="gap:.4rem;flex-wrap:wrap">${rows
-        .map(
-          (a) =>
-            `<button type="button" class="ghost addon-chip" data-addon-sel="${escapeHtml(String(a.id))}" aria-pressed="false">${escapeHtml(a.name)} · ${fmtPaisa(a.pricePaisa)}</button>`,
-        )
-        .join('')}</div>
-      <p style="margin:.6rem 0 .2rem"><strong id="addonTotal">Total ${fmtPaisa(base)}</strong></p>
+function openAddonPicker(base: number, rows: AddonRow[]): Promise<{ name: string; value: string; pricePaisa: number }[] | null> {
+  return new Promise((resolve) => {
+    const selected = new Set<string>();
+    const dialog = document.createElement('div');
+    dialog.className = 'cart-clear-confirm';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', currentWebText('addon.choose'));
+    dialog.innerHTML = `<div class="cart-clear-dialog">
+      <h3>${escapeHtml(currentWebText('addon.choose'))}</h3>
+      <div class="row" style="gap:.4rem;flex-wrap:wrap">${rows.map((a) =>
+        `<button type="button" class="ghost addon-chip" data-addon-sel="${escapeHtml(a.id)}" aria-pressed="false">${escapeHtml(a.name)} · ${fmtPaisa(a.pricePaisa)}</button>`).join('')}</div>
+      <p role="status" aria-live="polite"><strong id="addonTotal">${escapeHtml(currentWebText('addon.estimate').replace('{amount}', fmtPaisa(base)))}</strong></p>
       <div class="row" style="gap:.5rem">
-        <button type="button" class="ghost" id="addonCancel">Cancel</button>
-        <button type="button" id="addonAdd">Add to cart</button>
+        <button type="button" class="ghost" id="addonCancel">${escapeHtml(currentWebText('addon.cancel'))}</button>
+        <button type="button" id="addonAdd">${escapeHtml(currentWebText('addon.confirm'))}</button>
       </div>
     </div>`;
-  const updateTotal = () => {
-    const sum = rows
-      .filter((a) => addonPickerSel.has(String(a.id)))
-      .reduce((s, a) => s + a.pricePaisa, 0);
-    dialog.querySelector('#addonTotal')!.textContent = `Total ${fmtPaisa(base + sum)}`;
-  };
-  dialog.querySelectorAll('[data-addon-sel]').forEach((btn) =>
-    btn.addEventListener('click', () => {
+    const updateTotal = () => {
+      const sum = rows.filter((a) => selected.has(a.id)).reduce((s, a) => s + a.pricePaisa, 0);
+      dialog.querySelector('#addonTotal')!.textContent = currentWebText('addon.estimate').replace('{amount}', fmtPaisa(base + sum));
+    };
+    dialog.querySelectorAll('[data-addon-sel]').forEach((btn) => btn.addEventListener('click', () => {
       const id = (btn as HTMLElement).dataset['addonSel']!;
-      const on = !addonPickerSel.has(id);
-      if (on) addonPickerSel.add(id);
-      else addonPickerSel.delete(id);
-      (btn as HTMLElement).setAttribute('aria-pressed', String(on));
+      const on = !selected.has(id);
+      if (on) selected.add(id); else selected.delete(id);
+      btn.setAttribute('aria-pressed', String(on));
       btn.classList.toggle('is-on', on);
       updateTotal();
-    }),
-  );
-  dialog.querySelector('#addonCancel')!.addEventListener('click', () => dialog.remove());
-  dialog.addEventListener('click', (e) => {
-    if (e.target === dialog) dialog.remove();
+    }));
+    document.body.appendChild(dialog);
+    const releaseFocus = trapFocus(dialog);
+    const close = (value: { name: string; value: string; pricePaisa: number }[] | null) => {
+      releaseFocus();
+      window.removeEventListener('popstate', cancel);
+      dialog.remove();
+      resolve(value);
+    };
+    const cancel = () => close(null);
+    window.addEventListener('popstate', cancel);
+    dialog.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); cancel(); }
+    }, true);
+    dialog.querySelector('#addonCancel')!.addEventListener('click', cancel);
+    dialog.addEventListener('click', (event) => { if (event.target === dialog) cancel(); });
+    dialog.querySelector('#addonAdd')!.addEventListener('click', () => close(
+      rows.filter((a) => selected.has(a.id)).map((a) => ({ name: a.name, value: '', pricePaisa: a.pricePaisa })),
+    ));
   });
-  dialog.querySelector('#addonAdd')!.addEventListener('click', () => {
-    // Priced customization shape: value empty = add-on line ("Extra cheese +₹₂·₅₀" on the ticket).
-    const chosen = rows
-      .filter((a) => addonPickerSel.has(String(a.id)))
-      .map((a) => ({ name: a.name, value: '', pricePaisa: a.pricePaisa }));
-    dialog.remove();
-    void addToCart(productId, undefined, chosen);
-  });
-  document.body.appendChild(dialog);
 }
 
 async function addToCart(
@@ -5812,6 +5887,7 @@ function syncReactState(): void {
     notifications,
     notifUnread: notifications.filter((n) => !n.read).length,
     selectedStoreId,
+    deliveryPinKey: selectedSearchPin()?.key ?? 'no-pin',
     selectedCitySlug,
     cities: cities.map((c) => ({
       slug: c.slug,
@@ -5858,7 +5934,7 @@ function getReactHandlers(): Partial<AppState> {
       await loadAddressBook();
       render();
     },
-    addToCart: (productId: string, storeId?: string) => addToCart(productId, storeId),
+    addToCart: (productId: string, storeId?: string) => addFlow(productId, storeId),
     startCheckout: () => {
       if (!cart?.items?.length) return;
       if (checkoutInFlight) return;
@@ -5871,10 +5947,13 @@ function getReactHandlers(): Partial<AppState> {
       syncReactState();
       void refreshPaymentMethods().then(() => render());
     },
+    refreshStoreDetailDelivery,
     selectStore: async (id: string) => {
       selectedStoreId = id;
+      productQuery = '';
+      productCategory = '';
       await loadProducts();
-      syncReactState();
+      if (selectedStoreId === id) syncReactState();
     },
     reorderOrder: (orderId?: string) => reorderOrder(orderId),
     cancelOrder: async (orderId: string) => {
