@@ -88,6 +88,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # pinned
         with:
           packages: platform-tools
@@ -109,7 +110,11 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x "apps/${{ matrix.app }}/android/gradlew"
-          (cd "apps/${{ matrix.app }}/android" && ./gradlew --no-daemon :app:assembleDebug)
+          # Raise Gradle's repo retries: Maven Central 429s were failing transient builds.
+          (cd "apps/${{ matrix.app }}/android" && ./gradlew --no-daemon \
+            -Dorg.gradle.internal.repository.max.tentatives=8 \
+            -Dorg.gradle.internal.repository.initial.backoff=1000 \
+            :app:assembleDebug)
           test -s "apps/${{ matrix.app }}/android/app/build/outputs/apk/debug/app-debug.apk"
       - name: Upload APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # pinned

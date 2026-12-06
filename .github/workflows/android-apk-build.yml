@@ -89,7 +89,11 @@ jobs:
         working-directory: apps/${{ matrix.app }}/android
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+          # Raise Gradle's repo retries: Maven Central 429s were failing transient builds.
+          ./gradlew --no-daemon --stacktrace \
+            -Dorg.gradle.internal.repository.max.tentatives=8 \
+            -Dorg.gradle.internal.repository.initial.backoff=1000 \
+            :app:assembleDebug
       - name: Verify APK output
         id: apk
         shell: bash
