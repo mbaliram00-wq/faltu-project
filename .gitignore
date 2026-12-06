@@ -68,3 +68,4 @@ desktop.ini
 # Local PR diff exports and app test diagnostics (not curated patches).
 /pr[0-9]*.patch
 /apps/*/tsx-matrix.txt
+.pnpm-store/

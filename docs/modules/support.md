@@ -1,6 +1,6 @@
 # support Module
 
-**Last Updated:** 2026-10-22
+**Last Updated:** 2026-12-04
 **Status: Implemented**
 **Package:** `@faltu/modules/support`
  · **Mount:** `/support`
@@ -47,18 +47,47 @@ OPEN ⇄ RESOLVED → CLOSED (terminal)
 
 | Method | Path | Auth |
 | --- | --- | --- |
-| POST | `/support` | buyer — open case (initial message + classified intent) |
+| POST | `/support` | buyer/rider — open case (initial message + classified intent); a supplied `orderId` must be owned by the buyer or the rider's current assignment |
 | GET | `/support` | buyer (own) / admin/support — filters `status`/`limit`/`orderId` (exact order filter for ops) |
 | GET | `/support/:id` | owner / admin/support — with message thread |
 | POST | `/support/:id/replies` | buyer (own, OPEN) / admin/support |
 | PATCH | `/support/:id` | admin/support — `status`/`intent` |
-| GET | `/support/:id/timeline` | owner buyer / admin/support — case messages + the order's authoritative event trail, time-ordered (W7) |
+| GET | `/support/:id/timeline` | owner / admin/support — case messages + the order's authoritative event trail, time-ordered (W7); the linked order is re-authorized on every read |
 
 ## Composition
 
 Monolith injects `classify: (text) => ({ intent })` backed by
 `classifyTicket` + `topTicketIntent` from `@faltu/modules/moderation`.
 Classifier failure falls back to `other`.
+
+It also injects `canAccessOrder(orderId, viewer)`, which resolves the order
+through the order module and a rider's assignment through the dispatch module.
+Support never imports either sibling domain (ADR-013). The port is absent →
+linked-order operations fail closed.
+
+## Linked-order authorization (P0 #427)
+
+A case's optional `orderId` is not a capability. Creating an order-linked case
+requires the authenticated buyer to own that order, or the rider to hold its
+**current** dispatch assignment. Case attribution must equal the authenticated
+actor — a caller cannot open a case for another buyer/rider and inherit their
+order access. Shared-store membership is explicitly not access, and
+assistant/manager roles cannot open customer cases. Missing, foreign and
+unowned orders all return the same `403 Linked order not accessible` so the
+response cannot confirm that an unrelated order exists.
+
+Timeline reads re-run the same authorization on every request. A case created
+before this rule (or one whose rider was reassigned) still returns its own
+messages, but its order trail is omitted. Authorized `support`/`admin` roles
+retain the operational view through the same `order:read` role matrix used by
+the order routes. The check happens outside the case-ownership check: owning a
+malformed legacy case does not grant access to the order it points at. A failing
+or unconfigured authorization port degrades to case messages only.
+
+Creation is not idempotent yet. When create-time idempotency replay is added,
+it must run **after** actor binding and be scoped to the same principal and
+payload; a replay must never return another account's case, and timeline
+reauthorization still applies to every replayed case.
 
 ## Case timeline (Stage 1 W7)
 
@@ -70,6 +99,10 @@ trail (`OrderEvent`: every status transition with its actor), ordered by time.
   `kind: 'order' | 'case'`.
 - The order trail is read through an injected dep (`orderTimeline`), wired at the composition root:
   the support module never imports the order module (ADR-013).
+- The linked order is re-authorized on every read through the injected
+  `canAccessOrder` port (buyer ownership, current rider assignment, or
+  authorized ops). Denial omits order events without disclosing the order's
+  event trail; the case's stored link id is still returned to the case owner.
 - A missing order or a failing trail never hides the case — the timeline degrades to the
   messages.
 
