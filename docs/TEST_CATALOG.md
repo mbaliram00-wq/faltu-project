@@ -322,6 +322,7 @@
 | `packages/modules/ads/src/routes.test.ts` | ads | 9 tests |
 | `packages/modules/cart/src/cart.test.ts` | cart | 113 tests |
 | `packages/modules/cart/src/routes-checkout-replay.test.ts` | cart | 6 tests |
+| `packages/modules/cart/src/routes-idempotency-recovery.test.ts` | cart | 4 tests |
 | `packages/modules/cart/src/tender-availability.test.ts` | cart | 4 tests |
 | `packages/modules/catalog/src/catalog.test.ts` | catalog | 49 tests |
 | `packages/modules/catalog/src/feed.test.ts` | catalog | 4 tests |
