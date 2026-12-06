@@ -38,6 +38,7 @@ export function createSupportRoutes(deps: SupportServiceDeps): ReturnType<typeof
       const body = req.body as { subject: string; message: string; orderId?: string };
       const created = await service.createCase(
         {
+          viewer: { role: user.role, id: user.sub },
           buyerId: user.role === 'buyer' ? user.sub : undefined,
           riderId: user.role === 'rider' ? user.sub : undefined,
           subject: body.subject,
@@ -130,7 +131,12 @@ export function createSupportRoutes(deps: SupportServiceDeps): ReturnType<typeof
       ) {
         throw forbidden('Support case not visible to this user');
       }
-      res.json(await service.getCaseTimeline(req.params['id'] as string, deps));
+      res.json(
+        await service.getCaseTimeline(req.params['id'] as string, deps, {
+          role: user.role,
+          id: user.sub,
+        }),
+      );
     }),
   );
 
