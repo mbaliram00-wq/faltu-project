@@ -76,11 +76,10 @@ describe('availability store', () => {
     expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
   });
 
-  // Known regression: the existing endpoint cannot distinguish a delayed
-  // online heartbeat from an explicit online command. Marked `fails` so the
-  // gate stays honest; flip to `it` once the server-side renewal contract
-  // (heartbeat renewal vs explicit online intent) prevents resurrection.
-  it.fails('does not resurrect an offline rider when an earlier online heartbeat completes late', async () => {
+  // Regression guard (#399): a delayed online heartbeat must not resurrect a
+  // rider that has since gone offline. Online while already online is a no-op
+  // write, so a stale in-flight heartbeat cannot clobber a later offline toggle.
+  it('does not resurrect an offline rider when an earlier online heartbeat completes late', async () => {
     let stored: string | null = null;
     let holdOnline = false;
     let release!: () => void;
