@@ -169,7 +169,9 @@ describe('dispatch assignment fault injection (real PostgreSQL)', () => {
       });
       expect(row.orderId).toBe(f.orderId);
       const result = await dispatch.reconcileStalledAssignments(f.deps);
-      expect(result).toEqual({ stalled: 1, reconciled: 1 });
+      // The sweep is global and integration files share one database; assert
+      // that this fixture was healed instead of an exact global count.
+      expect(result.reconciled).toBeGreaterThanOrEqual(1);
       const fresh = await prisma.order.findUnique({ where: { id: f.orderId }, select: { status: true } });
       expect(fresh?.status).toBe('ASSIGNED');
     } finally {
@@ -182,11 +184,21 @@ describe('dispatch assignment fault injection (real PostgreSQL)', () => {
     try {
       await f.wedge(f.riderA);
       const first = await dispatch.reconcileStalledAssignments(f.deps);
-      expect(first).toEqual({ stalled: 1, reconciled: 1 });
+      expect(first.reconciled).toBeGreaterThanOrEqual(1);
+      const healed = await prisma.order.findUnique({
+        where: { id: f.orderId },
+        select: { status: true, version: true },
+      });
       for (let i = 0; i < 3; i++) {
-        const again = await dispatch.reconcileStalledAssignments(f.deps);
-        expect(again).toEqual({ stalled: 0, reconciled: 0 });
+        await dispatch.reconcileStalledAssignments(f.deps);
       }
+      // Idempotent means this order does not move again, not that no other
+      // suite's fixture was waiting for the same sweep.
+      const after = await prisma.order.findUnique({
+        where: { id: f.orderId },
+        select: { status: true, version: true },
+      });
+      expect(after).toEqual(healed);
       const assignments = await prisma.dispatchAssignment.findMany({ where: { orderId: f.orderId } });
       expect(assignments).toHaveLength(1);
       const fresh = await prisma.order.findUnique({ where: { id: f.orderId }, select: { status: true } });
@@ -199,8 +211,12 @@ describe('dispatch assignment fault injection (real PostgreSQL)', () => {
   it('recovery never generates a rider assignment for an unassigned PACKED order', async () => {
     const f = await seedFixture();
     try {
-      const result = await dispatch.reconcileStalledAssignments(f.deps);
-      expect(result).toEqual({ stalled: 0, reconciled: 0 });
+      await dispatch.reconcileStalledAssignments(f.deps);
+      const untouched = await prisma.order.findUnique({
+        where: { id: f.orderId },
+        select: { status: true },
+      });
+      expect(untouched?.status).toBe('PACKED');
       const assignments = await prisma.dispatchAssignment.findMany({ where: { orderId: f.orderId } });
       expect(assignments).toHaveLength(0);
     } finally {

@@ -1,0 +1,219 @@
+name: Docker
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master, rebuild]
+    paths:
+      - 'apps/backend/monolith/Dockerfile'
+      - 'apps/backend/ws-gateway/Dockerfile'
+      - 'docker-compose.yml'
+      - '.dockerignore'
+      - '.github/workflows/docker.yml'
+      - '.github/workflows/ghcr-publish.yml'
+  pull_request:
+    branches: [master]
+    paths:
+      - 'apps/backend/monolith/Dockerfile'
+      - 'apps/backend/ws-gateway/Dockerfile'
+      - 'docker-compose.yml'
+      - '.dockerignore'
+      - '.github/workflows/docker.yml'
+      - '.github/workflows/ghcr-publish.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  compose-validate:
+    name: Validate Compose configuration
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      POSTGRES_PASSWORD: ci-postgres-password-not-for-production
+      OTP_HMAC_SECRET: '0000000000000000000000000000000000000000000000000000000000000000'
+      PAYMENT_WEBHOOK_SECRET: ci-payment-webhook-secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Validate docker compose configuration
+        run: docker compose config --quiet
+
+  docker-build:
+    name: Build Docker images (SHA-tagged, cached)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: [compose-validate]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: docker/setup-buildx-action@v3
+      - name: Build monolith image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/backend/monolith/Dockerfile
+          push: false
+          load: true
+          tags: |
+            faltu-monolith:ci
+            faltu-monolith:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build WebSocket gateway image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/backend/ws-gateway/Dockerfile
+          push: false
+          load: true
+          tags: |
+            faltu-ws-gateway:ci
+            faltu-ws-gateway:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  image-scan:
+    name: Scan Docker images (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [docker-build]
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: docker/setup-buildx-action@v3
+      - name: Build monolith for scanning
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/backend/monolith/Dockerfile
+          push: false
+          load: true
+          tags: faltu-monolith:scan
+          cache-from: type=gha
+      - name: Scan monolith image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: faltu-monolith:scan
+          format: table
+          exit-code: '1'
+          severity: HIGH,CRITICAL
+      - name: Build gateway for scanning
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/backend/ws-gateway/Dockerfile
+          push: false
+          load: true
+          tags: faltu-ws-gateway:scan
+          cache-from: type=gha
+      - name: Scan gateway image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: faltu-ws-gateway:scan
+          format: table
+          exit-code: '1'
+          severity: HIGH,CRITICAL
+
+  integration-tests:
+    name: Dockerized integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      POSTGRES_PASSWORD: ci-postgres-password-not-for-production
+      OTP_HMAC_SECRET: '0000000000000000000000000000000000000000000000000000000000000000'
+      PAYMENT_WEBHOOK_SECRET: ci-payment-webhook-secret
+      DATABASE_URL: postgresql://faltu:ci-postgres-password-not-for-production@localhost:5434/faltudb
+      TEST_DATABASE_URL: postgresql://faltu:ci-postgres-password-not-for-production@localhost:5434/faltudb_test
+      REDIS_URL: redis://localhost:6379
+      TEST_REDIS_URL: redis://127.0.0.1:6380/0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: Start disposable databases
+        run: |
+          docker compose up -d postgres redis-state
+          docker run -d --name redis-test -p 6380:6379 redis:7-alpine
+      - name: Wait for PostgreSQL
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            docker compose exec -T postgres pg_isready -U faltu -d faltudb && break
+            sleep 2
+          done
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build workspace packages
+        run: pnpm build:packages
+      - name: Initialize development database
+        run: |
+          set -euo pipefail
+          DB_INIT_CONFIRM=yes DATABASE_URL="$DATABASE_URL" node scripts/init-database.mjs
+      - name: Deploy development migrations
+        run: |
+          set -euo pipefail
+          DATABASE_URL="$DATABASE_URL" pnpm db:deploy
+      - name: Seed development database
+        run: ALLOW_DEMO_SEED=yes DATABASE_URL="$DATABASE_URL" pnpm db:seed
+      - name: Run integration tests
+        run: npx vitest run --config vitest.integration.ts
+      - name: Tear down
+        if: always()
+        run: |
+          docker rm -f redis-test || true
+          docker compose down -v
+
+  docker-smoke:
+    name: Compose startup smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [compose-validate]
+    env:
+      POSTGRES_PASSWORD: ci-postgres-password-not-for-production
+      OTP_HMAC_SECRET: '0000000000000000000000000000000000000000000000000000000000000000'
+      PAYMENT_WEBHOOK_SECRET: ci-payment-webhook-secret
+      AUTH_DEV_LOGIN: '0'
+      RATE_LIMIT_MAX: '1000'
+      LOG_LEVEL: error
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: docker/setup-buildx-action@v3
+      - name: Start Compose stack
+        run: docker compose up -d --build
+      - name: Wait for service health
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            monolith=$(docker inspect --format='{{.State.Health.Status}}' faltu-project-monolith-1 2>/dev/null || true)
+            gateway=$(docker inspect --format='{{.State.Health.Status}}' faltu-project-ws-gateway-1 2>/dev/null || true)
+            if [ "$monolith" = "healthy" ] && [ "$gateway" = "healthy" ]; then
+              echo "monolith=$monolith gateway=$gateway"
+              exit 0
+            fi
+            sleep 5
+          done
+          docker compose ps
+          docker compose logs --tail=80 monolith ws-gateway
+          exit 1
+      - name: Check health endpoints
+        run: |
+          set -euo pipefail
+          curl -fsS http://127.0.0.1:3000/health
+          curl -fsS http://127.0.0.1:3001/health
+      - name: Tear down
+        if: always()
+        run: |
+          docker rm -f redis-test || true
+          docker compose down -v

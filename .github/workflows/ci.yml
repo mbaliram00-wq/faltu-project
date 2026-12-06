@@ -20,7 +20,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pinned
         with:
           version: 10.33.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # pinned
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # pinned
         with:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
@@ -78,7 +78,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pinned
         with:
           version: 10.33.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # pinned
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # pinned
         with:
           node-version: 24
           cache: pnpm
@@ -143,7 +143,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pinned
         with:
           version: 10.33.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # pinned
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # pinned
         with:
           node-version: 24
           cache: pnpm
@@ -164,6 +164,11 @@ jobs:
         run: pnpm --filter @faltu/db exec prisma db seed
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
+          # seedVerticalKvs only runs when REDIS_URL is exported. Without it the
+          # 24h demo-city overlay is never written, DEFAULT_CITIES.gurgaon
+          # (07:00-23:30 IST) applies, and the COD smoke fails 409 STORE_CLOSED
+          # outside that window.
+          REDIS_URL: redis://localhost:6379
           ALLOW_DEMO_SEED: yes
       - name: Start server
         run: |
@@ -213,13 +218,11 @@ jobs:
           LOG_LEVEL: error
       - name: Build @faltu/utils (smoke scripts import dist/)
         run: pnpm --filter @faltu/utils build
-      - name: Demo e2e smoke
+      - name: COD lifecycle smoke
         timeout-minutes: 10
-        run: pnpm demo:e2e
+        run: pnpm demo:cod
         env:
           API_URL: http://localhost:3000
-          WS_URL: ws://localhost:3001
-          PAYMENT_WEBHOOK_SECRET: dev-webhook-secret-change-me
           REDIS_URL: redis://localhost:6379
           OTP_HMAC_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       - name: WebSocket smoke

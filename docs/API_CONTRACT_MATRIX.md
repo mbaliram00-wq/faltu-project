@@ -1,6 +1,6 @@
 # API Contract Matrix — Faltu Monolith
 
-**Last Updated:** 2026-11-26
+**Last Updated:** 2026-12-04
 **Status: Partial** — evolving route inventory; verify against mounted handlers and OpenAPI.
 **Human reference:** [API.md](./API.md)
 **Machine contract:** [openapi.yml](./openapi.yml)
@@ -426,6 +426,8 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | `store-support-case-update` | PATCH | `/stores/:storeId/support-cases/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `patchStoreSupportCase` | Status limited to `OPEN\|RESOLVED\|CLOSED` |
 | `store-support-case-reply` | POST | `/stores/:storeId/support-cases/:id/messages` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `replyStoreSupportCase` | `{ body \| message }` appends a SupportCaseMessage (`authorId` = `sub`) |
 | `store-category-config` | PUT | `/stores/:storeId/categories/:name` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `upsertCategoryConfig` | `{ listed?: boolean, sortOrder?: integer (-10000..10000), timings? }` upsert |
+| `support-case-create` | POST | `/support` | `packages/modules/support/src/routes.ts` | buyer/rider | `createCase` | `{ subject, message, orderId? }`; attribution bound to the token; a linked order must be the buyer's own or the rider's current assignment, else the same non-disclosing 403 |
+| `support-case-timeline` | GET | `/support/:id/timeline` | `packages/modules/support/src/routes.ts` | owner buyer/rider + admin/support | `getCaseTimeline` | Case messages + order event trail; the linked order is re-authorized on every read and its events are omitted on denial |
 
 ---
 
