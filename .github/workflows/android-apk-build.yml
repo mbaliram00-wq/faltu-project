@@ -88,12 +88,23 @@ jobs:
       - name: Assemble installable debug APK
         working-directory: apps/${{ matrix.app }}/android
         run: |
+          set -euo pipefail
           chmod +x ./gradlew
-          # Raise Gradle's repo retries: Maven Central 429s were failing transient builds.
-          ./gradlew --no-daemon --stacktrace \
-            -Dorg.gradle.internal.repository.max.tentatives=8 \
-            -Dorg.gradle.internal.repository.initial.backoff=1000 \
-            :app:assembleDebug
+          # Maven Central rate-limits shared runners; retry the whole build only on
+          # resolution failures, after Gradle's own 8 repo retries are exhausted.
+          log="$RUNNER_TEMP/gradle-attempt.log"
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --stacktrace \
+                -Dorg.gradle.internal.repository.max.tentatives=8 \
+                -Dorg.gradle.internal.repository.initial.backoff=1000 \
+                :app:assembleDebug 2>&1 | tee "$log"; then
+              break
+            fi
+            if [ "$attempt" = 3 ] || ! grep -qE 'status code 429|Could not resolve all (dependencies|artifacts)' "$log"; then
+              exit 1
+            fi
+            sleep $((attempt * 60))
+          done
       - name: Verify APK output
         id: apk
         shell: bash
