@@ -64,6 +64,19 @@ describe('restaurant partner console design system', () => {
     expect(main).toContain('Do not treat this as a zero balance.');
   });
 
+  it('keeps the kitchen board heading and lanes outside a keyboard-scrollable table region', () => {
+    expect(main).toContain('id="board" aria-labelledby="board-heading"');
+    expect(main).toContain('class="board-table-scroll" role="region" aria-label="Kitchen order table" tabindex="0"');
+    expect(css).toContain('#board .board-table-scroll:focus-visible');
+    expect(css).toContain('min-height: 48px;');
+  });
+
+  it('does not present an unavailable order board as an empty lane', () => {
+    expect(main).toContain('Order availability could not be confirmed. Retry sync.');
+    expect(main).toContain('Order board not loaded. Sign in or refresh.');
+    expect(main).toContain('No orders in this lane.');
+  });
+
   it('preserves reduced-motion and visible-focus accessibility rules', () => {
     expect(css).toContain(':focus-visible');
     expect(css).toContain('@media (prefers-reduced-motion: reduce)');

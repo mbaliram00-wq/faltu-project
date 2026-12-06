@@ -29,9 +29,10 @@ describe('restaurant partner menu failure states', () => {
   });
 
   it('does not present settlement summaries as itemised financial statements', () => {
+    expect(web).toContain('Account-wide weekly statements');
+    expect(web).toContain('Net payable is not proof of bank credit');
     expect(web).toContain('itemised fee/tax adjustments are not available in this view');
     expect(web).toContain('This is not confirmation that no payout is due');
-    expect(web).toContain('Settlement summary');
   });
 });
 
