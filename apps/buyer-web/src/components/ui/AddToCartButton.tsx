@@ -2,22 +2,28 @@ import { useState } from 'react';
 import { useStore } from '../../state/store';
 import { Button } from './Button';
 import { Stepper } from './Stepper';
+import { useWebLocale } from './LocaleProvider';
 
 export function AddToCartButton({ productId, storeId, canAdd = true, orderabilityLabel }: { productId: string; storeId?: string; canAdd?: boolean; orderabilityLabel?: string }) {
+  const { t } = useWebLocale();
   const cart = useStore((s) => s.cart);
   const stores = useStore((s) => s.stores ?? []);
   const addToCart = useStore((s) => s.addToCart);
   const updateQty = useStore((s) => s.updateCartItemQty);
   const removeItem = useStore((s) => s.removeCartItem);
   const [adding, setAdding] = useState(false);
+  const isRestaurant = useStore((s) => s.serviceMode === 'restaurants');
+  const deliveryPinKey = useStore((s) => s.deliveryPinKey ?? 'no-pin');
+  const detailDelivery = useStore((s) => s.storeDetailDelivery);
 
   const line = cart?.items?.find((i) => i.productId === productId);
   const qty = line?.quantity ?? 0;
-  // Positively-known closed only — unknown must not block ordering.
-  const storeClosed =
-    stores.find((s) => String(s.id) === String(storeId ?? cart?.storeId))?.openNow === false;
-
-  const addAllowed = canAdd && !storeClosed;
+  const targetStore = storeId ?? cart?.storeId;
+  const isRestaurantDetail = isRestaurant && window.location.pathname.startsWith('/store/');
+  const confirmedDetail = detailDelivery?.storeId === targetStore && detailDelivery?.pinKey === deliveryPinKey ? detailDelivery?.result : undefined;
+  const storeClosed = isRestaurantDetail ? confirmedDetail?.openNow === false
+    : stores.find((s) => String(s.id) === String(targetStore))?.openNow === false;
+  const addAllowed = canAdd && !storeClosed && (!isRestaurantDetail || confirmedDetail?.state === 'available');
 
   const handleAdd = async () => {
     if (!addAllowed) return;
@@ -49,10 +55,11 @@ export function AddToCartButton({ productId, storeId, canAdd = true, orderabilit
       variant="primary"
       onClick={() => void handleAdd()}
       disabled={adding || !addAllowed}
-      title={!addAllowed ? (storeClosed ? 'Store is closed' : orderabilityLabel) : undefined}
+      aria-busy={adding}
+      title={!addAllowed ? (storeClosed ? t('store.closed') : orderabilityLabel) : undefined}
       style={{ minWidth: 64, fontSize: '.8rem', padding: '.35rem .75rem', fontWeight: 700 }}
     >
-      {!addAllowed && !storeClosed ? 'Unavailable' : storeClosed ? 'Closed' : adding ? '…' : 'ADD'}
+      {!addAllowed && !storeClosed ? t('cart.unavailable') : storeClosed ? t('store.closed') : adding ? t('cart.adding') : t('cart.addAction')}
     </Button>
   );
 }
