@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Source-contract tests for checkout quote recovery and truthful disabled actions.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
