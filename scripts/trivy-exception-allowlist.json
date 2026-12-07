@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "expires": "2027-01-15",
+  "note": "Time-boxed, owner-approved exception for unfixed Debian 13 HIGH advisories in node:26-slim base images. Every entry must also appear in .trivyignore.yaml. CRITICAL findings are never allowed. An entry stops applying as soon as a fixed version exists (newly fixable HIGH fails).",
+  "exceptions": [
+    { "cve": "CVE-2026-76642", "package": "util-linux", "images": ["faltu-monolith", "faltu-ws-gateway"], "versions": ["2.41.5-0+deb13u1"], "severity": "HIGH", "fixedIn": "2.42.4-1 (Debian unstable/forky)", "reason": "No fixed version in Debian 13 stable as of 2026-12-06." },
+    { "cve": "CVE-2026-78408", "package": "util-linux", "images": ["faltu-monolith", "faltu-ws-gateway"], "versions": ["2.41.5-0+deb13u1"], "severity": "HIGH", "fixedIn": "2.42.4-1 (Debian unstable/forky)", "reason": "No fixed version in Debian 13 stable as of 2026-12-06." },
+    { "cve": "CVE-2026-78409", "package": "util-linux", "images": ["faltu-monolith", "faltu-ws-gateway"], "versions": ["2.41.5-0+deb13u1"], "severity": "HIGH", "fixedIn": "2.42.4-1 (Debian unstable/forky)", "reason": "No fixed version in Debian 13 stable as of 2026-12-06." },
+    { "cve": "CVE-2026-78410", "package": "util-linux", "images": ["faltu-monolith", "faltu-ws-gateway"], "versions": ["2.41.5-0+deb13u1"], "severity": "HIGH", "fixedIn": "2.42.4-1 (Debian unstable/forky)", "reason": "No fixed version in Debian 13 stable as of 2026-12-06." },
+    { "cve": "CVE-2026-54369", "package": "acl", "images": ["faltu-monolith", "faltu-ws-gateway"], "versions": ["2.3.2-2+b1"], "severity": "HIGH", "fixedIn": "2.4.0-1 (Debian unstable)", "reason": "No fixed version in Debian 13 stable as of 2026-12-06." },
+    { "cve": "CVE-2026-119373", "package": "sqlite3", "images": ["faltu-monolith", "faltu-ws-gateway"], "versions": ["3.46.1-7+deb13u2"], "severity": "HIGH", "fixedIn": "3.54.1-1/2 (Debian unstable)", "reason": "No fixed version in Debian 13 stable as of 2026-12-06." },
+    { "cve": "CVE-2026-119374", "package": "sqlite3", "images": ["faltu-monolith", "faltu-ws-gateway"], "versions": ["3.46.1-7+deb13u2"], "severity": "HIGH", "fixedIn": "3.54.1-1/2 (Debian unstable)", "reason": "No fixed version in Debian 13 stable as of 2026-12-06." },
+    { "cve": "CVE-2026-119379", "package": "sqlite3", "images": ["faltu-monolith", "faltu-ws-gateway"], "versions": ["3.46.1-7+deb13u2"], "severity": "HIGH", "fixedIn": "3.54.1-1/2 (Debian unstable)", "reason": "No fixed version in Debian 13 stable as of 2026-12-06." },
+    { "cve": "CVE-2026-16742", "package": "systemd", "images": ["faltu-monolith", "faltu-ws-gateway"], "versions": ["257.13-1~deb13u1"], "severity": "HIGH", "fixedIn": "261.2-1/262.2-1 (Debian unstable/forky)", "reason": "No fixed version in Debian 13 stable as of 2026-12-06." },
+    { "cve": "CVE-2025-69720", "package": "ncurses", "images": ["faltu-monolith", "faltu-ws-gateway"], "versions": ["6.5+20250216-2"], "severity": "HIGH", "fixedIn": "6.6+20251231-1/6.6+20260608-2 (Debian unstable/forky)", "reason": "No fixed version in Debian 13 stable as of 2026-12-06." },
+    { "cve": "CVE-2026-9538", "package": "perl", "images": ["faltu-monolith", "faltu-ws-gateway"], "versions": ["5.40.1-6+deb13u1"], "severity": "HIGH", "fixedIn": "5.42.3-1/5.44.0-1 (Debian unstable/experimental)", "reason": "No fixed version in Debian 13 stable as of 2026-12-06." }
+  ]
+}

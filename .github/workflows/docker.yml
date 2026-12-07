@@ -12,6 +12,8 @@ on:
       - '.github/workflows/docker.yml'
       - '.github/workflows/ghcr-publish.yml'
       - '.trivyignore.yaml'
+      - 'scripts/verify-trivy-policy.mjs'
+      - 'scripts/trivy-exception-allowlist.json'
   pull_request:
     branches: [master]
     paths:
@@ -22,6 +24,8 @@ on:
       - '.github/workflows/docker.yml'
       - '.github/workflows/ghcr-publish.yml'
       - '.trivyignore.yaml'
+      - 'scripts/verify-trivy-policy.mjs'
+      - 'scripts/trivy-exception-allowlist.json'
 
 permissions:
   contents: read
@@ -107,6 +111,16 @@ jobs:
           exit-code: '1'
           severity: HIGH,CRITICAL
           trivyignores: .trivyignore.yaml
+      - name: Export monolith scan (JSON, unfiltered) for policy check
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: faltu-monolith:scan
+          format: json
+          output: trivy-monolith.json
+          exit-code: '0'
+          severity: HIGH,CRITICAL
+      - name: Verify monolith Trivy exception policy (fail-closed)
+        run: node scripts/verify-trivy-policy.mjs trivy-monolith.json --image faltu-monolith
       - name: Build gateway for scanning
         uses: docker/build-push-action@v6
         with:
@@ -124,6 +138,16 @@ jobs:
           exit-code: '1'
           severity: HIGH,CRITICAL
           trivyignores: .trivyignore.yaml
+      - name: Export gateway scan (JSON, unfiltered) for policy check
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: faltu-ws-gateway:scan
+          format: json
+          output: trivy-gateway.json
+          exit-code: '0'
+          severity: HIGH,CRITICAL
+      - name: Verify gateway Trivy exception policy (fail-closed)
+        run: node scripts/verify-trivy-policy.mjs trivy-gateway.json --image faltu-ws-gateway
 
   integration-tests:
     name: Dockerized integration tests
