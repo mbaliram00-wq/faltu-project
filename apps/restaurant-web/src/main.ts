@@ -35,10 +35,13 @@ import {
 } from '@faltu/utils/kds';
 import { paisa } from '@faltu/utils/ui';
 import { connectOpsSocket } from '@faltu/utils/ws';
-import { primaryCta, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal, outletOnlineSummary, funnelPct, barScaleMax } from './labels.js';
+import { primaryCta, orderWaitCopy, payoutRecordLabel, settlementRecordLabel, storeStatusLabel, intakeAction, bucketOf, ticketLines, billRows, customerOrderCounts, customerOrdinal, outletOnlineSummary, funnelPct, barScaleMax } from './labels.js';
 import { awaitingIds, freshIds, shouldChime } from './alerts.js';
+import { comparisonPercent, boundedBarPercent, reportViewKey, statementOrderCount } from './earnings-view.js';
 import { isStaleOrderVersion } from './order-errors.js';
-import { buildOrdersScopeKey, snapshotForScope } from './order-sync.js';
+import { buildOrdersScopeKey, snapshotForScope, riderDetailKey, completeRiderDetail } from './order-sync.js';
+import type { RiderDetail } from './order-sync.js';
+import { createRefreshQueue } from './refresh-queue.js';
 import { ticketPrintHtml } from './ticket-print.js';
 import { resolvePartnerNavigationItems } from './partner-navigation.js';
 import {
@@ -100,10 +103,22 @@ let orders: Order[] = [];
 let ordersScopeKey: string | null = null;
 let ordersRefreshSequence = 0;
 let ordersSyncError = '';
+const backgroundRefresh = createRefreshQueue(async () => { if (token) await refresh(); }, () => {});
+let socketEpoch = 0;
+const riderLines = new Map<string, RiderDetail>();
 
 /** Invalidate in-flight refreshes before an account, token or outlet switch. */
 function invalidateOrdersRefresh(): void {
   ordersRefreshSequence += 1;
+  backgroundRefresh.clear();
+  riderLines.clear();
+  business = null;
+  storeReport = null;
+  storeMetrics = null;
+  ownerReportKey = '';
+  settlements = [];
+  settlementsPayeeId = '';
+  settlementsLoadError = '';
   orders = [];
   ordersScopeKey = null;
   ordersSyncError = '';
@@ -147,6 +162,7 @@ const menuAddons = new Map<string, Addon[]>();
 let feedbackRating: { average: number; count: number } | null = null;
 let feedback: StoreOrderRating[] = [];
 let settlements: PayoutSettlement[] = [];
+let settlementsPayeeId = '';
 let settlementsLoadError = '';
 let supportCases: SupportCase[] = [];
 let supportCasesLoadError = '';
@@ -194,6 +210,10 @@ let hubTab: 'overview' | 'sales' | 'funnel' | 'dishes' = 'overview';
 let storeReport: StoreReport | null = null;
 /** Business metrics from /stores/:id/metrics (Owner's Hub v2). */
 let storeMetrics: MetricsResult | null = null;
+let ownerReportKey = '';
+function currentOwnerReportKey(): string {
+  return reportViewKey(String(me?.sub ?? ''), String(me?.role ?? ''), String(me?.storeId ?? ''), reportDays);
+}
 /** Grow form drafts (survive re-render). */
 let adPid = '';
 let adBid = '';
@@ -375,10 +395,22 @@ function chimeTick(): void {
 
 async function refresh() {
   const refreshSequence = ++ordersRefreshSequence;
+  riderLines.clear();
   const api = client();
   const refreshedMe = await api.me();
   if (refreshSequence !== ordersRefreshSequence) return;
   me = refreshedMe;
+  if (ownerReportKey !== currentOwnerReportKey()) {
+    storeReport = null;
+    storeMetrics = null;
+    ownerReportKey = '';
+    business = null;
+  }
+  if (String(me?.role ?? '') !== 'partner' || settlementsPayeeId !== String(me?.sub ?? '')) {
+    settlements = [];
+    settlementsPayeeId = '';
+    settlementsLoadError = '';
+  }
   // Wrong-role token: a buyer's own orders must not render as a board, and its
   // 90 pending rows must not drive the chime. The notice stands in for the board.
   if (!CONSOLE_ROLES.has(String(me?.role ?? ''))) {
@@ -477,8 +509,11 @@ async function refresh() {
     return;
   }
   if (boardScope) {
-    business = await api.getBusinessReport({ days: reportDays, storeIds: boardScope }).catch(() => null);
-    if (refreshSequence !== ordersRefreshSequence) return;
+    const requestedDays = reportDays;
+    const nextBusiness = await api.getBusinessReport({ days: requestedDays, storeIds: boardScope }).catch(() => null);
+    if (refreshSequence !== ordersRefreshSequence || requestedDays !== reportDays) return;
+    business = nextBusiness?.windowDays === requestedDays &&
+      nextBusiness.outlets.every((o) => boardScope.includes(o.id)) ? nextBusiness : null;
   } else {
     business = null;
   }
@@ -502,38 +537,57 @@ async function refresh() {
   for (const id of [...prepDrafts.keys()]) {
     if (!orders.some((o) => String(o.id) === id)) prepDrafts.delete(id);
   }
-  // Rider lines are status-keyed; drop entries for orders that left the board.
-  const liveIds = new Set(orders.map((o) => String(o.id)));
-  for (const key of [...riderLines.keys()]) {
-    if (!liveIds.has(key.split(':')[0])) riderLines.delete(key);
-  }
-  try { store = await api.getStore(sid); } catch { store = null; }
-  try { categoryConfigs = await api.getStoreCategories(sid); } catch { categoryConfigs = []; }
-  try { notifications = await api.listNotifications({ limit: 50 }); } catch { notifications = []; }
+  // A fresh board snapshot invalidates rider detail, including reassignment
+  // within the same order status. Expanded visible tickets can reload it.
+  riderLines.clear();
+  const nextStore = await api.getStore(sid).catch(() => null);
+  if (refreshSequence !== ordersRefreshSequence) return;
+  store = nextStore;
+  const nextCategories = await api.getStoreCategories(sid).catch(() => []);
+  if (refreshSequence !== ordersRefreshSequence) return;
+  categoryConfigs = nextCategories;
+  const nextNotifications = await api.listNotifications({ limit: 50 }).catch(() => []);
+  if (refreshSequence !== ordersRefreshSequence) return;
+  notifications = nextNotifications;
   // Outlets + Grow reads are partner/admin features; a kitchen/manager 403 is a
   // denial — miss the section, don't render an empty one.
   if (String(me?.role ?? '') === 'partner' || String(me?.role ?? '') === 'admin') {
     if (sid) {
-      try { adCampaigns = await api.listAdCampaigns(sid); } catch { adCampaigns = []; }
+      const nextCampaigns = await api.listAdCampaigns(sid).catch(() => []);
+      if (refreshSequence !== ordersRefreshSequence) return;
+      adCampaigns = nextCampaigns;
     }
   } else {
     myStores = [];
     adCampaigns = [];
   }
-  try { dishRatings = await api.dishRatings(sid, 8); } catch { dishRatings = []; }
-  // Partner operations summaries use existing store-scoped API reads.
-  if (String(me?.role ?? '') === 'partner') {
+  const nextDishRatings = await api.dishRatings(sid, 8).catch(() => []);
+  if (refreshSequence !== ordersRefreshSequence) return;
+  dishRatings = nextDishRatings;
+  // Statements are scoped to the authenticated payee, not the selected outlet.
+  if (refreshSequence !== ordersRefreshSequence) return;
+  if (String(me?.role ?? '') === 'partner' && me?.sub) {
+    const payeeId = String(me.sub);
     try {
-      settlements = (await api.listMySettlements(6)) as PayoutSettlement[];
-      settlementsLoadError = '';
+      const nextSettlements = await api.listMySettlements(6);
+      if (refreshSequence !== ordersRefreshSequence || String(me?.sub ?? '') !== payeeId || String(me?.role ?? '') !== 'partner') return;
+      if (nextSettlements.some((row) => row.payeeId !== payeeId || row.payeeType !== 'partner')) {
+        settlements = [];
+        settlementsLoadError = 'Statement ownership could not be verified. Retry or contact support.';
+      } else {
+        settlements = nextSettlements;
+        settlementsLoadError = '';
+      }
+      settlementsPayeeId = payeeId;
     } catch (error) {
-      // Preserve the distinction between an empty statement list and a failed read.
+      if (refreshSequence !== ordersRefreshSequence || String(me?.sub ?? '') !== payeeId || String(me?.role ?? '') !== 'partner') return;
       settlements = [];
+      settlementsPayeeId = payeeId;
       settlementsLoadError = friendlyError(error);
     }
   } else {
-    // This endpoint is self-scoped to the authenticated partner, not a staff finance view.
     settlements = [];
+    settlementsPayeeId = '';
     settlementsLoadError = '';
   }
   if (refreshSequence !== ordersRefreshSequence) return;
@@ -551,9 +605,12 @@ async function refresh() {
       supportReplyDrafts.clear();
     }
     try {
-      supportCases = await api.getStoreSupportCases(sid);
+      const nextCases = await api.getStoreSupportCases(sid);
+      if (refreshSequence !== ordersRefreshSequence || supportCasesScopeKey !== requestedSupportScope) return;
+      supportCases = nextCases;
       supportCasesLoadError = '';
     } catch (error) {
+      if (refreshSequence !== ordersRefreshSequence || supportCasesScopeKey !== requestedSupportScope) return;
       // Preserve the last confirmed data only for the same subject, role and outlet.
       supportCasesLoadError = friendlyError(error);
     }
@@ -563,9 +620,23 @@ async function refresh() {
     supportCasesScopeKey = '';
   }
   if (refreshSequence !== ordersRefreshSequence) return;
-  // Owner's Hub: partner/manager/admin see KPI; kitchen gets a friendly-error card.
-  try { storeReport = await api.getStoreReport(sid, reportDays); } catch { storeReport = null; }
-  try { storeMetrics = await api.getStoreMetrics(sid, reportDays); } catch { storeMetrics = null; }
+  // Read outlet reports in parallel; commit only to the initiating scope.
+  if (['partner', 'manager', 'admin'].includes(String(me?.role ?? '')) && sid) {
+    const requestedKey = currentOwnerReportKey();
+    const days = reportDays;
+    const [nextReport, nextMetrics] = await Promise.all([
+      api.getStoreReport(sid, days).catch(() => null),
+      api.getStoreMetrics(sid, days).catch(() => null),
+    ]);
+    if (refreshSequence !== ordersRefreshSequence || requestedKey !== currentOwnerReportKey()) return;
+    ownerReportKey = requestedKey;
+    storeReport = nextReport?.storeId === sid && nextReport.windowDays === days ? nextReport : null;
+    storeMetrics = nextMetrics?.days === days ? nextMetrics : null;
+  } else {
+    ownerReportKey = '';
+    storeReport = null;
+    storeMetrics = null;
+  }
   // Menu cache ownership is user + role + outlet. Never display a previous
   // outlet's dishes while a new outlet loads or after access is revoked.
   const menuScopeKey = `${String(me?.sub ?? '')}|${String(me?.role ?? '')}|${sid}`;
@@ -591,11 +662,11 @@ async function refresh() {
     const requestId = ++menuRequestId;
     try {
       const nextMenu = await api.listStoreProducts(sid, { includeUnlisted: true });
-      if (requestId !== menuRequestId || menuProductsScopeKey !== menuScopeKey) return;
+      if (refreshSequence !== ordersRefreshSequence || requestId !== menuRequestId || menuProductsScopeKey !== menuScopeKey) return;
       menuProducts = nextMenu;
       menuLoadError = '';
     } catch (e) {
-      if (requestId !== menuRequestId || menuProductsScopeKey !== menuScopeKey) return;
+      if (refreshSequence !== ordersRefreshSequence || requestId !== menuRequestId || menuProductsScopeKey !== menuScopeKey) return;
       menuLoadError = friendlyError(e);
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
         menuProducts = [];
@@ -610,15 +681,21 @@ async function refresh() {
   feedbackActionError = '';
   try {
     const res = await api.listStoreRatings(sid, 50);
+    if (refreshSequence !== ordersRefreshSequence) return;
     feedbackRating = res.rating;
     feedback = res.items;
   } catch (e) {
+    if (refreshSequence !== ordersRefreshSequence) return;
     feedbackRating = null;
     feedback = [];
     feedbackLoadError = friendlyError(e);
   }
+  if (refreshSequence !== ordersRefreshSequence) return;
   announceNewOrders();
   render();
+  for (const o of boardOrders()) {
+    if (expandedIds.has(String(o.id))) void riderLineFor(o);
+  }
 }
 
 /** Close the dish editor and drop its drafts (typed values die with the editor). */
@@ -1017,8 +1094,8 @@ const LANE_BUCKETS: Record<BoardLane, string[]> = {
 const LANE_LABELS: Record<BoardLane, string> = {
   new: 'New',
   prep: 'Preparing',
-  ready: 'Ready',
-  ofd: 'Out for delivery',
+  ready: 'Ready / awaiting pickup',
+  ofd: 'Handed off',
   review: 'Needs review',
 };
 
@@ -1026,33 +1103,46 @@ function boardOrders(): Order[] {
   return sortForKitchen(orders.filter((o) => LANE_BUCKETS[boardLane].includes(bucketOf(String(o.status)))));
 }
 
-/** Rider assignment line, fetched lazily per expanded ticket (dispatch owns the data).
- * Keyed by order+status: statuses flip under a live socket, so a stale
- * "assigning one soon" must not survive the pack/rider hand-off. */
-const riderLines = new Map<string, string>();
+/** Rider details are scoped to the current board and canonical order status. */
+function detailKey(o: Order): string | null {
+  return riderDetailKey(ordersScopeKey, String(o.id), String(o.status));
+}
+
+function riderDetailEligible(o: Order): boolean {
+  const b = bucketOf(String(o.status));
+  return b === 'READY' || b === 'HANDED_OFF' || b === 'PREPARING';
+}
+
 async function riderLineFor(o: Order): Promise<void> {
   const id = String(o.id);
-  const b = bucketOf(String(o.status));
-  if (b !== 'READY' && b !== 'HANDED_OFF' && b !== 'PREPARING') return;
-  const key = `${id}:${b}`;
-  if (riderLines.has(key)) return;
+  const key = detailKey(o);
+  if (!key || !riderDetailEligible(o) || !expandedIds.has(id) || ordersSyncError || outletSyncError) return;
+  if (!orders.some((current) => detailKey(current) === key)) return;
+  const existing = riderLines.get(key);
+  if (existing?.state === 'loading' || existing?.state === 'ready') return;
+  const pending: RiderDetail = { state: 'loading' };
+  riderLines.set(key, pending);
+  const sequence = ordersRefreshSequence;
+  render();
+  let result: RiderDetail;
   try {
     const a = await client().getDispatchAssignment(id);
-    riderLines.set(
-      key,
-      a.riderId
-        ? b === 'HANDED_OFF'
-          ? `Rider ${short(String(a.riderId))} — on the way`
-          : `Rider ${short(String(a.riderId))} — assigned`
-        : b === 'READY'
-          ? 'Waiting for a rider — assigning one soon'
-          : 'Rider will be assigned near pickup',
-    );
+    result = { state: 'ready', text: a.riderId ? `Assigned rider: ${short(String(a.riderId))}` : 'No rider details returned' };
   } catch {
-    // dispatch down → the board's status copy still shows the state
-    riderLines.set(key, '');
+    result = { state: 'error' };
   }
-  render();
+  if (sequence !== ordersRefreshSequence || !expandedIds.has(id) ||
+      !orders.some((current) => detailKey(current) === key)) return;
+  if (completeRiderDetail(riderLines, key, pending, result)) render();
+}
+
+function renderRiderDetail(o: Order): string {
+  const key = detailKey(o);
+  if (!key || !riderDetailEligible(o) || ordersSyncError || outletSyncError) return '';
+  const detail = riderLines.get(key);
+  if (detail?.state === 'loading') return '<p class="muted" role="status">Loading rider details…</p>';
+  if (detail?.state === 'ready') return `<p class="muted">${escapeHtml(detail.text)}</p>`;
+  return `<p class="muted">${detail?.state === 'error' ? 'Could not load rider details. ' : ''}<button type="button" class="ghost" data-rider-retry="${escapeHtml(String(o.id))}">${detail?.state === 'error' ? 'Retry rider details' : 'Load rider details'}</button></p>`;
 }
 
 /** Zomato speaker button (shot-1): read the ticket aloud for hands-free prep. */
@@ -1119,12 +1209,7 @@ function renderBoard() {
                 ? ` <span class="badge status-info" data-timer-new="${id}">—</span>`
                 : '';
           // KPT is declared once, on accept; the steward never re-enters it.
-          const waitCopy =
-            b === 'READY'
-              ? 'Waiting for a rider — assigning one soon'
-              : b === 'HANDED_OFF'
-                ? 'Rider on the way'
-                : 'waiting for rider';
+          const waitCopy = orderWaitCopy(st);
           // Multi-outlet order rows show the outlet location to prevent kitchen mix-ups.
           const orderOutlet = myStores.find((st) => st.id === String(o.storeId ?? ''));
           const outletLine =
@@ -1178,7 +1263,7 @@ function renderBoard() {
             ? `<tr class="ticket-detail"><td colspan="4">
                 <p style="margin:.15rem 0"><span class="badge ${ordinalB > 1 ? 'status-warning' : 'status-info'}" aria-label="Customer history">${customerOrdinal(ordinalB)}</span>
                 <button type="button" class="ghost" data-tts="${id}" aria-label="Read this ticket aloud">🔊 Speak</button></p>
-                ${riderLines.get(id) ? `<p class="muted" style="margin:.15rem 0">⛟ ${escapeHtml(riderLines.get(id) ?? '')}</p>` : ''}
+                ${renderRiderDetail(o)}
                 ${
                   count
                     ? `<ul class="ticket-lines">${lines
@@ -1206,21 +1291,23 @@ function renderBoard() {
           return `
           <tr>
             <td><code>${short(id)}</code>${outletLine}</td>
-            <td><span class="badge ${b === 'NEW' ? 'status-warning' : b === 'PREPARING' ? 'status-info' : ''}">${BUCKET_LABELS[b] ?? b}</span></td>
+            <td><span class="badge ${b === 'NEW' ? 'status-warning' : b === 'PREPARING' ? 'status-info' : ''}">${st === 'ASSIGNED' ? 'Rider assigned' : BUCKET_LABELS[b] ?? b}</span></td>
             <td><button type="button" class="ghost ticket-toggle" data-expand="${id}" aria-expanded="${isOpen}">${isOpen ? '▾' : '▸'} ${count} item${count === 1 ? '' : 's'}</button>${prep}</td>
             <td>${accept}${timer} ${declines}${picker}${mac ? ` ${mac}` : ''} <button type="button" class="ghost" data-print="${id}" aria-label="Print ticket for ${short(id)}">Print</button></td>
           </tr>${detail}`;
         })
         .join('')
-    : '<tr><td colspan="4" class="muted">No active orders</td></tr>';
+    : `<tr><td colspan="4" class="muted">${ordersSyncError || outletSyncError ? 'Order availability could not be confirmed. Retry sync.' : !ordersScopeKey ? 'Order board not loaded. Sign in or refresh.' : 'No orders in this lane.'}</td></tr>`;
   return `
-    <section class="card" id="board">
-      <h2 style="margin:0 0 .6rem;font-size:1rem">Orders (${shown.length})</h2>
+    <section class="card" id="board" aria-labelledby="board-heading">
+      <h2 id="board-heading" style="margin:0 0 .6rem;font-size:1rem">Orders (${shown.length})</h2>
       <div class="lane-row" role="group" aria-label="Order lanes">${laneChips}</div>
-      <table>
-        <thead><tr><th scope="col">Id</th><th scope="col">Status</th><th scope="col">Items</th><th scope="col">Actions</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
+      <div class="board-table-scroll" role="region" aria-label="Kitchen order table" tabindex="0">
+        <table>
+          <thead><tr><th scope="col">Id</th><th scope="col">Status</th><th scope="col">Items</th><th scope="col">Actions</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
       <p class="muted" style="margin:.5rem 0 0;font-size:.85rem">Restaurant orders skip stock reserve — the kitchen owns its own food (Mode F).</p>
     </section>`;
 }
@@ -1295,7 +1382,7 @@ function renderScopeHeader(): string {
 
 /** Faltu business summary: outlet scope, reporting window and key measures. */
 function renderBusinessCard(): string {
-  if (!business) return '';
+  if (!business || business.windowDays !== reportDays || outletSyncError) return '';
   const b = business.window;
   const scopeLabel = business.outlets.length > 1 ? `${business.outlets.length} outlets` : business.outlets[0]?.name || 'Outlet';
   return `
@@ -1493,21 +1580,22 @@ function renderOwnerHubMetrics(): string {
 
 
 function renderOwnerHub(): string {
-  if (!storeReport) return '';
   const role = String(me?.role ?? '');
-  if (role === 'kitchen') return `<section class="card" style="margin-top:1rem"><h2 style="margin:0 0 .3rem;font-size:1rem">Owner's Hub · data restricted for kitchen role</h2><p class="muted">KPI data is not visible to kitchen role — partner/manager/admin can view full metrics.</p></section>`;
+  if (!['partner', 'manager', 'admin'].includes(role)) return '';
+  if (!storeReport || ownerReportKey !== currentOwnerReportKey() || outletSyncError) {
+    return '<section class="card" id="owner-hub"><h2>Owner&rsquo;s Hub</h2><p role="status">Outlet reporting is unavailable. This is not zero sales.</p><button type="button" class="ghost" id="owner-report-retry">Retry reporting</button></section>';
+  }
   const { today, window, prevWindow, byHour, byDay, prevByDay } = storeReport;
   const daysLabel = reportDays === 1 ? 'Today' : reportDays === 7 ? '7d' : '30d';
   const trailingSales = Number(window.salesPaisa) / 100;
   const trailingOrders = Number(window.orders);
-  const trailingAov = trailingOrders > 0 ? trailingSales / trailingOrders : 0;
+  const trailingAov = trailingOrders > 0 ? trailingSales / trailingOrders : null;
   const todaySales = Number(today.salesPaisa) / 100;
   const todayOrders = Number(today.orders);
   const todayCancelled = Number(today.cancelled);
-  const prevSales = Number(prevWindow.salesPaisa) / 100;
   const prevOrders = Number(prevWindow.orders);
-  const salesDeltaPct = prevOrders > 0 ? ((trailingSales / prevSales) - 1) * 100 : null;
-  const ordersDeltaPct = prevOrders > 0 ? ((trailingOrders / prevOrders) - 1) * 100 : null;
+  const salesDeltaPct = comparisonPercent(window.salesPaisa, prevWindow.salesPaisa);
+  const ordersDeltaPct = comparisonPercent(trailingOrders, prevOrders);
   const funnel = storeMetrics?.customerFunnel ?? { uniqueBuyers: 0, returningBuyers: 0 };
   const returningPct = funnelPct(funnel.uniqueBuyers, funnel.returningBuyers);
   const dishMax = barScaleMax((storeMetrics?.dishTrends ?? []).map((d) => d.qty));
@@ -1520,14 +1608,14 @@ function renderOwnerHub(): string {
   const tabButtons = tabs
     .map(
       (t) =>
-        `<button type="button" class="ghost" data-hub-tab="${t.id}" role="tab" aria-selected="${hubTab === t.id}" style="font-weight:${hubTab === t.id ? '700' : '400'};text-decoration:${hubTab === t.id ? 'underline' : 'none'}">${t.label}</button>`,
+        `<button type="button" class="ghost" data-hub-tab="${t.id}" aria-pressed="${hubTab === t.id}" style="font-weight:${hubTab === t.id ? '700' : '400'};text-decoration:${hubTab === t.id ? 'underline' : 'none'}">${t.label}</button>`,
     )
     .join('');
   let body = '';
   if (hubTab === 'overview') {
     body = `
       <div class="row" style="gap:.8rem;margin-bottom:.4rem">
-        <div><strong>Sales (${daysLabel})</strong> ₹${trailingSales.toFixed(2)} (₹${trailingAov.toFixed(2)} AOV)</div>
+        <div><strong>Sales (${daysLabel})</strong> ₹${trailingSales.toFixed(2)} (${trailingAov === null ? 'AOV unavailable' : `₹${trailingAov.toFixed(2)} AOV`})</div>
         <div><strong>Orders (${daysLabel})</strong> ${trailingOrders}</div>
         <div><strong>Δ vs prev</strong> ${salesDeltaPct !== null ? salesDeltaPct.toFixed(1) + '%' : '—'}</div>
       </div>
@@ -1537,21 +1625,24 @@ function renderOwnerHub(): string {
       </div>
       ${renderOwnerHubMetrics()}`;
   } else if (hubTab === 'sales') {
-    const hourBars = byHour
-      .map((h, i) => `<div class="bar" style="height:${Math.max(1, h / 20)}rem;background:${i === new Date().getHours() ? 'var(--primary)' : 'var(--secondary)'}"></div>`)
-      .join('');
+    const hourMax = barScaleMax(byHour);
+    const hourBars = byHour.map((h) =>
+      `<div class="earnings-hour-bar" style="height:${boundedBarPercent(h, hourMax)}%"></div>`).join('');
+    const hourRows = byHour.map((h, i) =>
+      `<tr><th scope="row">${String(i).padStart(2, '0')}:00</th><td>${paisa(h)}</td></tr>`).join('');
     const dayBars = byDay
       .map((d, di) => {
         const pd = prevByDay[di] ?? 0;
         const diff = d - pd;
-        const pct = pd > 0 ? (diff / pd) * 100 : 0;
+        const pct = comparisonPercent(d, pd);
         const cls = diff > 0 ? 'status-success' : diff < 0 ? 'status-warning' : '';
-        return `<div class="day-bar ${cls}" title="${pct >= 0 ? `+${pct.toFixed(1)}%` : pct.toFixed(1)}%">${d / 100}</div>`;
+        return `<div class="day-bar ${cls}" title="${pct === null ? 'No comparable baseline' : `${pct.toFixed(1)}%`}">${d / 100}</div>`;
       })
       .join('');
     body = `
-      <div style="display:grid;grid-template-columns:repeat(24,1fr);gap:1px;margin:.2rem 0">${hourBars}</div>
-      <p class="muted" style="margin:.1rem 0;font-size:.8rem">Today by hour</p>
+      <div class="earnings-hour-chart" aria-hidden="true">${hourBars}</div>
+      <p class="muted" style="margin:.1rem 0;font-size:.8rem">Today by hour (reporting time zone)</p>
+      <details><summary>View hourly sales amounts</summary><div class="earnings-table-scroll" role="region" aria-label="Hourly sales amounts" tabindex="0"><table><thead><tr><th scope="col">Hour</th><th scope="col">Sales</th></tr></thead><tbody>${hourRows}</tbody></table></div></details>
       <div style="display:grid;grid-template-columns:repeat(${byDay.length},1fr);gap:1px;margin:.2rem 0">${dayBars}</div>
       <p class="muted" style="margin:.1rem 0;font-size:.8rem">This ${daysLabel} (filled) vs previous ${daysLabel}</p>`;
   } else if (hubTab === 'funnel') {
@@ -1573,7 +1664,9 @@ function renderOwnerHub(): string {
         </div>`;
     }
   } else {
-    if (!storeMetrics || !(storeMetrics.dishTrends ?? []).length) {
+    if (!storeMetrics) {
+      body = '<p class="muted">Dish metrics unavailable. Retry reporting.</p>';
+    } else if (!(storeMetrics.dishTrends ?? []).length) {
       body = `<p class="muted">No dish trend data yet.</p>`;
     } else {
       body = `<ul style="margin:.3rem 0 0;padding-left:1.2rem;font-size:.9rem">
@@ -1586,10 +1679,11 @@ function renderOwnerHub(): string {
   return `
     <section class="card" id="owner-hub" style="margin-top:1rem" role="region" aria-label="Owner's Hub">
       <h2 style="margin:0 0 .3rem;font-size:1rem">Owner's Hub · ${daysLabel}</h2>
-      <div role="tablist" style="display:flex;gap:.4rem;margin:.3rem 0 .6rem;flex-wrap:wrap">
+      <p class="muted">Current outlet · completed-order sales, not partner net earnings or bank credit.</p>
+      <div role="group" aria-label="Business metric view" style="display:flex;gap:.4rem;margin:.3rem 0 .6rem;flex-wrap:wrap">
         ${tabButtons}
       </div>
-      <div role="tabpanel">${body}</div>
+      <div>${body}</div>
     </section>`;
 }
 
@@ -1701,6 +1795,9 @@ const SPARK_SUGGESTIONS = [
 /** Weekly settlement summaries returned by the payout API. */
 function renderFinance(): string {
   if (String(me?.role ?? '') !== 'partner') return '';
+  if (!settlementsPayeeId || settlementsPayeeId !== String(me?.sub ?? '')) {
+    return '<section class="card" id="finance-section"><h2>Finance</h2><p class="muted">Statements have not loaded for this account. This is not a zero balance.</p><button type="button" class="ghost" id="finance-retry">Retry finance sync</button></section>';
+  }
   const loadNotice = settlementsLoadError
     ? `<div class="partner-sync-warning" role="alert">
         <strong>Settlement data could not be refreshed.</strong>
@@ -1709,19 +1806,21 @@ function renderFinance(): string {
       </div>`
     : '';
   const body = settlements.length
-    ? `<p class="muted">Settlement summary · itemised fee/tax adjustments are not available in this view. This is not confirmation that no payout is due.</p>
-      <table><thead><tr><th>Week</th><th>Gross</th><th>Deductions</th><th>Net</th><th>Status</th></tr></thead><tbody>
+    ? `<p class="muted">Account-wide weekly statements (up to six). Net payable is not proof of bank credit. Individual order refunds and itemised fee/tax adjustments are not available in this view; contact support for discrepancies.</p>
+      <table><thead><tr><th scope="col">Week</th><th scope="col">Orders</th><th scope="col">Gross</th><th scope="col">Deductions</th><th scope="col">Net payable</th><th scope="col">Statement</th><th scope="col">Payout record</th></tr></thead><tbody>
       ${settlements.map((w) => `<tr>
         <td>${escapeHtml(w.week)}</td>
+        <td>${statementOrderCount(w.orderCount)}</td>
         <td>${paisa(w.grossPaisa)}</td>
         <td>${paisa(w.deductionsPaisa)}</td>
         <td><strong>${paisa(w.netPaisa)}</strong></td>
-        <td><span class="badge">${escapeHtml(w.status)}</span></td>
+        <td><span class="badge">${escapeHtml(settlementRecordLabel(w.status))}</span></td>
+        <td>${escapeHtml(payoutRecordLabel(w.payout?.status))}</td>
       </tr>`).join('')}
     </tbody></table>`
     : settlementsLoadError
       ? '<p class="muted">Settlement information is unavailable until the sync succeeds. Do not treat this as a zero balance.</p>'
-      : '<p class="muted">No settlement statements are available yet. Check again after the next payout run.</p>';
+      : '<p class="muted">No settlement statements were returned for this account. This is not confirmation that no payout is due.</p>';
   return `<section class="card" id="finance-section"><h2 style="margin:0 0 .3rem;font-size:1rem">Finance</h2>${loadNotice}${body}</section>`;
 }
 
@@ -2359,6 +2458,7 @@ function render() {
       .filter((el) => el.checked)
       .map((el) => el.dataset['scopeStore'] ?? '');
     outletScope = picked.length === myStores.length ? [] : picked;
+    business = null;
     void refresh().then(() => setStatus(`Board scope: ${outletScope.length || myStores.length} outlets`));
   });
   // Business card range (Today / 7 days / 30 days) — same window as the Hub.
@@ -2387,7 +2487,12 @@ function render() {
       const d = Number((el as HTMLElement).dataset['reportDays'] ?? '7');
       if (!Number.isFinite(d) || d < 1 || d > 30) return;
       reportDays = d;
-      void refresh().then(() => setStatus('Business range updated'));
+      business = null;
+      storeReport = null;
+      storeMetrics = null;
+      ownerReportKey = '';
+      render();
+      void refresh().catch((e) => setStatus(friendlyError(e)));
     });
   });
   bindEvent(document.querySelector('#see-business'), 'click', () => {
@@ -2416,11 +2521,22 @@ function render() {
   document.querySelectorAll('[data-expand]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['expand']!;
-      if (expandedIds.has(id)) expandedIds.delete(id);
-      else expandedIds.add(id);
+      const o = orders.find((x) => String(x.id) === id);
+      if (expandedIds.has(id)) {
+        expandedIds.delete(id);
+        const key = o ? detailKey(o) : null;
+        if (key) riderLines.delete(key);
+        render();
+        return;
+      }
+      expandedIds.add(id);
       render();
-      // Zomato rider line (shot-1): resolve the dispatch assignment lazily, only
-      // for an expanded ticket. Cached per session; dispatch down → status copy.
+      if (o) void riderLineFor(o);
+    });
+  });
+  document.querySelectorAll('[data-rider-retry]').forEach((btn) => {
+    bindEvent(btn, 'click', () => {
+      const id = (btn as HTMLElement).dataset['riderRetry'];
       const o = orders.find((x) => String(x.id) === id);
       if (o) void riderLineFor(o);
     });
@@ -2676,6 +2792,9 @@ function render() {
     });
   });
 
+  bindEvent(document.querySelector('#owner-report-retry'), 'click', () => {
+    void refresh().catch((error) => setStatus(friendlyError(error)));
+  });
   bindEvent(document.querySelector('#finance-retry'), 'click', () => {
     void refresh().catch((error) => setStatus(friendlyError(error)));
   });
@@ -2942,14 +3061,17 @@ void restoreBrowserSession(API_BASE).then((restored) => {
 startTimer();
 
 function restartOpsSocket(): void {
+  const epoch = ++socketEpoch;
+  backgroundRefresh.clear();
   opsSocket?.close();
   opsSocket = null;
   if (!token) return;
   opsSocket = connectOpsSocket({
     url: WS_URL,
     getToken: () => token || null,
-    onEvent: () => { if (token) void refresh().catch(() => undefined); },
+    onEvent: () => { if (token && epoch === socketEpoch) void backgroundRefresh.request(); },
     onStatus: (state) => {
+      if (epoch !== socketEpoch) return;
       wsLive = state === 'open';
       const badge = document.querySelector('#live');
       if (badge) badge.textContent = wsLive ? 'LIVE' : 'SYNCING';
@@ -2957,5 +3079,5 @@ function restartOpsSocket(): void {
   });
 }
 restartOpsSocket();
-setInterval(() => { if (token) void refresh().catch(() => undefined); }, 120_000);
+setInterval(() => { if (token) void backgroundRefresh.request(); }, 120_000);
 setInterval(chimeTick, 5_000);

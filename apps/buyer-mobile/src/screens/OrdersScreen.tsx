@@ -1,10 +1,10 @@
 /**
  * OrdersScreen — Phase 2.
  * useAuth token, useToast feedback, SkeletonView loading, DialogModal cancel,
- * TrackingTimelineView for active orders.
+ * Dedicated order tracking via the Orders stack.
  *
  * AD-02/03: orders list + pagination moved to OrdersContext.
- * Per-order detail state (expanded, payment, returns, rating, tip, timeline)
+ * Per-order detail state (expanded, payment, returns, rating, tip)
  * stays in component — loaded on demand per order.
  */
 import React, { useState, useCallback, useMemo } from 'react';
@@ -27,7 +27,6 @@ import { useOrders } from '../state/OrdersContext';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { fmtWindow } from '@faltu/utils/ui';
 import { DialogModal } from '../components/DialogModal';
-import { TrackingTimelineView, trackingTimeline } from '../components/TrackingTimelineView';
 import { toast } from '../components/ToastContainer';
 import { AppButton } from '../components/AppButton';
 import { EmptyStateView } from '../components/EmptyStateView';
@@ -53,8 +52,8 @@ const RETURN_REASON_KEYS: Record<(typeof RETURN_CODES)[number], string> = {
 const RATEABLE = new Set(['DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'SETTLEMENT_PENDING', 'SETTLED']);
 
 export function OrdersScreen() {
-  const { colors, space } = useTheme();
-  const { t, locale } = useLocale();
+  const { colors } = useTheme();
+  const { t } = useLocale();
   const navigation = useNavigation();
   const { height: screenHeight } = useWindowDimensions();
   const api = useBuyerApi();
@@ -69,7 +68,6 @@ export function OrdersScreen() {
   const [cancelTarget, setCancelTarget] = useState<string | null>(null);
   const [ratingComment, setRatingComment] = useState<Record<string, string>>({});
   const [orderTipAmounts, setOrderTipAmounts] = useState<Record<string, number>>({});
-  const [timeline, setTimeline] = useState<{ orderId: string; events: any[]; currentStatus: string } | null>(null);
   const [status, setStatus] = useState('');
   const [statusIsError, setStatusIsError] = useState(false);
 
@@ -199,21 +197,6 @@ export function OrdersScreen() {
     [api, setStatusMsg, t],
   );
 
-  const track = useCallback(
-    async (orderId: string) => {
-      try {
-        const tl = await api.track(orderId);
-        const currentStatus = tl.events?.[tl.events.length - 1]?.toStatus ?? 'STORE_ACCEPTED';
-        setTimeline({ orderId, events: tl.events, currentStatus });
-        toast('info', t('orders.trackingLoaded'));
-      } catch (e) {
-        toast('error', t('orders.trackingLoadFailed'));
-        setStatusMsg(errorMessage(e), true);
-      }
-    },
-    [api, setStatusMsg, t],
-  );
-
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const bottomPad = useBottomChrome(false);
   const listMaxHeight = Math.min(screenHeight * 0.55, 600);
@@ -246,18 +229,6 @@ export function OrdersScreen() {
               >
                 {status}
               </Text>
-            ) : null}
-            {timeline ? (
-              <View style={[styles.card, { borderColor: colors.border, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: space.sm, flexDirection: 'column' }]}>
-                <Text style={styles.section} accessibilityRole="header">{t('orders.timeline').replace('{id}', String(timeline.orderId).slice(0, 8))}</Text>
-                <TrackingTimelineView timeline={trackingTimeline(timeline.currentStatus, '~30 min', t)} />
-                {timeline.events.length > 0 ? (
-                  <Text style={[styles.mono, { marginTop: 8 }]}>
-                    {t('orders.last').replace('{status}', localizedStatusLabel(String(timeline.events[timeline.events.length - 1].toStatus), t))} · {new Date(timeline.events[timeline.events.length - 1].createdAt).toLocaleString(locale === 'en' ? 'en-IN' : 'hi-IN')}
-                  </Text>
-                ) : null}
-                <AppButton title={t('orders.close')} variant="ghost" onPress={() => setTimeline(null)} />
-              </View>
             ) : null}
           </View>
         }
@@ -470,9 +441,7 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
     starsRow: { flexDirection: 'row', gap: 4 },
     starBtn: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center' },
-    mono: { fontWeight: '600', color: colors.text, fontFamily: 'monospace', fontSize: 12 },
     status: { marginTop: 4 },
-    section: { ...type.bodyStrong, marginTop: 8, color: colors.text },
     input: {
       borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 10,
       marginTop: 4, backgroundColor: colors.surface, color: colors.text, fontSize: 14, minHeight: 44,

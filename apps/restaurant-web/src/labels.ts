@@ -20,8 +20,9 @@ export function bucketOf(status: string): OrderBucket {
     case 'PACKING':
       return 'PREPARING';
     case 'PACKED':
-      return 'READY';
     case 'ASSIGNED':
+      // Assignment is not proof of physical pickup.
+      return 'READY';
     case 'PICKED_UP':
     case 'IN_TRANSIT':
       return 'HANDED_OFF';
@@ -38,6 +39,22 @@ export function bucketOf(status: string): OrderBucket {
     default:
       // Unknown server states must never be presented as a successful handoff.
       return 'UNKNOWN';
+  }
+}
+
+/** Display only: distinguish assignment from completed physical handover. */
+export function orderWaitCopy(status: string): string {
+  switch (status) {
+    case 'PACKED':
+      return 'Waiting for a rider';
+    case 'ASSIGNED':
+      return 'Rider assigned — awaiting pickup';
+    case 'PICKED_UP':
+      return 'Picked up by rider';
+    case 'IN_TRANSIT':
+      return 'Out for delivery';
+    default:
+      return bucketOf(status) === 'UNKNOWN' ? 'Refresh order status' : 'No action available';
   }
 }
 
@@ -203,4 +220,28 @@ export function funnelPct(unique: number, returning: number): number {
 export function barScaleMax(values: readonly number[]): number {
   if (!values.length) return 1;
   return Math.max(...values, 1);
+}
+
+/** Display ledger facts separately from settlement calculation and bank credit. */
+export function payoutRecordLabel(status: string | null | undefined): string {
+  switch (status) {
+    case 'PENDING': return 'Payout record pending';
+    case 'PROCESSING': return 'Payout record processing';
+    case 'SUCCESS': return 'Success recorded — check bank credit';
+    case 'FAILED': return 'Payout record failed';
+    case 'REVERSED': return 'Payout record reversed';
+    case null:
+    case undefined: return 'No payout record available';
+    default: return 'Unknown payout record status';
+  }
+}
+
+export function settlementRecordLabel(status: string): string {
+  switch (status) {
+    case 'CALCULATING': return 'Calculating statement';
+    case 'READY': return 'Statement ready';
+    case 'PAYOUT_CREATED': return 'Payout record created';
+    case 'FAILED': return 'Statement calculation failed';
+    default: return 'Unknown statement status';
+  }
 }
