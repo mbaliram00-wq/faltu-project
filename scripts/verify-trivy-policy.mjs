@@ -104,8 +104,9 @@ for (const f of findings) {
     continue;
   }
 
-  // Newly fixable HIGH always fails.
-  if (f.FixedVersion && String(f.FixedVersion).trim() !== '') {
+  // Newly fixable HIGH always fails. Treat '-', 'none', empty as 'no fix'.
+  const fixed = String(f.FixedVersion || '').trim();
+  if (fixed !== '' && fixed !== '-' && fixed.toLowerCase() !== 'none') {
     console.error(`trivy-policy: fixable HIGH not allowed — ${f.VulnerabilityID} ${f.PkgName}@${f.InstalledVersion} fixed in ${f.FixedVersion}`);
     violations++;
     continue;
