@@ -51,7 +51,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Build monolith image
         uses: docker/build-push-action@v6
         with:
@@ -87,7 +87,7 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Build monolith for scanning
         uses: docker/build-push-action@v6
         with:
@@ -189,7 +189,7 @@ jobs:
       LOG_LEVEL: error
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Start Compose stack
         run: docker compose up -d --build
       - name: Wait for service health
