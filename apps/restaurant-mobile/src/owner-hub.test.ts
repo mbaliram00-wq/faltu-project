@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { funnelPct, barScaleMax, HUB_TABS, staffCreateInput, canReactivateStaff } from './owner-hub.js';
+import { describe, it, expect, vi } from 'vitest';
+import { funnelPct, barScaleMax, HUB_TABS, staffCreateInput, canReactivateStaff, runScopedReportReads } from './owner-hub.js';
 
 describe('Owner Hub helpers', () => {
   it('funnelPct', () => {
@@ -29,5 +29,32 @@ describe('Owner Hub helpers', () => {
     expect(canReactivateStaff('partner')).toBe(false);
     expect(canReactivateStaff('manager')).toBe(false);
     expect(canReactivateStaff('admin')).toBe(true);
+  });
+});
+
+describe('scoped ancillary report scheduling', () => {
+  it('waits for each report before starting the next', async () => {
+    let finish!: () => void;
+    const first = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const second = vi.fn(async () => {});
+    const batch = runScopedReportReads(() => true, [first, second]);
+    expect(first).toHaveBeenCalledOnce();
+    expect(second).not.toHaveBeenCalled();
+    finish();
+    await batch;
+    expect(second).toHaveBeenCalledOnce();
+  });
+
+  it('does not dispatch a later report after account or range retirement', async () => {
+    let finish!: () => void;
+    let current = true;
+    const first = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const second = vi.fn(async () => {});
+    const batch = runScopedReportReads(() => current, [first, second]);
+    expect(first).toHaveBeenCalledOnce();
+    current = false;
+    finish();
+    await batch;
+    expect(second).not.toHaveBeenCalled();
   });
 });
