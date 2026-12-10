@@ -1496,22 +1496,25 @@ describe('atomic substitution expired replacement holds (real PG)', () => {
           expect(await svc.restock(productId, storeId, 4)).toBe(true);
         }
         expect(await svc.reserveLines(storeId, [{ productId: original, quantity: 2 }])).toBe(true);
-        // Set up holds while all are live; backdate only after creation so
-        // softReserveLines' normal sweep cannot consume the test fixture.
+        // Set up holds while all are live, then backdate inside the swap
+        // transaction below so no external sweep can reclaim the fixture.
         expect(await svc.softReserveLines(storeId, [{ productId: replacement, quantity: 2 }], 60_000, holder)).toBe(true);
         expect(await svc.softReserveLines(storeId, [{ productId: replacement, quantity: 2 }], 60_000, liveHolder)).toBe(true);
         expect(await svc.softReserveLines(storeId, [{ productId: unrelated, quantity: 2 }], 60_000, holder)).toBe(true);
         const past = new Date(Date.now() - 60_000);
-        await prisma.stockSlot.updateMany({
-          where: { storeId, productId: { in: mode === 'live-shortage' ? [unrelated] : [replacement, unrelated] },
-            status: 'SOFT', holderKey: holder },
-          data: { reservedUntil: past },
-        });
         const before = await prisma.stockSlot.findMany({ where: { storeId }, orderBy: { id: 'asc' } });
         // Request under a different holder: neither live cart hold belongs
         // to the substitution and must not be promoted.
         const buyer = randomUUID();
+        // Backdate inside the swap transaction: the monolith's 15s soft-hold
+        // sweep runs in its own transaction and would otherwise reclaim the
+        // fixture before this transaction aborts.
         const run = () => prisma.$transaction(async tx => {
+          await tx.stockSlot.updateMany({
+            where: { storeId, productId: { in: mode === 'live-shortage' ? [unrelated] : [replacement, unrelated] },
+              status: 'SOFT', holderKey: holder },
+            data: { reservedUntil: past },
+          });
           await svc.swapOrderStockInTransaction(tx, storeId, original, replacement, 2, buyer, key);
           if (mode === 'abort-after-reclaim') throw new Error('abort after expiry reclaim');
         });
@@ -1524,7 +1527,9 @@ describe('atomic substitution expired replacement holds (real PG)', () => {
             .toEqual(before.find(row => row.productId === replacement && row.status === 'SOFT' && row.holderKey === liveHolder));
           expect(after.find(row => row.productId === replacement && row.status === 'SOFT' && row.holderKey === holder)).toBeUndefined();
           expect(after.filter(row => row.productId === unrelated).sort((a,b) => a.id.localeCompare(b.id)))
-            .toEqual(before.filter(row => row.productId === unrelated).sort((a,b) => a.id.localeCompare(b.id)));
+            .toEqual(before.filter(row => row.productId === unrelated)
+              .map(row => ({ ...row, reservedUntil: past }))
+              .sort((a,b) => a.id.localeCompare(b.id)));
           expect(await svc.getLevel(storeId, original)).toMatchObject({ available: 4, reserved: 0 });
           expect(await prisma.stockOperation.count({ where: { storeId, operationKey: { in: [key + ':reserve', key + ':release'] } } })).toBe(2);
           expect(await svc.reserveOrderLines(storeId, [{ productId: replacement, quantity: 2 }], buyer, key)).toBe(true);
