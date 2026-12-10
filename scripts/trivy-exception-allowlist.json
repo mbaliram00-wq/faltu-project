@@ -32,6 +32,20 @@
       "reason": "No fixed version in Debian 13 stable as of 2026-12-06 (source package ncurses)."
     },
     {
+      "cve": "CVE-2025-69720",
+      "package": "ncurses-bin",
+      "images": [
+        "faltu-monolith",
+        "faltu-ws-gateway"
+      ],
+      "versions": [
+        "6.5+20250216-2"
+      ],
+      "severity": "HIGH",
+      "fixedIn": "6.6+20251231-1/6.6+20260608-2 (Debian unstable/forky)",
+      "reason": "No fixed version in Debian 13 stable as of 2026-12-06 (source package ncurses)."
+    },
+    {
       "cve": "CVE-2026-119373",
       "package": "libsqlite3-0",
       "images": [
