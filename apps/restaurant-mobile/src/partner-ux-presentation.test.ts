@@ -9,9 +9,9 @@ const cards = source.slice(source.indexOf('const renderOrderCard ='), source.ind
 
 describe('restaurant partner presentation', () => {
   it('distinguishes order loading, failed sync, filtered and empty boards', () => {
-    expect(orders).toContain('loading || refreshing ?');
+    expect(orders).toContain('orderBoardEmptyState(boardReadState, loading || refreshing,');
     expect(orders).toContain("t(lang, 'orders.syncUnknown')");
-    expect(orders).toContain("search.trim() || orderFilter !== 'all'");
+    expect(orders).toContain("Boolean(search.trim()) || orderFilter !== 'all'");
     expect(orders).toContain("t(lang, 'orders.noOrders')");
     expect(orders).toContain("onPress={() => { setSearch(''); setOrderFilter('all'); }}");
   });
@@ -81,6 +81,9 @@ describe('restaurant partner presentation', () => {
     const load = source.slice(source.indexOf('const load = useCallback('), source.indexOf('loadRef.current = load;'));
     expect(load).toContain('rangeVersion === reportRangeVersion.current');
     expect(load).toContain('const days = reportDaysRef.current;');
+    expect(load).toContain('void runScopedReportReads(batchCurrent, [');
+    expect(load).toContain('reportFlight.current?.key !== key');
+    expect(load).toContain('reportFlight.current === owner');
     expect(load).toContain('api.getStoreReport(sid, days)');
     expect(load).toContain('api.getStoreMetrics(sid, days)');
     expect(load).toContain('if (current()) setBusiness(result);');

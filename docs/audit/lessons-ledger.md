@@ -1041,3 +1041,12 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Verification:** Pre-push `pnpm verify` exit 0 on `19fb2d633` (#440), `ee63cb076` (#417) and `48c10beaf` (#411) after the sync.
 - **Promoted:** Not yet.
 
+
+### 2026-12-08 — Extracted publisher failed `no-useless-assignment` on its first full gate
+
+- **Symptom:** `pnpm verify` failed at `lint` with `error The value assigned to 'acquired' is not used in subsequent statements` in the new `apps/backend/monolith/src/order-events-publisher.ts:95`, after typecheck, 4,434 unit tests, coverage and `check:i18n` had already passed.
+- **Root cause:** The extracted function declared `let acquired: string | null = null` and reassigned it inside the `try` before any read. The initializer is dead because the `catch` returns, so `no-useless-assignment` (newly enforced now that `server.ts` files are linted in some paths and this module is a new, non-exempt file) rejected it.
+- **Fix:** Dropped the initializer (`let acquired: string | null;`). TypeScript still proves assignment because the only path reaching the read is a successful `try`. Behaviour unchanged.
+- **Prevention rule:** When extracting code out of an ESLint-exempt file such as `apps/backend/monolith/src/server.ts`, run `pnpm exec eslint <new files>` immediately — the exemption does not travel with the code. A typecheck pass and a test pass do not substitute for lint.
+- **Verification:** First `pnpm verify` failed at lint (exit 1); after the fix, focused eslint exit 0, `pnpm --filter @faltu/monolith build` exit 0, publisher test 5/5, and the pre-push `pnpm verify` on `f323fa4fc` ran to completion (exit 0). PR #449.
+- **Promoted:** Not yet. Candidate: extend the extract-from-exempt-file note into `AGENTS.md` verification guidance only if this recurs.

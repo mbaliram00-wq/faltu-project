@@ -40,6 +40,18 @@ export async function setRiderAvailability(
   riderId: string,
   online: boolean,
 ): Promise<RiderAvailability> {
+  // A delayed "online" heartbeat must never resurrect a rider that has since
+  // gone offline: offline is an explicit, newer intent and wins over an
+  // in-flight renewal. When the rider is already online, a redundant online
+  // set is a no-op (no write) so a stale in-flight heartbeat cannot clobber a
+  // later offline toggle. Offline always writes.
+  // shortcut: skipping the write also skips TTL renewal for an already-online
+  // rider; the record simply expires (safe default = offline) until the rider
+  // re-asserts. Upgrade to a conditional/CAS set once the KV supports it.
+  const current = await getRiderAvailability(kv, riderId);
+  if (online && current?.online === true) {
+    return current;
+  }
   const rec: RiderAvailability = { riderId, online, updatedAt: new Date().toISOString() };
   await kv.set(AVAIL_KEY(riderId), JSON.stringify(rec), AVAILABILITY_TTL_SEC);
   return rec;

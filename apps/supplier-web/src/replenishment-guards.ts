@@ -7,7 +7,7 @@ export interface ReceivableRequest {
   storeId: string;
   status: string;
   remainingQuantity: number;
-  pendingReceipts: Array<{ id: string; quantity: number }>;
+  pendingReceipts: { id: string; quantity: number }[];
 }
 
 export function canConfirmReceipt(

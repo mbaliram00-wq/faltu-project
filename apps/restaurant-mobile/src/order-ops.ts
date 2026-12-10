@@ -7,6 +7,16 @@ import { bucketOf } from './labels';
 
 export type OrderLane = 'new' | 'accepted' | 'preparing' | 'ready' | 'picked' | 'cancelled';
 
+/** An authorized empty board is meaningful even while unrelated reads are pending. */
+export function orderBoardEmptyState(
+  board: 'unknown' | 'confirmed' | 'unavailable',
+  refreshing: boolean,
+  filtered: boolean,
+): 'loading' | 'unavailable' | 'filtered' | 'empty' {
+  if (board !== 'confirmed') return refreshing ? 'loading' : 'unavailable';
+  return filtered ? 'filtered' : 'empty';
+}
+
 /** Explicit board lanes. `picked` covers ASSIGNED → IN_TRANSIT (rider stage). */
 export function laneOf(status: string): OrderLane | null {
   switch (bucketOf(status)) {
@@ -171,6 +181,31 @@ export function handoverEligible(status: unknown): boolean {
 /** Normalize a handover code for display — uppercase, no whitespace, never logged. */
 export function handoverCodeDisplay(code: unknown): string {
   return String(code ?? '').trim().toUpperCase();
+}
+
+/** Server-issued handover proof stays in memory and is displayable only until expiry. */
+export interface HandoverDisplayCode {
+  code: string;
+  expiresAt: string;
+}
+
+export function activeHandoverCode(value: HandoverDisplayCode | undefined, nowMs = Date.now()): boolean {
+  if (!value || !/^[A-Z0-9]{6}$/.test(value.code)) return false;
+  const expiry = Date.parse(value.expiresAt);
+  return Number.isFinite(expiry) && expiry > nowMs;
+}
+
+/** Conservative client rollout gate: do not opt into context-targeted flags. */
+export function restaurantHandoverFlagEnabled(flag: unknown): boolean {
+  if (!flag || typeof flag !== 'object' || Array.isArray(flag)) return false;
+  const f = flag as Record<string, unknown>;
+  if (f['enabled'] !== true || f['killSwitch'] === true) return false;
+  if (f['rolloutPercentage'] !== undefined && f['rolloutPercentage'] !== 100) return false;
+  if (f['afterDate'] !== undefined && f['afterDate'] !== null) return false;
+  return !['userIds', 'cohorts', 'devices', 'geoAreas'].some((key) => {
+    const targets = f[key];
+    return targets !== undefined && targets !== null && (!Array.isArray(targets) || targets.length > 0);
+  });
 }
 
 /** Optional partner prep declaration on accept (server allows 1–180). */

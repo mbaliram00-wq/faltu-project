@@ -170,6 +170,19 @@ Only after representative data exists, consider a simple, explainable adjustment
 - Do not add a new map vendor, ML service, event broker or microservice just to instrument the baseline.
 - Protect low-end Android and weak-network behavior: show an explicit fallback and last-updated time instead of a frozen live ETA.
 
+## 8a. Implemented measurement slice (2026-12-07)
+
+`packages/modules/eta/src/baseline.ts` now implements the pure derivation this plan requires:
+
+- canonical stage durations from `OrderEvent` (`PAYMENT_CONFIRMED→STORE_ACCEPTED`, `STORE_ACCEPTED→PACKED`, `PACKED→ASSIGNED`, `ASSIGNED→PICKED_UP`, `PICKED_UP→DELIVERED`, end-to-end);
+- first-occurrence semantics for duplicate/retried transitions, and default exclusion of cancelled, failed-delivery, re-attempt and returned orders;
+- nearest-rank p50/p90/p95 with an explicit sample count;
+- ETA accuracy per fulfilment mode **and** per basis (`road`, `straight-line`, `sla`): signed error, MAE, p90 absolute error, window coverage, stale-fix share and basis mix.
+
+`packages/modules/eta/src/baseline.test.ts` covers retries, exclusions, percentile definition and cohort separation.
+
+This is measurement code only. It does not read production data, persist ETA snapshots, change any customer promise, add telemetry, or implement a rider-arrival signal. A decision-grade baseline still requires an approved, privacy-minimized snapshot pipeline and a guarded data run; none of those ran in this change.
+
 ## 9. Owners and acceptance criteria
 
 | Workstream | Owner | Acceptance |
