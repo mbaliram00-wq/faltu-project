@@ -11,8 +11,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getEnv, getCorsOrigins } from '@faltu/utils/env';
 import { logger } from '@faltu/utils/logger';
-import { runWithRedisJobLease, RELEASE_JOB_LEASE_SCRIPT } from './redis-job-lease.js';
+import { runWithRedisJobLease } from './redis-job-lease.js';
 import { createBackgroundJobs } from './background-jobs.js';
+import { createOrderEventsPublisher } from './order-events-publisher.js';
 import { incCounter, observeDuration, renderMetrics, setGauge, recordHttpRequest, httpErrorSnapshot } from './metrics.js';
 import { createOrderStatusReaction } from './order-reactions.js';
 import { reserveWithFallback, whenStocked } from './fulfilment.js';
@@ -21,11 +22,6 @@ import { requestLogRoute, resolveCorrelationId } from './request-observability.j
 import { ordersListFork } from './versioned-handlers.js';
 import { assertCheckoutStoreCityMatch, resolveCheckoutStoreCity } from './checkout-store-city.js';
 import { resolveDirectOrderPricing as resolveLegacyDirectOrderPricing } from './direct-order-pricing.js';
-import {
-  parseOrderEventsCursor,
-  serializeOrderEventsCursor,
-  orderEventsKeysetWhere,
-} from './order-events-cursor.js';
 import { expressAuth, requireAuth, requireRole, requireUnrestricted, createSession, resolveSession, resolveSessionFamily, revokeSession, updateSession, STORE_SCOPED_ROLES, type SessionKv } from '@faltu/utils/auth';
 import { forbidden } from '@faltu/utils/error';
 import {
@@ -3795,92 +3791,17 @@ function startWebhookWorker() {
   webhookWorkerTimer.unref?.();
 }
 
-// E2 — outbox from PG: order_events is append-only, so a polling publisher
-// mirrors every transition to the bus as `order.transitions`. Cursor kept in
-// Redis so restarts resume instead of re-publishing. Duplicate-safe by design
-// (mirror bus; consumers filter by (orderId, from, to, at)).
-//
-// Two safety properties this publisher must hold:
-//  1. Single publisher per tick — otherwise every monolith replica sweeps and
-//     re-publishes the same batch (duplicate storm). Guarded by a Redis NX lock.
-//  2. Lossless cursor — a bare createdAt cursor drops events that share the
-//     batch's last millisecond. The cursor is now `createdAtMs|id` (keyset).
-const ORDER_EVENTS_BUS_INTERVAL_MS = 5_000;
-const ORDER_EVENTS_BUS_BATCH = 200;
-const ORDER_EVENTS_CURSOR_KEY = 'faltu:bus:order-events-cursor';
-const ORDER_EVENTS_LOCK_KEY = 'faltu:bus:order-events-lock';
-const ORDER_EVENTS_LOCK_TTL_SEC = 30;
-const ADVANCE_ORDER_EVENTS_CURSOR_SCRIPT = `
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-  redis.call('SET', KEYS[2], ARGV[2])
-  return 1
-end
-return 0
-`;
-let orderEventsBusTimer: ReturnType<typeof setInterval> | null = null;
-
-async function publishOrderEventsToBus(): Promise<void> {
-  if (!busProducer) return;
-  const token = randomUUID();
-  let acquired: string | null = null;
-  try {
-    acquired = await redis.set(ORDER_EVENTS_LOCK_KEY, token, 'EX', ORDER_EVENTS_LOCK_TTL_SEC, 'NX');
-  } catch {
-    return; // Redis unavailable — skip this tick, cursor stays durable
-  }
-  if (acquired !== 'OK') return; // another replica is publishing
-  try {
-    // A failed read is not an absent cursor. Retry on the next tick rather
-    // than replaying the entire history during a transient Redis failure.
-    const raw = await redis.get(ORDER_EVENTS_CURSOR_KEY);
-    const cursor = parseOrderEventsCursor(raw);
-    const rows = await prisma.orderEvent.findMany({
-      where: orderEventsKeysetWhere(cursor),
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      take: ORDER_EVENTS_BUS_BATCH,
-    });
-    if (rows.length === 0) return;
-    for (const row of rows) {
-      await busProducer.publish(BUS_TOPIC, {
-        event: 'order.transitions',
-        data: {
-          orderId: row.orderId,
-          fromStatus: row.fromStatus,
-          toStatus: row.toStatus,
-          actorId: row.actorId,
-          note: row.note ?? undefined,
-          at: row.createdAt.toISOString(),
-        },
-      });
-    }
-    const last = rows[rows.length - 1]!;
-    // A slow publisher may have lost its lease. Do not overwrite the cursor
-    // advanced by a newer owner. The ownership check and write are atomic.
-    const advanced = await redis.eval(
-      ADVANCE_ORDER_EVENTS_CURSOR_SCRIPT, 2, ORDER_EVENTS_LOCK_KEY,
-      ORDER_EVENTS_CURSOR_KEY, token, serializeOrderEventsCursor(last.createdAt.getTime(), last.id),
-    );
-    if (Number(advanced) !== 1) logger.warn('Order-events publisher lost lease before cursor advance');
-  } finally {
-    // Release only our own lock; a failed release is covered by the TTL.
-    try {
-      await redis.eval(RELEASE_JOB_LEASE_SCRIPT, 1, ORDER_EVENTS_LOCK_KEY, token);
-    } catch {
-      /* TTL will clear it */
-    }
-  }
-}
-
-function startOrderEventsBusPublisher() {
-  if (orderEventsBusTimer || !env.KAFKA_BROKER) return;
-  orderEventsBusTimer = backgroundJobs.interval('order-events', async () => {
-    try {
-      await publishOrderEventsToBus();
-    } catch (err) {
-      logger.warn({ err }, 'Order-events bus publisher failed');
-    }
-  }, ORDER_EVENTS_BUS_INTERVAL_MS);
-}
+// E2 — durable order-event bus outbox. The publisher owns its Redis lease,
+// keyset cursor and timer lifecycle in a cohesive module (#174); the
+// composition root supplies explicit dependencies only.
+const orderEventsPublisher = createOrderEventsPublisher({
+  redis,
+  prisma,
+  busProducer,
+  scheduler: { interval: backgroundJobs.interval, clear: clearInterval },
+  logger,
+  topic: BUS_TOPIC,
+});
 
 function startAcceptanceSweep() {
   if (acceptSweepTimer) return;
@@ -3986,7 +3907,7 @@ const server = app.listen(env.PORT, () => {
   startSurgePrecompute();
   startWebhookWorker();
   startRefundOrderOutboxWorker();
-  startOrderEventsBusPublisher();
+  orderEventsPublisher.start();
   startAcceptanceSweep();
   startSoftHoldSweep();
   startDispatchWatchdog();
@@ -4004,7 +3925,7 @@ function shutdown(signal: string) {
 
   if (webhookWorkerTimer) clearInterval(webhookWorkerTimer);
   if (refundOrderOutboxTimer) clearInterval(refundOrderOutboxTimer);
-  if (orderEventsBusTimer) clearInterval(orderEventsBusTimer);
+  orderEventsPublisher.stop();
   if (acceptSweepTimer) clearInterval(acceptSweepTimer);
   if (softHoldSweepTimer) clearInterval(softHoldSweepTimer);
   if (dispatchWatchdogTimer) clearInterval(dispatchWatchdogTimer);

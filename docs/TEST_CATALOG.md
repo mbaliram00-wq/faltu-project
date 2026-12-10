@@ -43,6 +43,7 @@
 | `apps/backend/monolith/src/metrics.test.ts` | monolith | 12 tests |
 | `apps/backend/monolith/src/ops-dashboard.test.ts` | monolith | 12 tests |
 | `apps/backend/monolith/src/order-events-cursor.test.ts` | monolith | 7 tests |
+| `apps/backend/monolith/src/order-events-publisher.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/order-reactions.test.ts` | monolith | 29 tests |
 | `apps/backend/monolith/src/placeholder-image.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/policy.test.ts` | monolith | 2 tests |
@@ -367,6 +368,7 @@
 | `packages/modules/dispatch/src/watchdog.test.ts` | dispatch | 13 tests |
 | `packages/modules/dispatch/src/weather.test.ts` | dispatch | 5 tests |
 | `packages/modules/dispatch/src/zone-surge.test.ts` | dispatch | 4 tests |
+| `packages/modules/eta/src/baseline.test.ts` | eta | 8 tests |
 | `packages/modules/eta/src/eta.test.ts` | eta | 9 tests |
 | `packages/modules/event-bus/src/analytics.test.ts` | event-bus | 2 tests |
 | `packages/modules/event-bus/src/event-bus.test.ts` | event-bus | 8 tests |
