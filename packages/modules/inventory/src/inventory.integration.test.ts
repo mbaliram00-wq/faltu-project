@@ -1526,10 +1526,18 @@ describe('atomic substitution expired replacement holds (real PG)', () => {
           expect(after.find(row => row.productId === replacement && row.status === 'SOFT' && row.holderKey === liveHolder))
             .toEqual(before.find(row => row.productId === replacement && row.status === 'SOFT' && row.holderKey === liveHolder));
           expect(after.find(row => row.productId === replacement && row.status === 'SOFT' && row.holderKey === holder)).toBeUndefined();
-          expect(after.filter(row => row.productId === unrelated).sort((a,b) => a.id.localeCompare(b.id)))
-            .toEqual(before.filter(row => row.productId === unrelated)
-              .map(row => ({ ...row, reservedUntil: past }))
-              .sort((a,b) => a.id.localeCompare(b.id)));
+          const unrelatedAfter = after.filter(row => row.productId === unrelated)
+            .sort((a,b) => a.id.localeCompare(b.id));
+          const unrelatedBefore = before.filter(row => row.productId === unrelated)
+            .sort((a,b) => a.id.localeCompare(b.id));
+          expect(unrelatedAfter).toMatchObject(unrelatedBefore.map(row => ({
+            id: row.id, storeId: row.storeId, productId: row.productId,
+            status: row.status, quantity: row.quantity, holderKey: row.holderKey,
+            createdAt: row.createdAt,
+            // Only the holder's SOFT hold is backdated; updatedAt is excluded
+            // because that deliberate update legitimately refreshes it.
+            reservedUntil: row.status === 'SOFT' ? past : row.reservedUntil,
+          })));
           expect(await svc.getLevel(storeId, original)).toMatchObject({ available: 4, reserved: 0 });
           expect(await prisma.stockOperation.count({ where: { storeId, operationKey: { in: [key + ':reserve', key + ':release'] } } })).toBe(2);
           expect(await svc.reserveOrderLines(storeId, [{ productId: replacement, quantity: 2 }], buyer, key)).toBe(true);
