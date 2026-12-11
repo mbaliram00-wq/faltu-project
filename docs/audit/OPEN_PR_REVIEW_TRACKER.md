@@ -1,6 +1,6 @@
 # Open PR review tracker — 2026-12-06
 
-**Status:** Partial — all safe, unique PRs merged after exact-head verification; the remaining open PRs are blocked on GitHub `workflow` token scope or are the stale auth/session stack awaiting an independent security review.
+**Status:** Complete for every unique, safe PR. #436, #448 and #437 are merged; #422/#404 were closed as duplicates. Only draft #409 remains, blocked on its own rebase, actor-scoped idempotency redesign and re-review.
 
 Sanitized. No secret values, production data or customer data are recorded here.
 Statuses: **VERIFIED** (executed at the recorded SHA), **PARTIAL**, **BLOCKED**, **NOT RUN**.
@@ -10,8 +10,8 @@ Statuses: **VERIFIED** (executed at the recorded SHA), **PARTIAL**, **BLOCKED**,
 | Field | Value |
 | --- | --- |
 | Repository | `mbaliram00-wq/faltu-project` (public) |
-| `master` | `024912297` |
-| Actions | runners allocate; `CI`, `Mobile CI` and `Security` are green on `master`; `Docker` ❌ on the pre-existing Trivy HIGH findings (fixed by the blocked #437) |
+| `master` | `8e02507ab` |
+| Actions | runners allocate; `CI` and `Security` were green at every merged cycle-4 head; master `Mobile CI` is green at `8e02507ab`; `Docker` is green at the #437 head `0a7058277` and is expected to clear on `master` with the merged Trivy policy; `Android APK Builds` remains intermittent on Maven resolution |
 | Branch protection / rulesets | unavailable to this account (HTTP 403); required checks are not enforced server-side |
 | Approving reviews | none recorded on any PR; independent QA/security notes are in the PR bodies |
 
@@ -56,6 +56,16 @@ Two source-contract assertions were updated with the code, not weakened:
 
 One more source-contract fix in #451: the restaurant-mobile cross-app guard now locates the product read by its guarded expression (`menuRequest === null ? null : await api.storeProducts(...)`) and still asserts the failure path preserves the catalog. The first CI run exposed that the edit had not been committed before the push; the follow-up commit `71599df46` was green in CI and Security.
 
+### Cycle 4 (2026-12-11)
+
+| PR | Squash SHA | Evidence |
+| --- | --- | --- |
+| #436 | `34071d5a3` | Bounded Maven Central retry in `mobile-ci.yml` and `android-apk-build.yml`. CI ✅, Mobile CI ✅, Android APK Builds ✅, Security ✅ at `352567153`. The first master run at `34071d5a3` still failed `delivery-mobile` on Maven Central HTTP 429, so the retry reduces but does not eliminate the upstream resolution flake. |
+| #448 | `ac2ad2788` | `docker/login-action` 3 → 4. CI ✅, Security ✅; Docker ❌ only on the pre-existing Trivy scan, which #437 fixes next. |
+| #437 | `8e02507ab` | Fail-closed scoped Trivy exception: 46 package×CVE×image×version entries for 11 Debian 13 HIGH IDs (`expires: 2027-01-15`, CRITICAL and newly fixable HIGH always fail), policy verifier with 13/13 tests, plus the time-boxed `.trivyignore.yaml`. At `0a7058277`: CI ✅, Docker ✅ (`Dockerized integration tests`, `Scan Docker images (Trivy)`, compose and build all pass), Security ✅. `Mobile CI` at that head ❌ only on the dark-store native build's Maven resolution (`expo-modules-v2-gradle-plugin:0.3.0`); the diff has no mobile code and master `Mobile CI` is ✅ at `8e02507ab`. |
+
+The `workflow` scope was authorized on 2026-12-10; #436 and #448 merged immediately, and #437 merged after its Docker job went fully green. #437 also carries a test-only inventory fix: the expiry fixture is now backdated inside the swap transaction, so the monolith's 15s unscoped soft-hold sweep cannot reclaim it, and the unrelated-row assertion compares semantic fields because the deliberate backdate refreshes `updatedAt`. No product behavior changed.
+
 #429 was opened with "DO NOT MERGE" in the title pending real-DB evidence. That evidence was executed before merging; the residual risks are recorded below.
 
 ### #429 residual risks (accepted, not blockers)
@@ -78,6 +88,8 @@ One more source-contract fix in #451: the restaurant-mobile cross-app guard now 
 | #420 | Stacked on the #409 consolidated branch, so a merge would have carried 88 unrelated files. Its three test commits were extracted to #440 and merged. |
 | #402 | Superseded by #451: the same commit set rebased onto then-current master, with the drifted cross-app guard corrected and executed evidence recorded. |
 | #408 | Superseded by master after an independent security review: master's API client already has the generation check, single-flight refresh, `rotatedWithinSession` and post-refresh re-check; the branch's one delta re-enabled keyed-mutation replay, which is a separate commerce-integrity proposal. |
+| #422 | Consolidated duplicate of #409 plus already-merged #420/#417 content; closing avoids re-adding merged work and the unreviewed auth stack. |
+| #404 | Older consolidated auth/checkout branch, superseded by #409 for the overlapping paths. |
 
 ## Security incident — Gitleaks (owner actions open)
 
@@ -90,31 +102,26 @@ One more source-contract fix in #451: the restaurant-mobile cross-app guard now 
 
 ## `master` workflow health
 
-- `CI`, `Mobile CI` and `Security` were green at `3451ee758`; `CI` and `Security` were green at every PR head merged in cycle 3. `Docker` was not re-checked after the last merge.
-- `Docker` ❌ pending #437. The Trivy image scan fails on unfixed Debian HIGH advisories (CVE-2026-76642, util-linux). #437 adds a time-boxed `.trivyignore.yaml` scoped to those HIGH ids (`expired_at: 2027-01-15`); CRITICAL still fails, and its Docker job is ✅ at `b49cec943`.
-- `Mobile CI` flake — `org.gradle.toolchains.foojay-resolver-convention:1.0.0` failed to resolve in Gradle builds (`buyer-mobile`, `picker-mobile`, `restaurant-mobile`, `delivery-mobile` at different heads). It is Maven/plugin-portal resolution, not the diff; #436 adds a bounded retry and its `Mobile CI` + `Android APK Builds` are ✅ at `352567153`.
+- `CI` and `Security` were green at every head merged in cycles 3 and 4. `Docker` is green at `0a7058277`: `Dockerized integration tests`, `Scan Docker images (Trivy)`, compose smoke and image build all pass. The `master` run for `8e02507ab` was in progress when this tracker was written.
+- The Trivy gate now runs the fail-closed policy verifier: 46 scoped package×CVE×image×version exceptions for 11 Debian 13 HIGH IDs, global `expires: 2027-01-15`; CRITICAL and any newly fixable HIGH still fail, and an expired exception fails. The policy tests are 13/13.
+- `Mobile CI` flake — Gradle plugin/Maven resolution remains intermittent: `org.gradle.toolchains.foojay-resolver-convention:1.0.0` failed at several heads; #437's mobile job failed on `expo-modules-v2-gradle-plugin:0.3.0`; master `Android APK Builds` at `34071d5a3` failed `delivery-mobile` on Maven Central HTTP 429. #436's bounded retry is merged but does not eliminate it (HTTP 429 can persist across retries). None of these diffs contain mobile code, and master `Mobile CI` is ✅ at `8e02507ab`.
 
-## Merge blocker — workflow file scope
+## Merge blocker — workflow file scope (resolved)
 
-#437, #436 and #448 are green (or green except the known Trivy scan), non-draft and mergeable, but the REST merge endpoint returns:
+The account's OAuth token lacked `workflow`, so REST merges of PRs touching `.github/workflows/*` returned:
 
 ```
 HTTP 403: refusing to allow an OAuth App to create or update workflow
 .github/workflows/docker.yml without `workflow` scope
 ```
 
-The rule is not uniform across these branches: #435, #447 and #446 also changed workflow files and merged through the same endpoint. The cause of the difference is **not established**; do not record it as a proven per-committer rule. `gh pr merge` is not enabled for this account, and branch protection/rulesets return 403. The device flow (`gh auth refresh -s workflow`) was started twice and not authorized; the current one-time code is `3D09-1739` at https://github.com/login/device. Alternatively merge the three in the GitHub UI. No gate was weakened to avoid this.
+The device flow was authorized on 2026-12-11 and #436, #448 and #437 merged through the same REST endpoint. #435, #447 and #446 had already merged workflow-file changes while the token lacked the scope; the cause of that inconsistency is **not established** and is recorded as unresolved history, not as a rule. No gate was weakened to work around it.
 
 ## Open PRs
 
 | PR | Head | Status | Next action |
 | --- | --- | --- | --- |
-| #437 Docker Trivy exception | `b49cec943` | **BLOCKED** | Green: CI ✅, Docker ✅, Security ✅. Time-boxed HIGH-only ignore with `expired_at: 2027-01-15`; CRITICAL still fails. Merge needs `workflow` scope (403 above). |
-| #436 Gradle Maven retry | `352567153` | **BLOCKED** | Green: CI ✅, Mobile CI ✅, Android APK Builds ✅, Security ✅. Bounded retry for plugin/Maven resolution. Merge needs `workflow` scope (403 above). |
-| #448 login-action 4 | `1ccb61905` | **BLOCKED** | One-line `ghcr-publish.yml` bump. CI ✅, Security ✅; Docker ❌ only at the Trivy scan. Merge API returns the same 403. |
-| #422 consolidated candidate | `692bdadb6` | **BLOCKED** | 100 files. Contains #409 + the already-merged #420/#417 content. Merging it wholesale would re-add merged work plus the unreviewed auth/session stack. Do not merge; the extracted slices landed in #440/#417. |
-| #409 auth/checkout/support | `dee95fae9` | **BLOCKED** | 86 files. Security review verdict: rebase required; the stale base would remove master's support `canAccessOrder`/viewer gate (cross-buyer order-data disclosure) and its idempotency index does not bind NULL-`storeId` cases. Do not merge; see the review summary below. |
-| #404 checkout/auth stack | `987cc70ec` | **BLOCKED** | 38 files, draft. Older consolidated branch superseded by #409/#422 for the overlapping paths; do not merge. |
+| #409 auth/checkout/support | `dee95fae9` | **BLOCKED** | 86 files, draft. Security review verdict stands: rebase onto `8e02507ab` keeping master's support `canAccessOrder`/viewer gate, redesign actor-scoped idempotency uniqueness (needs data-migration review), then re-review from scratch. Do not merge as-is. |
 
 ## Auth stack security review — 2026-12-10
 
@@ -122,7 +129,7 @@ Independent read-only review (GitHub source comparison only; no tests, build or 
 
 - **#408 — SUPERSEDED, closed.** Master's `packages/api-client` already has the generation check, single-flight refresh, `rotatedWithinSession` and post-refresh re-check; #408 is the older, weaker shape. Its one delta (`retryingFetch` replaying any mutation with `idempotency-key`) is a commerce-integrity proposal needing payments/order-lifecycle review of server-side key scope and payload hashing.
 - **#409 — BLOCK + NEEDS-MIGRATION-REVIEW.** No change to `packages/utils/src/auth*` or backend auth middleware, but: (F1) its stale base lacks master's support `SupportOrderViewer`/`canAccessOrder` dep, actor binding and per-read order-timeline re-authorization; resolving conflicts toward the branch would expose another buyer's order timeline. (F2) `@@unique([storeId, idempotencyKey])` does not bind buyer/rider cases where `storeId` is NULL, so concurrent retries can duplicate; needs actor-scoped partial unique indexes. (F3) the service lookup degrades to a global `{ idempotencyKey }` match when neither actor is supplied. (F4) support routes return `idempotencyKey`/`idempotencyHash` unprojected. (F5) 401 fence must keep master's version and port only the post-retry `SESSION_RETIRED` publication guard. (F6) `assertRestaurantSellable?` is an optional fail-open dependency for serviceability.
-- **#422/#404 — not merged.** They carry the same #409 stack; the same findings apply.
+- **#422/#404 — closed as duplicates.** They carried the same #409 stack; the same findings apply.
 - Not reviewed: the restaurant-mobile checkout/cart/menu hunks in #409, token-at-rest provider changes, and the YouPI/legacy ledger paths. No device or DB evidence.
 
 No open PR was merged this cycle without its exact head running green in CI (or, for the test-only extracted branches, in the local suites plus pre-push `pnpm verify`).
@@ -135,7 +142,7 @@ No open PR was merged this cycle without its exact head running green in CI (or,
 | #32 route-role matrix | Documentation draft on `docs/authorization-role-matrix` (`3be265af8`); not PR'd because its claim that `API_CONTRACT_MATRIX.md` holds the exhaustive per-route role allowlist is not proven. |
 | #306 payment audit | Not started; needs payments-ledger ownership and PSP/bank evidence. |
 | #402 / #451 partner ops | Merged via #451; device/emulator acceptance still absent. |
-| Auth/session stack (#409/#422/#404) | Security review returned: rebase onto master keeping the support `canAccessOrder` gate, redesign actor-scoped idempotency uniqueness, then re-review. Not a mechanical rebase. |
+| Auth/session stack (#409) | Security review returned: rebase onto `8e02507ab` keeping the support `canAccessOrder` gate, redesign actor-scoped idempotency uniqueness, then re-review. Not a mechanical rebase. |
 | Keyed-mutation retry (from #408) | Separate commerce-integrity proposal; needs payments/order-lifecycle review of per-endpoint key scope and payload hashing. |
 | Android acceptance | No device or emulator evidence this cycle; CI native debug builds are the only Android evidence, and the foojay plugin-resolution flake prevented several of them. |
 | Gitleaks owner actions | See the incident section; revocation/rotation decision remains with the owner. |
@@ -180,4 +187,10 @@ pnpm exec vitest run apps/restaurant-mobile        # 20 files / 226 tests
 pnpm build:packages                                # exit 0
 node scripts/sync-test-catalog.mjs
 git push                                           # pre-push pnpm verify, exit 0
+
+# #437 at 0a7058277 (.worktrees/pr437)
+node --test scripts/verify-trivy-policy.test.mjs   # 13/13
+node scripts/sync-test-catalog.mjs
+git push                                           # pre-push pnpm verify, exit 0 (three pushes)
+# CI integration job: inventory suite on disposable PG; Docker job: integration tests + Trivy green
 ```
