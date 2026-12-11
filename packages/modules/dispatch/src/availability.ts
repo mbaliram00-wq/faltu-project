@@ -140,8 +140,9 @@ export async function setRiderAvailability(
 
     if (current?.online === true) {
       // A heartbeat from another (retired/rotated) session cannot renew or
-      // take over presence owned by the live session.
-      if (options.fence && current.sid && current.sid !== options.fence) {
+      // take over presence. An explicit toggle is newer intent and may claim
+      // ownership, otherwise a rider who logs in afresh stops renewing.
+      if (intent === 'heartbeat' && options.fence && current.sid && current.sid !== options.fence) {
         return toPublic(current);
       }
       // Renew only while the exact record we read is still current, so a

@@ -256,6 +256,31 @@ describe('availability heartbeat renewal (conditional, TTL-enforcing KV)', () =>
     expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
   });
 
+  it('an explicit toggle from a new session claims presence; the old one cannot renew', async () => {
+    const kv = ttlKv();
+    await setRiderAvailability(kv, RIDER_A, true, { fence: 'session-1' });
+    await setRiderAvailability(kv, RIDER_A, true, { fence: 'session-2' });
+    const owned = JSON.parse((await kv.get(AVAIL_KEY_OF(RIDER_A)))!) as { sid?: string };
+    expect(owned.sid).toBe('session-2');
+
+    // The retired session's renewal must not touch the new owner's record.
+    const before = await kv.get(AVAIL_KEY_OF(RIDER_A));
+    const stale = await setRiderAvailability(kv, RIDER_A, true, {
+      intent: 'heartbeat',
+      fence: 'session-1',
+    });
+    expect(stale.online).toBe(true);
+    expect(await kv.get(AVAIL_KEY_OF(RIDER_A))).toBe(before);
+
+    // The owner keeps renewing past the original TTL.
+    for (let i = 0; i < 25; i++) {
+      kv.advance(15_000);
+      await setRiderAvailability(kv, RIDER_A, true, { intent: 'heartbeat', fence: 'session-2' });
+    }
+    kv.advance(299_000);
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(true);
+  });
+
   it('KV outage fails closed: no renewal, no offers, no assignment', async () => {
     const down = (): never => {
       throw new Error('redis down');
