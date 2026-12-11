@@ -1494,8 +1494,11 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
       if (!deps.availabilityKv) {
         throw new AppError(503, 'UNAVAILABLE', 'Availability store not configured');
       }
-      const { online } = req.body as { online: boolean };
-      const rec = await setRiderAvailability(deps.availabilityKv, user.sub, online);
+      const { online, heartbeat } = req.body as { online: boolean; heartbeat?: boolean };
+      const rec = await setRiderAvailability(deps.availabilityKv, user.sub, online, {
+        intent: heartbeat === true && online ? 'heartbeat' : 'explicit',
+        ...(user.sessionId ? { fence: user.sessionId } : {}),
+      });
       res.status(200).json(rec);
     }),
   );

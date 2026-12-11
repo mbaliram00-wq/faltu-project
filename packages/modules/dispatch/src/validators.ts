@@ -25,6 +25,8 @@ export const acceptOfferBodySchema = z.object({}).default({});
 /** Rider availability toggle (online/offline). */
 export const availabilityBodySchema = z.object({
   online: z.boolean(),
+  /** True for the recurring TTL renewal; it never creates or revives presence. */
+  heartbeat: z.boolean().optional(),
 });
 
 /** Rider GPS ping (Stage 2 lite — no map-match). */

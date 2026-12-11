@@ -1391,7 +1391,7 @@ export function useRiderData(): RiderData {
       const current = () => !stopped && tokenRef.current === token &&
         availabilityEpoch.current === epoch && availabilityVersion.current === version;
       void createClient(() => token)
-        .setRiderAvailability(true)
+        .setRiderAvailability(true, { heartbeat: true })
         .then((rec) => {
           if (!current()) return;
           confirmedOnlineRef.current = rec.online;
