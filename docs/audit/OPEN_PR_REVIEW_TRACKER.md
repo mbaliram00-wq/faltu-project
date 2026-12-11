@@ -11,7 +11,7 @@ Statuses: **VERIFIED** (executed at the recorded SHA), **PARTIAL**, **BLOCKED**,
 | --- | --- |
 | Repository | `mbaliram00-wq/faltu-project` (public) |
 | `master` | `8e02507ab` |
-| Actions | runners allocate; `CI`, `Mobile CI` and `Security` were green at the merged cycle-4 heads; `Docker` is green at the #437 head `0a7058277` and is expected to clear on `master` with the merged Trivy policy |
+| Actions | runners allocate; `CI` and `Security` were green at every merged cycle-4 head; master `Mobile CI` is green at `8e02507ab`; `Docker` is green at the #437 head `0a7058277` and is expected to clear on `master` with the merged Trivy policy; `Android APK Builds` remains intermittent on Maven resolution |
 | Branch protection / rulesets | unavailable to this account (HTTP 403); required checks are not enforced server-side |
 | Approving reviews | none recorded on any PR; independent QA/security notes are in the PR bodies |
 
@@ -60,9 +60,9 @@ One more source-contract fix in #451: the restaurant-mobile cross-app guard now 
 
 | PR | Squash SHA | Evidence |
 | --- | --- | --- |
-| #436 | `34071d5a3` | Bounded Maven Central retry in `mobile-ci.yml` and `android-apk-build.yml`. CI ✅, Mobile CI ✅, Android APK Builds ✅, Security ✅ at `352567153`. |
+| #436 | `34071d5a3` | Bounded Maven Central retry in `mobile-ci.yml` and `android-apk-build.yml`. CI ✅, Mobile CI ✅, Android APK Builds ✅, Security ✅ at `352567153`. The first master run at `34071d5a3` still failed `delivery-mobile` on Maven Central HTTP 429, so the retry reduces but does not eliminate the upstream resolution flake. |
 | #448 | `ac2ad2788` | `docker/login-action` 3 → 4. CI ✅, Security ✅; Docker ❌ only on the pre-existing Trivy scan, which #437 fixes next. |
-| #437 | `8e02507ab` | Fail-closed scoped Trivy exception: 46 package×CVE×image×version entries for 11 Debian 13 HIGH IDs (`expires: 2027-01-15`, CRITICAL and newly fixable HIGH always fail), policy verifier with 13/13 tests, plus the time-boxed `.trivyignore.yaml`. At `0a7058277`: CI ✅, Docker ✅ (`Dockerized integration tests`, `Scan Docker images (Trivy)`, compose and build all pass), Security ✅; Mobile CI was still running at merge. |
+| #437 | `8e02507ab` | Fail-closed scoped Trivy exception: 46 package×CVE×image×version entries for 11 Debian 13 HIGH IDs (`expires: 2027-01-15`, CRITICAL and newly fixable HIGH always fail), policy verifier with 13/13 tests, plus the time-boxed `.trivyignore.yaml`. At `0a7058277`: CI ✅, Docker ✅ (`Dockerized integration tests`, `Scan Docker images (Trivy)`, compose and build all pass), Security ✅. `Mobile CI` at that head ❌ only on the dark-store native build's Maven resolution (`expo-modules-v2-gradle-plugin:0.3.0`); the diff has no mobile code and master `Mobile CI` is ✅ at `8e02507ab`. |
 
 The `workflow` scope was authorized on 2026-12-10; #436 and #448 merged immediately, and #437 merged after its Docker job went fully green. #437 also carries a test-only inventory fix: the expiry fixture is now backdated inside the swap transaction, so the monolith's 15s unscoped soft-hold sweep cannot reclaim it, and the unrelated-row assertion compares semantic fields because the deliberate backdate refreshes `updatedAt`. No product behavior changed.
 
@@ -104,7 +104,7 @@ The `workflow` scope was authorized on 2026-12-10; #436 and #448 merged immediat
 
 - `CI` and `Security` were green at every head merged in cycles 3 and 4. `Docker` is green at `0a7058277`: `Dockerized integration tests`, `Scan Docker images (Trivy)`, compose smoke and image build all pass. The `master` run for `8e02507ab` was in progress when this tracker was written.
 - The Trivy gate now runs the fail-closed policy verifier: 46 scoped package×CVE×image×version exceptions for 11 Debian 13 HIGH IDs, global `expires: 2027-01-15`; CRITICAL and any newly fixable HIGH still fail, and an expired exception fails. The policy tests are 13/13.
-- `Mobile CI` flake — `org.gradle.toolchains.foojay-resolver-convention:1.0.0` failed to resolve in Gradle builds at several heads. It is Maven/plugin-portal resolution, not the diff; #436's bounded retry is merged.
+- `Mobile CI` flake — Gradle plugin/Maven resolution remains intermittent: `org.gradle.toolchains.foojay-resolver-convention:1.0.0` failed at several heads; #437's mobile job failed on `expo-modules-v2-gradle-plugin:0.3.0`; master `Android APK Builds` at `34071d5a3` failed `delivery-mobile` on Maven Central HTTP 429. #436's bounded retry is merged but does not eliminate it (HTTP 429 can persist across retries). None of these diffs contain mobile code, and master `Mobile CI` is ✅ at `8e02507ab`.
 
 ## Merge blocker — workflow file scope (resolved)
 
