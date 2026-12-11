@@ -10,7 +10,7 @@ export default defineConfig({
     // Depth-agnostic so per-package `vitest run` (pnpm -r test) resolves
     // colocated tests from any cwd; root runs match the same set.
     include: ['**/*.test.ts', 'scripts/**/*.test.mjs', 'docs/scripts/**/*.test.mjs'],
-    exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts', 'scripts/diagnose-actions-run.test.mjs', 'docs/scripts/check-module-boundaries.test.mjs', '**/.worktrees/**', '**/.wt/**', '**/wt-*/**', '**/faltu-verify/**', '**/faltu-worktrees/**', '**/faltu-pr-worktrees/**'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts', 'scripts/diagnose-actions-run.test.mjs', 'scripts/verify-trivy-policy.test.mjs', 'docs/scripts/check-module-boundaries.test.mjs', '**/.worktrees/**', '**/.wt/**', '**/wt-*/**', '**/faltu-verify/**', '**/faltu-worktrees/**', '**/faltu-pr-worktrees/**'],
     setupFiles: [setupPath],
     retry: 1,
     coverage: {

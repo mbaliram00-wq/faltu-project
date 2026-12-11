@@ -1,0 +1,40 @@
+# Time-boxed owner-approved exception (2026-12-06) for unfixed Debian 13 HIGH
+# vulnerabilities in the node:26-slim base images.
+#
+# Only these HIGH findings are suppressed. CRITICAL findings still fail the
+# Docker Trivy gate, and the Security workflow's CRITICAL scan is untouched.
+# Every entry expires on 2027-01-15; after that Trivy reports them again.
+vulnerabilities:
+  - id: CVE-2025-69720
+    statement: ncurses libtinfo6 6.5+20250216-2 has no fixed Debian 13 package as of 2026-12-06
+    expired_at: 2027-01-15
+  - id: CVE-2026-9538
+    statement: perl-base 5.40.1-6+deb13u1 has no fixed Debian 13 package as of 2026-12-06
+    expired_at: 2027-01-15
+  - id: CVE-2026-119373
+    statement: sqlite3 libsqlite3-0 3.46.1-7+deb13u2 has no fixed Debian 13 package as of 2026-12-06
+    expired_at: 2027-01-15
+  - id: CVE-2026-119374
+    statement: sqlite3 libsqlite3-0 3.46.1-7+deb13u2 has no fixed Debian 13 package as of 2026-12-06
+    expired_at: 2027-01-15
+  - id: CVE-2026-119379
+    statement: sqlite3 libsqlite3-0 3.46.1-7+deb13u2 has no fixed Debian 13 package as of 2026-12-06
+    expired_at: 2027-01-15
+  - id: CVE-2026-16742
+    statement: systemd libsystemd0/libudev1 257.13-1~deb13u1 has no fixed Debian 13 package as of 2026-12-06
+    expired_at: 2027-01-15
+  - id: CVE-2026-54369
+    statement: acl libacl1 2.3.2-2+b1 has no fixed Debian 13 package as of 2026-12-06
+    expired_at: 2027-01-15
+  - id: CVE-2026-76642
+    statement: util-linux 2.41.5-0+deb13u1 has no fixed Debian 13 package as of 2026-12-06
+    expired_at: 2027-01-15
+  - id: CVE-2026-78408
+    statement: util-linux 2.41.5-0+deb13u1 has no fixed Debian 13 package as of 2026-12-06
+    expired_at: 2027-01-15
+  - id: CVE-2026-78409
+    statement: util-linux 2.41.5-0+deb13u1 has no fixed Debian 13 package as of 2026-12-06
+    expired_at: 2027-01-15
+  - id: CVE-2026-78410
+    statement: util-linux 2.41.5-0+deb13u1 has no fixed Debian 13 package as of 2026-12-06
+    expired_at: 2027-01-15

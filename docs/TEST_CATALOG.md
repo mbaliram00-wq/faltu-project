@@ -468,6 +468,7 @@
 | `scripts/sync-test-catalog.test.ts` | repo-tooling | 5 tests |
 | `scripts/test-db-guard.test.ts` | repo-tooling | 14 tests |
 | `scripts/test-redis-guard.test.ts` | repo-tooling | 3 tests |
+| `scripts/verify-trivy-policy.test.mjs` | repo-tooling | 13 tests |
 
 ## 3. Integration tests
 
