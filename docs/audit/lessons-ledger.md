@@ -1042,6 +1042,15 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Promoted:** Not yet.
 
 
+### 2026-12-11 — Docker/CI integration flake: the periodic soft-hold sweep reclaimed a test fixture
+
+- **Symptom:** `packages/modules/inventory/src/inventory.integration.test.ts > scopes expiry recovery to replacement and rolls back on failure: abort-after-reclaim` failed in the Docker integration job (#437 and earlier #446) with rows missing (5→3); a rerun sometimes passed.
+- **Root cause:** The test backdated `SOFT` slots outside the swap transaction. The monolith's `startSoftHoldSweep` runs `expireSoftReservations()` unscoped every 15s in its own transaction, and `releaseExpiredSoftRows` deletes the zeroed `SOFT` row. On a loaded runner the sweep legitimately reclaimed the fixture between the backdate and the abort assertion. The first fix attempt then compared the deliberate backdate against `before` rows and failed because the update also refreshes `updatedAt`, while the `AVAILABLE` row keeps `reservedUntil: null`.
+- **Fix:** Backdate inside the swap transaction, where an uncommitted past `reservedUntil` is invisible to external transactions and the abort rolls it back. For the success mode, assert the unrelated rows on semantic fields (id, store, product, status, quantity, holder, createdAt, intended `reservedUntil`) rather than raw rows, because `updatedAt` is legitimately refreshed. Test-only; no product behavior changed.
+- **Prevention rule:** When the runtime under test runs a periodic sweeper, a fixture that must look expired must be backdated inside the transaction under test, never before opening it. Do not assert `updatedAt` on rows a fixture deliberately updates, and do not apply a scoped backdate to every row in the comparison set.
+- **Verification:** CI ✅ and Docker ✅ at `0a7058277` (`Dockerized integration tests` and `Scan Docker images (Trivy)`); Trivy policy tests 13/13. First CI attempt failed the `expired-reclaim` expectation at `17c6812a6`; the corrected head is green.
+- **Promoted:** Not yet. Candidate: a note in the integration-test guidance for suites that run beside the spawned monolith.
+
 ### 2026-12-08 — Extracted publisher failed `no-useless-assignment` on its first full gate
 
 - **Symptom:** `pnpm verify` failed at `lint` with `error The value assigned to 'acquired' is not used in subsequent statements` in the new `apps/backend/monolith/src/order-events-publisher.ts:95`, after typecheck, 4,434 unit tests, coverage and `check:i18n` had already passed.
