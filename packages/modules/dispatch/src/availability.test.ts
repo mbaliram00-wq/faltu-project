@@ -237,15 +237,16 @@ describe('availability heartbeat renewal (conditional, TTL-enforcing KV)', () =>
     expect(await isRiderAvailable(apiB, RIDER_A)).toBe(false);
   });
 
-  it('a rotated session cannot renew presence owned by the live session', async () => {
+  it('a rotated or second session renews live presence but cannot revive offline', async () => {
     const kv = ttlKv();
-    const first = await setRiderAvailability(kv, RIDER_A, true, { fence: 'session-1' });
+    await setRiderAvailability(kv, RIDER_A, true, { fence: 'session-1' });
     kv.advance(15_000);
     const renewed = await setRiderAvailability(kv, RIDER_A, true, {
       intent: 'heartbeat',
       fence: 'session-2',
     });
-    expect(renewed.updatedAt).toBe(first.updatedAt);
+    expect(renewed.online).toBe(true);
+    expect((JSON.parse((await kv.get(AVAIL_KEY_OF(RIDER_A)))!) as { sid?: string }).sid).toBe('session-2');
 
     await setRiderAvailability(kv, RIDER_A, false, { fence: 'session-1' });
     const revived = await setRiderAvailability(kv, RIDER_A, true, {
@@ -256,23 +257,24 @@ describe('availability heartbeat renewal (conditional, TTL-enforcing KV)', () =>
     expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
   });
 
-  it('an explicit toggle from a new session claims presence; the old one cannot renew', async () => {
+  it('an explicit toggle from a new session claims presence; renewal stays rider-level', async () => {
     const kv = ttlKv();
     await setRiderAvailability(kv, RIDER_A, true, { fence: 'session-1' });
     await setRiderAvailability(kv, RIDER_A, true, { fence: 'session-2' });
     const owned = JSON.parse((await kv.get(AVAIL_KEY_OF(RIDER_A)))!) as { sid?: string };
     expect(owned.sid).toBe('session-2');
 
-    // The retired session's renewal must not touch the new owner's record.
+    // An older live session may renew the rider's presence: the rider is
+    // online on their own account, and renewal cannot create/revive it.
     const before = await kv.get(AVAIL_KEY_OF(RIDER_A));
     const stale = await setRiderAvailability(kv, RIDER_A, true, {
       intent: 'heartbeat',
       fence: 'session-1',
     });
     expect(stale.online).toBe(true);
-    expect(await kv.get(AVAIL_KEY_OF(RIDER_A))).toBe(before);
+    expect(await kv.get(AVAIL_KEY_OF(RIDER_A))).not.toBe(before);
 
-    // The owner keeps renewing past the original TTL.
+    // Continuous renewals from the claiming session keep presence past the TTL.
     for (let i = 0; i < 25; i++) {
       kv.advance(15_000);
       await setRiderAvailability(kv, RIDER_A, true, { intent: 'heartbeat', fence: 'session-2' });

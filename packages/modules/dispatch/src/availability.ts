@@ -41,7 +41,11 @@ export type AvailabilityIntent = 'explicit' | 'heartbeat';
 
 export interface AvailabilityChangeOptions {
   intent?: AvailabilityIntent;
-  /** Authenticated session fence (`sessionId`); a new login replaces the old. */
+  /**
+   * Authenticated session tag recorded with presence. It identifies the login
+   * that last wrote the record; it does not gate renewal, because presence is
+   * rider-level and a token refresh or a second device must not strand it.
+   */
   fence?: string;
 }
 
@@ -139,14 +143,10 @@ export async function setRiderAvailability(
     const next = encode(riderId, true, options.fence);
 
     if (current?.online === true) {
-      // A heartbeat from another (retired/rotated) session cannot renew or
-      // take over presence. An explicit toggle is newer intent and may claim
-      // ownership, otherwise a rider who logs in afresh stops renewing.
-      if (intent === 'heartbeat' && options.fence && current.sid && current.sid !== options.fence) {
-        return toPublic(current);
-      }
-      // Renew only while the exact record we read is still current, so a
-      // delayed heartbeat cannot overwrite a later explicit offline.
+      // Presence is rider-level, so any authenticated session of this rider
+      // may keep it alive (refresh rotates the token; a second device logs in
+      // separately). Renew only while the exact record we read is still
+      // current, so a delayed heartbeat cannot overwrite a later offline.
       if (!kv.compareAndSet) return toPublic(current);
       if (await kv.compareAndSet(key, raw!, next, AVAILABILITY_TTL_SEC)) {
         return toPublic(parseStored(riderId, next)!);

@@ -12062,6 +12062,11 @@ paths:
       tags:
       - Dispatch
       summary: Set rider availability (self)
+      description: >-
+        Explicit toggles (`online` without `heartbeat`) create or replace
+        presence. `heartbeat: true` only renews an existing online record for
+        the same rider; it never creates presence and never revives an offline
+        or expired record.
       operationId: setRiderAvailability
       security:
       - bearerAuth: []
@@ -12076,6 +12081,12 @@ paths:
               properties:
                 online:
                   type: boolean
+                heartbeat:
+                  type: boolean
+                  description: >-
+                    Recurring TTL renewal from the rider app. Honoured only
+                    with `online: true`; cannot resurrect offline/expired
+                    presence.
       responses:
         '200':
           description: Updated availability

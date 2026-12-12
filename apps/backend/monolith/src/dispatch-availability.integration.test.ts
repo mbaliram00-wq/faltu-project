@@ -8,27 +8,47 @@
  * explicit offline. Runs via `pnpm test:integration`.
  */
 import { randomUUID } from 'node:crypto';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Redis } from 'ioredis';
 import { prisma } from '@faltu/db';
+import { resolveSession } from '@faltu/utils/auth';
+import { issueRefreshToken } from './auth-otp.js';
 
 const BASE = process.env['API_URL'] ?? process.env['MONOLITH_BASE_URL'] ?? 'http://localhost:3199';
 const REDIS_URL = process.env['REDIS_URL'] ?? 'redis://localhost:6379/1';
+const KEY = (riderId: string) => `faltu:rider:availability:${riderId}`;
 
 let redis: Redis;
 let riderId: string;
 let buyerId: string;
 
-async function fetchJson(
+/** Minimal SessionKv for planting/resolving refresh material in tests. */
+const kv = {
+  get: (k: string) => redis.get(k),
+  set: (k: string, v: string, ttlSec: number) => redis.set(k, v, 'EX', ttlSec),
+  del: (k: string) => redis.del(k),
+};
+
+async function fetchJsonAt(
+  base: string,
   path: string,
   init?: RequestInit,
 ): Promise<{ status: number; body: any }> {
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await fetch(`${base}${path}`, {
     ...init,
     headers: { 'content-type': 'application/json', ...init?.headers },
   });
   const body = (await res.json().catch(() => ({}))) as any;
   return { status: res.status, body };
+}
+
+async function fetchJson(
+  path: string,
+  init?: RequestInit,
+): Promise<{ status: number; body: any }> {
+  return fetchJsonAt(BASE, path, init);
 }
 
 /** dev-login mints a fresh opaque session: each call is a distinct login. */
@@ -53,7 +73,7 @@ async function setAvailability(
 }
 
 async function stored(): Promise<{ online?: boolean; sid?: string } | null> {
-  const raw = await redis.get(`faltu:rider:availability:${riderId}`);
+  const raw = await redis.get(KEY(riderId));
   return raw ? (JSON.parse(raw) as { online?: boolean; sid?: string }) : null;
 }
 
@@ -109,31 +129,62 @@ describe('POST /dispatch/availability (real monolith, real Redis)', () => {
     expect(await redis.get(`faltu:rider:availability:${riderId}`)).toBeNull();
   });
 
-  it('a new login claims presence on explicit toggle; the retired session cannot renew', async () => {
+  it('a second login renews live presence; explicit offline wins; heartbeat cannot revive', async () => {
     const oldSession = await login(riderId);
     const newSession = await login(riderId);
 
     const on = await setAvailability(oldSession, { online: true });
     expect(on.body.online).toBe(true);
-    const oldSid = (await stored())?.sid;
-    expect(oldSid).toBeTruthy();
+    const before = await redis.get(KEY(riderId));
 
-    // New login's heartbeat does not steal ownership.
-    await setAvailability(newSession, { online: true, heartbeat: true });
-    expect((await stored())?.sid).toBe(oldSid);
+    // Presence is rider-level: another login keeps it alive instead of
+    // silently letting it expire under a stale session fence.
+    const beat = await setAvailability(newSession, { online: true, heartbeat: true });
+    expect(beat.body.online).toBe(true);
+    expect(await redis.get(KEY(riderId))).not.toBe(before);
 
-    // Explicit toggle from the new login takes over.
-    const claim = await setAvailability(newSession, { online: true });
-    expect(claim.body.online).toBe(true);
-    const newSid = (await stored())?.sid;
-    expect(newSid).toBeTruthy();
-    expect(newSid).not.toBe(oldSid);
+    // Explicit offline from any live session wins for the whole rider.
+    await setAvailability(oldSession, { online: false });
+    const denied = await setAvailability(newSession, { online: true, heartbeat: true });
+    expect(denied.body.online).toBe(false);
 
-    // The retired session can no longer extend presence.
-    const before = await redis.get(`faltu:rider:availability:${riderId}`);
-    const staleBeat = await setAvailability(oldSession, { online: true, heartbeat: true });
-    expect(staleBeat.body.online).toBe(true);
-    expect(await redis.get(`faltu:rider:availability:${riderId}`)).toBe(before);
+    // An explicit toggle is the only way back online.
+    const reclaim = await setAvailability(newSession, { online: true });
+    expect(reclaim.body.online).toBe(true);
+    expect((await stored())?.online).toBe(true);
+  });
+
+  it('a refreshed access token keeps renewing presence (same login family)', async () => {
+    const token = await login(riderId);
+    const session = await resolveSession(kv, token);
+    expect(session?.jti).toBeTruthy();
+    const refresh = await issueRefreshToken(kv, riderId, session?.jti, 'rider');
+    await setAvailability(token, { online: true });
+    const before = await redis.get(KEY(riderId));
+
+    const rotated = await fetchJson('/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ token: refresh }),
+    });
+    expect(rotated.status).toBe(200);
+    expect(rotated.body.token).toBeTruthy();
+
+    const beat = await setAvailability(rotated.body.token, { online: true, heartbeat: true });
+    expect(beat.body.online).toBe(true);
+    expect(await redis.get(KEY(riderId))).not.toBe(before);
+    expect(await redis.ttl(KEY(riderId))).toBeGreaterThan(290);
+  });
+
+  it('real Redis expiry ends presence; a later heartbeat cannot revive it', async () => {
+    const token = await login(riderId);
+    await setAvailability(token, { online: true });
+    await redis.pexpire(KEY(riderId), 400);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(await redis.get(KEY(riderId))).toBeNull();
+
+    const beat = await setAvailability(token, { online: true, heartbeat: true });
+    expect(beat.body.online).toBe(false);
+    expect(await redis.get(KEY(riderId))).toBeNull();
   });
 
   it('concurrent heartbeats after an explicit offline cannot revive presence', async () => {
@@ -165,5 +216,100 @@ describe('POST /dispatch/availability (real monolith, real Redis)', () => {
       body: JSON.stringify({ online: true }),
     });
     expect(anonymous.status).toBe(401);
+  });
+});
+
+describe('availability across two monolith instances (shared Redis)', () => {
+  const SECOND_PORT = 3299;
+  const SECOND_BASE = `http://localhost:${SECOND_PORT}`;
+  let secondServer: ChildProcess | null = null;
+
+  beforeAll(async () => {
+    const monolithDir = resolve(process.cwd(), 'apps/backend/monolith');
+    secondServer = spawn(
+      process.execPath,
+      [resolve(monolithDir, 'node_modules/tsx/dist/cli.mjs'), 'src/server.ts'],
+      {
+        cwd: monolithDir,
+        stdio: 'ignore',
+        env: {
+          ...process.env,
+          PORT: String(SECOND_PORT),
+          DATABASE_URL: process.env['DATABASE_URL'],
+          REDIS_URL: process.env['REDIS_URL'],
+          REDIS_FALLBACK_URL: '',
+          TYPESENSE_URL: '',
+          NODE_ENV: 'development',
+          AUTH_DEV_LOGIN: '1',
+          RATE_LIMIT_MAX: '100000',
+        },
+      },
+    );
+    const deadline = Date.now() + 30_000;
+    let ready = false;
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetch(`${SECOND_BASE}/health`);
+        if (res.ok) {
+          ready = true;
+          break;
+        }
+      } catch {
+        /* not up yet */
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    if (!ready) throw new Error('second monolith instance did not become ready');
+  }, 45_000);
+
+  afterAll(async () => {
+    if (!secondServer || secondServer.exitCode !== null) return;
+    secondServer.kill('SIGTERM');
+    await new Promise<void>((done) => {
+      const timer = setTimeout(() => {
+        secondServer?.kill('SIGKILL');
+        done();
+      }, 5_000);
+      secondServer?.once('exit', () => {
+        clearTimeout(timer);
+        done();
+      });
+    });
+  }, 10_000);
+
+  const beatAt = (base: string, token: string) =>
+    fetchJsonAt(base, '/dispatch/availability', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: JSON.stringify({ online: true, heartbeat: true }),
+    });
+
+  it('renewals and explicit offline converge across instances', async () => {
+    const token = await login(riderId);
+    await setAvailability(token, { online: true });
+
+    for (let i = 0; i < 6; i++) {
+      const res = await beatAt(i % 2 === 0 ? BASE : SECOND_BASE, token);
+      expect(res.status).toBe(200);
+      expect(res.body.online).toBe(true);
+    }
+    expect(await redis.ttl(KEY(riderId))).toBeGreaterThan(290);
+
+    // Offline through the second instance is immediately visible to the first.
+    const off = await fetchJsonAt(SECOND_BASE, '/dispatch/availability', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: JSON.stringify({ online: false }),
+    });
+    expect(off.body.online).toBe(false);
+
+    const beats = await Promise.all([
+      beatAt(BASE, token),
+      beatAt(SECOND_BASE, token),
+      beatAt(BASE, token),
+      beatAt(SECOND_BASE, token),
+    ]);
+    for (const beat of beats) expect(beat.body.online).toBe(false);
+    expect((await stored())?.online).toBe(false);
   });
 });

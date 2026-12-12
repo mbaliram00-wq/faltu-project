@@ -1395,6 +1395,13 @@ export function useRiderData(): RiderData {
         .then((rec) => {
           if (!current()) return;
           confirmedOnlineRef.current = rec.online;
+          if (!rec.online) {
+            // Server presence is gone (expired or ended elsewhere): stop
+            // claiming online and let the rider toggle back on explicitly.
+            setAvailabilityState(confirmAvailability(false));
+            dispatchOperational({ type: 'SERVER_OK', online: false });
+            return;
+          }
           dispatchOperational({ type: 'REASSERT_OK' });
         })
         .catch((e) => {
