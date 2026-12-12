@@ -4,11 +4,10 @@ import { writeFileSync, mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { isExpired } from './trivy-policy-clock.mjs';
 
 const SCRIPT = new URL('./verify-trivy-policy.mjs', import.meta.url).pathname;
 const ALLOWLIST = new URL('./trivy-exception-allowlist.json', import.meta.url).pathname;
-/** Keep tests independent of the allowlist's wall-clock expiry. */
-const TEST_TODAY = '2026-12-12';
 
 function run(scanObj, opts = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'trivy-'));
@@ -19,7 +18,7 @@ function run(scanObj, opts = {}) {
   if (opts.image) args.push('--image', opts.image);
   const r = spawnSync(process.execPath, [SCRIPT, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, TRIVY_TODAY: opts.today ?? TEST_TODAY },
+    env: { ...process.env },
   });
   rmSync(dir, { recursive: true, force: true });
   return r;
@@ -47,7 +46,7 @@ function runWithPolicy(scanObj, mutate) {
   const r = spawnSync(
     process.execPath,
     [SCRIPT, scanPath, '--allowlist', p, '--image', 'faltu-monolith'],
-    { encoding: 'utf8', env: { ...process.env, TRIVY_TODAY: TEST_TODAY } },
+    { encoding: 'utf8', env: { ...process.env } },
   );
   rmSync(dir, { recursive: true, force: true });
   return r;
@@ -98,6 +97,33 @@ test('negative: scoped mismatch (wrong image) fails', () => {
 
 test('negative: expired allowlist fails', () => {
   const r = runWithPolicy(baseScan([LISTED]), (policy) => { policy.expires = '2020-01-01'; });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /expired/);
+});
+
+test('clock seam: expiry is a pure function of an injected date', () => {
+  assert.equal(isExpired('2020-01-01', '2026-12-12'), true);
+  assert.equal(isExpired('2027-01-15', '2026-12-12'), false);
+  assert.equal(isExpired('2026-12-12', '2026-12-12'), false);
+});
+
+test('regression: inherited TRIVY_TODAY cannot bypass expiry in CI', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trivy-clock-'));
+  const policyPath = join(dir, 'al.json');
+  const policy = JSON.parse(readFileSync(ALLOWLIST, 'utf8'));
+  policy.expires = '2020-01-01';
+  writeFileSync(policyPath, JSON.stringify(policy));
+  const scanPath = join(dir, 'scan.json');
+  writeFileSync(scanPath, JSON.stringify(baseScan([LISTED])));
+  const r = spawnSync(
+    process.execPath,
+    [SCRIPT, scanPath, '--allowlist', policyPath, '--image', 'faltu-monolith'],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, TRIVY_TODAY: '2019-01-01', CI: 'true', GITHUB_ACTIONS: 'true' },
+    },
+  );
+  rmSync(dir, { recursive: true, force: true });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /expired/);
 });

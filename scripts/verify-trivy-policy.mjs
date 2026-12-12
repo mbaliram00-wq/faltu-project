@@ -12,6 +12,7 @@
  * Missing/invalid scan results or allowlist always fail (fail closed).
  */
 import { readFileSync } from 'node:fs';
+import { isExpired, todayISO } from './trivy-policy-clock.mjs';
 
 function fail(msg) {
   console.error(`trivy-policy: FAIL — ${msg}`);
@@ -30,12 +31,6 @@ function parseArgs(argv) {
   if (!args.file) fail('usage: verify-trivy-policy.mjs <trivy.json> [--allowlist <path>] [--image <name>]');
   return args;
 }
-
-function todayISO() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function leDate(a, b) { return a <= b; }
 
 /** Strict calendar date (YYYY-MM-DD), not just a matching shape. */
 function isISODate(s) {
@@ -82,12 +77,11 @@ for (const e of policy.exceptions) {
   if (e.expires !== undefined && !isISODate(e.expires)) fail(`bad exception expiry for ${e.cve}: ${e.expires}`);
 }
 
-// Global expiry. TRIVY_TODAY is a test seam; CI uses the real date.
-if (process.env.TRIVY_TODAY !== undefined && !isISODate(process.env.TRIVY_TODAY)) {
-  fail('TRIVY_TODAY must be a valid YYYY-MM-DD date');
-}
-const now = process.env.TRIVY_TODAY || todayISO();
-if (!leDate(now, policy.expires)) fail(`allowlist expired on ${policy.expires} (today ${now})`);
+// Expiry is enforced against the real clock in production execution. The
+// injectable alternative lives in trivy-policy-clock.mjs and is unit-tested
+// there; an inherited environment variable must not extend an exception.
+const now = todayISO();
+if (isExpired(policy.expires, now)) fail(`allowlist expired on ${policy.expires} (today ${now})`);
 
 // Validate scan shape. A real Trivy JSON report always carries SchemaVersion 2
 // and the scanned artifact's identity; without them an empty Results array is
@@ -171,7 +165,7 @@ for (const f of findings) {
     violations++;
     continue;
   }
-  if (ex.expires && !leDate(now, ex.expires)) {
+  if (ex.expires && isExpired(ex.expires, now)) {
     console.error(`trivy-policy: exception expired — ${f.VulnerabilityID}`);
     violations++;
     continue;
