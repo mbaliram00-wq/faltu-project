@@ -617,7 +617,8 @@ describe('StockOperation journal (real PG)', () => {
     const { prisma, svc } = await load();
     const { storeId, productId } = await seedStoreProduct();
     await svc.restock(productId, storeId, 5);
-    expect(await svc.countLines(storeId, [{ productId, countedQty: 2 }])).toBe(true);
+    const actor = { actorId: randomUUID(), actorRole: 'manager', reason: 'opening cycle count' };
+    expect(await svc.countLines(storeId, [{ productId, countedQty: 2 }], actor)).toBe(true);
 
     const adjustments = await prisma.inventoryAdjustment.findMany({ where: { storeId, productId } });
     expect(adjustments).toHaveLength(1);
@@ -627,6 +628,9 @@ describe('StockOperation journal (real PG)', () => {
       fromQty: 5,
       toQty: 2,
       delta: -3,
+      actorId: actor.actorId,
+      actorRole: actor.actorRole,
+      reason: actor.reason,
     });
 
     const report = await svc.reconcileStore(storeId);

@@ -220,9 +220,17 @@ export function createInventoryRoutes(deps: InventoryRouteDeps = {}): Router {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const storeId = req.params['storeId'] as string;
       if (!(await canManageStore(user, storeId))) throw forbidden('Not allowed to count this store');
-      const { lines } = req.body as { lines: { productId: string; countedQty: number }[] };
+      const { lines, reason } = req.body as {
+        lines: { productId: string; countedQty: number }[];
+        reason?: string;
+      };
       const operationKey = (req as unknown as { inventoryOperationKey?: string }).inventoryOperationKey;
-      const ok = await service.countLines(storeId, lines, undefined, operationKey);
+      const ok = await service.countLines(
+        storeId,
+        lines,
+        { actorId: user.sub, actorRole: user.role, reason },
+        operationKey,
+      );
       if (!ok) throw conflict('Count post failed', { code: 'COUNT_FAILED', storeId });
       res.json({ counted: lines.length });
     }),

@@ -229,6 +229,10 @@ export interface InventoryAdjustment {
   fromQty: number;
   toQty: number;
   delta: number;
+  /** Null only for historical rows that predate operator attribution. */
+  actorId: string | null;
+  actorRole: string | null;
+  reason: string | null;
   createdAt: string;
 }
 
@@ -977,7 +981,7 @@ export interface FaltuApiClient {
   postInventoryCount: (
     storeId: string,
     lines: { productId: string; countedQty: number }[],
-    opts?: { idempotencyKey?: string },
+    opts?: { idempotencyKey?: string; reason?: string },
   ) => Promise<{ counted: number }>;
   listStoreProducts: (
     storeId: string,
@@ -3357,7 +3361,7 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     restockInventory: (storeId, productId, quantity, opts) =>
       request<InventoryLevel>('POST', `/inventory/${storeId}/${productId}/restock`, { quantity }, opts?.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : undefined),
     postInventoryCount: (storeId, lines, opts) =>
-      request<{ counted: number }>('POST', `/inventory/${storeId}/count`, { lines }, opts?.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : undefined),
+      request<{ counted: number }>('POST', `/inventory/${storeId}/count`, { lines, ...(opts?.reason ? { reason: opts.reason } : {}) }, opts?.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : undefined),
     listInventoryAdjustments: (storeId, opts) => {
       const params = new URLSearchParams();
       if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
