@@ -332,3 +332,61 @@ describe('POST /inventory/:storeId/:productId/restock — Idempotency-Key', () =
   });
 
 });
+
+describe('POST /inventory/:storeId/count — operator attribution', () => {
+  let ctx: ReturnType<typeof mount>;
+
+  beforeEach(() => {
+    actingRole = 'partner';
+    ctx = mount();
+    vi.clearAllMocks();
+    vi.mocked(prisma['store']['findUnique']).mockResolvedValue({ partnerId: 'partner-1' } as never);
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((resolve, reject) => {
+      ctx.server.close((error) => error ? reject(error) : resolve());
+    });
+  });
+
+  const postCount = (body: unknown) =>
+    fetch(`${ctx.base}/inventory/${storeId}/count`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  it('attributes the JWT operator and ignores actor fields smuggled in the body', async () => {
+    const res = await postCount({
+      lines: [{ productId, countedQty: 4 }],
+      reason: '  opening count  ',
+      actorId: 'someone-else',
+      actorRole: 'admin',
+    });
+    expect(res.status).toBe(200);
+    expect(vi.mocked(prisma['inventoryAdjustment']['create'])).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        storeId,
+        productId,
+        toQty: 4,
+        actorId: 'partner-1',
+        actorRole: 'partner',
+        reason: 'opening count',
+      }),
+    });
+  });
+
+  it('stores a null reason when the operator supplies none', async () => {
+    const res = await postCount({ lines: [{ productId, countedQty: 4 }] });
+    expect(res.status).toBe(200);
+    expect(vi.mocked(prisma['inventoryAdjustment']['create'])).toHaveBeenCalledWith({
+      data: expect.objectContaining({ actorId: 'partner-1', reason: null }),
+    });
+  });
+
+  it('rejects an over-long reason before any stock write', async () => {
+    const res = await postCount({ lines: [{ productId, countedQty: 4 }], reason: 'x'.repeat(201) });
+    expect(res.status).toBe(400);
+    expect(vi.mocked(prisma['inventoryAdjustment']['create'])).not.toHaveBeenCalled();
+  });
+});

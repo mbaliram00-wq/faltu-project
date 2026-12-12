@@ -39,6 +39,7 @@ export const countBodySchema = z.object({
     )
     .min(1)
     .max(50),
+  reason: z.string().trim().min(1).max(200).optional(),
 });
 
 export type GetLevelParams = z.infer<typeof getLevelParamsSchema>;

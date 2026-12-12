@@ -2977,7 +2977,7 @@
           "Orders"
         ],
         "summary": "Substitute an out-of-stock item (picker, PICKING only)",
-        "description": "Swaps the item's product in place. Same store + same category required; substitute price must be \u2264 1.3\u00d7 the original. Order total stays as paid \u2014 the platform absorbs the price delta (reported as `substitutionDeltaPaisa`). Buyer gets a notification + live ws push. Substituting an already-substituted item is rejected.\n",
+        "description": "Assigned picker in the same store, PICKING only. Same category and substitute price at most 1.3 times the original. Order total stays as paid; substitutionDeltaPaisa reports the commercial difference on fresh success. Grocery replacement reserve, original release, item write and event commit together; restaurant menu stock is bypassed. A recorded replacement returns 409 CONFLICT with details.code ALREADY_SUBSTITUTED, refreshRequired true and sameTarget true or false. Refresh before continuing; no stock replay or reconstructed price delta. Unknown outcomes without authorized readback preserve the original error. Historical partial effects require reconciliation.",
         "operationId": "substituteOrderItem",
         "security": [
           {
@@ -6598,6 +6598,12 @@
                         }
                       }
                     }
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Optional operator reason persisted on every adjustment row."
                   }
                 }
               },
@@ -6607,7 +6613,8 @@
                     "productId": "11111111-1111-1111-1111-111111111111",
                     "countedQty": 7
                   }
-                ]
+                ],
+                "reason": "opening cycle count"
               }
             }
           }
@@ -6663,7 +6670,7 @@
           "Inventory"
         ],
         "summary": "List count/adjustment audit entries",
-        "description": "Recent InventoryAdjustment rows for the store (cycle counts, restocks)\n\u2014 fromQty/toQty/delta per product), newest first. Auth: admin or partner/manager\nJWT with matching storeId claim.\n",
+        "description": "Recent InventoryAdjustment rows for the store (cycle counts only\n\u2014 fromQty/toQty/delta per product, plus the JWT-derived operator and optional reason), newest first. Restocks are not recorded here. Auth: admin or partner/manager\nJWT with matching storeId claim.\n",
         "operationId": "listStoreAdjustments",
         "security": [
           {
@@ -6739,6 +6746,19 @@
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
+                          },
+                          "actorId": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Authenticated operator; null only for historical rows."
+                          },
+                          "actorRole": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "reason": {
+                            "type": "string",
+                            "nullable": true
                           }
                         }
                       }
@@ -6770,7 +6790,7 @@
           "Inventory"
         ],
         "summary": "Reconcile store inventory (read-only)",
-        "description": "Read-only stock consistency check: negative buckets, open grocery-order aggregate HARD shortfalls, SOFT expiration, missing or inconsistent order-hook journals, and potential unlinked order-create HARD reservations. Only aged, matching unlinked claims and committed, store-scoped reserve journals with valid effect hash are reported. Both reads are capped at 500 newest mature candidates; page limits make the audit incomplete and are disclosed. An old claim with a new reserve is not flagged. This snapshot cannot prove that a reservation should be compensated. Never mutates stock, reclaims a claim, or releases HARD reservations.\n",
+        "description": "Read-only stock consistency check: negative buckets, open grocery-order aggregate HARD shortfalls, SOFT expiration, missing or inconsistent order-hook journals, and potential unlinked order-create HARD reservations. Only aged, matching unlinked claims and committed, store-scoped reserve journals with valid effect hash are reported. Both reads are capped at 500 newest mature candidates; page limits make the audit incomplete and are disclosed. An old claim with a new reserve is not flagged. This snapshot cannot prove that a reservation should be compensated. A separate bounded scan checks the newest 500 substitution reserve/promote journals older than 15 minutes for missing persisted substitution lines, invalid or conflicting journals. Journal timestamps are source creation times; a capped scan is incomplete. These are review findings only. Never mutates stock, reclaims a claim, or releases HARD reservations.\n",
         "operationId": "reconcileStoreInventory",
         "security": [
           {
@@ -20985,7 +21005,7 @@
           "Support"
         ],
         "summary": "Open a support case",
-        "description": "Buyer opens a ticket with an initial message. Intent is set by the deterministic ticket classifier (routing hint, advisory).",
+        "description": "Buyer or rider opens a ticket with an initial message. Intent is set by the deterministic ticket classifier (routing hint, advisory). Case attribution must equal the authenticated actor. A supplied orderId must belong to the buyer, or be the rider's current dispatch assignment; missing, foreign and unowned orders return the same 403 without creating a case.",
         "operationId": "createSupportCase",
         "security": [
           {
@@ -21203,7 +21223,7 @@
           "Support"
         ],
         "summary": "Case timeline (messages + order event trail)",
-        "description": "Stage 1 W7 \u2014 the case messages merged with the order's AUTHORITATIVE event trail, ordered by time. The order events are the truth about what happened to the order; the messages are what the buyer said about it. Empty order trail when the case has no order (or the order trail is unavailable).",
+        "description": "Stage 1 W7 \u2014 the case messages merged with the order's AUTHORITATIVE event trail, ordered by time. The order events are the truth about what happened to the order; the messages are what the buyer said about it. The linked order is re-authorized on every read; when the caller may no longer access it (foreign link, reassigned rider, unavailable order service), the case messages are still returned and the order trail is omitted. Empty order trail when the case has no order.",
         "operationId": "getSupportCaseTimeline",
         "security": [
           {

@@ -4583,10 +4583,16 @@ paths:
                       countedQty:
                         type: integer
                         minimum: 0
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: Optional operator reason persisted on every adjustment row.
             example:
               lines:
                 - productId: 11111111-1111-1111-1111-111111111111
                   countedQty: 7
+              reason: opening cycle count
       responses:
         '200':
           description: Count posted
@@ -4618,9 +4624,10 @@ paths:
       tags:
       - Inventory
       summary: List count/adjustment audit entries
-      description: 'Recent InventoryAdjustment rows for the store (cycle counts, restocks)
+      description: 'Recent InventoryAdjustment rows for the store (cycle counts only
 
-        — fromQty/toQty/delta per product), newest first. Auth: admin or partner/manager
+        — fromQty/toQty/delta per product, plus the JWT-derived operator and optional
+        reason), newest first. Restocks are not recorded here. Auth: admin or partner/manager
 
         JWT with matching storeId claim.
 
@@ -4683,6 +4690,16 @@ paths:
                         createdAt:
                           type: string
                           format: date-time
+                        actorId:
+                          type: string
+                          nullable: true
+                          description: Authenticated operator; null only for historical rows.
+                        actorRole:
+                          type: string
+                          nullable: true
+                        reason:
+                          type: string
+                          nullable: true
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
