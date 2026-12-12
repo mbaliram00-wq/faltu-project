@@ -7,6 +7,8 @@ import { spawnSync } from 'node:child_process';
 
 const SCRIPT = new URL('./verify-trivy-policy.mjs', import.meta.url).pathname;
 const ALLOWLIST = new URL('./trivy-exception-allowlist.json', import.meta.url).pathname;
+/** Keep tests independent of the allowlist's wall-clock expiry. */
+const TEST_TODAY = '2026-12-12';
 
 function run(scanObj, opts = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'trivy-'));
@@ -15,17 +17,40 @@ function run(scanObj, opts = {}) {
   const args = scanObj === null ? ['/no/such/file.json'] : [scanPath];
   if (opts.allowlist) args.push('--allowlist', opts.allowlist);
   if (opts.image) args.push('--image', opts.image);
-  if (opts.today) process.env.TRIVY_TODAY = opts.today; // not used by script; ignore
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, TRIVY_TODAY: opts.today ?? TEST_TODAY },
+  });
   rmSync(dir, { recursive: true, force: true });
   return r;
 }
 
-function baseScan(vulns) {
+function baseScan(vulns, artifact = 'faltu-monolith') {
   return {
-    ArtifactName: 'faltu-monolith',
-    Results: [{ Target: 'faltu-monolith (debian 13.8)', Vulnerabilities: vulns }],
+    SchemaVersion: 2,
+    ArtifactName: artifact,
+    Results: [
+      { Target: 'faltu-monolith (debian 13.8)', Class: 'os-pkgs', Type: 'debian', Vulnerabilities: vulns },
+    ],
   };
+}
+
+/** Run the policy with an allowlist mutated from the real one. */
+function runWithPolicy(scanObj, mutate) {
+  const dir = mkdtempSync(join(tmpdir(), 'al-'));
+  const p = join(dir, 'al.json');
+  const policy = JSON.parse(readFileSync(ALLOWLIST, 'utf8'));
+  mutate(policy);
+  writeFileSync(p, JSON.stringify(policy));
+  const scanPath = join(dir, 'scan.json');
+  writeFileSync(scanPath, JSON.stringify(scanObj));
+  const r = spawnSync(
+    process.execPath,
+    [SCRIPT, scanPath, '--allowlist', p, '--image', 'faltu-monolith'],
+    { encoding: 'utf8', env: { ...process.env, TRIVY_TODAY: TEST_TODAY } },
+  );
+  rmSync(dir, { recursive: true, force: true });
+  return r;
 }
 
 const LISTED = {
@@ -68,22 +93,102 @@ test('negative: scoped mismatch (wrong package) fails', () => {
 test('negative: scoped mismatch (wrong image) fails', () => {
   const r = run(baseScan([LISTED]), { image: 'other-image' });
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /unlisted HIGH/);
+  assert.match(r.stderr, /image identity mismatch/);
 });
 
 test('negative: expired allowlist fails', () => {
-  // Create an allowlist with a past expiry.
-  const dir = mkdtempSync(join(tmpdir(), 'al-'));
-  const p = join(dir, 'al.json');
-  const policy = JSON.parse(readFileSync(ALLOWLIST, 'utf8'));
-  policy.expires = '2020-01-01';
-  writeFileSync(p, JSON.stringify(policy));
-  const scanPath = join(dir, 'scan.json');
-  writeFileSync(scanPath, JSON.stringify(baseScan([LISTED])));
-  const r = spawnSync(process.execPath, [SCRIPT, scanPath, '--allowlist', p, '--image', 'faltu-monolith'], { encoding: 'utf8' });
-  rmSync(dir, { recursive: true, force: true });
+  const r = runWithPolicy(baseScan([LISTED]), (policy) => { policy.expires = '2020-01-01'; });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /expired/);
+});
+
+test('negative: impossible calendar dates fail closed', () => {
+  const globalDate = runWithPolicy(baseScan([LISTED]), (policy) => { policy.expires = '2026-02-30'; });
+  assert.notEqual(globalDate.status, 0);
+  assert.match(globalDate.stderr, /valid YYYY-MM-DD/);
+
+  const exceptionDate = runWithPolicy(baseScan([LISTED]), (policy) => {
+    policy.exceptions[0].expires = '2026-13-01';
+  });
+  assert.notEqual(exceptionDate.status, 0);
+  assert.match(exceptionDate.stderr, /bad exception expiry/);
+});
+
+test('negative: malformed Results entries fail closed', () => {
+  const nullResult = run({ SchemaVersion: 2, ArtifactName: 'faltu-monolith', Results: [null] }, { image: 'faltu-monolith' });
+  assert.notEqual(nullResult.status, 0);
+  assert.match(nullResult.stderr, /invalid scan Results entry/);
+
+  const noTarget = run({ SchemaVersion: 2, ArtifactName: 'faltu-monolith', Results: [{}] }, { image: 'faltu-monolith' });
+  assert.notEqual(noTarget.status, 0);
+  assert.match(noTarget.stderr, /missing Target/);
+
+  const badVulns = run(
+    { SchemaVersion: 2, ArtifactName: 'faltu-monolith', Results: [{ Target: 'x', Vulnerabilities: {} }] },
+    { image: 'faltu-monolith' },
+  );
+  assert.notEqual(badVulns.status, 0);
+  assert.match(badVulns.stderr, /Vulnerabilities must be an array/);
+});
+
+test('negative: invalid or missing severity fails closed instead of being skipped', () => {
+  const invalid = run(baseScan([{ ...LISTED, Severity: 'SEVERE' }]), { image: 'faltu-monolith' });
+  assert.notEqual(invalid.status, 0);
+  assert.match(invalid.stderr, /invalid\/missing Severity/);
+
+  const { Severity: _omitted, ...noSeverity } = LISTED;
+  const missing = run(baseScan([noSeverity]), { image: 'faltu-monolith' });
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /invalid\/missing Severity/);
+});
+
+test('negative: HIGH/CRITICAL findings missing identity fields fail closed', () => {
+  const noPackage = run(baseScan([{ ...LISTED, PkgName: '' }]), { image: 'faltu-monolith' });
+  assert.notEqual(noPackage.status, 0);
+  assert.match(noPackage.stderr, /missing PkgName/);
+
+  const noVersion = run(baseScan([{ ...LISTED, InstalledVersion: undefined }]), { image: 'faltu-monolith' });
+  assert.notEqual(noVersion.status, 0);
+  assert.match(noVersion.stderr, /missing InstalledVersion/);
+});
+
+test('negative: scan image identity must match --image', () => {
+  const r = run(baseScan([LISTED], 'other-image:scan'), { image: 'faltu-monolith' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /image identity mismatch/);
+});
+
+test('positive: scan artifact tag is compatible with the policy image name', () => {
+  const r = run(baseScan([LISTED], 'faltu-monolith:scan'), { image: 'faltu-monolith' });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+});
+
+test('negative: a non-Trivy/empty report is not treated as a clean scan', () => {
+  const r = run({}, { image: 'faltu-monolith' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Results must be an array/);
+});
+
+test('negative: artifact identity is required even when --image is supplied', () => {
+  const r = run(
+    { SchemaVersion: 2, Results: [{ Target: 'x', Class: 'os-pkgs', Vulnerabilities: [] }] },
+    { image: 'faltu-monolith' },
+  );
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /ArtifactName missing/);
+});
+
+test('negative: a scan with no os-pkgs result fails closed', () => {
+  const r = run(
+    {
+      SchemaVersion: 2,
+      ArtifactName: 'faltu-monolith',
+      Results: [{ Target: 'app', Class: 'lang-pkgs', Type: 'npm', Vulnerabilities: [] }],
+    },
+    { image: 'faltu-monolith' },
+  );
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no os-pkgs result/);
 });
 
 test('negative: invalid scan JSON fails closed', () => {
@@ -118,7 +223,14 @@ test('positive: MEDIUM/LOW findings do not fail', () => {
   assert.equal(r.status, 0, r.stderr + r.stdout);
 });
 
-test('positive: empty Results passes', () => {
-  const r = run({ ArtifactName: 'faltu-monolith', Results: [] }, { image: 'faltu-monolith' });
+test('positive: a real Trivy report for a clean image passes', () => {
+  const r = run(
+    {
+      SchemaVersion: 2,
+      ArtifactName: 'faltu-monolith:scan',
+      Results: [{ Target: 'faltu-monolith (debian 13.8)', Class: 'os-pkgs', Type: 'debian', Packages: [] }],
+    },
+    { image: 'faltu-monolith' },
+  );
   assert.equal(r.status, 0, r.stderr + r.stdout);
 });
