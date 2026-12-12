@@ -39,6 +39,52 @@ function freshKv(): AvailabilityKv {
   };
 }
 
+interface TtlClock {
+  now: number;
+  store: Map<string, { value: string; expiresAt: number }>;
+}
+
+/** TTL-enforcing KV with the same atomic primitives production Redis uses. */
+function ttlKv(shared: TtlClock = { now: 0, store: new Map() }): AvailabilityKv & {
+  advance: (ms: number) => void;
+  shared: TtlClock;
+} {
+  const read = (k: string): string | null => {
+    const e = shared.store.get(k);
+    if (!e) return null;
+    if (e.expiresAt <= shared.now) {
+      shared.store.delete(k);
+      return null;
+    }
+    return e.value;
+  };
+  const write = (k: string, v: string, ttlSec: number) => {
+    shared.store.set(k, { value: v, expiresAt: shared.now + ttlSec * 1000 });
+  };
+  return {
+    shared,
+    advance: (ms) => {
+      shared.now += ms;
+    },
+    get: async (k) => read(k),
+    set: async (k, v, ttlSec) => {
+      write(k, v, ttlSec);
+    },
+    compareAndSet: async (k, expected, v, ttlSec) => {
+      if (read(k) !== expected) return false;
+      write(k, v, ttlSec);
+      return true;
+    },
+    setNx: async (k, v, ttlSec) => {
+      if (read(k) !== null) return false;
+      write(k, v, ttlSec);
+      return true;
+    },
+  };
+}
+
+const AVAIL_KEY_OF = (riderId: string) => `faltu:rider:availability:${riderId}`;
+
 beforeEach(() => {
   vi.mocked(prisma.order.findUnique).mockResolvedValue({ id: ORDER_ID, status: 'PACKED' } as never);
   vi.mocked(prisma.dispatchOffer.updateMany).mockResolvedValue({ count: 0 } as never);
@@ -76,32 +122,26 @@ describe('availability store', () => {
     expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
   });
 
-  // Regression guard (#399): a delayed online heartbeat must not resurrect a
-  // rider that has since gone offline. Online while already online is a no-op
-  // write, so a stale in-flight heartbeat cannot clobber a later offline toggle.
+  // Regression guard (#399, #461): a renewal must be conditional, so a
+  // heartbeat that read a pre-offline snapshot cannot write it back.
   it('does not resurrect an offline rider when an earlier online heartbeat completes late', async () => {
-    let stored: string | null = null;
-    let holdOnline = false;
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    const kv: AvailabilityKv = {
-      get: async () => stored,
-      set: async (_key, value) => {
-        if (holdOnline && JSON.parse(value).online === true) await held;
-        stored = value;
+    const kv = ttlKv();
+    await setRiderAvailability(kv, RIDER_A, true);
+    const staleRaw = await kv.get(AVAIL_KEY_OF(RIDER_A));
+
+    await setRiderAvailability(kv, RIDER_A, false);
+
+    let served = false;
+    const racing: AvailabilityKv = {
+      ...kv,
+      get: async (k) => {
+        if (served) return kv.get(k);
+        served = true;
+        return staleRaw;
       },
     };
-
-    await setRiderAvailability(kv, RIDER_A, true);
-    holdOnline = true;
-    const heartbeat = setRiderAvailability(kv, RIDER_A, true);
-    try {
-      await setRiderAvailability(kv, RIDER_A, false);
-      expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
-    } finally {
-      release();
-      await heartbeat;
-    }
+    const rec = await setRiderAvailability(racing, RIDER_A, true, { intent: 'heartbeat' });
+    expect(rec.online).toBe(false);
     expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
   });
 
@@ -126,6 +166,164 @@ describe('availability store', () => {
     const kv = memAvailabilityKv();
     await setRiderAvailability(kv, RIDER_A, true);
     expect(await isRiderAvailable(kv, RIDER_A)).toBe(true);
+  });
+});
+
+describe('availability heartbeat renewal (conditional, TTL-enforcing KV)', () => {
+  it('an explicit toggle replaces an unreadable record instead of wedging offline', async () => {
+    const kv = ttlKv();
+    await kv.set(AVAIL_KEY_OF(RIDER_A), '{not json', AVAILABILITY_TTL_SEC);
+    const rec = await setRiderAvailability(kv, RIDER_A, true);
+    expect(rec.online).toBe(true);
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(true);
+  });
+
+  it('keeps presence alive beyond 300s with continuous heartbeats', async () => {
+    const kv = ttlKv();
+    await setRiderAvailability(kv, RIDER_A, true);
+    // 25 simulated beats (15s test cadence) = 375s of continuous presence.
+    for (let i = 0; i < 25; i++) {
+      kv.advance(15_000);
+      await setRiderAvailability(kv, RIDER_A, true, { intent: 'heartbeat' });
+    }
+    kv.advance(299_000);
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(true);
+    kv.advance(2_000);
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
+  });
+
+  it('expired presence stays offline; a heartbeat cannot resurrect it', async () => {
+    const kv = ttlKv();
+    await setRiderAvailability(kv, RIDER_A, true);
+    kv.advance(301_000);
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
+    expect(await filterAvailableRiders(kv, [RIDER_A])).toEqual({ available: [], recorded: 0 });
+
+    const rec = await setRiderAvailability(kv, RIDER_A, true, { intent: 'heartbeat' });
+    expect(rec.online).toBe(false);
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
+
+    // A fresh explicit toggle is a new intent and may start presence again.
+    await setRiderAvailability(kv, RIDER_A, true);
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(true);
+  });
+
+  it('an offline arriving between read and renewal wins the CAS race', async () => {
+    const kv = ttlKv();
+    await setRiderAvailability(kv, RIDER_A, true);
+    const cas = kv.compareAndSet!;
+    let fired = false;
+    kv.compareAndSet = async (k, expected, value, ttl) => {
+      if (!fired) {
+        fired = true;
+        await setRiderAvailability(kv, RIDER_A, false);
+      }
+      return cas(k, expected, value, ttl);
+    };
+    const rec = await setRiderAvailability(kv, RIDER_A, true, { intent: 'heartbeat' });
+    expect(rec.online).toBe(false);
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
+  });
+
+  it('two API instances converge; a late heartbeat cannot revive offline', async () => {
+    const clock: TtlClock = { now: 0, store: new Map() };
+    const apiA = ttlKv(clock);
+    const apiB = ttlKv(clock);
+    await setRiderAvailability(apiA, RIDER_A, true);
+    const staleRaw = await apiB.get(AVAIL_KEY_OF(RIDER_A));
+
+    clock.now += 15_000;
+    await setRiderAvailability(apiB, RIDER_A, true, { intent: 'heartbeat' });
+    expect(await isRiderAvailable(apiA, RIDER_A)).toBe(true);
+
+    await setRiderAvailability(apiA, RIDER_A, false);
+    const racing: AvailabilityKv = {
+      ...apiB,
+      get: async (k) => (await apiB.get(k)) ?? staleRaw,
+    };
+    await setRiderAvailability(racing, RIDER_A, true, { intent: 'heartbeat' });
+    expect(await isRiderAvailable(apiB, RIDER_A)).toBe(false);
+  });
+
+  it('a rotated or second session renews live presence but cannot revive offline', async () => {
+    const kv = ttlKv();
+    await setRiderAvailability(kv, RIDER_A, true, { fence: 'session-1' });
+    kv.advance(15_000);
+    const renewed = await setRiderAvailability(kv, RIDER_A, true, {
+      intent: 'heartbeat',
+      fence: 'session-2',
+    });
+    expect(renewed.online).toBe(true);
+    expect((JSON.parse((await kv.get(AVAIL_KEY_OF(RIDER_A)))!) as { sid?: string }).sid).toBe('session-2');
+
+    await setRiderAvailability(kv, RIDER_A, false, { fence: 'session-1' });
+    const revived = await setRiderAvailability(kv, RIDER_A, true, {
+      intent: 'heartbeat',
+      fence: 'session-2',
+    });
+    expect(revived.online).toBe(false);
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
+  });
+
+  it('an explicit toggle from a new session claims presence; renewal stays rider-level', async () => {
+    const kv = ttlKv();
+    await setRiderAvailability(kv, RIDER_A, true, { fence: 'session-1' });
+    await setRiderAvailability(kv, RIDER_A, true, { fence: 'session-2' });
+    const owned = JSON.parse((await kv.get(AVAIL_KEY_OF(RIDER_A)))!) as { sid?: string };
+    expect(owned.sid).toBe('session-2');
+
+    // An older live session may renew the rider's presence: the rider is
+    // online on their own account, and renewal cannot create/revive it.
+    const before = await kv.get(AVAIL_KEY_OF(RIDER_A));
+    const stale = await setRiderAvailability(kv, RIDER_A, true, {
+      intent: 'heartbeat',
+      fence: 'session-1',
+    });
+    expect(stale.online).toBe(true);
+    expect(await kv.get(AVAIL_KEY_OF(RIDER_A))).not.toBe(before);
+
+    // Continuous renewals from the claiming session keep presence past the TTL.
+    for (let i = 0; i < 25; i++) {
+      kv.advance(15_000);
+      await setRiderAvailability(kv, RIDER_A, true, { intent: 'heartbeat', fence: 'session-2' });
+    }
+    kv.advance(299_000);
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(true);
+  });
+
+  it('KV outage fails closed: no renewal, no offers, no assignment', async () => {
+    const down = (): never => {
+      throw new Error('redis down');
+    };
+    const outage: AvailabilityKv = {
+      get: async () => down(),
+      set: async () => down(),
+      compareAndSet: async () => down(),
+      setNx: async () => down(),
+    };
+    const escalateToOps = vi.fn(async () => undefined);
+
+    await expect(
+      setRiderAvailability(outage, RIDER_A, true, { intent: 'heartbeat' }),
+    ).rejects.toThrow(/redis down/);
+    await expect(
+      createOffers(ORDER_ID, [RIDER_A], {
+        availabilityKv: outage,
+        requireLiveRiderSignals: true,
+        escalateToOps,
+      }),
+    ).rejects.toThrow(/redis down/);
+    await expect(
+      assignOrder(ORDER_ID, RIDER_A, 'ops', {
+        availabilityKv: outage,
+        requireLiveRiderSignals: true,
+        isPersistedRiderIdentity: vi.fn(async () => true),
+      }),
+    ).rejects.toThrow(/redis down/);
+
+    expect(prisma.dispatchOffer.createManyAndReturn).not.toHaveBeenCalled();
+    expect(prisma.dispatchAssignment.upsert).not.toHaveBeenCalled();
+    expect(escalateToOps).not.toHaveBeenCalled();
   });
 });
 

@@ -12062,6 +12062,14 @@ paths:
       tags:
       - Dispatch
       summary: Set rider availability (self)
+      description: >-
+        `intent: explicit` creates or replaces presence. `intent: heartbeat`
+        (or the legacy `heartbeat: true`) only renews an existing online record
+        for the same rider; it never creates presence and never revives an
+        offline or expired record. Online requests with neither field come from
+        clients that predate `intent`: they may renew a live record and may go
+        offline, but when offline/absent they fail with 409
+        `CLIENT_UPGRADE_REQUIRED`.
       operationId: setRiderAvailability
       security:
       - bearerAuth: []
@@ -12076,6 +12084,21 @@ paths:
               properties:
                 online:
                   type: boolean
+                heartbeat:
+                  type: boolean
+                  description: >-
+                    Deprecated alias for `intent: heartbeat`; current clients
+                    send `intent`. Honoured only with `online: true`; cannot
+                    resurrect offline/expired presence.
+                intent:
+                  type: string
+                  enum:
+                  - explicit
+                  - heartbeat
+                  description: >-
+                    Preferred over `heartbeat`. `explicit` is a rider toggle;
+                    `heartbeat` is a TTL renewal that cannot create or revive
+                    presence.
       responses:
         '200':
           description: Updated availability
@@ -12089,6 +12112,16 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: >-
+            `CLIENT_UPGRADE_REQUIRED` — an online request without `intent` or
+            `heartbeat` arrived while this rider was offline or had no presence
+            record. Legacy clients may renew a live record and may go offline,
+            but cannot flip offline presence back on.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /dispatch/contact-capability:

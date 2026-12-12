@@ -2338,7 +2338,11 @@ export interface FaltuApiClient {
   getRiderContactCapability: () => Promise<{ enabled: boolean }>;
   /** Create/reuse a short-lived assigned-order masked number; never returns either real party number. */
   createRiderContactSession: (orderId: string) => Promise<{ maskedNumber: string; expiresAt: string }>;
-  setRiderAvailability: (online: boolean) => Promise<RiderAvailability>;
+  /** `intent: 'heartbeat'` renews an online record; it never creates/revives. */
+  setRiderAvailability: (
+    online: boolean,
+    opts?: { heartbeat?: boolean; intent?: 'explicit' | 'heartbeat' },
+  ) => Promise<RiderAvailability>;
   /** Rider: own weekly earnings from payout settlement. */
   getMyEarnings: () => Promise<PayoutSummary>;
   /** Partner/rider: own weekly settlement history, newest week first. */
@@ -4360,7 +4364,12 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
         'POST',
         `/dispatch/orders/${encodeURIComponent(orderId)}/contact-session`,
       ),
-    setRiderAvailability: (online) => request<RiderAvailability>('POST', '/dispatch/availability', { online }),
+    setRiderAvailability: (online, opts) =>
+      request<RiderAvailability>('POST', '/dispatch/availability', {
+        online,
+        // Explicit by default; never emit the legacy bare-online shape.
+        intent: opts?.intent ?? (opts?.heartbeat ? 'heartbeat' : 'explicit'),
+      }),
     getMyEarnings: () => request<PayoutSummary>('GET', '/payouts/earnings/me'),
     listMySettlements: (limit) =>
       request<PayoutSettlement[]>('GET', `/payouts/settlements${limit !== undefined ? `?limit=${limit}` : ''}`),
