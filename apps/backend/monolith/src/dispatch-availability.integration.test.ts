@@ -63,12 +63,28 @@ async function login(userId: string): Promise<string> {
 
 async function setAvailability(
   token: string,
-  body: { online: boolean; heartbeat?: boolean },
+  body: { online: boolean; heartbeat?: boolean; intent?: 'explicit' | 'heartbeat' },
+): Promise<{ status: number; body: any }> {
+  const payload =
+    body.online && body.heartbeat !== true && body.intent === undefined
+      ? { ...body, intent: 'explicit' as const }
+      : body;
+  return fetchJson('/dispatch/availability', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Exactly what a client built before `intent` sends (toggle and keepalive). */
+async function legacySetAvailability(
+  token: string,
+  online: boolean,
 ): Promise<{ status: number; body: any }> {
   return fetchJson('/dispatch/availability', {
     method: 'POST',
     headers: { authorization: `Bearer ${token}` },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ online }),
   });
 }
 
@@ -127,6 +143,34 @@ describe('POST /dispatch/availability (real monolith, real Redis)', () => {
     const expired = await setAvailability(token, { online: true, heartbeat: true });
     expect(expired.body.online).toBe(false);
     expect(await redis.get(`faltu:rider:availability:${riderId}`)).toBeNull();
+  });
+
+  it('a legacy client cannot resurrect offline presence; the upgrade error is explicit', async () => {
+    const token = await login(riderId);
+    await setAvailability(token, { online: true });
+    await setAvailability(token, { online: false });
+
+    // Old keepalive: {online:true} after an explicit offline must fail closed.
+    const resurrect = await legacySetAvailability(token, true);
+    expect(resurrect.status).toBe(409);
+    expect(resurrect.body.error.code).toBe('CLIENT_UPGRADE_REQUIRED');
+    expect((await stored())?.online).toBe(false);
+
+    // Same after TTL expiry / no record at all.
+    await redis.del(KEY(riderId));
+    const absent = await legacySetAvailability(token, true);
+    expect(absent.status).toBe(409);
+    expect(await redis.get(KEY(riderId))).toBeNull();
+
+    // Compatibility window: a legacy client may renew a live record and may
+    // always go offline (safe direction); only offline→online is gated.
+    await setAvailability(token, { online: true });
+    const renew = await legacySetAvailability(token, true);
+    expect(renew.status).toBe(200);
+    expect(renew.body.online).toBe(true);
+    const off = await legacySetAvailability(token, false);
+    expect(off.status).toBe(200);
+    expect(off.body.online).toBe(false);
   });
 
   it('a second login renews live presence; explicit offline wins; heartbeat cannot revive', async () => {

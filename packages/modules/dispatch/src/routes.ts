@@ -15,7 +15,7 @@ import {
   availabilityBodySchema,
 } from './validators.js';
 import type { DispatchServiceDeps } from './service.js';
-import { getRiderAvailability, setRiderAvailability } from './availability.js';
+import { getRiderAvailability, setRiderAvailability, type AvailabilityIntent } from './availability.js';
 import { haversineKm } from '@faltu/utils/geo';
 import { assertPingAllowed, LOCATION_BATCH_MIN_INTERVAL_SEC } from './location.js';
 import { latLngToCell } from 'h3-js';
@@ -1494,9 +1494,30 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
       if (!deps.availabilityKv) {
         throw new AppError(503, 'UNAVAILABLE', 'Availability store not configured');
       }
-      const { online, heartbeat } = req.body as { online: boolean; heartbeat?: boolean };
+      const { online, heartbeat, intent } = req.body as {
+        online: boolean;
+        heartbeat?: boolean;
+        intent?: AvailabilityIntent;
+      };
+      // Clients that predate `intent` send a bare {online:true} for BOTH the
+      // rider toggle and the 60s keepalive, so they cannot be allowed to flip
+      // offline presence back on. They may keep renewing a live record and may
+      // always go offline; going online requires an upgraded client.
+      let resolved: AvailabilityIntent = intent ?? (heartbeat === true ? 'heartbeat' : 'explicit');
+      if (online && !intent && heartbeat !== true) {
+        const current = await getRiderAvailability(deps.availabilityKv, user.sub);
+        if (current?.online !== true) {
+          throw new AppError(
+            409,
+            'CLIENT_UPGRADE_REQUIRED',
+            'Update the rider app to go online again',
+          );
+        }
+        resolved = 'heartbeat';
+      }
+      if (!online) resolved = 'explicit';
       const rec = await setRiderAvailability(deps.availabilityKv, user.sub, online, {
-        intent: heartbeat === true && online ? 'heartbeat' : 'explicit',
+        intent: resolved,
         ...(user.sessionId ? { fence: user.sessionId } : {}),
       });
       res.status(200).json(rec);

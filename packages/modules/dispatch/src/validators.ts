@@ -25,8 +25,16 @@ export const acceptOfferBodySchema = z.object({}).default({});
 /** Rider availability toggle (online/offline). */
 export const availabilityBodySchema = z.object({
   online: z.boolean(),
-  /** True for the recurring TTL renewal; it never creates or revives presence. */
+  /**
+   * Legacy renewal flag kept for already-installed clients; prefer `intent`.
+   * It never creates or revives presence.
+   */
   heartbeat: z.boolean().optional(),
+  /**
+   * `explicit` is a rider toggle; `heartbeat` is a TTL renewal. Online requests
+   * without either are legacy and may only renew an already-online record.
+   */
+  intent: z.enum(['explicit', 'heartbeat']).optional(),
 });
 
 /** Rider GPS ping (Stage 2 lite — no map-match). */

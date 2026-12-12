@@ -12084,8 +12084,17 @@ paths:
                 heartbeat:
                   type: boolean
                   description: >-
-                    Recurring TTL renewal from the rider app. Honoured only
-                    with `online: true`; cannot resurrect offline/expired
+                    Legacy renewal flag for already-installed clients. Honoured
+                    only with `online: true`; cannot resurrect offline/expired
+                    presence.
+                intent:
+                  type: string
+                  enum:
+                  - explicit
+                  - heartbeat
+                  description: >-
+                    Preferred over `heartbeat`. `explicit` is a rider toggle;
+                    `heartbeat` is a TTL renewal that cannot create or revive
                     presence.
       responses:
         '200':
@@ -12100,6 +12109,16 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: >-
+            `CLIENT_UPGRADE_REQUIRED` — an online request without `intent` or
+            `heartbeat` arrived while this rider was offline or had no presence
+            record. Legacy clients may renew a live record and may go offline,
+            but cannot flip offline presence back on.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /dispatch/contact-capability:

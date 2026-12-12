@@ -27,7 +27,7 @@ export interface AvailabilityKv extends TtlStringKv {
   setNx?(key: string, value: string, ttlSec: number): Promise<boolean>;
 }
 
-/** Heartbeat TTL — the rider app re-asserts availability every 15s. */
+/** Heartbeat TTL — the rider app re-asserts availability every 60s. */
 export const AVAILABILITY_TTL_SEC = 300;
 
 const AVAIL_KEY = (riderId: string) => `faltu:rider:availability:${riderId}`;
