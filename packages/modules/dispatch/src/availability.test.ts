@@ -170,6 +170,14 @@ describe('availability store', () => {
 });
 
 describe('availability heartbeat renewal (conditional, TTL-enforcing KV)', () => {
+  it('an explicit toggle replaces an unreadable record instead of wedging offline', async () => {
+    const kv = ttlKv();
+    await kv.set(AVAIL_KEY_OF(RIDER_A), '{not json', AVAILABILITY_TTL_SEC);
+    const rec = await setRiderAvailability(kv, RIDER_A, true);
+    expect(rec.online).toBe(true);
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(true);
+  });
+
   it('keeps presence alive beyond 300s with continuous heartbeats', async () => {
     const kv = ttlKv();
     await setRiderAvailability(kv, RIDER_A, true);

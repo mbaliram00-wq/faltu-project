@@ -346,7 +346,7 @@
 | `packages/modules/config/src/store-geo.test.ts` | config | 6 tests |
 | `packages/modules/darkstore/src/darkstore.test.ts` | darkstore | 11 tests |
 | `packages/modules/darkstore/src/routes.auth.test.ts` | darkstore | 3 tests |
-| `packages/modules/dispatch/src/availability.test.ts` | dispatch | 26 tests |
+| `packages/modules/dispatch/src/availability.test.ts` | dispatch | 27 tests |
 | `packages/modules/dispatch/src/batch.test.ts` | dispatch | 8 tests |
 | `packages/modules/dispatch/src/collector.test.ts` | dispatch | 8 tests |
 | `packages/modules/dispatch/src/dispatch.test.ts` | dispatch | 37 tests |
@@ -480,7 +480,7 @@
 | `apps/backend/monolith/src/cart-quote-atomic.integration.test.ts` | monolith | 1 tests |
 | `apps/backend/monolith/src/city-launch.integration.test.ts` | monolith | 3 tests |
 | `apps/backend/monolith/src/dispatch-assignment-recovery.integration.test.ts` | monolith | 15 tests |
-| `apps/backend/monolith/src/dispatch-availability.integration.test.ts` | monolith | 9 tests |
+| `apps/backend/monolith/src/dispatch-availability.integration.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/dispatch-store-access.integration.test.ts` | monolith | 1 tests |
 | `apps/backend/monolith/src/fulfilment-replay.integration.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 12 tests |

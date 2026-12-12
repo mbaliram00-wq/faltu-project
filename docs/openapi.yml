@@ -12087,9 +12087,9 @@ paths:
                 heartbeat:
                   type: boolean
                   description: >-
-                    Legacy renewal flag for already-installed clients. Honoured
-                    only with `online: true`; cannot resurrect offline/expired
-                    presence.
+                    Deprecated alias for `intent: heartbeat`; current clients
+                    send `intent`. Honoured only with `online: true`; cannot
+                    resurrect offline/expired presence.
                 intent:
                   type: string
                   enum:

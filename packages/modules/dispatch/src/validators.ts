@@ -26,7 +26,7 @@ export const acceptOfferBodySchema = z.object({}).default({});
 export const availabilityBodySchema = z.object({
   online: z.boolean(),
   /**
-   * Legacy renewal flag kept for already-installed clients; prefer `intent`.
+   * Deprecated alias for `intent: 'heartbeat'`; no current client sends it.
    * It never creates or revives presence.
    */
   heartbeat: z.boolean().optional(),

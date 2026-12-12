@@ -34,17 +34,18 @@ const AVAIL_KEY = (riderId: string) => `faltu:rider:availability:${riderId}`;
 
 /**
  * `explicit` is a rider toggle and may create/override presence. `heartbeat`
- * only renews an existing online record of the same authenticated session and
- * never resurrects offline or expired presence.
+ * only renews an existing online record for the rider (any live session, so a
+ * refresh or second device cannot strand it) and never resurrects offline or
+ * expired presence.
  */
 export type AvailabilityIntent = 'explicit' | 'heartbeat';
 
 export interface AvailabilityChangeOptions {
   intent?: AvailabilityIntent;
   /**
-   * Authenticated session tag recorded with presence. It identifies the login
-   * that last wrote the record; it does not gate renewal, because presence is
-   * rider-level and a token refresh or a second device must not strand it.
+   * Authenticated session tag recorded with presence for audit only. It never
+   * gates renewal: presence is rider-level, so a token refresh or a second
+   * device must not strand it.
    */
   fence?: string;
 }
@@ -164,6 +165,13 @@ export async function setRiderAvailability(
     // No record: an expired presence stays offline. A renewal is not an
     // explicit intent, so it must not create presence out of thin air.
     if (intent === 'heartbeat') return { riderId, online: false, updatedAt: '' };
+    // An unreadable record parses as null but still exists, which would block
+    // setNx and wedge the rider offline for the TTL. An explicit toggle is
+    // authoritative, so replace it.
+    if (raw !== null) {
+      await kv.set(key, next, AVAILABILITY_TTL_SEC);
+      return toPublic(parseStored(riderId, next)!);
+    }
     if (kv.setNx) {
       if (await kv.setNx(key, next, AVAILABILITY_TTL_SEC)) {
         return toPublic(parseStored(riderId, next)!);

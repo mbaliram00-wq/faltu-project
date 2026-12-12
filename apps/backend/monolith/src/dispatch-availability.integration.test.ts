@@ -145,6 +145,19 @@ describe('POST /dispatch/availability (real monolith, real Redis)', () => {
     expect(await redis.get(`faltu:rider:availability:${riderId}`)).toBeNull();
   });
 
+  it('an explicit toggle replaces an unreadable Redis record; heartbeat cannot', async () => {
+    const token = await login(riderId);
+    await redis.set(KEY(riderId), '{not json', 'EX', 300);
+
+    const beat = await setAvailability(token, { online: true, intent: 'heartbeat' });
+    expect(beat.body.online).toBe(false);
+    expect(await redis.get(KEY(riderId))).toBe('{not json');
+
+    const on = await setAvailability(token, { online: true });
+    expect(on.body.online).toBe(true);
+    expect((await stored())?.online).toBe(true);
+  });
+
   it('a legacy client cannot resurrect offline presence; the upgrade error is explicit', async () => {
     const token = await login(riderId);
     await setAvailability(token, { online: true });
