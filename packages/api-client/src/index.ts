@@ -4367,11 +4367,8 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
     setRiderAvailability: (online, opts) =>
       request<RiderAvailability>('POST', '/dispatch/availability', {
         online,
-        ...(opts?.intent
-          ? { intent: opts.intent }
-          : opts?.heartbeat
-            ? { heartbeat: true }
-            : {}),
+        // Explicit by default; never emit the legacy bare-online shape.
+        intent: opts?.intent ?? (opts?.heartbeat ? 'heartbeat' : 'explicit'),
       }),
     getMyEarnings: () => request<PayoutSummary>('GET', '/payouts/earnings/me'),
     listMySettlements: (limit) =>

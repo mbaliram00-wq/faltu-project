@@ -165,9 +165,12 @@ describe('POST /dispatch/availability (real monolith, real Redis)', () => {
     // Compatibility window: a legacy client may renew a live record and may
     // always go offline (safe direction); only offline→online is gated.
     await setAvailability(token, { online: true });
+    const beforeRenew = await redis.get(KEY(riderId));
     const renew = await legacySetAvailability(token, true);
     expect(renew.status).toBe(200);
     expect(renew.body.online).toBe(true);
+    expect(await redis.get(KEY(riderId))).not.toBe(beforeRenew);
+    expect(await redis.ttl(KEY(riderId))).toBeGreaterThan(290);
     const off = await legacySetAvailability(token, false);
     expect(off.status).toBe(200);
     expect(off.body.online).toBe(false);

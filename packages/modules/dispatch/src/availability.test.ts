@@ -173,7 +173,7 @@ describe('availability heartbeat renewal (conditional, TTL-enforcing KV)', () =>
   it('keeps presence alive beyond 300s with continuous heartbeats', async () => {
     const kv = ttlKv();
     await setRiderAvailability(kv, RIDER_A, true);
-    // 25 beats at the app's 15s cadence = 375s of continuous presence.
+    // 25 simulated beats (15s test cadence) = 375s of continuous presence.
     for (let i = 0; i < 25; i++) {
       kv.advance(15_000);
       await setRiderAvailability(kv, RIDER_A, true, { intent: 'heartbeat' });

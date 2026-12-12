@@ -12063,10 +12063,13 @@ paths:
       - Dispatch
       summary: Set rider availability (self)
       description: >-
-        Explicit toggles (`online` without `heartbeat`) create or replace
-        presence. `heartbeat: true` only renews an existing online record for
-        the same rider; it never creates presence and never revives an offline
-        or expired record.
+        `intent: explicit` creates or replaces presence. `intent: heartbeat`
+        (or the legacy `heartbeat: true`) only renews an existing online record
+        for the same rider; it never creates presence and never revives an
+        offline or expired record. Online requests with neither field come from
+        clients that predate `intent`: they may renew a live record and may go
+        offline, but when offline/absent they fail with 409
+        `CLIENT_UPGRADE_REQUIRED`.
       operationId: setRiderAvailability
       security:
       - bearerAuth: []

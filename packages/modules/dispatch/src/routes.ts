@@ -1503,8 +1503,9 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
       // rider toggle and the 60s keepalive, so they cannot be allowed to flip
       // offline presence back on. They may keep renewing a live record and may
       // always go offline; going online requires an upgraded client.
+      const legacy = online && !intent && heartbeat !== true;
       let resolved: AvailabilityIntent = intent ?? (heartbeat === true ? 'heartbeat' : 'explicit');
-      if (online && !intent && heartbeat !== true) {
+      if (legacy) {
         const current = await getRiderAvailability(deps.availabilityKv, user.sub);
         if (current?.online !== true) {
           throw new AppError(
@@ -1520,6 +1521,15 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
         intent: resolved,
         ...(user.sessionId ? { fence: user.sessionId } : {}),
       });
+      // A racing explicit offline may win between the read and the renewal.
+      // Never answer 200/online to a legacy client that is now offline.
+      if (legacy && rec.online !== true) {
+        throw new AppError(
+          409,
+          'CLIENT_UPGRADE_REQUIRED',
+          'Update the rider app to go online again',
+        );
+      }
       res.status(200).json(rec);
     }),
   );
