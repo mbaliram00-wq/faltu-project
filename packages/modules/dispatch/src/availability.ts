@@ -138,8 +138,15 @@ export async function setRiderAvailability(
     return toPublic(parseStored(riderId, raw)!);
   }
 
+  // State this request observed when it started. A toggle that began while
+  // online is only a renewal; if a newer offline appears during a retry, that
+  // newer intent must win or an older in-flight toggle could undo an
+  // acknowledged offline action.
+  const initialRaw = await kv.get(key);
+  const startedOnline = parseStored(riderId, initialRaw)?.online === true;
+
   for (let attempt = 0; attempt < 3; attempt++) {
-    const raw = await kv.get(key);
+    const raw = attempt === 0 ? initialRaw : await kv.get(key);
     const current = parseStored(riderId, raw);
     const next = encode(riderId, true, options.fence);
 
@@ -157,7 +164,9 @@ export async function setRiderAvailability(
 
     if (current) {
       // Explicit offline is newer intent; a renewal must never flip it back.
-      if (intent === 'heartbeat') return toPublic(current);
+      // A toggle that started while online is equally stale here: the offline
+      // arrived after this request read presence, so it wins.
+      if (intent === 'heartbeat' || startedOnline) return toPublic(current);
       await kv.set(key, next, AVAILABILITY_TTL_SEC);
       return toPublic(parseStored(riderId, next)!);
     }

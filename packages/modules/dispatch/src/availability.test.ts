@@ -225,6 +225,24 @@ describe('availability heartbeat renewal (conditional, TTL-enforcing KV)', () =>
     expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
   });
 
+  it('an explicit toggle that started while online cannot undo a newer offline', async () => {
+    const kv = ttlKv();
+    await setRiderAvailability(kv, RIDER_A, true);
+    const cas = kv.compareAndSet!;
+    let fired = false;
+    kv.compareAndSet = async (k, expected, value, ttl) => {
+      if (!fired) {
+        fired = true;
+        // A different live session acknowledges offline after this request read.
+        await setRiderAvailability(kv, RIDER_A, false);
+      }
+      return cas(k, expected, value, ttl);
+    };
+    const rec = await setRiderAvailability(kv, RIDER_A, true);
+    expect(rec.online).toBe(false);
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
+  });
+
   it('two API instances converge; a late heartbeat cannot revive offline', async () => {
     const clock: TtlClock = { now: 0, store: new Map() };
     const apiA = ttlKv(clock);
