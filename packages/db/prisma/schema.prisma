@@ -1008,6 +1008,10 @@ model InventoryAdjustment {
   fromQty   Int
   toQty     Int
   delta     Int
+  /// Authenticated operator from the JWT; null only for rows predating attribution. No FK, so attribution survives user deletion.
+  actorId   String?
+  actorRole String?
+  reason    String?
   createdAt DateTime @default(now())
 
   @@index([storeId, createdAt])

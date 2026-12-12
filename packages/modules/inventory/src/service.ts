@@ -613,12 +613,21 @@ export async function restockLines(
   }
 }
 
+export interface InventoryCountActor {
+  actorId: string;
+  actorRole: string;
+  reason?: string | null;
+}
+
 export async function countLines(
   storeId: string,
   lines: { productId: string; countedQty: number }[],
-  _holderKey?: string,
+  actor: InventoryCountActor,
   operationKey?: string,
 ): Promise<boolean> {
+  if (!actor.actorId || !actor.actorRole) return false;
+  const reason = actor.reason?.trim() || null;
+  if (reason && reason.length > 200) return false;
   if (lines.length === 0 || lines.length > 50) return false;
   const seen = new Set<string>();
   for (const line of lines) {
@@ -678,6 +687,9 @@ export async function countLines(
                 fromQty: prev?.quantity ?? 0,
                 toQty: available,
                 delta: available - (prev?.quantity ?? 0),
+                actorId: actor.actorId,
+                actorRole: actor.actorRole,
+                reason,
               },
             });
           }
