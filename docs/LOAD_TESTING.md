@@ -1,11 +1,36 @@
 # Load Testing & Performance Baseline
 
-**Last Updated:** 2026-07-24
-**Status: Planned** (baselines and tooling targets)
+**Last Updated:** 2026-12-13
+**Status: Partial** (one measured local baseline; the capacity targets below are still planned)
 
 > Stage 1 live HTTP surface is small (`/health`, `/orders`, `/payments`, `/inventory`, `/openapi.*`). Numbers and
 > multi-service tables below are **capacity targets**, not measured production SLOs for the current monolith.
 > Live endpoints: [API.md](./API.md).
+
+## Measured local baseline — 2026-12-13
+
+Bounded pilot, not a capacity certification. Disposable PostgreSQL 17 + Redis 7 on the same host,
+monolith started with `tsx src/server.ts` at repository master `33e45aa13` plus the e2e harness branch.
+k6 `0.54.0` in Docker (`--network host`), 5 VUs for 20 s, one setup dev-login, then three sequential
+reads per iteration: `GET /health`, `GET /orders` (seeded buyer token), `GET /openapi.json`.
+
+| Metric | Result |
+| --- | --- |
+| Requests / failures | 14,329 / 0 (`http_req_failed` 0.00%) |
+| Throughput | ~716 req/s aggregate |
+| Latency | avg 6.86 ms, med 5.73 ms, p95 15.7 ms, max 51.4 ms |
+| Iterations | 4,776 completed, 0 interrupted |
+
+`/openapi.json` dominates response bytes (~3.8 GB received) and is a static file read; the run therefore
+does **not** measure order-query or write-path capacity. No auth failure, rate-limit (`RATE_LIMIT_MAX=100000`)
+or saturation behaviour was exercised. Treat this as a repeatable smoke baseline, not an SLO.
+
+Command (from the harness worktree, with the disposable stack up):
+
+```bash
+docker run --rm --network host -e BASE=http://127.0.0.1:3000 -i grafana/k6:0.54.0 run - \
+  < scripts/perf/k6-buyer-read.js
+```
 
 ---
 
