@@ -415,18 +415,20 @@ No tracked file was reverted, no commit created, no branch moved, no push perfor
 
 ### 12.4 Review, PR and CI
 
-- Independent review: `security-reviewer` (read-only) — authority boundaries, permission assumptions, agent identity, concurrent ownership and handoff contract.
-- Draft PR and GitHub Actions result: recorded in the PR body/checks; no merge without owner authorization.
+- Independent review: `security-reviewer` (read-only) at head `a63ebd3c9e08b1a9def52711993aa4bdb0d672e1` — **APPROVE**, no Critical/High. Medium-1 (PR #458 "only Faltu agents" wording; gate the second merge — R4) and Medium-2 (prose-only prohibitions; `master` unprotected + broad token — D6/S1, owner) do not block this head. Low findings addressed in the follow-up commit (`faltu-lead.md` scoping, this §12 binding); Low-4 (`$HOME` paths, scope names) accepted for this tracker — use `~` in future trackers.
+- Draft PR: [#460](https://github.com/mbaliram00-wq/faltu-project/pull/460). GitHub Actions at `a63ebd3c9`: CI run [49199841410](https://github.com/mbaliram00-wq/faltu-project/actions/runs/49199841410) `completed/success` (`gate (24)`, `docker`, `integration`, `Required CI result` pass; `expo-sdk58-android` skipped, conditional) and security run [49199841309](https://github.com/mbaliram00-wq/faltu-project/actions/runs/49199841309) `completed/success` (CodeQL skipped by repo variable, pre-existing). Final-head CI after this tracker commit is recorded in the PR body. No merge without owner authorization.
 
 ### 12.5 Remote-agent tracker rows
 
+Status vocabulary for R-rows is the handoff-contract enum (`VERIFIED | PARTIAL | BLOCKED | NOT RUN`). Legacy §9 vocabulary maps onto it: `OPEN` ≈ `NOT RUN`/`BLOCKED`, `DONE` ≈ `VERIFIED`; §9 rows are historical evidence and were not rewritten.
+
 | ID | Pri | Item | Owner | Depends on | Acceptance | Evidence | Status | Blocker |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| R1 | P1 | Register `chatgpt-remote` policy on current upstream | faltu-lead | — | five-file policy patch + tracker pass all static gates at the branch base | §12.2 | VERIFIED (local branch) | merge is owner-gated |
+| R1 | P1 | Register `chatgpt-remote` policy on current upstream | faltu-lead | — | five-file policy patch + tracker pass all static gates at the branch base | §12.2 at `a63ebd3c9`; CI §12.4 | VERIFIED (local branch) | merge is owner-gated |
 | R2 | P1 | Execute bounded remote smoke test | chatgpt-remote | R1, issue #459 | 12-step checklist with exact-SHA evidence | issue #459 | NOT RUN | requires live ChatGPT session |
 | R3 | P1 | Verify handoff in both directions | chatgpt-remote + OpenCode | R2 | both direction comments exist with commands/exits | issue #459 | PARTIAL (contract prepared; no remote run) | R2 |
-| R4 | P2 | Reconcile `AI_AGENT_OPERATIONS.md` overlap with PR #458 | owner / chatgpt-remote | PR #458 | no contradictory "only Faltu agents" claim remains | PR #458 | OPEN | draft PR touched the same file |
-| R5 | P1 | Read draft-PR CI result | faltu-lead | R1 push | actual run URL and conclusion recorded | PR checks | NOT RUN | branch not pushed yet |
+| R4 | P2 | Reconcile `AI_AGENT_OPERATIONS.md` overlap with PR #458 | owner / PR #458 author | PR #458 | no contradictory "only Faltu agents" claim remains (reword to "only Faltu OpenCode profiles" before the second of #458/#460 merges) | PR #458; review Medium-1 | BLOCKED | PR #458 author reword |
+| R5 | P1 | Read draft-PR CI result | faltu-lead | R1 push | actual run URL and conclusion recorded | runs 49199841410 + 49199841309 `success` at `a63ebd3c9` (§12.4) | VERIFIED | — |
 | R6 | P1 | Merge / release decision | owner | R1, R5 | explicit owner authorization | — | BLOCKED | owner approval required |
 
 ### 12.6 Remote coding smoke test
