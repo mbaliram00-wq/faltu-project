@@ -254,9 +254,10 @@ export default defineConfig({
 })
 ```
 
-A global setup script (`scripts/setup-integration.ts`) starts PostgreSQL and Redis via Docker
-Compose, runs Prisma migrations, and seeds the database. The application server is started
-separately by CI.
+The global setup script (`scripts/setup-integration.ts`) requires separately provisioned
+PostgreSQL and dedicated, empty Redis. It creates a fresh guarded test database, pushes the
+schema and seeds synthetic fixtures, starts its own monolith, and tears down only resources
+it owns.
 
 In CI (`.github/workflows/ci.yml`), the `integration` job:
 1. Spins up Postgres 17 and Redis 7 as GitHub Actions services
@@ -264,14 +265,22 @@ In CI (`.github/workflows/ci.yml`), the `integration` job:
 3. Starts the monolith with a health-check wait loop (up to 30s)
 4. Executes `vitest run --config vitest.integration.ts`
 
-To run locally:
+To run locally, provision disposable PostgreSQL and a fresh, exclusive Redis instance first.
+Configure `TEST_DATABASE_URL` with a new test database name containing `test`, distinct from
+`DATABASE_URL`; never use a development or production database. Configure `TEST_REDIS_URL`
+as `redis://127.0.0.1:<dedicated-port>/0`, using a non-default port distinct from all working
+Redis endpoints. The instance must be empty across all databases. Choose a free
+`INTEGRATION_PORT` (default 3199). Keep credentials in local environment configuration, not
+in committed files or logs.
+
 ```bash
-docker compose up -d postgres redis-state
-pnpm --filter @faltu/db exec prisma migrate deploy
-pnpm --filter @faltu/db exec prisma db seed
-pnpm --filter @faltu/monolith start &
 pnpm test:integration
 ```
+
+Do not pre-create the test database, manually migrate or seed the working database, reuse a
+development monolith, or flush shared Redis. The suite fails closed on invalid configuration
+or an existing test database. See `scripts/test-db-guard.ts` and `scripts/test-redis-guard.ts`
+for the executable checks.
 
 > **Planned:** Migrate to Testcontainers for per-suite container lifecycle when integration test
 > volume exceeds 50 tests. The Docker Compose approach is simpler for the current 3-test suite.
