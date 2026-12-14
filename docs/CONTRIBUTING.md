@@ -336,6 +336,8 @@ template covers:
 
 ## Remote and multi-agent development
 
+The registered remote coordinator (`chatgpt-remote`) works through GitHub under the owner's authorized connection; its authority boundary, concurrency rule and handoff contract are in [`standards/AI_AGENT_OPERATIONS.md`](standards/AI_AGENT_OPERATIONS.md#remote-engineering-agents). That access is the owner's responsibility and is not verified by this repository.
+
 Inspect remote state without modifying a working branch. Stop on a failed fetch; do not treat stale remote refs as current evidence.
 
 ```bash

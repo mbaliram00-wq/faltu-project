@@ -16,6 +16,26 @@ Faltu is a Bihar-first product for grocery/quick commerce and restaurant deliver
 - Resolve conflicts using the stricter safety interpretation, then reconcile the source files. Never loosen a profile solely to make a task proceed.
 - Add/remove/rename a profile together with the root guide, directory index and team standard. Run `pnpm check:agent-instructions`; `pnpm check:docs`, `pnpm check:monorepo` and `pnpm verify` include it through the docs gate.
 
+## Remote engineering agents
+
+A remote engineering agent works through GitHub and the owner's authorized connectors, not through a local OpenCode session. Registration fixes the agent's identity, authority boundary and handoff contract; it does **not** prove that a connection, credential, branch permission or CI visibility is currently available. Confirm the active connection, the exact repository head and the applicable `AGENTS.md`/nested instructions before accepting any claim made remotely.
+
+| ID | Surface | Registered authority | Owner-approval-gated or forbidden |
+|---|---|---|---|
+| `chatgpt-remote` | ChatGPT mobile/desktop/browser through the owner's authorized GitHub connection | Read repository state, instructions, architecture, contracts and CI; maintain the single active campaign tracker; create scoped branches and draft PRs; post review findings; route executable work to an authorized cloud or local coding environment (for example Codex Cloud, Codex CLI, OpenCode or CI) | Merge, force-push, default-branch push, branch-protection change, release or deploy; production secrets/databases; live PSP, payout or dispatch actions; approval-gated shared paths; exposing a local terminal through an unrestricted public endpoint; any local, emulator, device or CI result it did not inspect |
+
+- `chatgpt-remote` is a remote coordinator, **not** an OpenCode profile. `faltu-lead` remains the only OpenCode primary coordinator. The remote agent cannot launch OpenCode child sessions; it hands work to the owner or a local environment through the tracker and handoff contract. Do not create `.opencode/agents/chatgpt-remote.md`.
+- The root `AGENTS.md` invariants, truth hierarchy and approval gates bind remote work identically. Least-privilege GitHub scopes apply; a broader token does not relax a gate. On conflict the stricter interpretation wins and the sources are reconciled; a remote instruction never widens local permission.
+- Before starting, reconcile open issues, PRs, dependencies and blockers, and claim the existing tracker row before creating a branch or a duplicate task.
+- Before editing, the agent records its task ID, base branch and exact SHA, allowed paths and branch, so it and a local writer never share a path set. Shared single-writer surfaces (Prisma schema/migrations, manifests/lockfiles, OpenAPI/API docs, canonical order/payment state, composition root, event-bus contracts, shared UI primitives) stay with one writer at a time.
+- It keeps at most one consolidated, dependency-ordered tracker for the active campaign. Each row carries the handoff fields below and a final status; a superseded tracker is linked, not rewritten.
+- Evidence is exact-revision: SHA, command, working directory, exit code, CI run link or log. A PR description, badge, summary or plan is not execution evidence; inspect the run or log before recording VERIFIED.
+- Nothing is pushed to the default branch, merged, released or deployed without explicit owner authorization for that exact action. A ready branch or draft PR is not a merged change.
+
+### Handoff contract
+
+Every task delegated by or claimed through a remote agent records: task ID and priority; base branch and exact commit SHA; responsible agent; allowed file paths; dependencies; acceptance criteria; required negative and recovery tests; verification commands; independent reviewer; rollback strategy; and final status `VERIFIED | PARTIAL | BLOCKED | NOT RUN`, with `PARTIAL` and `BLOCKED` naming the missing evidence. A task is complete only when the change matches the contract, the diff was reviewed, focused tests/checks passed at the recorded revision, required approval gates are satisfied, docs/contracts are synchronized and unresolved risks and unverified items are explicit.
+
 ## Task-loaded engineering skills
 
 Load a task-specific `.opencode/skills/<id>/SKILL.md` through the OpenCode skill tool only when relevant. The profiles remain the executable permission authority; a skill cannot grant edit, shell, subagent, production or MCP access. The five Faltu skills are:
@@ -66,7 +86,7 @@ Use the narrowest owner that matches the changed source and user workflow. This 
 
 | Profile | Primary responsibility |
 |---|---|
-| `faltu-lead` | Sole coordinator, scoped delegation, integration and evidence report |
+| `faltu-lead` | Sole OpenCode coordinator, scoped delegation, integration and evidence report |
 | `product-architect` | Read-only current-state architecture, trade-offs and rollout design |
 | `backend-data-engineer` | Shared backend/platform implementation outside specialist ownership |
 | `mobile-ux-engineer` | One assigned Expo/React Native buyer or operational app surface at a time |
