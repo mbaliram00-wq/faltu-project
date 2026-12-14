@@ -436,3 +436,20 @@ Status vocabulary for R-rows is the handoff-contract enum (`VERIFIED | PARTIAL |
 Prepared as issue [#459](https://github.com/mbaliram00-wq/faltu-project/issues/459). Bounds: docs/test-only change, isolated branch, draft PR, no merge, no terminal endpoint, no new server or paid API. Steps cover live repository inspection, HEAD SHA, instructions, PR overlap, task claim, branch, harmless change, draft PR, Actions result, ChatGPT→OpenCode verification handoff, OpenCode→ChatGPT completion handoff, evidence recording and ownership release.
 
 Status: **NOT RUN** on the remote side; the OpenCode-side evidence contract and this branch's checks are the local half.
+
+### 12.7 Reverse-handoff verification round (2026-12-14)
+
+ChatGPT remote posted its acceptance handoff on issue #459 ([comment](https://github.com/mbaliram00-wq/faltu-project/issues/459#issuecomment-7686263133)): read-only GitHub inspection of `master` `33e45aa13`, PR #460 head `09690892f`, and Actions runs 49201664013/49201663972 (both success) — no local shell executed remotely. OpenCode executed the requested verification at exactly `09690892fb7aaf534df4184550bf046ceeec8d83` in the registration worktree (clean, `HEAD` == origin) and posted the return evidence ([comment](https://github.com/mbaliram00-wq/faltu-project/issues/459#issuecomment-7686445284)):
+
+| Check (cwd = registration worktree) | Exit / result |
+| --- | --- |
+| `git diff --check 33e45aa13..HEAD` | 0 |
+| `node docs/scripts/check-agent-instructions.mjs` | 0 (Profiles 20, PASS=179 FAIL=0) |
+| `node docs/scripts/check-agents.mjs` | 0 |
+| `node docs/scripts/check-engineering-skills.mjs` | 0 |
+| `bash docs/scripts/check-docs.sh` | 0 (PASS=195 FAIL=0 WARN=48 pre-existing) |
+| `pnpm check:monorepo` | 0 |
+| `opencode --version` / `opencode debug agents` | 0 / 0 — v2.5.1; 28 discoverable agents, exactly 20 Faltu profiles, sole Faltu primary `faltu-lead`, no `chatgpt-remote` agent entry (name/mode parse only, no prompt bodies recorded; enforcement probes NOT RUN) |
+| Negative: profile count / `chatgpt-remote.md` / frontmatter vs base | 20 / absent / byte-identical |
+
+Independent delta review (`security-reviewer`, `a63ebd3..09690892f`): **APPROVE**, no new Critical/High/Medium; parent Medium-1/Medium-2 unchanged. R3 stays **PARTIAL** (both handoff directions now exist, but the remote side ran no executable verification); R2 stays **NOT RUN** (no remote-authored branch/change/CI). This §12.7 commit is evidence recording only and moves the head beyond `09690892f`; that verification remains bound to the SHA above. PR #460 stays draft; merge remains R6 BLOCKED on owner authorization.
