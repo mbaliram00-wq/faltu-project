@@ -25,9 +25,13 @@ The task-specific OpenCode skills live in [`.opencode/skills/`](skills/), separa
 
 Discoverability is not proof the local OpenCode client loaded these skills. Validate with an installed client's skill listing and load action, and the repo check `pnpm check:agents`. Do not activate REA or claim device/test access merely because a skill exists.
 
+## Remote engineering agent (not an OpenCode profile)
+
+`chatgpt-remote` is registered in [`docs/standards/AI_AGENT_OPERATIONS.md`](../docs/standards/AI_AGENT_OPERATIONS.md) as an authorized remote coordinator that works through the owner's GitHub connection. It has no profile in `agents/`, cannot be launched as a child session and does not replace `faltu-lead`'s coordination authority. Do not create a profile for it.
+
 ## Primary coordinator
 
-- `faltu-lead`: sole coordinator; scopes one measurable outcome, selects the minimum necessary specialists, assigns non-overlapping writers, resolves ownership seams, reviews diffs, requires independent QA and reports only verified evidence. Its catch-all edit rule is approval-gated; it is not a bypass around domain owners. No blanket fan-out.
+- `faltu-lead`: sole OpenCode coordinator; scopes one measurable outcome, selects the minimum necessary specialists, assigns non-overlapping writers, resolves ownership seams, reviews diffs, requires independent QA and reports only verified evidence. Its catch-all edit rule is approval-gated; it is not a bypass around domain owners. No blanket fan-out.
 
 ## Core engineering roles
 
@@ -83,7 +87,7 @@ No specialist owns cross-domain integration alone: the monolith composition root
 
 ## Invocation and safety rules
 
-- The lead is the only coordinator. All subagents deny recursive subagent launches.
+- The lead (`faltu-lead`) is the only OpenCode coordinator. A registered remote coordinator (`chatgpt-remote`) works through GitHub and cannot launch child sessions. All subagents deny recursive subagent launches.
 - Normal implementation uses one scoped implementation/domain owner followed by QA. Support-case implementation uses Support Resolution; refund execution still requires Payments & Ledger. Add Security, Migration Review, Architecture, DevOps or REA only when a concrete trigger exists.
 - Default to at most two concurrent child sessions. Three is allowed only when the third is an independent read-only review with material risk reduction.
 - Child sessions do not automatically receive separate Git worktrees. Assume a shared working directory; serialize code writes unless independent worktrees are explicitly created and verified.
