@@ -243,6 +243,95 @@ describe('availability heartbeat renewal (conditional, TTL-enforcing KV)', () =>
     expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
   });
 
+  it('an absent-start toggle that loses setNx to a newer offline returns offline', async () => {
+    const kv = ttlKv();
+    const setNx = kv.setNx!;
+    let fired = false;
+    kv.setNx = async (k, v, ttl) => {
+      if (!fired) {
+        fired = true;
+        await setRiderAvailability(kv, RIDER_A, false);
+      }
+      return setNx(k, v, ttl);
+    };
+    const rec = await setRiderAvailability(kv, RIDER_A, true);
+    expect(rec.online).toBe(false);
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
+    expect(await getRiderAvailability(kv, RIDER_A)).toMatchObject({ online: false });
+  });
+
+  it('an offline-start toggle cannot overwrite a newer offline record', async () => {
+    const kv = ttlKv();
+    await setRiderAvailability(kv, RIDER_A, false, { fence: 'session-1' });
+    const cas = kv.compareAndSet!;
+    let fired = false;
+    kv.compareAndSet = async (k, expected, value, ttl) => {
+      if (!fired) {
+        fired = true;
+        await setRiderAvailability(kv, RIDER_A, false, { fence: 'session-2' });
+      }
+      return cas(k, expected, value, ttl);
+    };
+    const rec = await setRiderAvailability(kv, RIDER_A, true, { fence: 'session-1' });
+    expect(rec.online).toBe(false);
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
+    const stored = JSON.parse((await kv.get(AVAIL_KEY_OF(RIDER_A)))!) as { sid?: string };
+    expect(stored.sid).toBe('session-2');
+  });
+
+  it('an online-start toggle does not recreate presence that expired mid-flight', async () => {
+    const kv = ttlKv();
+    await setRiderAvailability(kv, RIDER_A, true);
+    const cas = kv.compareAndSet!;
+    let fired = false;
+    kv.compareAndSet = async (k, expected, value, ttl) => {
+      if (!fired) {
+        fired = true;
+        kv.advance(AVAILABILITY_TTL_SEC * 1000 + 1);
+      }
+      return cas(k, expected, value, ttl);
+    };
+    const rec = await setRiderAvailability(kv, RIDER_A, true);
+    expect(rec).toEqual({ riderId: RIDER_A, online: false, updatedAt: '' });
+    expect(await getRiderAvailability(kv, RIDER_A)).toBeNull();
+  });
+
+  it('an explicit toggle cannot blind-replace a corrupt record changed mid-flight', async () => {
+    const kv = ttlKv();
+    await kv.set(AVAIL_KEY_OF(RIDER_A), '{not json', AVAILABILITY_TTL_SEC);
+    const cas = kv.compareAndSet!;
+    let fired = false;
+    kv.compareAndSet = async (k, expected, value, ttl) => {
+      if (!fired) {
+        fired = true;
+        await setRiderAvailability(kv, RIDER_A, false);
+      }
+      return cas(k, expected, value, ttl);
+    };
+    const rec = await setRiderAvailability(kv, RIDER_A, true);
+    expect(rec.online).toBe(false);
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(false);
+    expect(await getRiderAvailability(kv, RIDER_A)).toMatchObject({ online: false });
+  });
+
+  it('an explicit toggle flips an unchanged offline record online via CAS', async () => {
+    const kv = ttlKv();
+    await setRiderAvailability(kv, RIDER_A, false, { fence: 'session-1' });
+    const initialRaw = await kv.get(AVAIL_KEY_OF(RIDER_A));
+    const cas = vi.spyOn(kv, 'compareAndSet');
+    const rec = await setRiderAvailability(kv, RIDER_A, true, { fence: 'session-2' });
+    expect(rec.online).toBe(true);
+    expect(cas).toHaveBeenCalledWith(
+      AVAIL_KEY_OF(RIDER_A),
+      initialRaw,
+      expect.any(String),
+      AVAILABILITY_TTL_SEC,
+    );
+    expect(await isRiderAvailable(kv, RIDER_A)).toBe(true);
+    const stored = JSON.parse((await kv.get(AVAIL_KEY_OF(RIDER_A)))!) as { sid?: string };
+    expect(stored.sid).toBe('session-2');
+  });
+
   it('two API instances converge; a late heartbeat cannot revive offline', async () => {
     const clock: TtlClock = { now: 0, store: new Map() };
     const apiA = ttlKv(clock);

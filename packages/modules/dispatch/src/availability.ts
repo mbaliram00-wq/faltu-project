@@ -162,31 +162,56 @@ export async function setRiderAvailability(
       continue; // state changed under us — re-read and decide again
     }
 
-    if (current) {
-      // Explicit offline is newer intent; a renewal must never flip it back.
-      // A toggle that started while online is equally stale here: the offline
-      // arrived after this request read presence, so it wins.
-      if (intent === 'heartbeat' || startedOnline) return toPublic(current);
-      await kv.set(key, next, AVAILABILITY_TTL_SEC);
-      return toPublic(parseStored(riderId, next)!);
+    // Heartbeat never flips offline/absent/corrupt presence back online.
+    if (intent === 'heartbeat') {
+      return current ? toPublic(current) : { riderId, online: false, updatedAt: '' };
     }
 
-    // No record: an expired presence stays offline. A renewal is not an
-    // explicit intent, so it must not create presence out of thin air.
-    if (intent === 'heartbeat') return { riderId, online: false, updatedAt: '' };
-    // An unreadable record parses as null but still exists, which would block
-    // setNx and wedge the rider offline for the TTL. An explicit toggle is
-    // authoritative, so replace it.
-    if (raw !== null) {
-      await kv.set(key, next, AVAILABILITY_TTL_SEC);
-      return toPublic(parseStored(riderId, next)!);
+    if (current) {
+      // Explicit offline is newer intent than this request observed. Only the
+      // exact record seen at start may be flipped (atomically); a different
+      // offline record arrived later and wins, so never overwrite it.
+      if (raw !== initialRaw) return toPublic(current);
+      if (!kv.compareAndSet) {
+        // Legacy fallback for adapters without CAS (unchanged record only).
+        await kv.set(key, next, AVAILABILITY_TTL_SEC);
+        return toPublic(parseStored(riderId, next)!);
+      }
+      if (await kv.compareAndSet(key, raw!, next, AVAILABILITY_TTL_SEC)) {
+        return toPublic(parseStored(riderId, next)!);
+      }
+      continue; // changed under us — re-read and apply the changed-record rules
     }
+
+    // No parsed record: absent, or corrupt (raw still exists).
+    if (raw !== null) {
+      // Unchanged corrupt: CAS-replace the exact record this request saw, or
+      // it would block setNx and wedge the rider offline for the TTL. A
+      // corrupt record that appeared/changed since observation is a newer
+      // write — fail closed rather than blind-replacing it; a later toggle
+      // observes that exact record and may CAS it.
+      if (raw !== initialRaw) return { riderId, online: false, updatedAt: '' };
+      if (!kv.compareAndSet) {
+        await kv.set(key, next, AVAILABILITY_TTL_SEC);
+        return toPublic(parseStored(riderId, next)!);
+      }
+      if (await kv.compareAndSet(key, raw, next, AVAILABILITY_TTL_SEC)) {
+        return toPublic(parseStored(riderId, next)!);
+      }
+      continue;
+    }
+
+    // Absent now. A toggle that started online is only a renewal: if the
+    // presence expired mid-flight it must never be recreated. Started
+    // absent/offline/corrupt has no newer record to respect, so create.
+    if (startedOnline) return { riderId, online: false, updatedAt: '' };
     if (kv.setNx) {
       if (await kv.setNx(key, next, AVAILABILITY_TTL_SEC)) {
         return toPublic(parseStored(riderId, next)!);
       }
-      continue; // a concurrent writer won — re-read
+      continue; // a concurrent writer won — re-read; newer offline wins there
     }
+    // Legacy fallback for adapters without setNx.
     await kv.set(key, next, AVAILABILITY_TTL_SEC);
     return toPublic(parseStored(riderId, next)!);
   }
