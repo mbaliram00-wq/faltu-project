@@ -35,7 +35,7 @@ function baseScan(vulns, artifact = 'faltu-monolith') {
 }
 
 /** Run the policy with an allowlist mutated from the real one. */
-function runWithPolicy(scanObj, mutate) {
+function runWithPolicy(scanObj, mutate, extraEnv = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'al-'));
   const p = join(dir, 'al.json');
   const policy = JSON.parse(readFileSync(ALLOWLIST, 'utf8'));
@@ -46,7 +46,7 @@ function runWithPolicy(scanObj, mutate) {
   const r = spawnSync(
     process.execPath,
     [SCRIPT, scanPath, '--allowlist', p, '--image', 'faltu-monolith'],
-    { encoding: 'utf8', env: { ...process.env } },
+    { encoding: 'utf8', env: { ...process.env, ...extraEnv } },
   );
   rmSync(dir, { recursive: true, force: true });
   return r;
@@ -126,6 +126,22 @@ test('regression: inherited TRIVY_TODAY cannot bypass expiry in CI', () => {
   rmSync(dir, { recursive: true, force: true });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /expired/);
+});
+
+test('regression: inherited TRIVY_TODAY cannot bypass individual exception expiry in CI', () => {
+  const r = runWithPolicy(baseScan([LISTED]), (policy) => {
+    // Fixture only: keep the global policy valid to exercise the entry check.
+    policy.expires = '9999-12-31';
+    const entries = policy.exceptions.filter((e) =>
+      e.cve === LISTED.VulnerabilityID &&
+      e.package === LISTED.PkgName &&
+      e.images.includes('faltu-monolith') &&
+      e.versions.includes(LISTED.InstalledVersion));
+    assert.equal(entries.length, 1, 'expected exactly one matching fixture exception');
+    entries[0].expires = '2020-01-01';
+  }, { TRIVY_TODAY: '2019-01-01', CI: 'true', GITHUB_ACTIONS: 'true' });
+  assert.equal(r.status, 1, r.stderr + r.stdout);
+  assert.match(r.stderr, /exception expired/);
 });
 
 test('negative: impossible calendar dates fail closed', () => {
