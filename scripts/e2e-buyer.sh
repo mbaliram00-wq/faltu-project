@@ -98,6 +98,17 @@ done
 [ "$ready" = 1 ] || fail "no booted Android device"
 curl -sf "$API/health" >/dev/null || fail "backend $API/health not reachable"
 curl -sf http://localhost:8081/status >/dev/null || fail "metro :8081 not reachable"
+# /status answers 200 even when the JS bundle cannot compile (E15: the run went
+# ahead and died at the first screen assert 27s later). Compile the exact bundle
+# the device requests and fail closed on any non-200.
+# shortcut: lazy=true covers only the entry graph — a lazily imported module
+# compiles on first navigation, not here.
+BUNDLE_PATH='/.expo/.virtual-metro-entry.bundle?platform=android&dev=true&lazy=true&minify=false&app=app.faltu.buyer&modulesOnly=false&runModule=true&excludeSource=true&sourcePaths=url-server'
+BUNDLE_BODY="$(mktemp)"
+trap 'rm -f "$BUNDLE_BODY"' EXIT
+code="$(curl -sS --max-time "${METRO_BUNDLE_TIMEOUT:-300}" -o "$BUNDLE_BODY" -w '%{http_code}' "http://localhost:8081$BUNDLE_PATH")" \
+  || fail "metro bundle preflight: curl failed"
+[ "$code" = 200 ] || fail "metro bundle does not compile (HTTP $code): $(tail -c 600 "$BUNDLE_BODY" | tr '\n' ' ')"
 adb reverse tcp:3000 tcp:3000 >/dev/null
 adb reverse tcp:8081 tcp:8081 >/dev/null
 adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
