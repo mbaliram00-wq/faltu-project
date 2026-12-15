@@ -760,7 +760,7 @@ export function useRiderData(): RiderData {
           // READY → server call; SERVER_OK confirms online.
           if (!current()) return;
           setAvailabilityState((cur) => setAvailability(cur, true));
-          const rec = await sessionClient.setRiderAvailability(true);
+          const rec = await sessionClient.setRiderAvailability(true, { intent: 'explicit' });
           if (!current()) return;
           confirmedOnlineRef.current = rec.online;
           dispatchOperational({ type: 'SERVER_OK', online: rec.online });
@@ -1391,10 +1391,17 @@ export function useRiderData(): RiderData {
       const current = () => !stopped && tokenRef.current === token &&
         availabilityEpoch.current === epoch && availabilityVersion.current === version;
       void createClient(() => token)
-        .setRiderAvailability(true)
+        .setRiderAvailability(true, { intent: 'heartbeat' })
         .then((rec) => {
           if (!current()) return;
           confirmedOnlineRef.current = rec.online;
+          if (!rec.online) {
+            // Server presence is gone (expired or ended elsewhere): stop
+            // claiming online and let the rider toggle back on explicitly.
+            setAvailabilityState(confirmAvailability(false));
+            dispatchOperational({ type: 'SERVER_OK', online: false });
+            return;
+          }
           dispatchOperational({ type: 'REASSERT_OK' });
         })
         .catch((e) => {
