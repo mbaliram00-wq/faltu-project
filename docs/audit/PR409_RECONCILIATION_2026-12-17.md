@@ -1,6 +1,6 @@
 # PR #409 reconciliation and verification report — 2026-12-17
 
-**Status:** Partial — local repository, unit, integration, schema and Android bundle verification completed; GitHub CI, security clearance, independent reviews, native device journeys and release actions were not run or verified.
+**Status:** Partial — local repository, unit, integration, schema, Android Metro bundle and native Android debug APK verification completed; GitHub CI, security clearance, independent reviews, device journeys and release actions were not run or verified.
 
 **Owner:** `faltu-lead` (local coordinator).
 
@@ -73,7 +73,7 @@ All commands below were run from the worktree `/home/bali/bali/faltu-project/.wo
 | 13 | `pnpm verify` | 0 | Full gate completed with `VERIFY_EXIT=0` (`/tmp/opencode/verify.log`, 4424 lines). Root unit/coverage: 450 passed, 1 skipped (451 files); 4,620 passed, 1 skipped (4,621 tests). Buyer-mobile `test:tsx`: 25 files / 295 tests passed. Lint, build, workspace (`PASS=195 FAIL=0 WARN=48`), env-docs, api-contract (`FAIL=0 WARN=2`), hook-order, migration-chains, docs and agents checks passed. |
 | 14 | `TEST_DATABASE_URL='postgresql://faltu:testpass@127.0.0.1:15440/faltu_test_409i' TEST_REDIS_URL='redis://127.0.0.1:6393/0' INTEGRATION_PORT=3199 pnpm test:integration --maxWorkers 1 --retry 0` | 0 | 29 files, 257 tests passed (`/tmp/opencode/integration.log`, 343s). Guarded disposable DB `faltu_test_409i` created, schema pushed, seeded, then dropped by setup teardown. Logs include expected 403 `Linked order not accessible` responses from support linked-order authorization checks. |
 | 15 | `cd apps/buyer-mobile && pnpm exec expo export --platform android --max-workers 1 --output-dir /tmp/opencode/pr409-expo-export` | 0 | Android Hermes bundle produced: `_expo/static/js/android/index-a4abb0e801cfdf22ac8ebf698384c92b.hbc` (5.8 MB) and 36 assets. Sentry config warning about missing organization/project env is a non-fatal warning. |
-| 16 | `cd apps/buyer-mobile/android && ./gradlew --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a :app:assembleDebug` (3 attempts) | 124 / terminated | Native debug APK not produced: attempt 1 timed out at 1,500 s in Kotlin compilation; attempts 2 and 3 were terminated by server restarts during dex/CMake tasks. No compile error preceded termination; details in §7. |
+| 16 | `cd apps/buyer-mobile/android && ./gradlew --no-daemon --no-parallel --max-workers=1 -Dorg.gradle.jvmargs='-Xmx1536m -XX:MaxMetaspaceSize=384m' -Dkotlin.daemon.jvmargs='-Xmx1024m' -PreactNativeArchitectures=arm64-v8a :app:assembleDebug` (4 attempts total) | 0 (final) | `BUILD SUCCESSFUL in 2m 16s`; 461 actionable tasks (38 executed, 423 up-to-date). Debug APK emitted at `apps/buyer-mobile/android/app/build/outputs/apk/debug/app-debug.apk` (71,093,022 bytes, Android package). Earlier three attempts were interrupted by a 1,500 s timeout and server restarts before incremental completion; no compile error was logged. |
 | 17 | `pnpm check:docs` (after adding this report and the lessons entry) | 0 | All critical docs/link/status checks passed (`/tmp/opencode/check-docs-after-report2.log`, 1,463 lines; first try timed out at 300 s while the Gradle build was competing for resources). No broken links or missing status findings. |
 
 Integration infrastructure was provisioned exclusively for this run: disposable Docker containers `postgres:18-alpine` on `127.0.0.1:15440` (database `postgres`, test database `faltu_test_409i` created by the guarded harness) and `redis:8-alpine` on `127.0.0.1:6393`. Both containers were removed with `docker rm -f` after the run. No working or remote database was used.
@@ -88,7 +88,7 @@ Known non-failing warnings observed:
 | Area | Evidence at merged head | Result |
 | --- | --- | --- |
 | P0 session/identity lifecycle | `SecureAuthProvider.tsx` / `api-client` merge; focused 43 SecureAuthProvider tests, 21 infrastructure tests (earlier run), full verify `test:tsx` 295 tests, root 4,620 tests. | Local tests pass; device/session-expiry journeys not run. |
-| Metro import / Android bundle | `expo export --platform android --max-workers 1` exit 0, Hermes bundle emitted. | Bundle verification passes; native Gradle debug APK not completed (environment timeouts/restarts) and device tests unavailable. |
+| Metro import / Android bundle | `expo export --platform android --max-workers 1` exit 0, Hermes bundle emitted; native Gradle `:app:assembleDebug` exit 0 (final attempt), debug APK emitted (`app-debug.apk`, 71,093,022 bytes). | Bundle and native debug APK verification pass; device journeys unavailable. |
 | Buyer identity binding | `buyerIdentity.ts`, identity-aware token/session generation, SecureAuthProvider tests. | Local tests pass; account-change device journey not run. |
 | Checkout recovery | Candidate `checkoutError.ts` recovery tests included in root 4,620-test verify run. | Local unit tests pass; offline/process-death device journey not run. |
 | Support idempotency and linked-order authorization | Support service actor-key replay + fail-closed `canAccessOrder`; 56 support tests; monolith integration suite 257 tests including linked-order 403 evidence; `docs/openapi.yml` updated. | Local unit + real Postgres/Redis integration pass; independent security/QA review not run. |
@@ -100,7 +100,7 @@ Known non-failing warnings observed:
 1. **Restaurant App.tsx conflict resolution is the highest-risk seam.** 55 conflict hunks were resolved manually. The resolution keeps the PR localized owner-scoped hardening and single-slot support retry confirmation model, while taking master's handover clock/expiry block and adding master's non-blocking partner settlement refresh with generation fencing. Master's per-key `supportRetryRef` / per-key alert UI and separate `boardLoadedAt` / `reconnecting` model were not retained; the PR `lastLoadedAt` staleness model and single-slot support banner are used. This needs independent `qa-reliability` and on-device verification before merging.
 2. **Support schema/migration is untouched.** `20261217051000_support_case_actor_keys` and related migrations from the candidate snapshot remain as supplied; schema/migration/approval gates were not bypassed. The lock-timeout/mixed-writer rollout caution recorded in the migration remains applicable.
 3. **No live financial, customer or notification systems were contacted.** Integration tests used synthetic fixtures and disposable loopback Postgres/Redis only.
-4. **Not verified:** GitHub CI status/check links, security clearance items #419/#456, independent QA/security/data-migration/localization/DevOps reviews, completion of the native Android Gradle `:app:assembleDebug` build (attempts were interrupted by timeout/server restarts before an APK was produced), real-device journeys (Moto G85, low-memory, TalkBack, process death, delayed 401 account switch, opaque login, terminal replay, closed-store correction, repeated support submissions, scheduled reopening), EAS/store submission, and production rollout/rollback execution.
+4. **Not verified:** GitHub CI status/check links, security clearance items #419/#456, independent QA/security/data-migration/localization/DevOps reviews, real-device journeys (Moto G85, low-memory, TalkBack, process death, delayed 401 account switch, opaque login, terminal replay, closed-store correction, repeated support submissions, scheduled reopening), EAS/store submission, and production rollout/rollback execution.
 5. **Rollout/rollback:** keep PR #409 draft until external checks and independent reviews complete. The merge exists only on local branch `integrate/pr409-reconcile-20261217`; nothing has been pushed or merged to any default branch. Abandoning the local branch reverts the reconciliation without affecting `master`.
 
 ## 7. Native Android build result appendix
@@ -108,7 +108,10 @@ Known non-failing warnings observed:
 Command run from `/home/bali/bali/faltu-project/.worktrees/pr409-integrate/apps/buyer-mobile/android`:
 
 ```bash
-./gradlew --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a :app:assembleDebug
+./gradlew --no-daemon --no-parallel --max-workers=1 \
+  -Dorg.gradle.jvmargs='-Xmx1536m -XX:MaxMetaspaceSize=384m' \
+  -Dkotlin.daemon.jvmargs='-Xmx1024m' \
+  -PreactNativeArchitectures=arm64-v8a :app:assembleDebug
 ```
 
 Attempts (all synthetic, no signing/upload/release action):
@@ -116,5 +119,6 @@ Attempts (all synthetic, no signing/upload/release action):
 1. Wrapped in `timeout 1500`: exit **124** after 25 minutes. Log `/tmp/opencode/gradle-debug.log` ended in Kotlin compilation (`:expo-modules-core:compileDebugKotlin`, `:react-native-async-storage_async-storage:kspDebugKotlin`). No Gradle failure/`What went wrong` was logged.
 2. Retry after warm caches: terminated when the server restarted while `:app:mergeExtDexDebug` and `:expo-updates:compileDebugKotlin` were in progress. Log `/tmp/opencode/gradle-debug2.log` ends with the daemon disappearing message; `:expo-updates:kspDebugKotlin` and dex/check tasks had run. No APK.
 3. Retry: terminated when the server restarted while CMake native tasks were running (`:expo-updates:configureCMakeDebug[arm64-v8a]`, `:expo-updates:buildCMakeDebug[arm64-v8a]`, `:react-native-screens:buildCMakeDebug[arm64-v8a]`, `:app:buildCMakeDebug[arm64-v8a]`). Log `/tmp/opencode/gradle-debug3.log`; no APK.
+4. Final retry with `--no-parallel --max-workers=1` and lowered Gradle/Kotlin JVM memory completed incrementally: **exit 0**, `BUILD SUCCESSFUL in 2m 16s`, 461 actionable tasks (38 executed, 423 up-to-date). Log `/tmp/opencode/gradle-debug4.log`. APK: `apps/buyer-mobile/android/app/build/outputs/apk/debug/app-debug.apk` — `file` reports `Android package (APK), with gradle app-metadata.properties`, size 71,093,022 bytes.
 
-`find app/build/outputs -name '*.apk'` returned no files. **Outcome: not completed / not verified.** No source compilation error was observed before termination; the build needs a stable runner (or CI/EAS) to finish the native CMake/dex/package stages. Do not claim a debug APK exists until that command exits 0 and emits an APK from a clean stable run.
+**Outcome: native debug APK build passed on the merged revision after warm-up.** This was a synthetic local debug build only; no APK was signed for release, installed on a device or uploaded to EAS/store.
