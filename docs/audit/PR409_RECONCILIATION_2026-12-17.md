@@ -1,6 +1,6 @@
 # PR #409 reconciliation and verification report — 2026-12-17
 
-**Status:** Partial — local repository, unit, integration, schema, Android Metro bundle and native Android debug APK verification completed; GitHub CI, security clearance, independent reviews, device journeys and release actions were not run or verified.
+**Status:** Partial — local repository, unit, guarded PostgreSQL/Redis integration, schema, Android Metro bundle, native Android debug APK and physical-device buyer journey verification completed; GitHub CI, security clearance, independent reviews, restaurant-mobile device journeys and release actions were not run or verified.
 
 **Owner:** `faltu-lead` (local coordinator).
 
@@ -19,7 +19,7 @@ Non-goals and exclusions:
 - No push, default-branch merge, force-push, release or deployment.
 - No live PSP, payment, payout, customer-notification or production dispatch actions.
 - No migration/schema edits; `packages/db/prisma/migrations-baseline/20261217051000_support_case_actor_keys/migration.sql` remains as supplied by the candidate and is approval-gated.
-- No device/emulator journeys (no adb device attached) and no EAS/play-store actions.
+- No EAS build/store submission, production signing or release deployment. Buyer device journeys were later run locally on a physical Moto G85 (appendix 8); restaurant-mobile device journeys were not run.
 
 ## 2. Agents actually invoked
 
@@ -87,21 +87,22 @@ Known non-failing warnings observed:
 
 | Area | Evidence at merged head | Result |
 | --- | --- | --- |
-| P0 session/identity lifecycle | `SecureAuthProvider.tsx` / `api-client` merge; focused 43 SecureAuthProvider tests, 21 infrastructure tests (earlier run), full verify `test:tsx` 295 tests, root 4,620 tests. | Local tests pass; device/session-expiry journeys not run. |
-| Metro import / Android bundle | `expo export --platform android --max-workers 1` exit 0, Hermes bundle emitted; native Gradle `:app:assembleDebug` exit 0 (final attempt), debug APK emitted (`app-debug.apk`, 71,093,022 bytes). | Bundle and native debug APK verification pass; device journeys unavailable. |
-| Buyer identity binding | `buyerIdentity.ts`, identity-aware token/session generation, SecureAuthProvider tests. | Local tests pass; account-change device journey not run. |
-| Checkout recovery | Candidate `checkoutError.ts` recovery tests included in root 4,620-test verify run. | Local unit tests pass; offline/process-death device journey not run. |
-| Support idempotency and linked-order authorization | Support service actor-key replay + fail-closed `canAccessOrder`; 56 support tests; monolith integration suite 257 tests including linked-order 403 evidence; `docs/openapi.yml` updated. | Local unit + real Postgres/Redis integration pass; independent security/QA review not run. |
-| P1 scheduled reopening / restaurant operations | Reconciled `App.tsx`/`order-ops.ts` owner-scoped flows; 281 restaurant-mobile tests pass; typecheck and verify pass. | Local tests pass; device/time-based E2E not run. |
-| Master safeguards preserved | Viewer binding + authorization before replay/write; generation checks at credential read and dispatch; logout/refresh/offline handling; token/queue storage locks; fail-closed pending queue parsing; partner account/support retry protections; guarded fixtures; non-blocking partner settlement refresh with `settlementFlight` fence; handover clock/expiry block retained. | Local unit/integration/build pass; independent review not run. |
+| P0 session/identity lifecycle | `SecureAuthProvider.tsx` / `api-client` merge; focused 43 SecureAuthProvider tests, 21 infrastructure tests (earlier run), full verify `test:tsx` 295 tests, root 4,620 tests. Physical Moto G85: signed-out gate, dev sign-in, `/me` restore after force-stop/relaunch, logout confirmation to signed-out gate, cold relaunch remains signed out, re-sign-in and cold relaunch remain signed in (appendix 8). | Local tests and buyer device session/logout lifecycle pass; device account-switch and delayed-401 flows not run. |
+| Metro import / Android bundle | `expo export --platform android --max-workers 1` exit 0, Hermes bundle emitted; native Gradle `:app:assembleDebug` exit 0 (final attempt), debug APK emitted (`app-debug.apk`, 71,093,022 bytes), installed and exercised on Moto G85 (Android 16/API 36) via Metro. | Bundle, native debug APK and buyer device launch/journey pass; release build not run. |
+| Buyer identity binding | `buyerIdentity.ts`, identity-aware token/session generation, SecureAuthProvider tests. | Local tests pass; seed-buyer device sign-in/restore/logout pass; account-change device journey not run. |
+| Checkout recovery | Candidate `checkoutError.ts` recovery tests included in root 4,620-test verify run. | Local unit tests pass; offline/process-death checkout device journey not run. |
+| Support idempotency and linked-order authorization | Support service actor-key replay + fail-closed `canAccessOrder`; 56 support tests; monolith integration suite 257 tests including linked-order 403 evidence; `docs/openapi.yml` updated. | Local unit + guarded real Postgres/Redis integration pass; independent security/QA review and device support-retry run not run. |
+| P1 scheduled reopening / restaurant operations | Reconciled `App.tsx`/`order-ops.ts` owner-scoped flows; 281 restaurant-mobile tests pass; typecheck and verify pass. | Local tests pass; restaurant device/time-based E2E not run. |
+| Master safeguards preserved | Viewer binding + authorization before replay/write; generation checks at credential read and dispatch; logout/refresh/offline handling; token/queue storage locks; fail-closed pending queue parsing; partner account/support retry protections; guarded fixtures; non-blocking partner settlement refresh with `settlementFlight` fence; handover clock/expiry block retained. Buyer device verified session restore, logout gate removal and signed-out relaunch (appendix 8). | Local unit/integration/build + buyer device lifecycle pass; independent review and restaurant device run not run. |
 
 ## 6. Decisions and residual risks
 
 1. **Restaurant App.tsx conflict resolution is the highest-risk seam.** 55 conflict hunks were resolved manually. The resolution keeps the PR localized owner-scoped hardening and single-slot support retry confirmation model, while taking master's handover clock/expiry block and adding master's non-blocking partner settlement refresh with generation fencing. Master's per-key `supportRetryRef` / per-key alert UI and separate `boardLoadedAt` / `reconnecting` model were not retained; the PR `lastLoadedAt` staleness model and single-slot support banner are used. This needs independent `qa-reliability` and on-device verification before merging.
 2. **Support schema/migration is untouched.** `20261217051000_support_case_actor_keys` and related migrations from the candidate snapshot remain as supplied; schema/migration/approval gates were not bypassed. The lock-timeout/mixed-writer rollout caution recorded in the migration remains applicable.
-3. **No live financial, customer or notification systems were contacted.** Integration tests used synthetic fixtures and disposable loopback Postgres/Redis only.
-4. **Not verified:** GitHub CI status/check links, security clearance items #419/#456, independent QA/security/data-migration/localization/DevOps reviews, real-device journeys (Moto G85, low-memory, TalkBack, process death, delayed 401 account switch, opaque login, terminal replay, closed-store correction, repeated support submissions, scheduled reopening), EAS/store submission, and production rollout/rollback execution.
-5. **Rollout/rollback:** keep PR #409 draft until external checks and independent reviews complete. The merge exists only on local branch `integrate/pr409-reconcile-20261217`; nothing has been pushed or merged to any default branch. Abandoning the local branch reverts the reconciliation without affecting `master`.
+3. **No live financial, customer or notification systems were contacted.** Integration tests used synthetic fixtures and disposable loopback Postgres/Redis only; device testing used a local monolith/Metro stack, synthetic seed buyer and disposable loopback Postgres/Redis (appendix 8).
+4. **Existing buyer Maestro flows fail on stale signed-out auth selectors.** `.maestro/smoke.yaml` (via `home/shared/auth.yaml`) and `.maestro/auth/login.yaml` wait for `"Sign in to Faltu"` on the signed-out Orders/Profile tabs, but current `RootNavigator.tsx` renders `AuthScreen` directly with title `"Welcome to Faltu"` and `auth-dev-login`. Both flows and `RootNavigator.tsx` have no diff versus `origin/master` or the candidate snapshot in this reconciliation; corrected temporary device flow passes (appendix 8). Existing flows were not edited in this pass and remain a test-automation/QA follow-up; device run evidence must not be credited to those stale selectors.
+5. **Not verified:** GitHub CI status/check links, security clearance items #419/#456, independent QA/security/data-migration/localization/DevOps reviews, restaurant-mobile device journeys (including 55-hunk `App.tsx` support retry/settlement interaction, scheduled reopening timing, low-memory/TalkBack), buyer device account-switch/delayed-401/offline checkout/support retry flows, EAS/store submission, and production rollout/rollback execution.
+6. **Rollout/rollback:** keep PR #409 draft until external checks and independent reviews complete. The merge exists only on local branch `integrate/pr409-reconcile-20261217`; nothing has been pushed or merged to any default branch. Abandoning the local branch reverts the reconciliation without affecting `master`.
 
 ## 7. Native Android build result appendix
 
@@ -121,4 +122,33 @@ Attempts (all synthetic, no signing/upload/release action):
 3. Retry: terminated when the server restarted while CMake native tasks were running (`:expo-updates:configureCMakeDebug[arm64-v8a]`, `:expo-updates:buildCMakeDebug[arm64-v8a]`, `:react-native-screens:buildCMakeDebug[arm64-v8a]`, `:app:buildCMakeDebug[arm64-v8a]`). Log `/tmp/opencode/gradle-debug3.log`; no APK.
 4. Final retry with `--no-parallel --max-workers=1` and lowered Gradle/Kotlin JVM memory completed incrementally: **exit 0**, `BUILD SUCCESSFUL in 2m 16s`, 461 actionable tasks (38 executed, 423 up-to-date). Log `/tmp/opencode/gradle-debug4.log`. APK: `apps/buyer-mobile/android/app/build/outputs/apk/debug/app-debug.apk` — `file` reports `Android package (APK), with gradle app-metadata.properties`, size 71,093,022 bytes.
 
-**Outcome: native debug APK build passed on the merged revision after warm-up.** This was a synthetic local debug build only; no APK was signed for release, installed on a device or uploaded to EAS/store.
+**Outcome: native debug APK build passed on the merged revision after warm-up.** This was a synthetic local debug build only; no APK was signed for release or uploaded to EAS/store. The emitted debug APK was installed locally on the physical test device described in appendix 8.
+
+## 8. Physical Android device verification appendix
+
+**Device:** `moto g85 5G`, serial `ZA22347M3M`, Android 16 / API 36. Installed synthetic debug package `app.faltu.buyer` versionName `0.1.0`, versionCode `1`, targetSdk 36, minSdk 24. The installed APK was built from source at `4214581c1`; the only commit added before testing was the report-only commit `54b98a236` (no source/app change).
+
+**Local synthetic stack:** disposable `postgres:18-alpine` container `faltu409e2e-pg` on `127.0.0.1:15441` (database `faltudb_e2e409_test`), disposable `redis:8-alpine` container `faltu409e2e-redis` on `127.0.0.1:6394`, monolith on `http://localhost:3000` with `AUTH_DEV_LOGIN=1`, Metro on `:8081` with `EXPO_PUBLIC_DEV_LOGIN=1` and `EXPO_PUBLIC_API_URL=http://localhost:3000`, `adb reverse` for `tcp:3000` and `tcp:8081`, and synthetic seed buyer `11111111-1111-4111-8111-111111111111`. No production secrets, database, customer data or live PSP calls were used. After verification, monolith/Metro processes and adb reverse entries were stopped/removed, disposable containers were deleted, and the synthetic debug app remains installed on the test device.
+
+**Passing device evidence:**
+
+- `maestro test --device ZA22347M3M /tmp/opencode/maestro-final-journey.yaml` (worktree cwd) — **exit 0**, log `/tmp/opencode/maestro-final-journey.log`. Flow steps completed:
+  - `launchApp clearState: true` → signed-out Home with `home-search-entry` and `home-signin`; Profile tab shows `auth-dev-login` gate.
+  - Dev sign-in → profile `profile-stat-addresses` visible, `auth-dev-login` absent (`POST /auth/dev-login 200`, `GET /me 200` in `/tmp/opencode/e2e-monolith.log`).
+  - Profile → Addresses (`profile-stat-addresses`) → seeded `address-saved-home` selection → Home; server calls included `POST /pins/:addressId/use 200` and `GET /serviceability 200`.
+  - Home service switches: Grocery → `"Shop by category"` + `home-location-bar`; Food → `"Restaurants delivering here"`; Grocery → `"Shop by category"`.
+  - Discover search: `search-input` → entered `butter` → cleared via `search-clear` → returned Home.
+  - Cart tab: `"Your cart is empty|Bill details"` visible.
+  - Profile scroll to `profile-logout` → logout confirmation `dialog-log-out` (`"Log out?"`) → `auth-dev-login` visible, `profile-logout` absent (`POST /auth/logout 200`).
+  - Force-stop/relaunch signed out: `home-signin` visible, `profile-logout` absent (`GET /me 401` after cold launch).
+  - Re-sign-in via `auth-dev-login` → signed-in profile; force-stop/relaunch: `home-signin` absent, `GET /me 304`, profile `profile-stat-addresses` visible and `auth-dev-login` absent.
+- Supplemental temporary device flows also passed exit 0: `/tmp/opencode/maestro-signin-restore.log` (dev sign-in + cold relaunch restore) and `/tmp/opencode/maestro-logout.log` (logout confirmation + signed-out relaunch). Direct UI hierarchy checks confirmed long delivery-pin label wrapping and expected service screens.
+- App logcat for the final journey showed the expected debug-only `push_registration_failed` warning (FCM `googleServicesFile` not configured) and no `FATAL EXCEPTION`.
+
+**Existing flow failures (reported, not hidden):**
+
+- `maestro test` on existing `.maestro/smoke.yaml` — **exit 1**, artifact directory `e2e-artifacts/20261217_140053` and log `/tmp/opencode/maestro-smoke.log`: failed `"Shop by category|Order again from your history" is visible`. Root cause in UI hierarchy: signed-out Orders/Profile now render `AuthScreen` directly titled `"Welcome to Faltu"`, so `home/shared/auth.yaml`'s conditional `"Sign in to Faltu"` check is skipped, leaving the flow signed out.
+- `maestro test` on existing `.maestro/auth/login.yaml` — **exit 1**, artifacts `e2e-artifacts/20261217_140418` and log `/tmp/opencode/maestro-auth-login.log`: failed waiting for `"Sign in to Faltu"` after tapping `tab-profile`, landing on `AuthScreen` (`"Welcome to Faltu"`, `auth-dev-login`). The corrected temporary flow with `auth-dev-login` and current screen selectors passed.
+- Neither existing flow file nor `apps/buyer-mobile/src/nav/RootNavigator.tsx` is changed by this reconciliation branch (`git diff` versus `f3a1772e4` and `origin/master` is empty for those paths). This is recorded as a pre-existing/stale Maestro-selector issue for `test-automation-engineer`/`qa-reliability`, not a passing test result.
+
+**Not run on device:** fresh non-seed account switch/account isolation device journey, delayed-401 rotation on device, offline checkout recovery, restaurant-mobile journeys, TalkBack/accessibility traversal and release/EAS builds.

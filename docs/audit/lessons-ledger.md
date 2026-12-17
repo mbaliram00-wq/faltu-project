@@ -1077,3 +1077,12 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Prevention rule:** When a merged service interface gains a required field, grep and update all package test fixtures before building. After resolving conflict hunks in i18n/object-literal files, run the package `tsc --noEmit` (it catches TS1117) rather than relying on unit tests alone. Build workspace packages before typechecking apps that import `@faltu/utils/*` subpaths.
 - **Verification:** `pnpm verify` exit 0; guarded Postgres/Redis integration suite 29 files / 257 tests passed. PR #409 reconciliation report: `docs/audit/PR409_RECONCILIATION_2026-12-17.md`.
 - **Promoted:** Not yet.
+
+### 2026-12-17 — Stale buyer Maestro auth selectors and unpinned location hid real-device flow
+
+- **Symptom:** On physical Moto G85, existing `.maestro/smoke.yaml` failed asserting `"Shop by category|Order again from your history"` and `.maestro/auth/login.yaml` failed waiting for `"Sign in to Faltu"`. After dev sign-in, Home still showed `"Set delivery location"` and loading shelves with no categories.
+- **Root cause:** Current `RootNavigator.tsx` renders `AuthScreen` directly for signed-out Orders/Profile, and `AuthScreen` titles `"Welcome to Faltu"` (with `auth-dev-login`); the old flows only guard on `"Sign in to Faltu"`, so conditional dev-login was skipped. `scripts/e2e-fixtures.mjs seed-home-pin` creates a saved pin via API but does not select it as active delivery context; the app needs `POST /pins/:id/use` through Profile → Addresses → `address-saved-home`.
+- **Fix:** No product or existing flow edits in this pass; ran a temporary device flow using current `auth-dev-login`/screen testIDs and selected the seeded pin through the picker. Existing stale flows recorded for test-automation/QA follow-up.
+- **Prevention rule:** Do not treat committed Maestro flows as passing acceptance evidence until executed at the revision; capture UI hierarchy on failure. For address-fixture flows, select the saved pin through the UI (or call the use-pin endpoint) rather than assuming fixture creation sets active location.
+- **Verification:** `/tmp/opencode/maestro-final-journey.yaml` exit 0 covering signed-out gate, dev sign-in, pin selection, Food/Grocery switch, search, cart, logout confirmation, signed-out cold relaunch and signed-in restore. Existing `.maestro/smoke.yaml` and `.maestro/auth/login.yaml` exited 1 with artifacts `e2e-artifacts/20261217_140053` and `e2e-artifacts/20261217_140418`. PR #409 report appendix 8.
+- **Promoted:** Not yet.
