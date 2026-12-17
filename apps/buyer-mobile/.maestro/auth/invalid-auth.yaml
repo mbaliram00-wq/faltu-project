@@ -20,7 +20,7 @@ tags:
 - tapOn:
     id: "tab-profile"
 - extendedWaitUntil:
-    visible: "Sign in to Faltu"
+    visible: "Welcome to Faltu"
     timeout: 15000
 - tapOn:
     id: "auth-phone-input"
@@ -49,5 +49,5 @@ tags:
     timeout: 15000
 - assertNotVisible:
     id: "auth-otp-input"
-- assertVisible: "Sign in to Faltu"
+- assertVisible: "Welcome to Faltu"
 - takeScreenshot: "auth-invalid"

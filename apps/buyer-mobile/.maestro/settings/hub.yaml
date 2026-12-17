@@ -6,13 +6,13 @@ name: Settings — hub exposes every supported category
     visible: "Grocery"
     timeout: 30000
 - tapOn:
-    point: "88%,93%"
+    id: "tab-profile"
 - extendedWaitUntil:
-    visible: "Account|Sign in to Faltu"
+    visible: "Account|Welcome to Faltu"
     timeout: 15000
 - runFlow:
     when:
-      visible: "Sign in to Faltu"
+      visible: "Welcome to Faltu"
     commands:
       - tapOn:
           id: "auth-dev-login"

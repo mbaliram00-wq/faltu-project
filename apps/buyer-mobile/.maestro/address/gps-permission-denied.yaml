@@ -23,7 +23,7 @@ tags:
     id: "tab-profile"
 - runFlow:
     when:
-      visible: "Sign in to Faltu"
+      visible: "Welcome to Faltu"
     commands:
       - tapOn:
           id: "auth-dev-login"

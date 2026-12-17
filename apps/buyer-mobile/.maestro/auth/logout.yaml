@@ -20,7 +20,7 @@ tags:
 - tapOn:
     id: "tab-profile"
 - extendedWaitUntil:
-    visible: "Sign in to Faltu"
+    visible: "Welcome to Faltu"
     timeout: 15000
 - tapOn:
     id: "auth-dev-login"
@@ -64,7 +64,7 @@ tags:
 
 # --- back on the gate ------------------------------------------------------
 - extendedWaitUntil:
-    visible: "Sign in to Faltu"
+    visible: "Welcome to Faltu"
     timeout: 15000
 - assertVisible:
     id: "auth-dev-login"

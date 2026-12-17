@@ -24,7 +24,7 @@ tags:
 - tapOn:
     id: "tab-profile"
 - extendedWaitUntil:
-    visible: "Sign in to Faltu"
+    visible: "Welcome to Faltu"
     timeout: 15000
 - tapOn:
     id: "auth-dev-login"
@@ -67,7 +67,7 @@ tags:
 # AD-02): with it present these calls answered 200 and masked the rejection.
 # No assert on the Developer field here — teardown races it by design.
 - extendedWaitUntil:
-    visible: "Sign in to Faltu"
+    visible: "Welcome to Faltu"
     timeout: 25000
 - assertVisible:
     id: "auth-dev-login"
@@ -78,11 +78,11 @@ tags:
 - extendedWaitUntil:
     visible: "Profile"
     timeout: 20000
-- assertNotVisible: "Sign in to Faltu"
+- assertNotVisible: "Welcome to Faltu"
 - tapOn:
     id: "tab-orders"
 - extendedWaitUntil:
     visible: "Orders"
     timeout: 20000
-- assertNotVisible: "Sign in to Faltu"
+- assertNotVisible: "Welcome to Faltu"
 - takeScreenshot: "auth-expired-session"

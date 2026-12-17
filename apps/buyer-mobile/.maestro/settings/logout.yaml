@@ -6,13 +6,13 @@ name: Settings — logout is confirmed, cancels safely, and blocks protected con
     visible: "Grocery"
     timeout: 30000
 - tapOn:
-    point: "88%,93%"
+    id: "tab-profile"
 - extendedWaitUntil:
-    visible: "Account|Sign in to Faltu"
+    visible: "Account|Welcome to Faltu"
     timeout: 20000
 - runFlow:
     when:
-      visible: "Sign in to Faltu"
+      visible: "Welcome to Faltu"
     commands:
       - tapOn:
           id: "auth-dev-login"
@@ -56,7 +56,8 @@ name: Settings — logout is confirmed, cancels safely, and blocks protected con
     timeout: 10000
 - tapOn: "Log out"
 - extendedWaitUntil:
-    visible: "Sign in to Faltu"
+    visible: "Welcome to Faltu"
     timeout: 25000
-- assertVisible: "Send OTP"
+- assertVisible:
+    id: "auth-send-otp"
 - assertNotVisible: "Account"

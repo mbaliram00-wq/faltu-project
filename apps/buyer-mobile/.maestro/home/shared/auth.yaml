@@ -7,16 +7,19 @@ name: "shared: auth prelude"
 - tapOn:
     id: "tab-orders"
 - extendedWaitUntil:
-    visible: "Sign in to Faltu|Orders"
+    visible:
+      id: "orders-count|auth-dev-login"
     timeout: 15000
 - runFlow:
     when:
-      visible: "Sign in to Faltu"
+      visible:
+        id: "auth-dev-login"
     commands:
       - tapOn:
           id: "auth-dev-login"
       - extendedWaitUntil:
-          visible: "Orders"
+          visible:
+            id: "orders-count"
           timeout: 20000
 - tapOn:
     id: "tab-home"

@@ -8,11 +8,11 @@ name: Settings — every category opens and back works
 - tapOn:
     id: "tab-profile"
 - extendedWaitUntil:
-    visible: "Account|Sign in to Faltu"
+    visible: "Account|Welcome to Faltu"
     timeout: 15000
 - runFlow:
     when:
-      visible: "Sign in to Faltu"
+      visible: "Welcome to Faltu"
     commands:
       - tapOn:
           id: "auth-dev-login"
