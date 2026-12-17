@@ -1068,3 +1068,12 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Prevention rule:** When extracting code out of an ESLint-exempt file such as `apps/backend/monolith/src/server.ts`, run `pnpm exec eslint <new files>` immediately — the exemption does not travel with the code. A typecheck pass and a test pass do not substitute for lint.
 - **Verification:** First `pnpm verify` failed at lint (exit 1); after the fix, focused eslint exit 0, `pnpm --filter @faltu/monolith build` exit 0, publisher test 5/5, and the pre-push `pnpm verify` on `f323fa4fc` ran to completion (exit 0). PR #449.
 - **Promoted:** Not yet. Candidate: extend the extract-from-exempt-file note into `AGENTS.md` verification guidance only if this recurs.
+
+### 2026-12-17 — PR #409/master merge resolution exposed three build-order and fixture traps
+
+- **Symptom:** After resolving 16 conflicted paths, `pnpm build:packages` failed on `packages/modules/support/src/idempotency.test.ts` TS2741 (new required `CreateCaseInput.viewer` missing from fixtures), and `@faltu/restaurant-mobile` `tsc --noEmit` failed with TS1117 duplicate `support.sendUnconfirmed` / `support.reviewed` properties in `src/i18n.ts` after conflict hunk resolution.
+- **Root cause:** Adding a required field to a service input type without updating every existing test fixture breaks the package build; unioning object literals in a conflict can leave the same key twice even when each side was individually valid. Earlier standalone app tests also failed with unresolved `@faltu/utils/*` imports until workspace packages were built (`pnpm build:packages`).
+- **Fix:** Added `viewer` to all support idempotency test inputs; removed duplicate i18n keys while keeping one English and one Hindi entry; ran `pnpm build:packages` before app typechecks/builds. Full `pnpm verify` then passed (root 4,620 tests, buyer-mobile `test:tsx` 295 tests, restaurant-mobile 281 tests, exit 0).
+- **Prevention rule:** When a merged service interface gains a required field, grep and update all package test fixtures before building. After resolving conflict hunks in i18n/object-literal files, run the package `tsc --noEmit` (it catches TS1117) rather than relying on unit tests alone. Build workspace packages before typechecking apps that import `@faltu/utils/*` subpaths.
+- **Verification:** `pnpm verify` exit 0; guarded Postgres/Redis integration suite 29 files / 257 tests passed. PR #409 reconciliation report: `docs/audit/PR409_RECONCILIATION_2026-12-17.md`.
+- **Promoted:** Not yet.
