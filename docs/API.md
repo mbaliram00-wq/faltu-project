@@ -601,9 +601,9 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/stores/:storeId/metrics` | partner/manager (own store), admin/support | Zomato business metrics — AOV, bad orders, dish trends, customer funnel; `?days=` (default 7) |
 | `PATCH` | `/stores/:storeId/outlet-info` | partner, manager, admin | Zomato outlet management — `{ fssaiNumber?, bankDetails?, name?, location? }` |
 | `GET` | `/stores/:storeId/support-cases` | partner/manager (own store), admin | Zomato help centre: merchant case threads with messages |
-| `POST` | `/stores/:storeId/support-cases` | partner, manager, admin | Open a case — `{ subject, message? }` → 201 OPEN case (first message = SupportCaseMessage). Optional `Idempotency-Key` header (1–128 `[A-Za-z0-9._:-]`, store-scoped): identical replay → 200 with the existing case, different payload → 409 |
+| `POST` | `/stores/:storeId/support-cases` | partner, manager, admin | Open a case — `{ subject, message? }` → 201 OPEN case (first message = SupportCaseMessage). Optional `Idempotency-Key` header (1–128 `[A-Za-z0-9._:-]`, scoped to store and creator) returns 200 for an identical replay and 409 for a different payload |
 | `PATCH` | `/stores/:storeId/support-cases/:id` | partner, manager, admin | `{ status?: OPEN\|RESOLVED\|CLOSED, subject? }` |
-| `POST` | `/stores/:storeId/support-cases/:id/messages` | partner, manager, admin | Append reply — `{ body \| message }` (≤1000). Optional `Idempotency-Key` (case + author scoped): identical replay → 200, different payload → 409 |
+| `POST` | `/stores/:storeId/support-cases/:id/messages` | partner, manager, admin, support | `{ body \| message }` (≤1000) returns the case thread. Optional `Idempotency-Key` is scoped to case and author. Identical replay returns 200 and changed text returns 409. |
 | `PUT` | `/stores/:storeId/categories/:name` | partner, manager, admin | Zomato category timings — `{ listed?, sortOrder?, timings? }` upsert |
 | `PATCH` | `/orders/:id/cooking-instructions` | kitchen, partner, manager, admin | Zomato cooking instructions — `{ cookingInstructions?, noCutlery? }` on the order |
 | `GET` | `/business/report` | partner (own outlets), admin/support (any), store staff (own store) | Partner business report across the scope (Swiggy "All Outlets" card) — `{ outlets[], days, windowDays, today, window, prevWindow, byHour[24], byDay[], prevByDay[] }`; `?days=` 1–30 (default 7), `?storeIds=` narrows the scope (ids the partner does not own are dropped) |
@@ -702,11 +702,11 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `POST` | `/returns/:id/cancel` | buyer (owner) | Cancel PENDING return |
 | `POST` | `/returns/:id/inspect` | admin/support | Body `{ verified, notes?, fssaiFlag? }` → RESOLVED (refund+restock if verified; rejected → order `REJECTED` terminal, notes become reject reason) |
 | `POST` | `/returns/:id/resolve` | admin | Body `{ type, amountPaisa?, notes? }` override resolution (REJECTED → order `REJECTED` terminal) |
-| `POST` | `/support` | buyer | Body `{ subject, message, orderId? }` → 201 OPEN case + initial buyer message; `intent` from deterministic ticket classifier (routing hint) |
+| `POST` | `/support` | buyer or rider | `{ subject, message, orderId? }` creates an open case with an initial message. An optional `Idempotency-Key` replays the same actor’s case as 201. Changed payload returns 409. |
 | `GET` | `/support` | buyer (own) / admin/support | Cases; filter `status`/`limit` |
 | `GET` | `/support/:id` | owner buyer / admin/support | One case with message thread |
 | `GET` | `/support/:id/timeline` | owner buyer / admin/support | Case timeline: messages + the order's authoritative event trail, time-ordered (W7) |
-| `POST` | `/support/:id/replies` | buyer (own, OPEN) / admin/support | Body `{ body }` → 201 message; agent replies stamp `agentId` |
+| `POST` | `/support/:id/replies` | buyer or rider (own, OPEN) / admin/support | `{ body }` returns a message as 201. The optional `Idempotency-Key` is scoped to case and author. Identical replies replay after closure. Changed text returns 409. |
 | `PATCH` | `/support/:id` | admin/support | Body `{ status?, intent? }`; `CLOSED` terminal; reopen sets `resolvedAt` null |
 | `POST` | `/payouts/weekly` | admin | C1.2 weekly batch; body `{ week? }` (ISO, default previous). If the selected week has delivered rider assignments and no approved rider rate card is configured, returns `409 RIDER_RATE_CARD_NOT_CONFIGURED` before writing rider or partner settlements. Partner settlement calculation resumes only for a batch with no unpriced rider deliveries. |
 | `GET` | `/payouts/earnings/me` | rider/partner | C1.4 read-only accrual snapshot |

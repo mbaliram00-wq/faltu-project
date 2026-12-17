@@ -381,7 +381,8 @@ describe('catalog route authorization', () => {
     expect(body.messages[0].idempotencyKey).toBeUndefined();
     // The durable key and its fingerprint are persisted, not just echoed.
     const createArg = vi.mocked(prisma.supportCase.create).mock.calls[0]?.[0] as any;
-    expect(createArg.data.idempotencyKey).toBe('key-abc');
+    expect(createArg.data.idempotencyKey).toMatch(/^create\/[0-9a-f]{64}$/);
+    expect(createArg.data.messages.create).not.toHaveProperty('idempotencyKey');
     expect(createArg.data.idempotencyHash).toMatch(/^[0-9a-f]{64}$/);
   });
 

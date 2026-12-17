@@ -1073,6 +1073,34 @@ describe('serviceability', () => {
     expect(r.hits).toEqual([]);
   });
 
+  it.each([
+    { offset: 0, open: true }, { offset: -1, open: true }, { offset: 1, open: false },
+    { offset: null, open: false }, { offset: 0, approved: false, open: false },
+    { offset: 0, outsideHours: true, open: false }, { offset: 0, outsideRadius: true, open: true },
+    { offset: 0, grocery: true, open: false },
+  ])('checks scheduled intake at the pin and in discovery %j', async (scenario) => {
+    const now = new Date(scenario.outsideHours ? '2026-07-25T00:00:00Z' : '2026-07-25T12:00:00Z');
+    const row = {
+      id: 'scheduled-kitchen', citySlug: 'gurgaon', lat: 28.46, lng: 77.03, radiusKm: 5,
+      cuisine: scenario.grocery ? null : 'Bihari', isOpen: false, intakeMode: 'SCHEDULED',
+      approvedAt: scenario.approved === false ? null : now,
+      intakeResumeAt: scenario.offset == null ? null : new Date(now.getTime() + scenario.offset),
+    };
+    const store = { findUnique: vi.fn().mockResolvedValue(row), findMany: vi.fn().mockResolvedValue([row]) };
+    for (const storeId of [row.id, undefined]) {
+      const result = await checkServiceability(
+        { lat: scenario.outsideRadius ? 28.56 : 28.46, lng: 77.03, now, ...(storeId ? { storeId } : {}) },
+        { prisma: { store } as never },
+      );
+      expect(result.hits.find(h => h.storeId === row.id)).toMatchObject({
+        openNow: scenario.open, serviceable: scenario.open && !scenario.outsideRadius,
+      });
+      expect(storeId ? store.findUnique : store.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        select: expect.objectContaining({ intakeResumeAt: true }),
+      }));
+    }
+  });
+
   it('store-specific probe respects a partner-closed outlet', async () => {
     const findUnique = vi.fn().mockResolvedValue({
       id: '22222222-2222-4222-8222-222222222222',

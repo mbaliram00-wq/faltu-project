@@ -6624,7 +6624,7 @@ paths:
         Body `{ subject, message? }` → 201 OPEN case; the first message is stored as a
         SupportCaseMessage authored by the JWT sub. Replaying the same `Idempotency-Key`
         with the same payload returns the existing case as 200; reusing the key with a
-        different payload returns 409. The key is scoped to the store.
+        different payload returns 409. The key is scoped to the store and authenticated creator.
       operationId: createStoreSupportCase
       security:
       - bearerAuth: []
@@ -6742,7 +6742,7 @@ paths:
       description: |
         Body `{ body | message }` → appends a SupportCaseMessage (authorId = sub,
         authorRole = JWT role). Replaying the same `Idempotency-Key` from the same
-        author returns the existing reply as 200; a different payload returns 409.
+        author returns the case thread as 200. A different payload returns 409.
       operationId: replyStoreSupportCase
       security:
       - bearerAuth: []
@@ -14510,10 +14510,19 @@ paths:
       tags:
       - Support
       summary: Open a support case
-      description: 'Buyer opens a ticket with an initial message. Intent is set by the deterministic ticket classifier (routing hint, advisory).'
+      description: 'A buyer or rider opens a case. The same actor and key replay the original case. Changed content returns 409.'
       operationId: createSupportCase
       security:
       - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: Reuse for the same operation and authenticated actor. Replies are scoped to the case.
+        schema:
+          type: string
+          maxLength: 128
+          pattern: '^[A-Za-z0-9._:-]+$'
       requestBody:
         required: true
         content:
@@ -14533,6 +14542,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/RateLimited'
     get:
@@ -14704,7 +14715,7 @@ paths:
       tags:
       - Support
       summary: Reply to a support case
-      description: 'Buyer (own, OPEN only) or admin/support. Agent replies stamp agentId.'
+      description: 'A buyer or rider may reply to their own open case. An authorized agent stamps agentId. A prior reply may be replayed after closure without adding a message.'
       operationId: replySupportCase
       security:
       - bearerAuth: []
@@ -14715,6 +14726,14 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: Reuse for the same operation and authenticated actor. Replies are scoped to the case.
+        schema:
+          type: string
+          maxLength: 128
+          pattern: '^[A-Za-z0-9._:-]+$'
       requestBody:
         required: true
         content:

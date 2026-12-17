@@ -46,7 +46,7 @@ export function createSupportRoutes(deps: SupportServiceDeps): ReturnType<typeof
           subject: body.subject,
           message: body.message,
           orderId: body.orderId,
-          ...(idemKey ? { idempotencyKey: idemKey } : {}),
+          idempotencyKey: idemKey,
         },
         deps,
       );
@@ -160,7 +160,7 @@ export function createSupportRoutes(deps: SupportServiceDeps): ReturnType<typeof
         authorId: user.sub,
         authorRole: role,
         body: body.body,
-        ...(idemKey ? { idempotencyKey: idemKey } : {}),
+        idempotencyKey: idemKey,
       });
       res.status(201).json(msg);
     }),

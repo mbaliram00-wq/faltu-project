@@ -388,6 +388,42 @@ describe('E2E journeys (optional, live server)', () => {
     rider = await mint(SEED.riderId, 'rider');
   });
 
+  it('deduplicates simultaneous support creates and replies per authenticated actor', async () => {
+    assertIsolatedTestDatabase({
+      testUrl: process.env.TEST_DATABASE_URL,
+      devUrl: process.env.DEV_DATABASE_URL,
+      nodeEnv: process.env.NODE_ENV,
+    });
+    if (!live || !buyer || !rider || process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL ||
+        !process.env.API_URL || BASE !== process.env.API_URL) {
+      throw new Error('Support race test requires the guarded integration runtime and synthetic buyer/rider');
+    }
+    const headers = { 'Idempotency-Key': randomUUID() };
+    const body = { subject: 'Synthetic support race', message: 'Synthetic first message' };
+    const caseIds = new Set<string>();
+    for (const token of [buyer, rider]) {
+      const create = () => call('POST', '/support', { token, headers, body });
+      const [a, b] = await Promise.all([create(), create()]);
+      expect([a.status, b.status]).toEqual([201, 201]);
+      expect(a.body.id).toBeTruthy();
+      expect(a.body.id).toBe(b.body.id);
+      caseIds.add(a.body.id);
+      expect(a.body).not.toHaveProperty('idempotencyHash');
+      const path = '/support/' + a.body.id + '/replies';
+      const reply = () => call('POST', path, { token, headers, body: { body: 'Synthetic reply' } });
+      const [c, d] = await Promise.all([reply(), reply()]);
+      expect([c.status, d.status]).toEqual([201, 201]);
+      expect(c.body.id).toBeTruthy();
+      expect(c.body.id).toBe(d.body.id);
+      expect(c.body).not.toHaveProperty('idempotencyKey');
+      const changed = await call('POST', path, { token, headers, body: { body: 'Changed' } });
+      expect(changed.status).toBe(409);
+      expect(await prisma.supportCaseMessage.count({ where: { caseId: a.body.id } })).toBe(2);
+    }
+    expect(caseIds.size).toBe(2);
+    expect(await prisma.supportCase.count({ where: { idempotencyKey: headers['Idempotency-Key'] } })).toBe(2);
+  });
+
   it('J1 — food journey: COD → accept → prep → pack → assign → deliver; rider payout stays blocked without an approved rate card', async (ctx) => {
     if (!live || !buyer || !admin || !partner || !rider) {
       ctx.skip();

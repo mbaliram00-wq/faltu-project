@@ -763,6 +763,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       createApiClient({
         baseUrl: API_BASE,
         getToken: () => token || null,
+        getSessionGeneration: () => authGenerationRef.current,
+        getSupportActor: () => storeCasesScopeRef.current || null,
+        supportRetryStore: async () => SecureStore,
         onUnauthorized: () => {
           if (token) {
             void queuePendingPartnerLogout(token)

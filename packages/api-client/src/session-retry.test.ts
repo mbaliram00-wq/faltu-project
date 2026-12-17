@@ -1,4 +1,4 @@
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
 import { createApiClient } from './index.js';
 
 function deferred<T>() {
@@ -9,8 +9,8 @@ function deferred<T>() {
 
 // Synthetic bearer credentials and a deferred HTTP response; no network or
 // real user data. A delayed 401 must not give a prior mutation new ownership.
-function setup(initialToken: string | null, rotateTo?: string) {
-  let token = initialToken;
+function setup(initialToken: string | null, rotateTo?: string, generation?: number | null) {
+  let token: string | null | (() => Promise<string | null>) = initialToken;
   let refreshCalls = 0;
   const started = deferred<void>();
   const first = deferred<Response>();
@@ -28,7 +28,8 @@ function setup(initialToken: string | null, rotateTo?: string) {
   };
   const client = createApiClient({
     baseUrl: 'https://api.example.test',
-    getToken: () => token,
+    getToken: () => typeof token === 'function' ? token() : token,
+    ...(generation !== undefined ? { getSessionGeneration: () => generation ?? null } : {}),
     onUnauthorized: async () => {
       refreshCalls += 1;
       if (rotateTo !== undefined) token = rotateTo;
@@ -38,7 +39,8 @@ function setup(initialToken: string | null, rotateTo?: string) {
   return {
     client, calls, started: started.promise,
     refreshCalls: () => refreshCalls,
-    setToken: (next: string | null) => { token = next; },
+    setToken: (next: typeof token) => { token = next; },
+    setGeneration: (next: number | null) => { generation = next; },
     unauthorized: () => first.resolve(new Response(
       JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'expired' } }),
       { status: 401 },
@@ -58,6 +60,114 @@ it('permits a bounded retry after successful same-session credential rotation', 
   ]);
   expect(h.refreshCalls()).toBe(1);
 });
+
+it('reuses a credential already rotated within this session on a delayed 401', async () => {
+  const h = setup('account-a-old', undefined, 1);
+  const pending = h.client.me();
+  await h.started;
+  h.setToken('account-a-new');
+  h.unauthorized();
+  await pending;
+  expect(h.refreshCalls()).toBe(0);
+  expect(h.calls).toEqual([
+    { method: 'GET', authorization: 'Bearer account-a-old' },
+    { method: 'GET', authorization: 'Bearer account-a-new' },
+  ]);
+});
+
+it('rejects a legacy refresh that briefly lost the bearer even if the old value reappears', async () => {
+  let token: string | null = 'account-a';
+  let fetches = 0;
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test',
+    getToken: () => token,
+    onUnauthorized: async () => {
+      token = null;
+      await Promise.resolve();
+      token = 'account-a';
+    },
+    fetchImpl: async () => new Response('{}', { status: ++fetches === 1 ? 401 : 200 }),
+  });
+  await expect(client.clearCart()).rejects.toMatchObject({ status: 401 });
+  expect(fetches).toBe(1);
+});
+
+it.each([
+  { label: 'same bearer after re-login', token: 'account-a', generation: 1 },
+  { label: 'anonymous session becoming authenticated', token: null, generation: null },
+])('does not recover a stale 401 with $label', async ({ token, generation }) => {
+  const h = setup(token, undefined, generation);
+  const pending = h.client.me();
+  await h.started;
+  h.setGeneration(2);
+  h.setToken('account-a');
+  h.unauthorized();
+  await expect(pending).rejects.toMatchObject({ code: 'SESSION_RETIRED' });
+  expect(h.refreshCalls()).toBe(0);
+  expect(h.calls).toHaveLength(1);
+});
+
+it('rechecks session ownership after awaiting the credential before refresh', async () => {
+  const h = setup('account-a', undefined, 1);
+  const pending = h.client.clearCart();
+  await h.started;
+  const reading = deferred<void>();
+  const read = deferred<string>();
+  h.setToken(() => {
+    reading.resolve();
+    return read.promise;
+  });
+  h.unauthorized();
+  await reading.promise;
+  h.setGeneration(2);
+  read.resolve('account-a');
+  await expect(pending).rejects.toMatchObject({ code: 'SESSION_RETIRED' });
+  expect(h.refreshCalls()).toBe(0);
+  expect(h.calls).toHaveLength(1);
+});
+
+it.each([
+  { label: 'account switch', generation: 1, next: 'account-b', nextGeneration: 2 },
+  { label: 'logout', generation: 1, next: null, nextGeneration: 2 },
+  { label: 'bearer loss', generation: 1, next: null, nextGeneration: 1 },
+  { label: 'unproven rotation', generation: null, next: 'account-b', nextGeneration: null },
+])('does not dispatch if $label occurs during the final asynchronous retry credential read',
+  async ({ generation, next, nextGeneration }) => {
+    let token: string | null = 'account-a';
+    let refreshed = false;
+    let observedRefresh = false;
+    const retryRead = deferred<void>();
+    const release = deferred<void>();
+    const calls: Array<string | null> = [];
+    const client = createApiClient({
+      baseUrl: 'https://api.example.test',
+      getSessionGeneration: () => generation,
+      getToken: () => {
+        if (observedRefresh) {
+          retryRead.resolve();
+          return release.promise.then(() => token);
+        }
+        observedRefresh = refreshed;
+        return token;
+      },
+      onUnauthorized: async () => {
+        token = 'account-a-rotated';
+        await Promise.resolve();
+        refreshed = true;
+      },
+      fetchImpl: async (_input, init) => {
+        calls.push(new Headers(init?.headers).get('authorization'));
+        return new Response('{}', { status: calls.length === 1 ? 401 : 200 });
+      },
+    });
+    const pending = client.clearCart();
+    await retryRead.promise;
+    generation = nextGeneration;
+    token = next;
+    release.resolve();
+    await expect(pending).rejects.toMatchObject({ status: 401 });
+    expect(calls).toEqual(['Bearer account-a']);
+  });
 
 async function assertNoReplay(initial: string | null, next: string | null) {
   const h = setup(initial);
@@ -157,6 +267,22 @@ it('does not replay a mutation with no bearer or trusted session continuity', as
   expect(await pending).toEqual({ rejected: true, status: 401 });
   expect(h.refreshCalls()).toBe(0);
   expect(h.calls).toEqual([{ method: 'DELETE', authorization: null }]);
+});
+
+it('does not replay an unscoped browser read using a different cookie session', async () => {
+  vi.stubGlobal('document', { cookie: 'faltu_csrf=first' });
+  try {
+    const h = setup(null);
+    const pending = h.client.me();
+    await h.started;
+    vi.stubGlobal('document', { cookie: 'faltu_csrf=second' });
+    h.unauthorized();
+    await expect(pending).rejects.toMatchObject({ status: 401 });
+    expect(h.refreshCalls()).toBe(0);
+    expect(h.calls).toHaveLength(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 
@@ -275,4 +401,32 @@ it('does not serve a cached 304 body after the session is retired', async () => 
   generation = 2;
   notModified.resolve(new Response(null, { status: 304 }));
   expect(await pending).toBe(true);
+});
+
+it('does not reuse a 304 body cached by a different cookie session', async () => {
+  let generation = 1;
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test',
+    getSessionGeneration: () => generation,
+    fetchImpl: async () => generation === 1
+      ? new Response(JSON.stringify({ sub: 'account-a' }), { status: 200 })
+      : new Response(null, { status: 304 }),
+  });
+  await expect(client.me()).resolves.toMatchObject({ sub: 'account-a' });
+  generation = 2;
+  await expect(client.me()).rejects.toMatchObject({ status: 304 });
+});
+
+it('publishes a committed order conflict from the single retry instead of the original 401', async () => {
+  const details = { code: 'CHECKOUT_ALREADY_PLACED', orderId: '7e2da941-9563-4e18-a312-d8f9cf07a19f' };
+  const fetchImpl = vi.fn()
+    .mockResolvedValueOnce(new Response('{}', { status: 401 }))
+    .mockResolvedValueOnce(Response.json({ error: { code: 'CONFLICT', message: 'Already placed', details } }, { status: 409 }));
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test', getToken: () => 'opaque', getSessionGeneration: () => 1,
+    onUnauthorized: async () => {}, fetchImpl,
+  });
+  await expect(client.checkoutCart({ quoteId: 'original', paymentMethod: 'COD' }))
+    .rejects.toMatchObject({ status: 409, code: 'CONFLICT', details });
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
 });

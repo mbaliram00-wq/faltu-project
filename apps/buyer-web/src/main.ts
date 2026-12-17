@@ -473,6 +473,7 @@ function client() {
     // ADR-024: prefer HttpOnly cookie auth when session cookie is set;
     // fall back to Bearer token (localStorage) for dev-login without cookies.
     // Cookie session. A stored bearer would skip the CSRF check.
+    getSupportActor: () => cart?.userId ?? null,
     getToken: () => null,
   });
 }

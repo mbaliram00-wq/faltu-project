@@ -1,6 +1,6 @@
 # Lessons Ledger
 
-**Last Updated:** 2026-11-26
+**Last Updated:** 2026-12-17
 **Status: Implemented** — failure-response ledger for the implementation loop.
 
 > The self-improving half of the loop. Every fix that taught the codebase something
@@ -35,6 +35,15 @@
 ---
 
 ## Entries
+
+### 2026-12-17 — Account changes, interrupted orders and support retries
+
+- **Symptom** A delayed 401 could resend a mutation under the next buyer. Opaque credentials blocked cart hydration. Recovery could discard a quote while its order was still unresolved.
+- **Root cause** The client read mutable credentials after its ownership check. Cart guards decoded a token with no claims. Checkout treated unrelated conflicts and failed storage writes as conclusive.
+- **Fix** Publish login and identity together, recheck the session after credential reads, preserve ambiguous intents, and save the order and quote before removing recovery data. Support retries use durable actor-specific operation keys and transaction locks.
+- **Prevention rule** Test the last asynchronous credential read, account changes during storage, restart after lost responses, parallel keyed writes and exact scheduled opening times. Run a real Android export because typechecking alone missed Metro source resolution.
+- **Promoted** Regression tests accompany the fixes. Physical device and production rollout gates remain separate.
+
 
 ### 2026-11-25 — integration import and checkout guard assertion drift
 

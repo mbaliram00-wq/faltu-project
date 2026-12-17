@@ -6,7 +6,7 @@
  * Also owns the ApiClient singleton — initializes it once with a stable getToken
  * that reads from React state at call time (not at client-creation time).
  */
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { useAuth } from '../hooks/useAuth';
@@ -212,6 +212,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   const { token: parentToken, setToken: parentSetToken } = useAuth();
   const [loading, setLoading] = useState(true);
   const [buyerId, setBuyerId] = useState<string | null>(null);
+  const buyerIdRef = useRef<string | null>(buyerId);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshTokenRef = useRef<string | null>(null);
   // One refresh flight per initiating session token: concurrent 401s must not
@@ -226,14 +227,29 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
   // Stable getToken that reads the LATEST token via ref — a plain closure would
   // capture the first render's null token and keep every API call unauthenticated.
   const tokenRef = useRef<string | null>(parentToken);
-  tokenRef.current = parentToken;
   const getToken = () => tokenRef.current;
 
-  useEffect(() => {
-    // Verified buyer identity, not credential value: a refresh rotation must
-    // not retire the session for the client's 401-retry fence.
+  useLayoutEffect(() => {
+    // Publish a replacement login at the same commit boundary as the UI.
+    // Also retire requests started while the old login was being revoked.
+    // A verified refresh already published its token synchronously.
+    if (tokenRef.current !== parentToken) bumpSessionGeneration();
+    tokenRef.current = parentToken;
+    buyerIdRef.current = buyerId;
     noteSessionIdentity(buyerId);
-  }, [buyerId]);
+  }, [parentToken, buyerId]);
+
+  useEffect(() => {
+    if (!parentToken || buyerId) return;
+    let live = true;
+    const epoch = sessionEpochRef.current;
+    void verifyRestoredSession(parentToken).then((verified) => {
+      if (live && verified.ok && sessionEpochRef.current === epoch && tokenRef.current === parentToken) {
+        setBuyerId(verified.userId);
+      }
+    });
+    return () => { live = false; };
+  }, [parentToken, buyerId]);
 
   useEffect(() => {
     initApiClient(getToken);
@@ -249,8 +265,9 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
       if (state === 'active') void flushPendingLogoutRevocations().catch(() => false);
     });
     let done = false;
+    const restoreEpoch = sessionEpochRef.current;
     const finish = async (token: string | null, refreshToken: string | null) => {
-      if (done) return;
+      if (done || sessionEpochRef.current !== restoreEpoch) return;
       // Verify the restored token against the server before admitting it.
       // A token that fails /me (expired, revoked, restricted account) is
       // cleared instead of being silently admitted (E03.7 buyer-session).
@@ -259,15 +276,16 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
       let admittedBuyerId: string | null = null;
       if (token) {
         const verified = await verifyRestoredSession(token);
+        if (done || sessionEpochRef.current !== restoreEpoch) return;
         if (!verified.ok) {
           admittedToken = null;
           admittedRefresh = null;
-          await clearTokens().catch(() => undefined);
+          await clearTokens(() => sessionEpochRef.current === restoreEpoch).catch(() => undefined);
         } else {
           admittedBuyerId = verified.userId;
         }
       }
-      if (done) return; // timeout may have fired during verification
+      if (done || sessionEpochRef.current !== restoreEpoch) return; // timeout or a new login
       done = true;
       if (admittedToken) {
         parentSetToken(admittedToken);
@@ -327,7 +345,14 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
           body: JSON.stringify({ token: rt }),
         });
         if (!res.ok) throw new Error(`refresh ${res.status}`);
-        const { token, refreshToken, userId } = await res.json() as { token: string; refreshToken: string | null; userId?: unknown };
+        const { token, refreshToken, userId, role } = await res.json() as {
+          token: string; refreshToken: string | null; userId?: unknown; role?: unknown;
+        };
+        if (typeof token !== 'string' || !token || (role !== undefined && role !== 'buyer') ||
+            (userId !== undefined && (typeof userId !== 'string' || !userId ||
+              (buyerIdRef.current && userId !== buyerIdRef.current)))) {
+          throw new Error('Invalid buyer refresh identity');
+        }
         // The session that started this refresh may have been replaced (account
         // switch, sign-out) while the request was in flight. Its result belongs
         // to the retired session and must not overwrite the live one.
@@ -342,6 +367,9 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
         // A delayed SecureStore completion must not resurrect the retired
         // session after logout/account switch changed the epoch.
         if (tokenRef.current !== startedToken || sessionEpochRef.current !== epoch) return;
+        // The API client retries as soon as this promise resolves. React may
+        // commit parentSetToken on a later tick.
+        tokenRef.current = token;
         refreshTokenRef.current = refreshToken ?? rt;
         if (typeof userId === 'string' && userId) setBuyerId(userId);
         parentSetToken(token);
@@ -378,6 +406,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     // the live state and storage now.
     if (sessionEpochRef.current !== epoch) return;
     refreshTokenRef.current = null;
+    tokenRef.current = null;
     setBuyerId(null);
     parentSetToken('');
     clearCachedOrders();
@@ -389,17 +418,9 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
 
   async function setToken(t: string, refreshToken?: string, userId?: string | null): Promise<void> {
     const previous = tokenRef.current;
-    if (previous && previous !== t) {
-      // Synchronous epoch bump before storage/network awaits: any in-flight
-      // refresh or delayed write for the prior credential is now stale.
-      sessionEpochRef.current += 1;
-      // A different credential is not proof of the same buyer. Fence in-flight
-      // requests immediately, independent of opaque-token contents.
-      bumpSessionGeneration();
-    }
-    // Capture after the synchronous bump: a newer switch during the awaits
-    // below invalidates this write.
-    const writeEpoch = sessionEpochRef.current;
+    // Two sign-ins can race even when there is no previous credential.
+    const writeEpoch = ++sessionEpochRef.current;
+    bumpSessionGeneration();
     if (previous && previous !== t) {
       const deviceToken = await SecureStore.getItemAsync(PUSH_TOKEN_KEY).catch(() => null);
       await queuePendingLogoutRevocation(
@@ -418,13 +439,8 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     // Access-only sign-in starts a new session: the previous account's refresh
     // credential must not survive it.
     refreshTokenRef.current = refreshToken ?? null;
-    if (userId) setBuyerId(userId);
-    else setBuyerId(null);
-    void (async () => {
-      if (userId) return;
-      const verified = await verifyRestoredSession(t);
-      if (verified.ok && tokenRef.current === t) setBuyerId(verified.userId);
-    })();
+    setBuyerId(userId || null);
+    setLoading(false);
     // No session-cookie teardown here: the server revokes the session id
     // carried by the presented token, so calling /auth/logout with the NEW
     // token killed the session this call just created (every API call after

@@ -8,7 +8,6 @@
  */
 import { createApiClient, type FaltuApiClient } from '@faltu/api-client';
 import { apiBaseUrl } from '../config/apiBaseUrl';
-import { buyerIdFromAccessToken } from '../utils/buyerIdentity';
 import { withRetry } from './retryingFetch';
 
 let _client: FaltuApiClient | null = null;
@@ -44,6 +43,8 @@ export function initApiClient(getToken: () => string | null): FaltuApiClient {
       baseUrl: apiBaseUrl(),
       getToken: () => _getToken(),
       getSessionGeneration: () => _sessionGeneration,
+      getSupportActor: () => _sessionIdentity,
+      supportRetryStore: () => import('expo-secure-store'),
       fetchImpl: withRetry(fetch, { maxRetries: 1 }),
       get onUnauthorized() { return _onUnauthorized ?? undefined; },
     });

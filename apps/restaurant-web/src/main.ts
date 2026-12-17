@@ -251,7 +251,7 @@ async function sessionExpired(): Promise<void> {
 }
 
 function client() {
-  return createApiClient({ baseUrl: API_BASE, getToken: () => null, onUnauthorized: sessionExpired });
+  return createApiClient({ baseUrl: API_BASE, getSupportActor: () => me?.sub ?? null, getToken: () => null, onUnauthorized: sessionExpired });
 }
 
 /** Auto-dismissing toast; #status lives outside the re-rendered subtree. */
@@ -1731,12 +1731,15 @@ function runSupportAction<T>(
   onSuccess: (result: T) => void,
 ): void {
   if (loading) return;
+  const actor = me?.sub;
+  const outlet = me?.storeId;
+  const current = () => actor === me?.sub && outlet === me?.storeId;
   loading = true;
   render();
   let statusMessage = successMessage;
   void action()
     .then((result) => {
-      onSuccess(result);
+      if (current()) onSuccess(result);
     })
     .catch((error) => {
       statusMessage = friendlyError(error);
@@ -1744,7 +1747,7 @@ function runSupportAction<T>(
     .finally(() => {
       loading = false;
       render();
-      setStatus(statusMessage);
+      if (current()) setStatus(statusMessage);
     });
 }
 
@@ -2725,13 +2728,11 @@ function render() {
       runSupportAction(
         () => client().replyStoreSupportCase(sid, id, { body }),
         'Support reply sent',
-        (message) => {
-          supportCases = supportCases.map((item) =>
-            item.id === id
-              ? { ...item, updatedAt: message.createdAt, messages: [...(item.messages ?? []), message] }
-              : item,
-          );
-          supportReplyDrafts.delete(id);
+        (updated) => {
+          // Both a new reply and an idempotent replay return the whole case.
+          if (updated.id !== id) throw new Error('Unexpected support case response');
+          supportCases = supportCases.map((item) => item.id === id ? updated : item);
+          if (supportReplyDrafts.get(id)?.trim() === body) supportReplyDrafts.delete(id);
         },
       );
     });

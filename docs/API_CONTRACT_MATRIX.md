@@ -342,11 +342,11 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `returns-cancel` | POST | `/returns/:id/cancel` | `packages/modules/returns/src/routes.ts` | buyer (owner) | `cancelReturnRequest` | PENDING only |
 | `returns-inspect` | POST | `/returns/:id/inspect` | `packages/modules/returns/src/routes.ts` | admin/support | `inspectReturnRequest` | verified → refund+restock; rejected → order REJECTED |
 | `returns-resolve` | POST | `/returns/:id/resolve` | `packages/modules/returns/src/routes.ts` | admin | `resolveReturnRequest` | override type/amount/notes; REJECTED → order REJECTED |
-| `support-create` | POST | `/support` | `packages/modules/support/src/routes.ts` | buyer | `createSupportCase` | initial message + classified intent |
+| `support-create` | POST | `/support` | `packages/modules/support/src/routes.ts` | buyer or rider | `createSupportCase` | The same actor and Idempotency-Key return the same case. Different payload returns 409. |
 | `support-list` | GET | `/support` | `packages/modules/support/src/routes.ts` | buyer (own) / admin/support | `listSupportCases` | filters status/limit |
 | `support-get` | GET | `/support/:id` | `packages/modules/support/src/routes.ts` | owner / admin/support | `getSupportCase` | one row + messages |
 | `getSupportCaseTimeline` | GET | `/support/:id/timeline` | `packages/modules/support/src/routes.ts` | owner / admin/support | `getSupportCaseTimeline` | case messages merged with the order's authoritative event trail, ordered by time (W7) |
-| `support-reply` | POST | `/support/:id/replies` | `packages/modules/support/src/routes.ts` | buyer (own, OPEN) / admin/support | `replySupportCase` | CLOSED rejected; buyer only while OPEN |
+| `support-reply` | POST | `/support/:id/replies` | `packages/modules/support/src/routes.ts` | buyer or rider (own, OPEN) / admin/support | `replySupportCase` | Author and case scope the Idempotency-Key. An authorized replay after closure adds no message. |
 | `support-update` | PATCH | `/support/:id` | `packages/modules/support/src/routes.ts` | admin/support | `updateSupportCase` | status/intent; CLOSED terminal |
 | `supplier-replenishments-list` | GET | `/supplier/replenishments` | `packages/modules/supplier/src/routes.ts` | partner/admin | `listReplenishments` | filters storeId/status |
 | `supplier-replenishments-create` | POST | `/supplier/replenishments` | `packages/modules/supplier/src/routes.ts` | partner/admin | `createReplenishment` | raises a reorder request |
@@ -422,9 +422,9 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | `store-metrics` | GET | `/stores/:storeId/metrics` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin/support | `getStoreMetrics` | `?days=1-30`: AOV, bad orders, dish trends, customer funnel |
 | `store-outlet-info` | PATCH | `/stores/:storeId/outlet-info` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `updateOutletInfo` | `{ fssaiNumber?, bankDetails?, name?, location? }` |
 | `store-support-cases-list` | GET | `/stores/:storeId/support-cases` | `packages/modules/catalog/src/routes.ts` | partner/manager (own) + admin | `listStoreSupportCases` | Zomato help centre: case threads with messages |
-| `store-support-case-create` | POST | `/stores/:storeId/support-cases` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `createStoreSupportCase` | `{ subject, message? }` → 201 OPEN case; first message stored as SupportCaseMessage. Optional `Idempotency-Key` (store-scoped): same payload → 200 replay, different payload → 409 |
+| `store-support-case-create` | POST | `/stores/:storeId/support-cases` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `createStoreSupportCase` | `{ subject, message? }` → 201 OPEN case; first message stored as SupportCaseMessage. An optional `Idempotency-Key` is scoped to store and actor. The same payload returns 200 and a different payload returns 409. |
 | `store-support-case-update` | PATCH | `/stores/:storeId/support-cases/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `patchStoreSupportCase` | Status limited to `OPEN\|RESOLVED\|CLOSED` |
-| `store-support-case-reply` | POST | `/stores/:storeId/support-cases/:id/messages` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `replyStoreSupportCase` | `{ body \| message }` appends a SupportCaseMessage (`authorId` = `sub`). Optional `Idempotency-Key` (case+author scoped): same payload → 200 replay, different payload → 409 |
+| `store-support-case-reply` | POST | `/stores/:storeId/support-cases/:id/messages` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin/support | `replyStoreSupportCase` | `{ body \| message }` appends a SupportCaseMessage (`authorId` = `sub`). Optional `Idempotency-Key` (case+author scoped): same payload → 200 replay, different payload → 409 |
 | `store-category-config` | PUT | `/stores/:storeId/categories/:name` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `upsertCategoryConfig` | `{ listed?: boolean, sortOrder?: integer (-10000..10000), timings? }` upsert |
 
 ---

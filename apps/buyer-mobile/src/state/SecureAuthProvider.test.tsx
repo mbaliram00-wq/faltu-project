@@ -32,9 +32,9 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
-const hook = vi.hoisted(() => ({ onUnauthorized: null as null | (() => void | Promise<void>) }));
+const hook = vi.hoisted(() => ({ read: () => null as string | null, onUnauthorized: null as null | (() => void | Promise<void>) }));
 vi.mock('../infrastructure/apiClient', () => ({
-  initApiClient: vi.fn(),
+  initApiClient: (getToken: () => string | null) => { hook.read = getToken; },
   noteSessionToken: vi.fn(),
   noteSessionIdentity: vi.fn(),
   bumpSessionGeneration: vi.fn(),
@@ -468,4 +468,39 @@ describe('SecureAuthProvider — refresh ownership across account lifecycle', ()
     expect(store.has('faltu_auth_token')).toBe(false);
     expect(store.has('faltu_refresh_token')).toBe(false);
   });
+});
+
+it('publishes the buyer when /me completes before the sign-in render commits', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ sub: 'verified-a', role: 'buyer' }) })));
+  await signedIn('opaque-access-a');
+  expect(ctx.buyerId).toBe('verified-a');
+});
+
+it('publishes a refreshed credential to the retrying client before React commits', async () => {
+  await signedIn('old-session', 'refresh-a');
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ token: 'rotated-a', refreshToken: 'refresh-b' })));
+  await act(async () => {
+    await hook.onUnauthorized!();
+    expect(hook.read()).toBe('rotated-a');
+  });
+});
+
+it.each([{ userId: 'different-buyer' }, { role: 'rider' }])('rejects a refresh that changes buyer identity %j', async (change) => {
+  renderProvider();
+  await flush();
+  await act(async () => { await ctx.setToken('session-a', 'refresh-a', 'buyer-a'); });
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ token: 'other-session', refreshToken: 'other-refresh', ...change })));
+  await act(async () => { await hook.onUnauthorized!(); });
+  expect(ctx.token).toBe('');
+  expect(store.has('faltu_auth_token')).toBe(false);
+});
+
+it('does not install B in the API client while A is still the committed UI', async () => {
+  await signedIn('opaque-a', 'refresh-a');
+  await act(async () => {
+    await ctx.setToken('opaque-b', 'refresh-b', 'buyer-b');
+    expect(hook.read()).toBe(ctx.token);
+  });
+  expect(hook.read()).toBe('opaque-b');
+  expect(ctx.buyerId).toBe('buyer-b');
 });
