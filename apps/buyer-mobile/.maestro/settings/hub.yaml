@@ -1,7 +1,10 @@
 appId: app.faltu.buyer
 name: Settings — hub exposes every supported category
 ---
-- launchApp
+# Stale ADR-024 cookies (faltu_session + faltu_csrf) make the dev-login POST
+# return 403 CSRF_INVALID without an x-csrf-token header, so launch clean.
+- launchApp:
+    clearState: true
 - extendedWaitUntil:
     visible: "Grocery"
     timeout: 30000
@@ -24,29 +27,67 @@ name: Settings — hub exposes every supported category
 - extendedWaitUntil:
     visible: "Appearance"
     timeout: 12000
-- assertVisible: "Notifications"
+- assertVisible:
+    id: "settings-identity"
+- assertVisible:
+    id: "settings-notifications"
 - assertVisible: "System"
 - assertVisible: "Light"
 - assertVisible: "Dark"
 - scrollUntilVisible:
     element:
-      text: "Wallet"
+      id: "settings-addresses"
     direction: DOWN
     visibilityPercentage: 100
     centerElement: true
     timeout: 8000
 - assertVisible: "Delivery & payments"
-- assertVisible: "Addresses"
 - scrollUntilVisible:
     element:
-      text: "Help center"
+      id: "settings-location-permission"
     direction: DOWN
     visibilityPercentage: 100
     centerElement: true
     timeout: 8000
 - assertVisible: "Privacy"
 - assertVisible: "Location access"
+- scrollUntilVisible:
+    element:
+      id: "settings-privacy"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 8000
+- assertVisible: "Privacy & security"
+- scrollUntilVisible:
+    element:
+      id: "settings-help"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 8000
 - assertVisible: "Support"
+- assertVisible: "Help center"
+- scrollUntilVisible:
+    element:
+      id: "settings-report"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 8000
 - assertVisible: "Report an issue"
+# Bottom row cannot reach screen center (content bottoms out first): non-centered
+# scroll + one swipe UP, same two-step pattern as auth/logout.yaml.
+- scrollUntilVisible:
+    element:
+      id: "settings-logout"
+    direction: DOWN
+    timeout: 10000
+    waitToSettleTimeoutMs: 500
+- swipe:
+    direction: UP
+    duration: 400
+- assertVisible:
+    id: "settings-logout"
 - assertVisible: "Account"
 - assertVisible: "Log out"

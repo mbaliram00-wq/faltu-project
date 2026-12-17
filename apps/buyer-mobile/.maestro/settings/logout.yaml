@@ -1,7 +1,10 @@
 appId: app.faltu.buyer
 name: Settings — logout is confirmed, cancels safely, and blocks protected content
 ---
-- launchApp
+# Stale ADR-024 cookies (faltu_session + faltu_csrf) make the dev-login POST
+# return 403 CSRF_INVALID without an x-csrf-token header, so launch clean.
+- launchApp:
+    clearState: true
 - extendedWaitUntil:
     visible: "Grocery"
     timeout: 30000
@@ -30,13 +33,22 @@ name: Settings — logout is confirmed, cancels safely, and blocks protected con
 - extendedWaitUntil:
     visible: "Appearance"
     timeout: 15000
+# Two-step scroll, because each Maestro primitive alone is flaky here:
+# - scrollUntilVisible without centerElement stops as soon as the bottom row is
+#   on-screen; centering it loops until timeout because the content bottoms out
+#   first (hierarchy bounds [41,1715][1039,1865]);
+# - one full swipe UP then clears the row of the floating tab dock before the tap.
 - scrollUntilVisible:
     element:
       id: "settings-logout"
     direction: DOWN
-    visibilityPercentage: 100
-    centerElement: true
     timeout: 10000
+    waitToSettleTimeoutMs: 500
+- swipe:
+    direction: UP
+    duration: 400
+- assertVisible:
+    id: "settings-logout"
 # cancel path leaves the user signed in
 - tapOn:
     id: "settings-logout"
