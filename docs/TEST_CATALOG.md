@@ -43,6 +43,7 @@
 | `apps/backend/monolith/src/metrics.test.ts` | monolith | 12 tests |
 | `apps/backend/monolith/src/ops-dashboard.test.ts` | monolith | 12 tests |
 | `apps/backend/monolith/src/order-events-cursor.test.ts` | monolith | 7 tests |
+| `apps/backend/monolith/src/order-events-publisher.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/order-reactions.test.ts` | monolith | 29 tests |
 | `apps/backend/monolith/src/placeholder-image.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/policy.test.ts` | monolith | 2 tests |
@@ -82,10 +83,11 @@
 | `apps/buyer-mobile/src/hooks/useAI.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/i18n/account.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/i18n/navigation.test.ts` | buyer-mobile | 2 tests |
+| `apps/buyer-mobile/src/infrastructure/apiClient.generation.test.ts` | buyer-mobile | 1 tests |
 | `apps/buyer-mobile/src/infrastructure/biometric.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/infrastructure/cartQueue.test.ts` | buyer-mobile | 15 tests |
 | `apps/buyer-mobile/src/infrastructure/networkProbe.test.ts` | buyer-mobile | 5 tests |
-| `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` | buyer-mobile | 14 tests |
+| `apps/buyer-mobile/src/infrastructure/retryingFetch.test.ts` | buyer-mobile | 15 tests |
 | `apps/buyer-mobile/src/nav/cartKind.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/nav/tabBarColors.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/nav/tabVisibility.test.ts` | buyer-mobile | 2 tests |
@@ -102,7 +104,7 @@
 | `apps/buyer-mobile/src/screens/SearchScreen.voice.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/StoreDetailScreen.menu-ordering.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/address-selection.test.ts` | buyer-mobile | 8 tests |
-| `apps/buyer-mobile/src/screens/after-sales-read-safety.test.ts` | buyer-mobile | 5 tests |
+| `apps/buyer-mobile/src/screens/after-sales-read-safety.test.ts` | buyer-mobile | 6 tests |
 | `apps/buyer-mobile/src/screens/checkout-address-recovery.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/screens/checkout-location-source.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/screens/checkout-presentation.test.ts` | buyer-mobile | 5 tests |
@@ -174,19 +176,24 @@
 | `apps/buyer-web/src/components/footer-trust.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/components/search-outlet-serviceability.test.ts` | buyer-web | 6 tests |
 | `apps/buyer-web/src/components/search-query-state.test.ts` | buyer-web | 6 tests |
-| `apps/buyer-web/src/components/ui/LocaleProvider.test.ts` | buyer-web | 8 tests |
+| `apps/buyer-web/src/components/store-detail-scope.test.ts` | buyer-web | 5 tests |
+| `apps/buyer-web/src/components/ui/LocaleProvider.test.ts` | buyer-web | 9 tests |
 | `apps/buyer-web/src/lib/add-items-idempotency.test.ts` | buyer-web | 5 tests |
+| `apps/buyer-web/src/lib/addon-selection.test.ts` | buyer-web | 5 tests |
 | `apps/buyer-web/src/lib/errors.test.ts` | buyer-web | 9 tests |
 | `apps/buyer-web/src/lib/labels.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/lib/maps.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/lib/media.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/lib/orderHelp.test.ts` | buyer-web | 4 tests |
+| `apps/buyer-web/src/lib/outlet-delivery.test.ts` | buyer-web | 4 tests |
 | `apps/buyer-web/src/lib/preview-payable.test.ts` | buyer-web | 1 tests |
 | `apps/buyer-web/src/lib/product-badges.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/lib/quick-buy-idempotency.test.ts` | buyer-web | 6 tests |
 | `apps/buyer-web/src/lib/responsive.test.ts` | buyer-web | 2 tests |
+| `apps/buyer-web/src/lib/restaurant-estimate.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/lib/retry.test.ts` | buyer-web | 5 tests |
 | `apps/buyer-web/src/lib/search.test.ts` | buyer-web | 4 tests |
+| `apps/buyer-web/src/lib/store-menu.test.ts` | buyer-web | 2 tests |
 | `apps/buyer-web/src/lib/toast.test.ts` | buyer-web | 6 tests |
 | `apps/buyer-web/src/lib/validate.test.ts` | buyer-web | 11 tests |
 | `apps/buyer-web/src/main.test.ts` | buyer-web | 2 tests |
@@ -268,7 +275,7 @@
 | `apps/restaurant-mobile/src/menu-recovery.test.ts` | restaurant-mobile | 9 tests |
 | `apps/restaurant-mobile/src/menu-write.test.ts` | restaurant-mobile | 8 tests |
 | `apps/restaurant-mobile/src/notification-read-safety.test.ts` | restaurant-mobile | 2 tests |
-| `apps/restaurant-mobile/src/order-ops.test.ts` | restaurant-mobile | 21 tests |
+| `apps/restaurant-mobile/src/order-ops.test.ts` | restaurant-mobile | 27 tests |
 | `apps/restaurant-mobile/src/owner-hub.test.ts` | restaurant-mobile | 7 tests |
 | `apps/restaurant-mobile/src/partner-design-system.test.ts` | restaurant-mobile | 7 tests |
 | `apps/restaurant-mobile/src/partner-ia.test.ts` | restaurant-mobile | 8 tests |
@@ -283,15 +290,17 @@
 | `apps/restaurant-mobile/src/sync-state.test.ts` | restaurant-mobile | 10 tests |
 | `apps/restaurant-mobile/src/ticket.test.ts` | restaurant-mobile | 3 tests |
 | `apps/restaurant-web/src/alerts.test.ts` | restaurant-web | 10 tests |
-| `apps/restaurant-web/src/labels.test.ts` | restaurant-web | 18 tests |
+| `apps/restaurant-web/src/earnings-view.test.ts` | restaurant-web | 4 tests |
+| `apps/restaurant-web/src/labels.test.ts` | restaurant-web | 23 tests |
 | `apps/restaurant-web/src/login.test.ts` | restaurant-web | 9 tests |
 | `apps/restaurant-web/src/menu-recovery.test.ts` | restaurant-web | 4 tests |
 | `apps/restaurant-web/src/order-errors.test.ts` | restaurant-web | 5 tests |
-| `apps/restaurant-web/src/order-sync.test.ts` | restaurant-web | 2 tests |
+| `apps/restaurant-web/src/order-sync.test.ts` | restaurant-web | 5 tests |
 | `apps/restaurant-web/src/outlets.test.ts` | restaurant-web | 3 tests |
 | `apps/restaurant-web/src/owner-hub.test.ts` | restaurant-web | 7 tests |
-| `apps/restaurant-web/src/partner-design-system.test.ts` | restaurant-web | 8 tests |
+| `apps/restaurant-web/src/partner-design-system.test.ts` | restaurant-web | 10 tests |
 | `apps/restaurant-web/src/partner-navigation.test.ts` | restaurant-web | 3 tests |
+| `apps/restaurant-web/src/refresh-queue.test.ts` | restaurant-web | 3 tests |
 | `apps/restaurant-web/src/ticket-print.test.ts` | restaurant-web | 3 tests |
 | `apps/supplier-web/src/main.test.ts` | supplier-web | 4 tests |
 | `apps/supplier-web/src/replenishment-guards.test.ts` | supplier-web | 4 tests |
@@ -315,16 +324,17 @@
 | `packages/ai-gateway/src/phase-a.test.ts` | ai-gateway | 9 tests |
 | `packages/ai-gateway/src/providers.test.ts` | ai-gateway | 3 tests |
 | `packages/analytics/src/validate.test.ts` | analytics | 7 tests |
-| `packages/api-client/src/api-client.test.ts` | api-client | 30 tests |
+| `packages/api-client/src/api-client.test.ts` | api-client | 31 tests |
 | `packages/api-client/src/checkout-recovery.test.ts` | api-client | 3 tests |
 | `packages/api-client/src/payment-methods.test.ts` | api-client | 2 tests |
-| `packages/api-client/src/session-retry.test.ts` | api-client | 20 tests |
+| `packages/api-client/src/session-retry.test.ts` | api-client | 22 tests |
 | `packages/api-client/src/support-operation.test.ts` | api-client | 4 tests |
 | `packages/db/prisma/seed-guard.test.ts` | db | 8 tests |
 | `packages/modules/ads/src/ads.test.ts` | ads | 8 tests |
 | `packages/modules/ads/src/routes.test.ts` | ads | 9 tests |
 | `packages/modules/cart/src/cart.test.ts` | cart | 113 tests |
 | `packages/modules/cart/src/routes-checkout-replay.test.ts` | cart | 6 tests |
+| `packages/modules/cart/src/routes-idempotency-recovery.test.ts` | cart | 4 tests |
 | `packages/modules/cart/src/tender-availability.test.ts` | cart | 4 tests |
 | `packages/modules/catalog/src/catalog.test.ts` | catalog | 54 tests |
 | `packages/modules/catalog/src/feed.test.ts` | catalog | 4 tests |
@@ -337,11 +347,11 @@
 | `packages/modules/compliance/src/compliance.test.ts` | compliance | 12 tests |
 | `packages/modules/compliance/src/routes.auth.test.ts` | compliance | 6 tests |
 | `packages/modules/config/src/city-launch.test.ts` | config | 10 tests |
-| `packages/modules/config/src/config.test.ts` | config | 82 tests |
+| `packages/modules/config/src/config.test.ts` | config | 85 tests |
 | `packages/modules/config/src/store-geo.test.ts` | config | 6 tests |
 | `packages/modules/darkstore/src/darkstore.test.ts` | darkstore | 11 tests |
 | `packages/modules/darkstore/src/routes.auth.test.ts` | darkstore | 3 tests |
-| `packages/modules/dispatch/src/availability.test.ts` | dispatch | 19 tests |
+| `packages/modules/dispatch/src/availability.test.ts` | dispatch | 33 tests |
 | `packages/modules/dispatch/src/batch.test.ts` | dispatch | 8 tests |
 | `packages/modules/dispatch/src/collector.test.ts` | dispatch | 8 tests |
 | `packages/modules/dispatch/src/dispatch.test.ts` | dispatch | 37 tests |
@@ -363,6 +373,7 @@
 | `packages/modules/dispatch/src/watchdog.test.ts` | dispatch | 13 tests |
 | `packages/modules/dispatch/src/weather.test.ts` | dispatch | 5 tests |
 | `packages/modules/dispatch/src/zone-surge.test.ts` | dispatch | 4 tests |
+| `packages/modules/eta/src/baseline.test.ts` | eta | 8 tests |
 | `packages/modules/eta/src/eta.test.ts` | eta | 9 tests |
 | `packages/modules/event-bus/src/analytics.test.ts` | event-bus | 2 tests |
 | `packages/modules/event-bus/src/event-bus.test.ts` | event-bus | 8 tests |
@@ -371,7 +382,7 @@
 | `packages/modules/inventory/src/access.test.ts` | inventory | 7 tests |
 | `packages/modules/inventory/src/inventory.test.ts` | inventory | 56 tests |
 | `packages/modules/inventory/src/route-order.test.ts` | inventory | 2 tests |
-| `packages/modules/inventory/src/routes-idempotent.test.ts` | inventory | 5 tests |
+| `packages/modules/inventory/src/routes-idempotent.test.ts` | inventory | 12 tests |
 | `packages/modules/map-match/src/map-match.test.ts` | map-match | 10 tests |
 | `packages/modules/map-match/src/routes.auth.test.ts` | map-match | 3 tests |
 | `packages/modules/moderation/src/admin-regex.test.ts` | moderation | 5 tests |
@@ -395,7 +406,7 @@
 | `packages/modules/order/src/proof-evidence.test.ts` | order | 5 tests |
 | `packages/modules/order/src/report.test.ts` | order | 10 tests |
 | `packages/modules/order/src/repository.cursor.test.ts` | order | 4 tests |
-| `packages/modules/order/src/routes.create-policy.test.ts` | order | 5 tests |
+| `packages/modules/order/src/routes.create-policy.test.ts` | order | 6 tests |
 | `packages/modules/order/src/routes.cursor.test.ts` | order | 6 tests |
 | `packages/modules/order/src/routes.mode-f.test.ts` | order | 18 tests |
 | `packages/modules/order/src/routes.proof-privacy.test.ts` | order | 12 tests |
@@ -429,8 +440,8 @@
 | `packages/modules/supplier/src/supplier.routes.test.ts` | supplier | 12 tests |
 | `packages/modules/supplier/src/supplier.test.ts` | supplier | 14 tests |
 | `packages/modules/support/src/idempotency.test.ts` | support | 5 tests |
-| `packages/modules/support/src/routes.order-filter.test.ts` | support | 2 tests |
-| `packages/modules/support/src/support.test.ts` | support | 34 tests |
+| `packages/modules/support/src/routes.order-filter.test.ts` | support | 3 tests |
+| `packages/modules/support/src/support.test.ts` | support | 45 tests |
 | `packages/modules/web-tokens/tokens.test.ts` | web-tokens | 39 tests |
 | `packages/modules/webhooks/src/url-guard.test.ts` | webhooks | 7 tests |
 | `packages/modules/webhooks/src/webhooks.test.ts` | webhooks | 17 tests |
@@ -463,6 +474,7 @@
 | `scripts/sync-test-catalog.test.ts` | repo-tooling | 5 tests |
 | `scripts/test-db-guard.test.ts` | repo-tooling | 14 tests |
 | `scripts/test-redis-guard.test.ts` | repo-tooling | 3 tests |
+| `scripts/verify-trivy-policy.test.mjs` | repo-tooling | 13 tests |
 
 ## 3. Integration tests
 
@@ -474,6 +486,7 @@
 | `apps/backend/monolith/src/cart-quote-atomic.integration.test.ts` | monolith | 1 tests |
 | `apps/backend/monolith/src/city-launch.integration.test.ts` | monolith | 3 tests |
 | `apps/backend/monolith/src/dispatch-assignment-recovery.integration.test.ts` | monolith | 15 tests |
+| `apps/backend/monolith/src/dispatch-availability.integration.test.ts` | monolith | 10 tests |
 | `apps/backend/monolith/src/dispatch-store-access.integration.test.ts` | monolith | 1 tests |
 | `apps/backend/monolith/src/fulfilment-replay.integration.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/journeys.integration.test.ts` | monolith | 13 tests |
@@ -481,6 +494,7 @@
 | `apps/backend/monolith/src/order-cas-race.integration.test.ts` | monolith | 3 tests |
 | `apps/backend/monolith/src/refund-order-outbox-worker.integration.test.ts` | monolith | 5 tests |
 | `apps/backend/monolith/src/server.integration.test.ts` | monolith | 24 tests |
+| `apps/backend/monolith/src/support-order-authz.integration.test.ts` | monolith | 10 tests |
 | `apps/backend/ws-gateway/src/entitlements.integration.test.ts` | ws-gateway | 11 tests |
 | `apps/buyer-mobile/src/infrastructure/apiClient.integration.test.ts` | buyer-mobile | 3 tests |
 | `packages/modules/inventory/src/inventory-http.integration.test.ts` | inventory | 3 tests |

@@ -11,7 +11,8 @@ describe('buyer-web Home catalog rendering budget', () => {
     expect(main).toContain('const HOME_CATALOG_PAGE_SIZE = 20;');
     expect(main).toContain("const isHomeCatalog = typeof window !== 'undefined' && window.location.pathname === '/';");
     expect(main).toContain('...(isHomeCatalog ? { limit: HOME_CATALOG_PAGE_SIZE, offset: 0 } : {}),');
-    expect(main).toContain('client().searchCatalog(selectedStoreId, {');
+    expect(main).toContain('const requestedStoreId = selectedStoreId;');
+    expect(main).toContain('client().searchCatalog(requestedStoreId, {');
   });
 
   it('limits the repeat-order hero to completed orders for the active service mode', () => {

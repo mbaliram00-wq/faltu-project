@@ -8,7 +8,11 @@ export default tseslint.config(
     // Match Vitest's worktree isolation to avoid duplicate scans and heap OOM.
     '**/.worktrees/**', '**/.wt/**', '**/wt-*/**',
     '**/faltu-verify/**', '**/faltu-worktrees/**', '**/faltu-pr-worktrees/**',
-    '**/dist/**', 'packages/db/src/generated/**', 'node_modules/', '.opencode/', 'scripts/', '**/*.test.ts', 'vitest.integration.ts', '**/vite.config.ts', 'apps/dark-store-mobile/**', 'apps/delivery-mobile/**', 'apps/picker-mobile/**', 'apps/restaurant-mobile/**', 'apps/*-web/**', 'ECC/**',
+    '**/dist/**', 'packages/db/src/generated/**', 'node_modules/', '.opencode/', 'scripts/', '**/*.test.ts', 'vitest.integration.ts', '**/vite.config.ts', 'apps/dark-store-mobile/**', 'apps/delivery-mobile/**', 'apps/picker-mobile/**', 'apps/restaurant-mobile/**',
+    // Web apps are being brought under lint one reviewable batch at a time (#208).
+    // supplier-web and manager-web are lint-clean and covered by `pnpm lint`;
+    // the rest remain temporarily excluded until their baseline is fixed.
+    'apps/admin-web/**', 'apps/buyer-web/**', 'apps/dark-store-web/**', 'apps/restaurant-web/**', 'apps/support-web/**', 'ECC/**',
     // In-process seam modules + hot files with lint exemptions (see docs/PROTOTYPES.md)
     'packages/modules/config/src/routes.ts', 'packages/modules/dispatch/src/service.ts', 'packages/modules/images/**', 'packages/modules/moderation/**', 'packages/modules/risk-engine/**', 'packages/modules/supplier/**', 'packages/modules/webhooks/**', 'packages/modules/order/src/service.ts', 'apps/backend/monolith/src/server.ts',
     // tsc -b declaration output lands next to sources in some packages; it is

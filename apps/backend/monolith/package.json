@@ -42,9 +42,9 @@
     "express-rate-limit": "^8.7.5",
     "h3-js": "^4.5.0",
     "helmet": "^8.0.0",
-    "ioredis": "^6.0.0",
+    "ioredis": "^6.1.1",
     "rate-limit-redis": "^6.0.2",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@types/compression": "^1.8.1",

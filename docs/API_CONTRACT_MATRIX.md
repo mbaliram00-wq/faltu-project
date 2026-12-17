@@ -1,6 +1,6 @@
 # API Contract Matrix — Faltu Monolith
 
-**Last Updated:** 2026-11-26
+**Last Updated:** 2026-12-04
 **Status: Partial** — evolving route inventory; verify against mounted handlers and OpenAPI.
 **Human reference:** [API.md](./API.md)
 **Machine contract:** [openapi.yml](./openapi.yml)
@@ -309,7 +309,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `dispatch-offers` | POST | `/dispatch/offers` | `packages/modules/dispatch/src/routes.ts` | partner/manager/admin/support | `createDispatchOffers` | top-N on PACKED; production filters all rider candidates by current online heartbeat and persisted rider-role identity; missing store/customer pin escalates without offers; zero configured pool returns no offers. Forced riders do not bypass live checks. |
 | `dispatch-my-offers` | GET | `/dispatch/my-offers` | `packages/modules/dispatch/src/routes.ts` | rider | `listMyDispatchOffers` | open offers; lazy expiry sweep |
 | `dispatch-availability-get` | GET | `/dispatch/availability` | `packages/modules/dispatch/src/routes.ts` | rider | `getRiderAvailability` | online/offline gate; heartbeat TTL |
-| `dispatch-availability-set` | POST | `/dispatch/availability` | `packages/modules/dispatch/src/routes.ts` | rider | `setRiderAvailability` | `{ online }`; offline excluded from offers |
+| `dispatch-availability-set` | POST | `/dispatch/availability` | `packages/modules/dispatch/src/routes.ts` | rider | `setRiderAvailability` | `{ online, intent?, heartbeat? }`; heartbeat renews only, never creates/revives; legacy offline→online 409 `CLIENT_UPGRADE_REQUIRED`; offline excluded from offers |
 | `dispatch-contact-capability` | GET | `/dispatch/contact-capability` | `packages/modules/dispatch/src/routes.ts` | rider | `getRiderContactCapability` | server-configured provider capability only; private/no-store; default disabled |
 | `dispatch-contact-session` | POST | `/dispatch/orders/:orderId/contact-session` | `packages/modules/dispatch/src/routes.ts` + monolith `dispatchDeps` | current assigned rider | `createRiderContactSession` | strict UUID; active assignment/status rechecked; one-way Exotel virtual number; no raw phone response; default disabled |
 | `dispatch-batch-status` | GET | `/dispatch/batch/status` | `packages/modules/dispatch/src/routes.ts` | admin | `batchCollectorStatus` | peak window collector state |
@@ -426,6 +426,8 @@ Writers: monolith `onStatusChange` → Prisma `Notification` + Redis `ws:broadca
 | `store-support-case-update` | PATCH | `/stores/:storeId/support-cases/:id` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `patchStoreSupportCase` | Status limited to `OPEN\|RESOLVED\|CLOSED` |
 | `store-support-case-reply` | POST | `/stores/:storeId/support-cases/:id/messages` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin/support | `replyStoreSupportCase` | `{ body \| message }` appends a SupportCaseMessage (`authorId` = `sub`). Optional `Idempotency-Key` (case+author scoped): same payload → 200 replay, different payload → 409 |
 | `store-category-config` | PUT | `/stores/:storeId/categories/:name` | `packages/modules/catalog/src/routes.ts` | partner/manager/admin | `upsertCategoryConfig` | `{ listed?: boolean, sortOrder?: integer (-10000..10000), timings? }` upsert |
+| `support-case-create` | POST | `/support` | `packages/modules/support/src/routes.ts` | buyer/rider | `createCase` | `{ subject, message, orderId? }`; attribution bound to the token; a linked order must be the buyer's own or the rider's current assignment, else the same non-disclosing 403 |
+| `support-case-timeline` | GET | `/support/:id/timeline` | `packages/modules/support/src/routes.ts` | owner buyer/rider + admin/support | `getCaseTimeline` | Case messages + order event trail; the linked order is re-authorized on every read and its events are omitted on denial |
 
 ---
 

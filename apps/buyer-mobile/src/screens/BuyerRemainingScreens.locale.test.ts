@@ -11,6 +11,7 @@ const settings = read('./SettingsScreen.tsx');
 const filters = read('../components/FiltersSheet.tsx');
 const screenHeader = read('../components/ScreenHeader.tsx');
 const tracking = read('./OrderTrackingScreen.tsx');
+const timeline = read('../components/TrackingTimelineView.tsx');
 const orders = read('./OrdersScreen.tsx');
 const addressPicker = read('./AddressPickerScreen.tsx');
 const emptyState = read('../components/EmptyStateView.tsx');
@@ -71,6 +72,10 @@ describe('remaining buyer screen localization', () => {
   it('localizes rider distance, return references and event timestamps', () => {
     expect(tracking).toContain("t('tracking.distanceAway')");
     expect(orders).toContain("t('orders.returnReference')");
-    expect(orders).toContain("locale === 'en' ? 'en-IN' : 'hi-IN'");
+    expect(orders).toContain("navigate('orderTracking', { orderId: id })");
+    expect(tracking).toContain('stepTimesFromEvents(tl?.events)');
+    expect(tracking).toContain('<TrackingTimelineView timeline={timeline} times={stepTimes} />');
+    expect(timeline).toContain("new Date(times[step.id]).toLocaleString(locale === 'en' ? 'en-IN' : 'hi-IN'");
+    expect(timeline).toContain("t('tracking.doneAt')");
   });
 });

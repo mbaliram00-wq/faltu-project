@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes } from 'react';
+import { useWebLocale } from './LocaleProvider';
 
 interface StepperProps {
   value: number;
@@ -19,20 +20,21 @@ function StepperBtn({ children, ...props }: StepperBtnProps) {
 }
 
 export function Stepper({ value, onChange, min = 1, max = 99, className, disabled = false, canInc = true }: StepperProps) {
+  const { t } = useWebLocale();
   return (
     <div className={`stepper ${className ?? ''}`.trim()}>
       <StepperBtn
         onClick={() => onChange?.(Math.max(min, value - 1))}
         disabled={disabled || value <= min}
-        aria-label="Decrease"
+        aria-label={t('cart.decrease')}
       >
         −
       </StepperBtn>
-      <span className="stepper-qty">{value}</span>
+      <span className="stepper-qty" aria-live="polite">{value}</span>
       <StepperBtn
         onClick={() => onChange?.(Math.min(max, value + 1))}
         disabled={disabled || !canInc || value >= max}
-        aria-label="Increase"
+        aria-label={t('cart.increase')}
       >
         +
       </StepperBtn>

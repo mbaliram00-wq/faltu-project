@@ -406,6 +406,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const productsScopeRef = useRef('');
   const [settlements, setSettlements] = useState<PayoutSettlement[]>([]);
   const [settlementsLoadState, setSettlementsLoadState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const settlementFlight = useRef<{ generation: number } | null>(null);
   const [exportingStatements, setExportingStatements] = useState(false);
   const [feedback, setFeedback] = useState<
     {
@@ -643,15 +644,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const pendingLoadRef = useRef(false);
   const loadRef = useRef<((opts?: { quiet?: boolean }) => Promise<void>) | null>(null);
 
-  // Suspend display-only clock work when signed out or backgrounded.
-  // Foreground-gated polling is handled separately; push lifecycle is unchanged.
-  const now = useNow(orders.some((o) => primaryCta(String(o.status)) !== null) || Object.keys(handoverCode).length > 0 ? 1_000 : 30_000, Boolean(token) && appActive);
+  const hasHandoverCode = Object.keys(handoverCode).length > 0;
+  const fastClock = hasHandoverCode || orders.some((o) => primaryCta(String(o.status)) !== null);
+  // No UI countdown work while signed out or backgrounded. Server polling,
+  // sockets and notification registration have their own independent lifecycles.
+  const now = useNow(fastClock ? 1_000 : 30_000, Boolean(token) && appActive);
   useEffect(() => {
-    if (Object.keys(handoverCode).length === 0) return;
-    setHandoverCode((previous) => Object.fromEntries(
-      Object.entries(previous).filter(([, value]) => activeHandoverCode(value)),
-    ));
-  }, [now, handoverCode]);
+    if (!hasHandoverCode) return;
+    const clock = Math.max(now, Date.now());
+    setHandoverCode((previous) => {
+      const valid = Object.entries(previous).filter(([, value]) => activeHandoverCode(value, clock));
+      // Keep the same object when nothing changed; don't extend fast ticks
+      // merely because an expired code remains in the in-memory map.
+      return valid.length === Object.keys(previous).length ? previous : Object.fromEntries(valid);
+    });
+  }, [now, hasHandoverCode, appActive]);
 
   const say = useCallback((msg: string, tone: Tone = 'neutral') => {
     setToast({ msg, tone });
@@ -665,6 +672,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setMe(null);
     setStoreId('');
     setStore(null);
+    storeReadId.current += 1;
+    menuReadId.current += 1;
+    intakeFlight.current = null;
+    menuFlight.current = null;
+    addonFlight.current = null;
+    categoryReadId.current += 1;
+    categoryFlight.current = null;
+    confirmCategories(false);
+    settlementFlight.current = null;
+    confirmMenu(false);
     boardReadRevision.current += 1;
     kitchenFlight.current = null;
     publishBoardRows([]);
@@ -705,11 +722,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setRiderInfo({});
     setAcceptFor('');
     setPrepDraft('');
-    setHandoverCode({});
-    setHandoverBusy('');
     handoverDetailVersion.current += 1;
+    handoverFlagVersion.current += 1;
     handoverFlight.current = null;
+    expandedRef.current = null;
+    setHandoverCode({});
     setHandoverEnabled(false);
+    setHandoverBusy('');
     ackedRef.current.clear();
     seenEventsRef.current.clear();
     coldStartRef.current = false;
@@ -735,6 +754,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setStoreStaff([]);
     setStoreLeaves([]);
     setStoreCases([]);
+    storeCasesScopeRef.current = '';
     setCategoryConfigs([]);
     setOwnerForm({});
     setStoreAddons([]);
@@ -995,32 +1015,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           setReport(null);
           setMetrics(null);
           closeDishEditor();
+          menuReadId.current += 1;
+          storeReadId.current += 1;
+          categoryReadId.current += 1;
+          confirmCategories(false);
+          setCategoryConfigs([]);
+          confirmMenu(false);
           setProducts([]);
+          setStore(null);
         }
         setStoreId(sid);
-
-        // Statements are self-scoped by session token subject; they do not require a storeId claim.
-        if (u.role === 'partner') {
-          // Reuse cached rows only when they belong to this authenticated partner.
-          setSettlements((current) =>
-            current.every((row) => row.payeeId === u.sub && row.payeeType === 'partner') ? current : [],
-          );
-          setSettlementsLoadState('loading');
-          try {
-            const response = await api.listMySettlements(50);
-            if (!isCurrentSession()) return;
-            const rows = assertPartnerSettlementOwnership(response, u.sub);
-            setSettlements([...rows]);
-            setSettlementsLoadState('ready');
-          } catch {
-            if (!isCurrentSession()) return;
-            // Preserve only this partner's last successful snapshot; never display another account's data.
-            setSettlementsLoadState('error');
-          }
-        } else {
-          setSettlements([]);
-          setSettlementsLoadState('idle');
-        }
 
         let menuReadFailed = false;
         if (sid) {
@@ -1101,6 +1105,30 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           publishBoardState('confirmed');
           setLastLoadedAt(Date.now());
           boardPublished = true;
+        }
+
+        // The order board is time-critical; finance is independent and must not hold its refresh.
+        if (u.role === 'partner') {
+          setSettlements((rows) => rows.every((row) => row.payeeId === u.sub && row.payeeType === 'partner') ? rows : []);
+          if (settlementFlight.current?.generation !== generation) {
+            const owner = { generation };
+            settlementFlight.current = owner;
+            const current = () => generation === authGenerationRef.current && settlementFlight.current === owner;
+            setSettlementsLoadState('loading');
+            void api.listMySettlements(50).then((response) => {
+              if (!current()) return;
+              setSettlements([...assertPartnerSettlementOwnership(response, u.sub)]);
+              setSettlementsLoadState('ready');
+            }).catch(() => {
+              if (current()) setSettlementsLoadState('error');
+            }).finally(() => {
+              if (settlementFlight.current === owner) settlementFlight.current = null;
+            });
+          }
+        } else {
+          settlementFlight.current = null;
+          setSettlements([]);
+          setSettlementsLoadState('idle');
         }
 
         // Reports are read-only and not a prerequisite for the next board refresh.
@@ -1439,6 +1467,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     }
 
     let active = true;
+    const generation = loadGeneration;
+    const current = () => active && generation === authGenerationRef.current;
     let registering = false;
     let refreshQueued = false;
     let latestRotatedToken = '';
@@ -1446,8 +1476,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     // after an OS rotation, persist the newer rotated token, never the stale read.
     let registrationQueue: Promise<unknown> = Promise.resolve();
     const register = (deviceToken: string, platform?: string) => {
-      const tokenToPersist = latestRotatedToken || deviceToken;
-      const write = registrationQueue.then(() => api.registerDeviceToken(tokenToPersist, platform));
+      const write = registrationQueue.then(() => {
+        if (!current()) throw new Error('Push registration session changed');
+        return api.registerDeviceToken(latestRotatedToken || deviceToken, platform);
+      });
       registrationQueue = write.then(() => undefined, () => undefined);
       return write;
     };
@@ -1463,6 +1495,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     );
 
     const syncRegistration = async (requestPermission: boolean) => {
+      if (!current()) return;
       if (registering) {
         refreshQueued = true;
         return;
@@ -1471,17 +1504,18 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       try {
         // Do not let a stale account registration race ahead of a queued logout.
         const previousAccountRevoked = await flushPendingPartnerLogouts(API_BASE);
+        if (!current()) return;
         if (!previousAccountRevoked) {
-          if (active) setPushSetup('error');
+          if (current()) setPushSetup('error');
           return;
         }
         const status = requestPermission
           ? await registerForPush(register)
           : await refreshPushRegistration(register);
-        if (active) setPushSetup(status);
+        if (current()) setPushSetup(status);
       } finally {
         registering = false;
-        if (active && refreshQueued) {
+        if (current() && refreshQueued) {
           refreshQueued = false;
           void syncRegistration(false);
         }
@@ -1501,7 +1535,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       stopTokenListener();
       appStateSubscription.remove();
     };
-  }, [token, api]);
+  }, [token, api, loadGeneration]);
 
   // Push arrivals/taps: dedupe by order, then reconcile the board. A tap also
   // jumps to the Orders tab with the search focused on that order.
@@ -1558,7 +1592,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       setBusy(key);
       try {
         const message = await fn();
-        if (generation === authGenerationRef.current) say(message, 'success');
+        if (generation === authGenerationRef.current && message) say(message, 'success');
       } catch (e) {
         if (generation === authGenerationRef.current) {
           say(friendlyError(e), 'error');
@@ -1619,7 +1653,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const startAccept = (o: Order) => {
     if (!canActOnBoard(o)) return;
     setAcceptFor(String(o.id));
-    setPrepDraft(store?.prepMinutes ? String(store.prepMinutes) : '');
+    setPrepDraft(String(o.storeId) === storeId && store?.prepMinutes ? String(store.prepMinutes) : '');
   };
 
   const confirmAccept = (o: Order) => {
@@ -2398,13 +2432,18 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       const msg = (ownerForm[`rating-reply:${f.orderId}`] ?? '').trim();
       if (!msg) return 'Reply text required';
       if (!storeId) return 'No store';
+      const generation = loadGeneration;
+      const scope = productsScopeRef.current;
+      const key = `rating-reply:${f.orderId}`;
+      const submitted = ownerForm[key];
       const updated = await api.replyStoreRating(storeId, f.orderId, msg);
+      if (generation !== authGenerationRef.current || scope !== productsScopeRef.current) return '';
       setFeedback((rows) =>
         rows.map((r) =>
           r.orderId === f.orderId ? { ...r, reply: updated.reply ?? msg, repliedAt: updated.repliedAt ?? null } : r,
         ),
       );
-      setOwnerForm((form) => ({ ...form, [`rating-reply:${f.orderId}`]: '' }));
+      setOwnerForm((form) => form[key] === submitted ? { ...form, [key]: '' } : form);
       return 'Reply posted';
     });
 
@@ -5846,6 +5885,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                       setBusiness(null);
                       setRealCounts(null);
                       setRiderInfo({});
+                      expandedRef.current = null;
                       setExpanded(null);
                       clearTimeline();
                       setHandoverCode({});

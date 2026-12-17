@@ -39,7 +39,7 @@ describe('buyer-web checkout address gate', () => {
 
   it('does not let legacy buy-now bypass the saved address and quote-first cart flow', () => {
     const main = readSource('../main.ts');
-    const buyNow = main.slice(main.indexOf('async function placeAndPay'), main.indexOf('/** Available add-ons'));
+    const buyNow = main.slice(main.indexOf('async function placeAndPay'), main.indexOf('/** One first-add workflow'));
     expect(buyNow).toContain('Add the item to your cart');
     expect(buyNow).not.toContain('createOrder(');
     expect(buyNow).not.toContain('createPaymentCheckout(');

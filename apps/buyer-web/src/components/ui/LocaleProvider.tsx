@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
 export const WEB_LOCALES = ['en', 'hi', 'bho'] as const;
 export type WebLocale = (typeof WEB_LOCALES)[number];
@@ -194,6 +194,22 @@ export const WEB_LOCALE_DICTIONARIES: Record<WebLocale, Record<string, string>> 
     "store.outsideArea": "It may be outside your area",
     "store.openNow": "Open now",
     "store.closedOpens": "Closed · opens {time}",
+    "store.closed": "Closed",
+    "cart.addAction": "Add",
+    "cart.adding": "Adding…",
+    "cart.unavailable": "Unavailable",
+    "cart.decrease": "Decrease quantity",
+    "cart.increase": "Increase quantity",
+    "addon.choose": "Choose add-ons",
+    "addon.estimate": "Estimated total {amount}",
+    "addon.cancel": "Cancel",
+    "addon.confirm": "Add to cart",
+    "addon.readFailed": "Could not load add-ons. Try adding the dish again.",
+    "addon.itemChanged": "Item is no longer available. Refresh the menu.",
+    "addon.optionsChanged": "Add-on choices or prices changed. Choose again before adding.",
+    "addon.otherStore": "Your cart belongs to another store. Review or clear it before customizing this dish.",
+    "addon.cartChanged": "Cart changed. Review existing items before adding this dish.",
+    "store.estimatedMinutes": "About {minutes} min",
     "store.freeDelivery": "Free delivery",
     "store.delivery": "delivery",
     "store.freeAbove": "Free delivery above {amount}",
@@ -202,6 +218,8 @@ export const WEB_LOCALE_DICTIONARIES: Record<WebLocale, Record<string, string>> 
     "store.all": "All",
     "store.menu": "Menu",
     "store.searchMenu": "Search menu…",
+    "store.menuLoading": "Loading menu…",
+    "store.menuFailed": "Could not load this menu. Try again.",
     "store.noItems": "No items available",
     "store.tryCategory": "Try another category",
     "store.cartSummary": "Cart summary",
@@ -436,6 +454,22 @@ export const WEB_LOCALE_DICTIONARIES: Record<WebLocale, Record<string, string>> 
     "store.outsideArea": "यह आपके क्षेत्र से बाहर हो सकता है",
     "store.openNow": "अभी खुला है",
     "store.closedOpens": "बंद · {time} बजे खुलेगा",
+    "store.closed": "बंद",
+    "cart.addAction": "जोड़ें",
+    "cart.adding": "जोड़ रहे हैं…",
+    "cart.unavailable": "उपलब्ध नहीं",
+    "cart.decrease": "मात्रा घटाएँ",
+    "cart.increase": "मात्रा बढ़ाएँ",
+    "addon.choose": "अतिरिक्त विकल्प चुनें",
+    "addon.estimate": "अनुमानित कुल {amount}",
+    "addon.cancel": "रद्द करें",
+    "addon.confirm": "कार्ट में जोड़ें",
+    "addon.readFailed": "अतिरिक्त विकल्प लोड नहीं हुए। फिर से कोशिश करें।",
+    "addon.itemChanged": "यह आइटम अब उपलब्ध नहीं है। मेन्यू रीफ़्रेश करें।",
+    "addon.optionsChanged": "अतिरिक्त विकल्प या कीमतें बदल गई हैं। जोड़ने से पहले फिर चुनें।",
+    "addon.otherStore": "कार्ट दूसरे स्टोर का है। इस डिश में बदलाव करने से पहले कार्ट देखें या खाली करें।",
+    "addon.cartChanged": "कार्ट बदल गया है। यह डिश जोड़ने से पहले मौजूदा आइटम देखें।",
+    "store.estimatedMinutes": "लगभग {minutes} मिनट",
     "store.freeDelivery": "मुफ़्त डिलीवरी",
     "store.delivery": "डिलीवरी",
     "store.freeAbove": "{amount} से ऊपर मुफ़्त डिलीवरी",
@@ -444,6 +478,8 @@ export const WEB_LOCALE_DICTIONARIES: Record<WebLocale, Record<string, string>> 
     "store.all": "सभी",
     "store.menu": "मेन्यू",
     "store.searchMenu": "मेन्यू खोजें…",
+    "store.menuLoading": "मेन्यू लोड हो रहा है…",
+    "store.menuFailed": "मेन्यू लोड नहीं हो सका। फिर कोशिश करें।",
     "store.noItems": "कोई सामान उपलब्ध नहीं है",
     "store.tryCategory": "दूसरी श्रेणी चुनें",
     "store.cartSummary": "कार्ट का सारांश",
@@ -678,6 +714,22 @@ export const WEB_LOCALE_DICTIONARIES: Record<WebLocale, Record<string, string>> 
     "store.outsideArea": "ई रउरा इलाका से बाहर हो सकेला",
     "store.openNow": "अभी खुलल बा",
     "store.closedOpens": "बंद बा · {time} बजे खुली",
+    "store.closed": "बंद बा",
+    "cart.addAction": "जोड़ीं",
+    "cart.adding": "जोड़ल जा रहल बा…",
+    "cart.unavailable": "उपलब्ध नइखे",
+    "cart.decrease": "मात्रा घटाईं",
+    "cart.increase": "मात्रा बढ़ाईं",
+    "addon.choose": "अतिरिक्त विकल्प चुनीं",
+    "addon.estimate": "अनुमानित कुल {amount}",
+    "addon.cancel": "रद्द करीं",
+    "addon.confirm": "कार्ट में जोड़ीं",
+    "addon.readFailed": "अतिरिक्त विकल्प लोड ना भइल। फेर कोशिश करीं।",
+    "addon.itemChanged": "ई आइटम अब उपलब्ध नइखे। मेन्यू फेर से लोड करीं।",
+    "addon.optionsChanged": "अतिरिक्त विकल्प भा दाम बदल गइल बा। जोड़े से पहिले फेर चुनीं।",
+    "addon.otherStore": "कार्ट दोसर स्टोर के बा। डिश में बदलाव से पहिले कार्ट देखीं चाहे खाली करीं।",
+    "addon.cartChanged": "कार्ट बदल गइल बा। ई डिश जोड़े से पहिले पुरान आइटम देखीं।",
+    "store.estimatedMinutes": "करीब {minutes} मिनट",
     "store.freeDelivery": "फ्री डिलीवरी",
     "store.delivery": "डिलीवरी",
     "store.freeAbove": "{amount} से ऊपर फ्री डिलीवरी",
@@ -686,6 +738,8 @@ export const WEB_LOCALE_DICTIONARIES: Record<WebLocale, Record<string, string>> 
     "store.all": "सब",
     "store.menu": "मेन्यू",
     "store.searchMenu": "मेन्यू खोजीं…",
+    "store.menuLoading": "मेन्यू लोड हो रहल बा…",
+    "store.menuFailed": "मेन्यू लोड ना हो सकल। फेर कोशिश करीं।",
     "store.noItems": "कवनो सामान उपलब्ध नइखे",
     "store.tryCategory": "दोसर श्रेणी चुनीं",
     "store.cartSummary": "कार्ट के हिसाब",
@@ -755,10 +809,21 @@ function readSavedLocale(): WebLocale {
   }
 }
 
+let activeWebLocale: WebLocale | null = null;
+export function currentWebText(key: string): string {
+  return translateWebLocale(activeWebLocale ?? readSavedLocale(), key);
+}
+
 export function LocaleProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<WebLocale>(readSavedLocale);
 
+  useEffect(() => {
+    activeWebLocale = locale;
+    if (typeof document !== 'undefined') document.documentElement.lang = locale;
+  }, [locale]);
+
   const setLocale = useCallback((next: WebLocale) => {
+    activeWebLocale = next;
     setLocaleState(next);
     if (typeof window !== 'undefined') {
       try {

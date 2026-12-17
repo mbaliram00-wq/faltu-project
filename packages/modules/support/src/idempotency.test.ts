@@ -12,6 +12,7 @@ const db = vi.hoisted(() => ({
 vi.mock('@faltu/db', () => ({ prisma: db }));
 
 const input = {
+  viewer: { role: 'buyer', id: 'customer' },
   buyerId: 'customer', subject: 'Missing item', message: 'Milk missing', idempotencyKey: 'retry-1',
 };
 const reply = {
@@ -64,6 +65,9 @@ describe('support operation retries', () => {
   it.each(['buyer', 'rider'])('serializes simultaneous %s creates and replays the winner', async (role) => {
     const request = {
       ...input,
+      viewer: role === 'buyer'
+        ? { role: 'buyer', id: 'customer' }
+        : { role: 'rider', id: 'customer' },
       buyerId: role === 'buyer' ? 'customer' : undefined,
       riderId: role === 'rider' ? 'customer' : undefined,
     };
@@ -82,8 +86,10 @@ describe('support operation retries', () => {
   it('keeps distinct actors and operations independent even for the same text', async () => {
     await createCase(input, deps);
     await createCase({ ...input, idempotencyKey: 'retry-2' }, deps);
-    await createCase({ ...input, buyerId: 'customer2' }, deps);
-    await createCase({ ...input, buyerId: undefined, riderId: 'customer' }, deps);
+    await createCase({ ...input, viewer: { role: 'buyer', id: 'customer2' }, buyerId: 'customer2' }, deps);
+    await createCase({
+      ...input, viewer: { role: 'rider', id: 'customer' }, buyerId: undefined, riderId: 'customer',
+    }, deps);
     expect(cases).toHaveLength(4);
     expect(messages).toHaveLength(4);
   });
@@ -138,5 +144,7 @@ it('reads a committed concurrent winner outside the failed create transaction', 
   db.$transaction.mockRejectedValueOnce({ code: 'P2002' });
   await expect(createCase({ ...input, message: 'not identical' }, deps)).rejects.toMatchObject({ statusCode: 409 });
   db.$transaction.mockRejectedValueOnce({ code: 'P2002' });
-  await expect(createCase({ ...input, buyerId: 'different' }, deps)).rejects.toMatchObject({ code: 'P2002' });
+  await expect(createCase({
+    ...input, viewer: { role: 'buyer', id: 'different' }, buyerId: 'different',
+  }, deps)).rejects.toMatchObject({ code: 'P2002' });
 });

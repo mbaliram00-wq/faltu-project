@@ -25,3 +25,25 @@ export function snapshotForScope<T>(
 ): ScopedOrdersSnapshot<T> | null {
   return snapshot?.scopeKey === requestedScopeKey ? snapshot : null;
 }
+
+/** Assignment detail is valid only for this board scope and exact order status. */
+export function riderDetailKey(scopeKey: string | null, orderId: string, status: string): string | null {
+  return scopeKey === null ? null : JSON.stringify([scopeKey, orderId, status]);
+}
+
+export type RiderDetail =
+  | { state: 'loading' }
+  | { state: 'ready'; text: string }
+  | { state: 'error' };
+
+/** An invalidated or superseded request cannot repopulate the cache. */
+export function completeRiderDetail(
+  cache: Map<string, RiderDetail>,
+  key: string,
+  pending: RiderDetail,
+  result: RiderDetail,
+): boolean {
+  if (cache.get(key) !== pending || pending.state !== 'loading') return false;
+  cache.set(key, result);
+  return true;
+}

@@ -57,6 +57,8 @@ export function withRetry(
     init?: Parameters<typeof globalThis.fetch>[1],
   ): ReturnType<typeof globalThis.fetch> {
     let lastError: unknown;
+    // A generic transport cannot know whether the server committed a write, so
+    // only a keyed mutation (owner-bound Idempotency-Key) or a read is retried.
     const replayable = isReplayableMutation(input, init);
     const attempts = replayable ? maxRetries : 0;
     const signal = init?.signal ?? (typeof Request !== 'undefined' && input instanceof Request ? input.signal : undefined);

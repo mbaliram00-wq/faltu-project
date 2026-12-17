@@ -150,7 +150,7 @@ function ItemDetailModal({ productId, onClose }: { productId: string; onClose: (
       <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
         {product.available === 0
           ? <span className="muted">Out of stock</span>
-          : <AddToCartButton productId={productId} />}
+          : <AddToCartButton productId={productId} storeId={product.storeId} />}
       </div>
     </div>
   );

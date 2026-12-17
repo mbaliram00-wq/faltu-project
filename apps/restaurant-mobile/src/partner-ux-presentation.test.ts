@@ -100,6 +100,9 @@ describe('restaurant partner presentation', () => {
     const load = source.slice(source.indexOf('const load = useCallback('), source.indexOf('loadRef.current = load;'));
     expect(load).toContain('rangeVersion === reportRangeVersion.current');
     expect(load).toContain('const days = reportDaysRef.current;');
+    expect(load).toContain('void runScopedReportReads(batchCurrent, [');
+    expect(load).toContain('reportFlight.current?.key !== key');
+    expect(load).toContain('reportFlight.current === owner');
     expect(load).toContain('api.getStoreReport(sid, days)');
     expect(load).toContain('api.getStoreMetrics(sid, days)');
     expect(load).toContain('if (current()) setBusiness(result);');

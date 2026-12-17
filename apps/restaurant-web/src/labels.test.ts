@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
-import { bucketOf, primaryCta, canCancel, storeStatusLabel, intakeAction, ticketLines, funnelPct, barScaleMax } from './labels.js';
+import { bucketOf, orderWaitCopy, payoutRecordLabel, settlementRecordLabel, primaryCta, canCancel, storeStatusLabel, intakeAction, ticketLines, funnelPct, barScaleMax } from './labels.js';
 
 describe('restaurant partner bucket', () => {
   it('maps the four live prep states', () => {
@@ -14,6 +14,26 @@ describe('restaurant partner bucket', () => {
     expect(bucketOf('IN_TRANSIT')).toBe('HANDED_OFF');
     expect(bucketOf('DELIVERED')).toBe('COMPLETED');
     expect(bucketOf('UNRECOGNIZED_SERVER_STATE')).toBe('UNKNOWN');
+  });
+});
+
+describe('handoff presentation', () => {
+  it('keeps assigned orders on the ready lane without a kitchen mutation', () => {
+    expect(bucketOf('ASSIGNED')).toBe('READY');
+    expect(primaryCta('ASSIGNED')).toBeNull();
+    expect(orderWaitCopy('ASSIGNED')).toBe('Rider assigned — awaiting pickup');
+  });
+
+  it('distinguishes physical pickup from assignment and transit', () => {
+    expect(bucketOf('PICKED_UP')).toBe('HANDED_OFF');
+    expect(bucketOf('IN_TRANSIT')).toBe('HANDED_OFF');
+    expect(orderWaitCopy('PACKED')).toBe('Waiting for a rider');
+    expect(orderWaitCopy('PICKED_UP')).toBe('Picked up by rider');
+    expect(orderWaitCopy('IN_TRANSIT')).toBe('Out for delivery');
+  });
+
+  it('requests refresh rather than inventing a rider for unknown states', () => {
+    expect(orderWaitCopy('UNRECOGNIZED_SERVER_STATE')).toBe('Refresh order status');
   });
 });
 
@@ -170,5 +190,22 @@ describe('Owner Hub helpers', () => {
     expect(barScaleMax([])).toBe(1);
     expect(barScaleMax([0, 0])).toBe(1);
     expect(barScaleMax([3, 7])).toBe(7);
+  });
+});
+
+describe('financial record presentation', () => {
+  it('does not treat creation of a payout record as disbursement', () => {
+    expect(settlementRecordLabel('PAYOUT_CREATED')).toBe('Payout record created');
+    expect(payoutRecordLabel('PENDING')).toBe('Payout record pending');
+    expect(payoutRecordLabel('PROCESSING')).toBe('Payout record processing');
+    expect(payoutRecordLabel('SUCCESS')).toBe('Success recorded — check bank credit');
+  });
+
+  it('distinguishes missing, failed, reversed and unknown records', () => {
+    expect(payoutRecordLabel(null)).toBe('No payout record available');
+    expect(payoutRecordLabel('FAILED')).toBe('Payout record failed');
+    expect(payoutRecordLabel('REVERSED')).toBe('Payout record reversed');
+    expect(payoutRecordLabel('UNEXPECTED')).toBe('Unknown payout record status');
+    expect(settlementRecordLabel('UNEXPECTED')).toBe('Unknown statement status');
   });
 });

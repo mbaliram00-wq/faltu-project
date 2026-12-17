@@ -179,6 +179,33 @@ describe('createApiClient', () => {
     expect(onUnauthorized).not.toHaveBeenCalled();
   });
 
+  it('does not replay the retired bearer when the session ends during refresh', async () => {
+    let current: string | null = 'tok';
+    const seen: (string | undefined)[] = [];
+    const onUnauthorized = vi.fn(async () => { current = null; });
+    const fetchImpl = vi.fn().mockImplementation(async (_url: string, init?: { headers: Record<string, string> }) => {
+      seen.push(init?.headers?.Authorization);
+      return {
+        ok: false,
+        status: 401,
+        statusText: 'Unauthorized',
+        text: async () =>
+          JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'Authentication required' } }),
+      };
+    });
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => current,
+      onUnauthorized,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await expect(client.listOrders()).rejects.toMatchObject({ status: 401 });
+    // The first attempt carried the session bearer; the retry must not replay it.
+    expect(seen[0]).toBe('Bearer tok');
+    expect(seen[1]).toBeUndefined();
+  });
+
   it('401 with a bearer token signals session death and retries once', async () => {
     const onUnauthorized = vi.fn().mockResolvedValue(undefined);
     const fetchImpl = vi.fn().mockResolvedValue({

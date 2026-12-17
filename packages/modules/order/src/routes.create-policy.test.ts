@@ -8,6 +8,7 @@ vi.mock('@faltu/db', () => ({
   prisma: {
     order: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn() },
     staff: { findMany: vi.fn().mockResolvedValue([]) },
+    orderCreationIdempotency: { updateMany: vi.fn(), findUnique: vi.fn(), create: vi.fn() },
   },
 }));
 
@@ -23,7 +24,7 @@ let role = 'buyer';
 let server: Server;
 let base = '';
 
-describe('POST /orders production order-creation policy', () => {
+describe('POST /orders order-creation policy', () => {
   beforeEach(async () => {
     vi.stubEnv('NODE_ENV', 'production');
     role = 'buyer';
@@ -108,6 +109,27 @@ describe('POST /orders production order-creation policy', () => {
     });
     expect(prisma.order.create).not.toHaveBeenCalled();
   });
+
+  it.each([undefined, 'PREPAID'] as const)(
+    'rejects unavailable prepaid checkout (tender %s) before claiming an order in development',
+    async (paymentMethod) => {
+      // Match the COD-only demo runtime, not the separate production pin/pricing guards.
+      vi.stubEnv('NODE_ENV', 'development');
+      const response = await fetch(`${base}/orders`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'Idempotency-Key': 'create-prepaid-disabled-001' },
+        body: JSON.stringify({ ...body, paymentMethod }),
+      });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        error: { details: { code: 'ONLINE_PAYMENT_UNAVAILABLE' } },
+      });
+      expect(prisma.orderCreationIdempotency.updateMany).not.toHaveBeenCalled();
+      expect(prisma.orderCreationIdempotency.findUnique).not.toHaveBeenCalled();
+      expect(prisma.orderCreationIdempotency.create).not.toHaveBeenCalled();
+      expect(prisma.order.create).not.toHaveBeenCalled();
+    },
+  );
 
   it('rejects a rider identity creating a buyer order before business side effects', async () => {
     role = 'rider';

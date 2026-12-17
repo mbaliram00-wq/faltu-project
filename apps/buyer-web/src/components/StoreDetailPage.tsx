@@ -8,7 +8,7 @@ import { Skeleton } from './ui/Skeleton';
 import { PageContainer } from './ui/PageContainer';
 import { ProductCard, type ProductCardProduct } from './ui/ProductCard';
 import { FilterBar } from './ui/FilterBar';
-import { imgSrc, storeCuisine, storeRating } from '../lib/media';
+import { imgSrc, storeCuisine, storeRating, productsForStore } from '../lib/media';
 import { useWebLocale } from './ui/LocaleProvider';
 
 export function StoreDetailPage() {
@@ -18,6 +18,10 @@ export function StoreDetailPage() {
   const products = useStore((s) => s.products ?? []);
   const bootLoading = useStore((s) => s.bootLoading ?? false);
   const category = useStore((s) => s.productCategory ?? '');
+  const isRestaurant = useStore((s) => s.serviceMode === 'restaurants');
+  const deliveryPinKey = useStore((s) => s.deliveryPinKey ?? 'no-pin');
+  const detailDelivery = useStore((s) => s.storeDetailDelivery);
+  const refreshDelivery = useStore((s) => s.refreshStoreDetailDelivery);
   const selectStore = useStore((s) => s.selectStore);
   const setCat = useStore((s) => s.setProductCategory);
   const cart = useStore((s) => s.cart);
@@ -25,16 +29,42 @@ export function StoreDetailPage() {
   const cartTotals = useStore((s) => s.cartTotals);
   const startCheckout = useStore((s) => s.startCheckout);
   const [menuQ, setMenuQ] = useState('');
+  const [menuAttempt, setMenuAttempt] = useState(0);
+  const [menuRead, setMenuRead] = useState<{ storeId: string; attempt: number; state: 'loading' | 'ready' | 'error' } | null>(null);
 
   useEffect(() => {
-    // Always reload on mount: `products` may hold cross-store search results
-    // (shared state), so matching selectedStoreId does not mean fresh data.
-    if (storeId) void selectStore?.(storeId);
-  }, [storeId, selectStore]);
+    if (!storeId) return;
+    let active = true;
+    setMenuRead({ storeId, attempt: menuAttempt, state: 'loading' });
+    if (!selectStore) {
+      setMenuRead({ storeId, attempt: menuAttempt, state: 'error' });
+      return;
+    }
+    void selectStore(storeId).then(
+      () => { if (active) setMenuRead({ storeId, attempt: menuAttempt, state: 'ready' }); },
+      () => { if (active) setMenuRead({ storeId, attempt: menuAttempt, state: 'error' }); },
+    );
+    return () => { active = false; };
+  }, [storeId, selectStore, menuAttempt]);
+
+  useEffect(() => { setMenuQ(''); }, [storeId]);
+  useEffect(() => {
+    if (isRestaurant && storeId) void refreshDelivery?.(storeId);
+  }, [isRestaurant, storeId, deliveryPinKey, menuAttempt, refreshDelivery]);
 
   const store = stores.find((s) => String(s.id) === storeId);
-  const cats = useMemo(() => [...new Set(products.map((p) => String((p as { category?: string }).category ?? '')).filter(Boolean))], [products]);
-  const filtered = products.filter((p) => {
+  const menuState = menuRead?.storeId === storeId && menuRead?.attempt === menuAttempt ? menuRead?.state : 'loading';
+  const delivery = detailDelivery?.storeId === storeId && detailDelivery?.pinKey === deliveryPinKey ? detailDelivery?.result : undefined;
+  const deliveryState = delivery?.state ?? (deliveryPinKey === 'no-pin' ? 'unknown' : 'checking');
+  const orderable = !isRestaurant || deliveryState === 'available';
+  const deliveryLabel = delivery?.openNow === false ? label('store.closed')
+    : deliveryState === 'available' ? label('search.deliveryAvailable')
+    : deliveryState === 'unavailable' ? label('search.deliveryUnavailable')
+    : deliveryState === 'checking' ? label('search.deliveryChecking')
+    : deliveryPinKey === 'no-pin' ? label('search.deliverySetAddress') : label('search.deliveryUnknown');
+  const scopedProducts = useMemo(() => productsForStore(products, storeId), [products, storeId]);
+  const cats = useMemo(() => [...new Set(scopedProducts.map((p) => String(p.category ?? '')).filter(Boolean))], [scopedProducts]);
+  const filtered = scopedProducts.filter((p) => {
     if (category && String((p as { category?: string }).category ?? '') !== category) return false;
     if (menuQ && !p.name.toLowerCase().includes(menuQ.trim().toLowerCase())) return false;
     return true;
@@ -53,10 +83,10 @@ export function StoreDetailPage() {
   const totals = cartTotals?.();
   const cartCount = cart?.items?.reduce((n, i) => n + i.quantity, 0) ?? 0;
   // City-anchor fulfillment — null means "no promise", never an invented one.
-  const etaMin = typeof store.etaMinutes === 'number' ? store.etaMinutes : null;
+  const etaMin = isRestaurant ? delivery?.etaMinutes ?? null : typeof store.etaMinutes === 'number' ? store.etaMinutes : null;
   const feePaisa = typeof store.deliveryFeePaisa === 'number' ? store.deliveryFeePaisa : null;
   const freeAbovePaisa = typeof store.freeDeliveryAbovePaisa === 'number' ? store.freeDeliveryAbovePaisa : null;
-  const openNow = typeof store.openNow === 'boolean' ? store.openNow : null;
+  const openNow = isRestaurant ? delivery?.openNow ?? null : typeof store.openNow === 'boolean' ? store.openNow : null;
   const hours =
     typeof store.openLocal === 'string' && typeof store.closeLocal === 'string'
       ? `${store.openLocal} – ${store.closeLocal}`
@@ -78,10 +108,10 @@ export function StoreDetailPage() {
                   <Badge variant="success">★ {rating?.toFixed(1) ?? 'New'}</Badge>
                   {openNow != null && (
                     <Badge variant={openNow ? 'success' : 'warning'}>
-                      {openNow ? label('store.openNow') : label('store.closedOpens').replace('{time}', store.openLocal ?? '')}
+                      {openNow ? label('store.openNow') : label('store.closed')}
                     </Badge>
                   )}
-                  {etaMin != null && <Badge variant="neutral">{label('home.minutes').replace('{minutes}', String(etaMin))}</Badge>}
+                  {etaMin != null && <Badge variant="neutral">{label(isRestaurant ? 'store.estimatedMinutes' : 'home.minutes').replace('{minutes}', String(etaMin))}</Badge>}
                   {feePaisa != null && (
                     <Badge variant="neutral">
                       {feePaisa === 0 ? label('store.freeDelivery') : `${fmtPaisa(feePaisa)} ${label('store.delivery')}`}
@@ -98,11 +128,19 @@ export function StoreDetailPage() {
             </div>
           </Card>
 
-          {cats.length > 0 && (
+          {isRestaurant && (
+            <div role="status" aria-live="polite" style={{ marginBottom: '.75rem' }}>
+              <p>{deliveryLabel}</p>
+              {deliveryState !== 'available' && deliveryState !== 'checking' && deliveryPinKey !== 'no-pin' && (
+                <button type="button" onClick={() => storeId && void refreshDelivery?.(storeId)}>{label('search.retryDeliveryCheck')}</button>
+              )}
+            </div>
+          )}
+          {menuState === 'ready' && cats.length > 0 && (
             <div className="menu-category-bar" role="navigation" aria-label={label('store.menuCategories')}>
-              <button type="button" className={`category-chip${!category ? ' category-chip--active' : ''}`} onClick={() => void setCat?.('')}>{label('store.all')}</button>
+              <button type="button" className={`category-chip${!category ? ' category-chip--active' : ''}`} aria-pressed={!category} onClick={() => void setCat?.('')}>{label('store.all')}</button>
               {cats.map((c) => (
-                <button key={c} type="button" className={`category-chip${category === c ? ' category-chip--active' : ''}`} onClick={() => void setCat?.(c)}>{c}</button>
+                <button key={c} type="button" className={`category-chip${category === c ? ' category-chip--active' : ''}`} aria-pressed={category === c} onClick={() => void setCat?.(c)}>{c}</button>
               ))}
             </div>
           )}
@@ -118,12 +156,16 @@ export function StoreDetailPage() {
             aria-label={label('store.searchMenu')}
             style={{ marginBottom: '.75rem', maxWidth: 320 }}
           />
-          {filtered.length === 0 ? (
+          {menuState === 'loading' ? (
+            <div role="status" aria-live="polite"><p>{label('store.menuLoading')}</p><Skeleton /><Skeleton /></div>
+          ) : menuState === 'error' ? (
+            <div role="alert"><p>{label('store.menuFailed')}</p><button type="button" onClick={() => setMenuAttempt((n) => n + 1)}>{label('search.retryAction')}</button></div>
+          ) : filtered.length === 0 ? (
             <EmptyState title={label("store.noItems")} subtitle={label("store.tryCategory")} />
           ) : (
             <div className="product-grid">
               {filtered.map((product) => (
-                <ProductCard key={product.id} product={product as ProductCardProduct} storeId={storeId} />
+                <ProductCard key={product.id} product={product as ProductCardProduct} storeId={storeId} orderable={orderable} orderabilityLabel={!orderable ? deliveryLabel : undefined} />
               ))}
             </div>
           )}

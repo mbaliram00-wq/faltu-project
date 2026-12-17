@@ -11,8 +11,8 @@
   "dependencies": {
     "@faltu/utils": "workspace:*",
     "@faltu/modules/event-bus": "workspace:*",
-    "ioredis": "^6.0.0",
-    "ws": "^8.23.0",
+    "ioredis": "^6.1.1",
+    "ws": "^8.23.1",
     "@faltu/db": "workspace:*"
   },
   "devDependencies": {

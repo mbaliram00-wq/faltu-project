@@ -97,3 +97,15 @@ describe('buyer web locale provider wiring', () => {
     }
   });
 });
+
+
+describe('localized cart and add-on controls', () => {
+  it('has all purchase and accessibility labels in every supported locale', () => {
+    for (const locale of ['en', 'hi', 'bho'] as const) {
+      for (const key of ["cart.addAction","cart.adding","cart.unavailable","cart.decrease","cart.increase","addon.choose","addon.estimate","addon.cancel","addon.confirm","addon.readFailed","addon.itemChanged","addon.otherStore","addon.cartChanged"]) {
+        expect(translateWebLocale(locale, key)).not.toBe(key);
+      }
+      expect(translateWebLocale(locale, 'addon.estimate')).toContain('{amount}');
+    }
+  });
+});

@@ -3,6 +3,7 @@
  * Vanilla code writes via setState(); React reads via useStore().
  */
 import { useSyncExternalStore } from 'react';
+import type { OutletDelivery } from '../lib/outlet-delivery';
 
 type Listener = () => void;
 
@@ -54,6 +55,10 @@ export interface AppState {
   /** Per-outlet serviceability for the selected delivery pin (discovery hint only). */
   searchDeliveryByStore?: Record<string, SearchOutletDeliveryState>;
   searchDeliveryPinKey?: string;
+  /** Actual selected pin, independently of search result state. */
+  deliveryPinKey?: string;
+  storeDetailDelivery?: { storeId: string; pinKey: string; result: OutletDelivery };
+  refreshStoreDetailDelivery?: (storeId: string) => Promise<void>;
   /** Recheck current search outlets for the selected pin without fetching the catalogue again. */
   retrySearchOutletAvailability?: () => void;
   recentOrders: import('@faltu/api-client').Order[];
@@ -164,6 +169,7 @@ let state: Partial<AppState> = {
   searchStores: [],
   searchDeliveryByStore: {},
   searchDeliveryPinKey: 'no-pin',
+  deliveryPinKey: 'no-pin',
   recentOrders: [],
   notifications: [],
   notifUnread: 0,

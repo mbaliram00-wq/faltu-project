@@ -372,11 +372,18 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
               code: 'IDEMPOTENCY_CONFLICT',
             });
           }
-          if (record.status === 'COMPLETED' && record.result) {
+          if ((record.status === 'COMPLETED' || record.status === 'PENDING') && record.result) {
             res.status(200).json(record.result);
             return;
           }
-          if (record.status === 'PENDING' && Date.now() - new Date(record.createdAt ?? Date.now()).getTime() > 30_000) {
+          if (record.status === 'FAILED') {
+            // A failed mutation leaves no durable result; let the buyer retry
+            // instead of permanently blocking the key.
+            await prisma.cartIdempotency.delete({ where: { id: record.id } }).catch(() => undefined);
+            record = await prisma.cartIdempotency.create({
+              data: { userId: user.sub, key: idemKeyRaw, payloadHash, status: 'PENDING' },
+            });
+          } else if (record.status === 'PENDING' && Date.now() - new Date(record.createdAt ?? Date.now()).getTime() > 30_000) {
             await prisma.cartIdempotency.delete({ where: { id: record.id } }).catch(() => undefined);
             record = await prisma.cartIdempotency.create({
               data: { userId: user.sub, key: idemKeyRaw, payloadHash, status: 'PENDING' },
