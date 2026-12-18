@@ -189,8 +189,18 @@ describe('csrfGuard', () => {
     expect(status).toBe(0);
   });
 
-  it('passes when x-csrf-token matches csrf cookie', () => {
-    const req = mockReq({ headers: { cookie: `${SESSION_COOKIE}=a; ${CSRF_COOKIE}=b`, 'x-csrf-token': 'b' } });
+  it('passes when a live cookie session has a matching x-csrf-token', async () => {
+    const token = await mintToken('cookie-csrf-ok', 'buyer');
+    const req = mockReq({
+      headers: {
+        cookie: `${SESSION_COOKIE}=${token}; ${CSRF_COOKIE}=b`,
+        'x-csrf-token': 'b',
+      },
+    });
+    await new Promise<void>((resolve) => {
+      void attachCookieAuth(kv)(req, mockRes().res, (() => resolve()) as NextFunction);
+    });
+    expect((req as unknown as { authSource?: string }).authSource).toBe('cookie');
     const { next, status } = call(csrfGuard, req, mockRes().res);
     expect(next).toBe(true);
     expect(status).toBe(0);
