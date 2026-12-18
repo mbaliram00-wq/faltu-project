@@ -178,11 +178,15 @@ describe('csrfGuard', () => {
     expect(status).toBe(0);
   });
 
-  it('403 when session cookie present but x-csrf-token missing', () => {
+  it('skips CSRF when cookie present but does not resolve to a valid session', () => {
+    // Cookie `a` is invalid and no auth middleware ran, so authSource is
+    // undefined — not 'cookie'. CSRF only protects live cookie sessions; a
+    // stale cookie that doesn't resolve must not false-positive 403. The
+    // route's own auth middleware still 401s if auth is required.
     const req = mockReq({ headers: { cookie: `${SESSION_COOKIE}=a; ${CSRF_COOKIE}=b` } });
     const { next, status } = call(csrfGuard, req, mockRes().res);
-    expect(next).toBe(false);
-    expect(status).toBe(403);
+    expect(next).toBe(true);
+    expect(status).toBe(0);
   });
 
   it('passes when x-csrf-token matches csrf cookie', () => {
