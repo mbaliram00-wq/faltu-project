@@ -10,6 +10,13 @@ make dev
 pnpm --filter @faltu/buyer-mobile start
 ```
 
+On memory-constrained hosts, limit Metro to two workers — `make buyer-mobile`
+uses this by default:
+
+```bash
+pnpm --filter @faltu/buyer-mobile start:low-memory
+```
+
 Sign-in: **phone + SMS OTP** (`POST /auth/otp/send` + `/auth/otp/verify`,
 default role `buyer`; unknown numbers auto-create a buyer user). Dev fallback
 "Continue as seed buyer (dev)" appears only with `EXPO_PUBLIC_DEV_LOGIN=1` and
