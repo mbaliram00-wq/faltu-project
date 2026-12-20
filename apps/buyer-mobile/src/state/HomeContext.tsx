@@ -9,7 +9,7 @@ import {
   clearAddItemsRequestKey,
   getOrCreateAddItemsRequestKey,
   isTerminalAddItemsError,
-} from '../domain/addItemsIdempotency.js';
+} from '../domain/addItemsIdempotency';
 import { useTheme } from '../theme/ThemeProvider';
 import { useBuyerApi, errorMessage, normalizeError } from '../hooks/useBuyerApi';
 import { useSecureAuth } from '../state/SecureAuthProvider';
