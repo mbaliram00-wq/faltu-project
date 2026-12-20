@@ -112,7 +112,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   // An opaque credential is not a safe persistent buyer namespace. Never
   // restore coordinates or address labels from the old device-global cache.
   useEffect(() => {
-    void AsyncStorage.removeItem(LOCATION_CACHE_KEY).catch(() => {});
+    void AsyncStorage.removeItem(LOCATION_CACHE_KEY).catch(() => undefined);
   }, []);
   useLayoutEffect(() => {
     activeScope.current = scope;
