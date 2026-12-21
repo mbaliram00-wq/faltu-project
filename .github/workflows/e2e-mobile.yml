@@ -77,11 +77,18 @@ jobs:
         run: |
           set -euo pipefail
           docker compose up -d postgres redis-state
-          for i in $(seq 1 30); do
-            docker compose exec -T postgres pg_isready -U faltu -d faltudb && break
+          # TCP only answers once the final server is up; the entrypoint's
+          # temporary init server exposes only a socket and can make pg_isready
+          # report ready, then rejecting connections moments later.
+          ready=0
+          for i in $(seq 1 60); do
+            if docker compose exec -T postgres pg_isready -h 127.0.0.1 -p 5432 -U faltu -d faltudb >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
             sleep 1
           done
-          docker compose exec -T postgres pg_isready -U faltu -d faltudb
+          test "$ready" = 1
       - name: Initialize database from baseline migrations
         run: |
           set -euo pipefail
