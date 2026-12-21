@@ -1,13 +1,20 @@
 # Load Testing & Performance Baseline
 
-**Last Updated:** 2026-12-13
-**Status: Partial** (one measured local baseline; the capacity targets below are still planned)
+**Last Updated:** 2026-12-21
+**Status: Partial** (one historical mixed-read local pilot; the capacity targets below are still planned)
 
 > Stage 1 live HTTP surface is small (`/health`, `/orders`, `/payments`, `/inventory`, `/openapi.*`). Numbers and
 > multi-service tables below are **capacity targets**, not measured production SLOs for the current monolith.
 > Live endpoints: [API.md](./API.md).
 
-## Measured local baseline — 2026-12-13
+## Historical local pilot — 2026-12-13
+
+> **Historical mixed-read workload, superseded by the current script.** This pilot included
+> `GET /openapi.json` in every iteration, so the numbers below measure documentation serialization and
+> transfer as much as buyer reads. The current `scripts/perf/k6-buyer-read.js` measures only
+> `GET /health` and `GET /orders`, enforces a loopback-only `BASE`, disables redirects, aborts setup on
+> failed dev-login, and fails the run on any failed route assertion or payload check. Re-run it against
+> a disposable local stack before citing a new baseline.
 
 Bounded pilot, not a capacity certification. Disposable PostgreSQL 17 + Redis 7 on the same host,
 monolith started with `tsx src/server.ts` at repository master `33e45aa13` plus the e2e harness branch.
@@ -23,9 +30,10 @@ reads per iteration: `GET /health`, `GET /orders` (seeded buyer token), `GET /op
 
 `/openapi.json` dominates response bytes (~3.8 GB received) and is a static file read; the run therefore
 does **not** measure order-query or write-path capacity. No auth failure, rate-limit (`RATE_LIMIT_MAX=100000`)
-or saturation behaviour was exercised. Treat this as a repeatable smoke baseline, not an SLO.
+or saturation behaviour was exercised. Treat the historical run as a mixed-read smoke reference, not an SLO
+or a measurement of the current script.
 
-Command (from the harness worktree, with the disposable stack up):
+Command (from the harness worktree, with the disposable stack up; `BASE` must be a loopback origin):
 
 ```bash
 docker run --rm --network host -e BASE=http://127.0.0.1:3000 -i grafana/k6:0.54.0 run - \

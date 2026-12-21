@@ -42,7 +42,7 @@ Skills are installed in project `.opencode/skills/`, not the generic training `.
 | Semgrep | Evaluated for extra static coverage | Not adopted: `--config auto` produced only low-value/false-positive classes on this repo; see the dated audit entry |
 | Paperclip / Testcontainers | Deferred | No measured Faltu-specific benefit yet; do not add without owner approval |
 
-The 20 profiles in `.opencode/agent-directory.md` are the only Faltu agents. Do not create a second agent per tool, and do not add a tool merely because another role uses it.
+The 20 profiles in `.opencode/agent-directory.md` are the only Faltu OpenCode profiles. Do not create a second agent per tool, and do not add a tool merely because another role uses it.
 
 ## Entry points
 
