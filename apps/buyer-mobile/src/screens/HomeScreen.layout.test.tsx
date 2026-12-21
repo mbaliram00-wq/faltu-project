@@ -1,9 +1,10 @@
 // Source-grep test only (reads HomeScreen.tsx; no DOM needed).
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync(new URL('./HomeScreen.tsx', import.meta.url), 'utf8');
+const source = readFileSync(path.join(import.meta.dirname, './HomeScreen.tsx'), 'utf8');
 
 describe('buyer home information hierarchy', () => {
   it('keeps live-order ticking isolated from Home shelves', () => {

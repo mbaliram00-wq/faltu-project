@@ -1,9 +1,10 @@
 // Source-grep test only (reads ProductDetailScreen.tsx; no DOM needed).
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync(new URL('./ProductDetailScreen.tsx', import.meta.url), 'utf8');
+const source = readFileSync(path.join(import.meta.dirname, './ProductDetailScreen.tsx'), 'utf8');
 const refreshStart = source.indexOf('const refresh = useCallback(async () => {');
 const refreshEnd = source.indexOf('}, [productId]);', refreshStart);
 const refreshSource = source.slice(refreshStart, refreshEnd);

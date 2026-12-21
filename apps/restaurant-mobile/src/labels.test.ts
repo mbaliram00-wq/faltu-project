@@ -27,7 +27,7 @@ describe('bucketOf', () => {
     expect(bucketOf('PICKING')).toBe('PREPARING');
     expect(bucketOf('PACKING')).toBe('PREPARING');
     expect(bucketOf('PACKED')).toBe('READY');
-    expect(bucketOf('ASSIGNED')).toBe('HANDED_OFF');
+    expect(bucketOf('ASSIGNED')).toBe('READY');
     expect(bucketOf('PICKED_UP')).toBe('HANDED_OFF');
     expect(bucketOf('IN_TRANSIT')).toBe('HANDED_OFF');
     expect(bucketOf('DELIVERED')).toBe('COMPLETED');

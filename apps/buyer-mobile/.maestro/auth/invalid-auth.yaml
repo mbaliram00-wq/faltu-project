@@ -20,7 +20,7 @@ tags:
 - tapOn:
     id: "tab-profile"
 - extendedWaitUntil:
-    visible: "Sign in to Faltu"
+    visible: "Welcome to Faltu"
     timeout: 15000
 - tapOn:
     id: "auth-phone-input"
@@ -35,7 +35,12 @@ tags:
 - assertNotVisible:
     id: "auth-otp-input"
 
-# --- real form: backend rejects the OTP request → error surfaced, no session -
+# --- real form: repeated OTP request inside server cooldown → surfaced, no session
+# Local dev returns 200 for the first send and moves to the OTP phase; a second
+# send inside the documented 60s resend cooldown returns 429
+# OTP_RESEND_COOLDOWN. If an earlier run already left the number in cooldown
+# (or exhausted the send limit), the first tap errors immediately and the
+# conditional block is skipped.
 - tapOn:
     id: "auth-phone-input"
 - eraseText
@@ -43,11 +48,26 @@ tags:
 - hideKeyboard
 - tapOn:
     id: "auth-send-otp"
+# Wait for either outcome: OTP phase (200) or the server's cooldown/rate-limit error.
+- extendedWaitUntil:
+    visible: "OTP sent to.*|Please wait before requesting another OTP|Too many OTP requests"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "OTP sent to.*"
+    commands:
+      - tapOn: "Change number"
+      - extendedWaitUntil:
+          visible:
+            id: "auth-send-otp"
+          timeout: 10000
+      - tapOn:
+          id: "auth-send-otp"
 - extendedWaitUntil:
     visible:
       id: "auth-error"
     timeout: 15000
 - assertNotVisible:
     id: "auth-otp-input"
-- assertVisible: "Sign in to Faltu"
+- assertVisible: "Welcome to Faltu"
 - takeScreenshot: "auth-invalid"

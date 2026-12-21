@@ -1653,6 +1653,7 @@ interface ServiceStoreRow {
   radiusKm: number | null;
   isOpen: boolean;
   intakeMode: string;
+  intakeResumeAt: Date | null;
   cuisine: string | null;
   approvedAt: Date | null;
 }
@@ -1686,9 +1687,13 @@ function serviceabilityHit(
   // Self-registered restaurants stay unavailable until an admin stamps
   // approvedAt. Grocery/dark stores (cuisine=null) do not use this gate.
   const approvalOpen = row?.cuisine == null || row.approvedAt != null;
-  const partnerOpen = row
-    ? row.isOpen !== false && (row.intakeMode ?? 'OPEN') === 'OPEN' && approvalOpen
-    : true;
+  // A scheduled kitchen stays isOpen=false until the first order or store
+  // refresh. Use the same instant as the city-hours check for both probes.
+  const scheduledRestaurantDue = row?.cuisine != null && row.intakeMode === 'SCHEDULED' &&
+    row.intakeResumeAt != null && row.intakeResumeAt.getTime() <= now.getTime();
+  const partnerOpen = !row || (approvalOpen && (
+    scheduledRestaurantDue || (row.isOpen !== false && (row.intakeMode ?? 'OPEN') === 'OPEN')
+  ));
   const cityHoursOpen = city
     ? isOpenAt(city.openLocal, city.closeLocal, now, city.timezone)
     : true;
@@ -1754,6 +1759,7 @@ export async function checkServiceability(
     radiusKm: true,
     isOpen: true,
     intakeMode: true,
+    intakeResumeAt: true,
     cuisine: true,
     approvedAt: true,
     citySlug: true,

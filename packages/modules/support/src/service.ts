@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { prisma } from '@faltu/db';
 import type { Prisma } from '@faltu/db';
 import { badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
@@ -59,10 +60,34 @@ export interface CreateCaseInput {
   subject: string;
   message: string;
   orderId?: string;
+  idempotencyKey?: string;
 }
 
 const OPEN: SupportCaseStatus = 'OPEN';
 const TERMINAL: SupportCaseStatus = 'CLOSED';
+
+function digest(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function supportKey(value: unknown): string | undefined {
+  if (value === undefined) return;
+  if (typeof value !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(value.trim())) {
+    throw badRequest('Idempotency-Key must be 1-128 chars of [A-Za-z0-9._:-]');
+  }
+  return value.trim();
+}
+
+type StoredMessage = Prisma.SupportCaseMessageGetPayload<object>;
+type StoredCase = Prisma.SupportCaseGetPayload<object> & { messages?: StoredMessage[] };
+
+function publicMessage({ idempotencyKey: _key, idempotencyHash: _hash, ...row }: StoredMessage): SupportCaseMessage {
+  return row as SupportCaseMessage;
+}
+
+function publicCase({ idempotencyKey: _key, idempotencyHash: _hash, messages, ...row }: StoredCase): SupportCase {
+  return { ...row, ...(messages ? { messages: messages.map(publicMessage) } : {}) } as SupportCase;
+}
 
 /**
  * Serialize every authorization-sensitive SupportCase mutation against a
@@ -191,21 +216,53 @@ export async function createCase(
       : false;
     if (!allowed) throw forbidden('Linked order not accessible');
   }
+  const idempotencyKey = supportKey(input.idempotencyKey);
+  const subject = input.subject.trim();
+  const message = input.message.trim();
   let intent: SupportIntent = 'other';
   try {
-    const c = await deps.classify(`${input.subject} ${input.message}`);
+    const c = await deps.classify(`${subject} ${message}`);
     intent = c.intent;
   } catch {
     intent = 'other';
   }
+  const buyerId = input.buyerId ?? null;
+  const riderId = input.riderId ?? null;
+  const orderId = input.orderId ?? null;
+  const payload = JSON.stringify({ subject, message, orderId });
+  const idempotencyHash = idempotencyKey ? digest(payload) : undefined;
+
+  const findReplay = async (client: Pick<Prisma.TransactionClient, 'supportCase'>) => {
+    if (!idempotencyKey) return null;
+    const existing = await client.supportCase.findFirst({
+      where: { buyerId, riderId, storeId: null, idempotencyKey },
+    });
+    if (!existing) return null;
+    // Early versions stored the canonical JSON instead of its digest.
+    if (existing.idempotencyHash !== idempotencyHash && existing.idempotencyHash !== payload) {
+      throw conflict('Idempotency-Key reused with a different support case payload', {
+        code: 'IDEMPOTENCY_CONFLICT',
+      });
+    }
+    return publicCase(existing);
+  };
+
   return prisma.$transaction(async (tx) => {
+    if (idempotencyKey) {
+      // A null storeId cannot serialize customer creates through the store
+      // index. Lock this actor's operation before the first read, even on a miss.
+      await lockSupportCase(tx, digest(JSON.stringify(['create', buyerId, riderId, idempotencyKey])));
+      const existing = await findReplay(tx);
+      if (existing) return existing;
+    }
     const created = await tx.supportCase.create({
       data: {
-        buyerId: input.buyerId ?? null,
-        riderId: input.riderId ?? null,
-        orderId: input.orderId ?? null,
-        subject: input.subject,
+        buyerId,
+        riderId,
+        orderId,
+        subject,
         intent,
+        ...(idempotencyKey ? { idempotencyKey, idempotencyHash } : {}),
       },
     });
     await tx.supportCaseMessage.create({
@@ -213,10 +270,18 @@ export async function createCase(
         caseId: created.id,
         authorId: input.buyerId ?? input.riderId ?? '',
         authorRole: input.riderId ? 'rider' : 'buyer',
-        body: input.message,
+        body: message,
       },
     });
-    return created as SupportCase;
+    return publicCase(created);
+  }).catch(async (error: unknown) => {
+    // The unique index may win against a writer that did not take this lock.
+    // PostgreSQL has already aborted the failed transaction, so read outside it.
+    if (idempotencyKey && (error as { code?: unknown })?.code === 'P2002') {
+      const winner = await findReplay(prisma);
+      if (winner) return winner;
+    }
+    throw error;
   });
 }
 
@@ -237,7 +302,7 @@ export async function listCases(opts: {
     orderBy: { createdAt: 'desc' },
     take: opts.limit ?? 50,
   });
-  return rows as SupportCase[];
+  return rows.map(publicCase);
 }
 
 /**
@@ -290,43 +355,71 @@ export async function getCase(id: string): Promise<SupportCase | null> {
     where: { id },
     include: { messages: { orderBy: { createdAt: 'asc' } } },
   });
-  return row as SupportCase | null;
+  return row ? publicCase(row) : null;
 }
 
 export async function replyToCase(
   id: string,
-  opts: { authorId: string; authorRole: SupportAuthorRole; body: string },
+  opts: { authorId: string; authorRole: SupportAuthorRole; body: string; idempotencyKey?: string },
 ): Promise<SupportCaseMessage> {
-  const existing = await prisma.supportCase.findUnique({ where: { id } });
-  if (!existing) throw notFound('Support case not found');
-  if (existing.status === TERMINAL) throw conflict('Support case is closed');
-  if (opts.authorRole === 'buyer' && existing.buyerId !== opts.authorId) {
-    throw forbidden('Only the case owner may reply as buyer');
-  }
-  if (opts.authorRole === 'rider' && existing.riderId !== opts.authorId) {
-    throw forbidden('Only the case owner may reply as rider');
-  }
-  if (
-    (opts.authorRole === 'buyer' || opts.authorRole === 'rider') &&
-    existing.status !== OPEN
-  ) {
-    throw conflict('Support case is not open for replies');
-  }
-  const msg = await prisma.supportCaseMessage.create({
-    data: {
-      caseId: id,
-      authorId: opts.authorId,
-      authorRole: opts.authorRole,
-      body: opts.body,
-    },
-  });
-  if (opts.authorRole !== 'buyer' && opts.authorRole !== 'rider') {
-    await prisma.supportCase.update({
-      where: { id },
-      data: { agentId: opts.authorId },
+  const rawKey = supportKey(opts.idempotencyKey);
+  const body = opts.body.trim();
+  // Keep this namespace and payload identical to the store reply route.
+  // A legacy store case can already have its create key on message one.
+  const idempotencyKey = rawKey ? 'reply/' + digest(JSON.stringify([id, opts.authorId, rawKey])) : undefined;
+  const payload = JSON.stringify({ body });
+  const idempotencyHash = idempotencyKey ? digest(payload) : undefined;
+
+  return prisma.$transaction(async (tx) => {
+    await lockSupportCase(tx, id);
+    const existing = await tx.supportCase.findUnique({ where: { id } });
+    if (!existing) throw notFound('Support case not found');
+    if (opts.authorRole === 'buyer' && existing.buyerId !== opts.authorId) {
+      throw forbidden('Only the case owner may reply as buyer');
+    }
+    if (opts.authorRole === 'rider' && existing.riderId !== opts.authorId) {
+      throw forbidden('Only the case owner may reply as rider');
+    }
+
+    if (idempotencyKey && rawKey) {
+      const lookup = (key: string) => tx.supportCaseMessage.findFirst({
+        where: { caseId: id, authorId: opts.authorId, idempotencyKey: key },
+      });
+      const prior = (await lookup(idempotencyKey)) ?? (await lookup(rawKey));
+      const initial = existing.storeId && existing.idempotencyKey === rawKey &&
+        prior?.idempotencyKey === rawKey && prior.idempotencyHash === existing.idempotencyHash;
+      if (prior && !initial) {
+        if (prior.idempotencyHash !== idempotencyHash && prior.idempotencyHash !== payload &&
+            prior.idempotencyHash !== digest(JSON.stringify({ message: body }))) {
+          throw conflict('Idempotency-Key reused with a different reply payload', {
+            code: 'IDEMPOTENCY_CONFLICT',
+          });
+        }
+        return publicMessage(prior);
+      }
+    }
+
+    // Replaying an authorized, committed reply above does not reopen the case.
+    if (existing.status === TERMINAL) throw conflict('Support case is closed');
+    const customer = opts.authorRole === 'buyer' || opts.authorRole === 'rider';
+    if (customer && existing.status !== OPEN) throw conflict('Support case is not open for replies');
+    const msg = await tx.supportCaseMessage.create({
+      data: {
+        caseId: id,
+        authorId: opts.authorId,
+        authorRole: opts.authorRole,
+        body,
+        ...(idempotencyKey ? { idempotencyKey, idempotencyHash } : {}),
+      },
     });
-  }
-  return msg as SupportCaseMessage;
+    if (!customer) {
+      await tx.supportCase.update({
+        where: { id },
+        data: { agentId: opts.authorId },
+      });
+    }
+    return publicMessage(msg);
+  });
 }
 
 export async function updateCase(
@@ -395,7 +488,7 @@ export async function updateCase(
             : {}),
         },
       });
-      return updated as SupportCase;
+      return publicCase(updated);
     },
     { maxWait: 5_000, timeout: 10_000 },
   );

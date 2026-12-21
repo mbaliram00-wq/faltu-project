@@ -85,7 +85,7 @@ vi.mock('../infrastructure/apiClient', () => ({
   getApiClient: () => ({ listOrders: orderMocks.listOrders }),
 }));
 vi.mock('../observability/logger', () => ({ logEvent: vi.fn() }));
-vi.mock('./SecureAuthProvider', () => ({ useSecureAuth: () => ({ token: orderMocks.token, loading: false }) }));
+vi.mock('./SecureAuthProvider', () => ({ useSecureAuth: () => ({ token: orderMocks.token, loading: false }), useBuyerId: () => null }));
 
 let ordersCtx: OrdersContextValue;
 function OrdersProbe() {

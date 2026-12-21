@@ -22,6 +22,38 @@ tags:
     timeout: 20000
 - runFlow:
     file: "home/shared/auth.yaml"
+# LocationContext is session-local and launchApp force-stops the app, so heal
+# the delivery pin only when unset: Profile → Addresses → seeded Home pin →
+# Home. Requires the seed-home-pin fixture; without a saved pin the heal fails
+# at address-saved-home instead of silently passing.
+- runFlow:
+    when:
+      visible: "Set delivery location"
+    commands:
+      - tapOn:
+          id: "tab-profile"
+      - extendedWaitUntil:
+          visible:
+            id: "profile-stat-addresses"
+          timeout: 15000
+      - tapOn:
+          id: "profile-stat-addresses"
+      - extendedWaitUntil:
+          visible:
+            id: "address-saved-home"
+          timeout: 15000
+      - tapOn:
+          id: "address-saved-home"
+      - extendedWaitUntil:
+          visible:
+            id: "tab-home"
+          timeout: 15000
+      - tapOn:
+          id: "tab-home"
+      - extendedWaitUntil:
+          visible:
+            id: "home-search-entry"
+          timeout: 15000
 - assertVisible:
     id: "tab-home"
 
@@ -53,11 +85,11 @@ tags:
 
 # --- service switch round-trip (state-leak detector) -----------------------
 # Mode persists across flows — tolerate either start mode, then round-trip.
-- assertVisible: "Shop by category|Order again from your history"
+- assertVisible: "Shop by category|Restaurants delivering here|Restaurants on Faltu"
 - tapOn:
     id: "home-service-food"
 - extendedWaitUntil:
-    visible: "Order again from your history"
+    visible: "Restaurants delivering here|Restaurants on Faltu"
     timeout: 20000
 - tapOn:
     id: "home-service-grocery"
@@ -76,15 +108,18 @@ tags:
 - tapOn:
     id: "tab-orders"
 - extendedWaitUntil:
-    visible: "Sign in to Faltu|Orders"
+    visible:
+      id: "orders-count|auth-dev-login"
     timeout: 15000
 - runFlow:
     when:
-      visible: "Sign in to Faltu"
+      visible:
+        id: "auth-dev-login"
     commands:
       - tapOn:
           id: "auth-dev-login"
       - extendedWaitUntil:
-          visible: "Orders"
+          visible:
+            id: "orders-count"
           timeout: 20000
 - takeScreenshot: "smoke-final"

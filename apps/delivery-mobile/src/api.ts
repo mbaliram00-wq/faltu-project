@@ -418,8 +418,11 @@ async function removeStored(key: string): Promise<void> {
   }
 }
 
-export function createClient(getToken: () => string | null): FaltuApiClient {
-  return createApiClient({ baseUrl: API_BASE, getToken });
+export function createClient(getToken: () => string | null, getSupportActor?: () => string | null): FaltuApiClient {
+  return createApiClient({
+    baseUrl: API_BASE, getToken, getSupportActor,
+    supportRetryStore: () => import('expo-secure-store'),
+  });
 }
 export function errorCode(e: unknown): string | undefined {
   if (e instanceof ApiError) return e.code;
