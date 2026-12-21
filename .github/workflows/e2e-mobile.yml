@@ -24,7 +24,9 @@ concurrency:
 env:
   DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
   REDIS_URL: redis://localhost:6379
+  POSTGRES_PASSWORD: werpassword
   OTP_HMAC_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  PAYMENT_WEBHOOK_SECRET: e2e-ci-only-webhook-secret
   RATE_LIMIT_MAX: "100000"
   LOG_LEVEL: error
   AUTH_DEV_LOGIN: "1"
@@ -66,12 +68,14 @@ jobs:
           fi
           test -d "$platform_root/android-37"
       - run: pnpm install --frozen-lockfile
+      - name: Build workspace dependencies
+        # Metro and the monolith import workspace packages through dist/index.js.
+        run: pnpm build:packages
 
       # ---- Disposable backend (CI database only; never a shared/dev DB) ----
       - name: Start disposable PostgreSQL and Redis
         run: |
           set -euo pipefail
-          export POSTGRES_PASSWORD=werpassword
           docker compose up -d postgres redis-state
           for i in $(seq 1 30); do
             docker compose exec -T postgres pg_isready -U faltu -d faltudb && break
@@ -94,19 +98,20 @@ jobs:
           # demo-city overlay is missing and the flows hit 409 STORE_CLOSED.
           REDIS_URL: redis://localhost:6379
           ALLOW_DEMO_SEED: yes
-      - name: Start monolith and assert readiness
+      - name: Start disposable monolith container
         run: |
           set -euo pipefail
-          # tsx: node dist hits ESM directory-import on workspace package roots
-          pnpm --filter @faltu/monolith exec tsx src/server.ts > /tmp/monolith.log 2>&1 &
+          # Compose owns the monolith lifecycle because the regression wrappers
+          # (backend-break.sh, run-error-recovery.sh) stop/start the monolith service.
+          docker compose up -d --build monolith
           ok=0
           for i in $(seq 1 60); do
             curl -sf http://localhost:3000/health >/dev/null && ok=1 && break
-            sleep 1
+            sleep 3
           done
           if [ "$ok" != 1 ]; then
             echo "monolith did not become healthy" >&2
-            tail -80 /tmp/monolith.log >&2
+            docker compose logs --no-color --tail=120 monolith >&2
             exit 1
           fi
 
@@ -155,6 +160,32 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Prepare emulator suite runner
+        run: |
+          cat > /tmp/e2e-emulator-suite.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          SUITE="${1:?suite required}"
+          adb wait-for-device
+          booted=0
+          for i in $(seq 1 60); do
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+              booted=1
+              break
+            fi
+            sleep 2
+          done
+          test "$booted" = 1
+          adb install -r apps/buyer-mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          adb shell pm list packages | grep -q '^package:app.faltu.buyer$'
+          case "$SUITE" in
+            smoke) scripts/e2e-buyer.sh apps/buyer-mobile/.maestro/smoke.yaml ;;
+            regression) apps/buyer-mobile/.maestro/run-all.sh ;;
+            *) echo "unknown suite: $SUITE" >&2; exit 64 ;;
+          esac
+          EOF
+          chmod +x /tmp/e2e-emulator-suite.sh
+          bash -n /tmp/e2e-emulator-suite.sh
       - name: Android emulator + suite
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # pinned
         with:
@@ -163,23 +194,13 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: |
-            set -euo pipefail
-            adb wait-for-device
-            booted=0
-            for i in $(seq 1 60); do
-              if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then booted=1; break; fi
-              sleep 2
-            done
-            test "$booted" = 1
-            adb install -r apps/buyer-mobile/android/app/build/outputs/apk/debug/app-debug.apk
-            adb shell pm list packages | grep -q '^package:app.faltu.buyer$'
-            if [ "${{ inputs.suite }}" = "regression" ]; then
-              apps/buyer-mobile/.maestro/run-all.sh
-            else
-              scripts/e2e-buyer.sh apps/buyer-mobile/.maestro/smoke.yaml
-            fi
+          # android-emulator-runner splits this input into lines and runs each with sh;
+          # keep it a single bash invocation of the script prepared above.
+          script: bash /tmp/e2e-emulator-suite.sh "${{ inputs.suite }}"
 
+      - name: Collect monolith logs
+        if: always()
+        run: docker compose logs --no-color --timestamps monolith > /tmp/monolith.log 2>&1 || true
       - name: Upload Maestro artifacts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # pinned
