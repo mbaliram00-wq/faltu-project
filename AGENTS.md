@@ -99,7 +99,7 @@ Cross-domain seams are coordinated by `faltu-lead` and wired at the monolith com
 
 The root `opencode.json` denies `external_directory` access for every profile. Keep this boundary in place; do not grant agents access to paths outside the project workspace without explicit security review.
 
-Profiles are in [`.opencode/agents/`](.opencode/agents/); the directory index is [`.opencode/agent-directory.md`](.opencode/agent-directory.md). The team contains one primary coordinator and 19 scoped subagents. Do not hard-code package or app counts from historical audit snapshots into agent profiles; use the current source tree and [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) for dated inventory evidence.
+Profiles are in [`.opencode/agents/`](.opencode/agents/); the directory index is [`.opencode/agent-directory.md`](.opencode/agent-directory.md). The team contains one primary coordinator and 19 scoped subagents. One remote coordinator, `chatgpt-remote`, is registered separately and operates through GitHub rather than as an OpenCode session. Do not hard-code package or app counts from historical audit snapshots into agent profiles; use the current source tree and [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) for dated inventory evidence.
 
 ### Instruction precedence and maintenance
 
@@ -115,7 +115,7 @@ Use the profiles as the permission and task contracts; this file is the reposito
 
 ### Primary coordinator
 
-- **`faltu-lead`** — sole coordinator and accountable integrator. Frames measurable outcomes, chooses the minimum necessary roles, writes bounded delegation contracts, prevents overlapping writers, resolves domain seams, reviews diffs, requires independent QA and reports exact evidence. It must not broadcast every task to every agent or treat a child summary as proof.
+- **`faltu-lead`** — sole OpenCode coordinator and accountable integrator. Frames measurable outcomes, chooses the minimum necessary roles, writes bounded delegation contracts, prevents overlapping writers, resolves domain seams, reviews diffs, requires independent QA and reports exact evidence. It must not broadcast every task to every agent or treat a child summary as proof.
 
 ### Core roles
 
@@ -147,7 +147,7 @@ Use the profiles as the permission and task contracts; this file is the reposito
 1. Use one bounded implementation owner plus independent QA as the normal path. For test-only work, test-automation-engineer authors the tests and qa-reliability independently reviews them. Add architecture, security, migration, DevOps, localization or REA only when a concrete decision/risk warrants it.
 2. Every child task states goal/business outcome, exact allowed paths, exclusions, source/callers to inspect, acceptance criteria, edge cases, constraints, tests and expected handoff.
 3. Default to at most two concurrent child sessions. A third is allowed only for an independent read-only review with material risk reduction.
-4. Subagents cannot recursively delegate. `faltu-lead` is the only coordinator.
+4. Subagents cannot recursively delegate. `faltu-lead` is the only OpenCode coordinator; a registered remote coordinator works through GitHub under the handoff contract and cannot launch local profiles.
 5. Child sessions do not imply separate Git worktrees. Assume a shared working directory unless separate worktrees are created and verified; serialize overlapping writes.
 6. Never parallelize writers on schema/migrations, lockfiles/manifests, HTTP contracts, canonical order state, payment/ledger, event-bus contracts, composition-root wiring or shared UI primitives.
 7. Read-only profiles stay read-only. QA stays review-only unless its profile explicitly permits an approved test edit. Follow each profile's exact allow/ask/deny rules; do not broaden permissions to make a task easier.
@@ -167,6 +167,8 @@ Use the profiles as the permission and task contracts; this file is the reposito
 - Never fabricate stock, price, discount, rating, serviceability, delivery ETA, payment/refund state, rider location or operational completion.
 
 ## Remote and multi-agent development
+
+Registered remote coordinator: `chatgpt-remote` works through the owner's authorized GitHub connection and routes executable work to Codex Cloud, Codex CLI, OpenCode or CI. It is not an OpenCode profile; `faltu-lead` remains the only local coordinator. Its authority boundary, concurrency rule and handoff contract are in [`docs/standards/AI_AGENT_OPERATIONS.md`](docs/standards/AI_AGENT_OPERATIONS.md#remote-engineering-agents). Merge, force-push, default-branch push, release/deploy, branch-protection and production-data actions remain owner-approval-gated.
 
 Follow [remote and multi-agent development](docs/CONTRIBUTING.md#remote-and-multi-agent-development) for synchronization, independent worktrees and revision evidence. The delegation, approval and verification requirements above remain mandatory.
 

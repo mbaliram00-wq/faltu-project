@@ -296,6 +296,7 @@ If two documents disagree about **live** behavior, inspect current code and runt
 
 | Document | Purpose |
 | --- | --- |
+| [`audit/ENGINEERING_ENVIRONMENT_TRACKER_2026-12-14.md`](audit/ENGINEERING_ENVIRONMENT_TRACKER_2026-12-14.md) | **Current engineering-environment evidence and single task tracker** — environment, CI and remote-agent status at recorded revisions |
 | [`audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md`](audit/DOCUMENTATION_RECONCILIATION_2026-11-23.md) | Focused documentation corrections and unexecuted verification gates |
 | [`audit/RELEASE_VERIFICATION_GATES_2026-11-23.md`](audit/RELEASE_VERIFICATION_GATES_2026-11-23.md) | Dated release integration blockers; no production certification |
 | [`audit/architecture-review-2026-11-16-fourth-pass.md`](audit/architecture-review-2026-11-16-fourth-pass.md) | Historical architecture review at `821450ae` |
