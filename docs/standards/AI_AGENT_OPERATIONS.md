@@ -48,6 +48,22 @@ Load a task-specific `.opencode/skills/<id>/SKILL.md` through the OpenCode skill
 
 Skills are installed in project `.opencode/skills/`, not the generic training `.agents/skills/`. Verify current OpenCode client loading via a supported skill-tool invocation before claiming the skill has run. Run `pnpm check:agents` for static inventory and routing consistency, then the locally configured client probes for discovery and permission behavior.
 
+### Tooling inventory — one owner each, no duplicate profiles
+
+| Tooling | Role in Faltu | Evidence boundary |
+| --- | --- | --- |
+| Faltu skills (five above) | Task-loaded process guidance | Static inventory only; loading and permissions are client-runtime facts |
+| Superpowers / third-party skill packs | Optional local authoring aids | Not vendored as Faltu skills and not a permission grant; do not clone their agents into this repo |
+| Context7 | Library/API documentation retrieval | Documentation, not proof this repository implements or runs it |
+| Code graph (code-review-graph / codebase-memory / Graphify) | Navigation, callers, blast radius, test lookup | Graph output can be stale; re-read source and executed tests before reporting |
+| Ponytail | Response-size/economy mode during agent sessions | Style only; it never changes acceptance, safety or verification requirements |
+| REA | Authorized, dated observation of public or owner-accessible flows | Default off; runtime/authorization gates from `docs/research/REA_HARNESS.md` still apply |
+| k6 | Local HTTP baselines (`docs/LOAD_TESTING.md`) | Local measurement only; not a production SLO or capacity claim |
+| Semgrep | Evaluated for extra static coverage | Not adopted: `--config auto` produced only low-value/false-positive classes on this repo; see the dated audit entry |
+| Paperclip / Testcontainers | Deferred | No measured Faltu-specific benefit yet; do not add without owner approval |
+
+The 20 profiles in `.opencode/agent-directory.md` are the only Faltu OpenCode profiles. Do not create a second agent per tool, and do not add a tool merely because another role uses it.
+
 ## Entry points
 
 - Read root `AGENTS.md` before work.
