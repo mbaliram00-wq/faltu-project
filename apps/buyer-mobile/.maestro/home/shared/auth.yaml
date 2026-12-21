@@ -1,14 +1,22 @@
 # Shared prelude: ensure the seed buyer is signed in, land on Home.
 # Guest home is empty (every catalog endpoint 401s), so every home flow runs this
 # after launch. Included via runFlow (path is relative to the calling flow).
+#
+# Signed-in proof is the orders-count id on the orders screen, not the text
+# "Orders": that string is also the always-visible bottom-tab label, so the old
+# "Sign in to Faltu|Orders" wait could never fail and proved nothing. Guest state
+# is the guest-only auth-dev-login id (needs a dev build with
+# EXPO_PUBLIC_DEV_LOGIN=1).
 appId: app.faltu.buyer
 name: "shared: auth prelude"
 ---
 - tapOn:
     id: "tab-orders"
+# The dock paints after the tab screen commits, so this settles the switch before
+# the guest probe below.
 - extendedWaitUntil:
     visible:
-      id: "orders-count|auth-dev-login"
+      id: "tab-active-indicator-orders"
     timeout: 15000
 - runFlow:
     when:
@@ -17,10 +25,11 @@ name: "shared: auth prelude"
     commands:
       - tapOn:
           id: "auth-dev-login"
-      - extendedWaitUntil:
-          visible:
-            id: "orders-count"
-          timeout: 20000
+# Unconditional: a run that never reaches a signed-in orders screen fails here.
+- extendedWaitUntil:
+    visible:
+      id: "orders-count"
+    timeout: 20000
 - tapOn:
     id: "tab-home"
 - extendedWaitUntil:

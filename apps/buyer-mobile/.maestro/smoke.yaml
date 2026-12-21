@@ -6,6 +6,13 @@ tags:
 # Golden-flow canary: launch → tab navigation → search entry → service switch
 # round-trip → cart → auth gate. Selectors are testIDs (stable); text only where
 # no semantic id exists. No arbitrary coordinates except the guarded LogBox banner.
+#
+# Determinism contract — the demo seed creates ZERO orders, so nothing here may
+# depend on order history ("Order again" needs a DELIVERED order plus a store
+# cuisine). Mode persists across flows and global search is scoped to the active
+# mode's store pool, so Grocery is pinned before searching. The runner clears the
+# seed buyer's cart before every flow (scripts/e2e-fixtures.mjs clear-cart), so
+# the cart screen is empty by construction.
 - launchApp
 # Metro dev notification ("Open debugger to view warnings.") may cover the dock.
 # Root cause = startup console warnings (filed for resilience workstream); this is
@@ -57,7 +64,20 @@ tags:
 - assertVisible:
     id: "tab-home"
 
-# --- search entry (Discover tab → input → clear) ---------------------------
+# --- pin Grocery mode (persisted; never assume the default) -----------------
+# Search only returns grocery products in grocery mode. The tap can no-op while
+# location resolves, so prove the pin via the home search row's grocery-only
+# label (HomeScreen.tsx:285 — grocery renders t('home.searchWhatNeed'), food
+# renders the service placeholder instead).
+- retry:
+    maxRetries: 5
+    commands:
+      - tapOn:
+          id: "home-service-grocery"
+          waitToSettleTimeoutMs: 1500
+      - assertVisible: "What do you need today?"
+
+# --- search entry (Discover tab → results → clear) -------------------------
 - tapOn:
     id: "tab-search"
 - extendedWaitUntil:
@@ -67,10 +87,12 @@ tags:
 - tapOn:
     id: "search-input"
 - inputText: "butter"
+# Seed has Amul Butter 100g/200g/500g: assert a real result rendered, not just
+# that the input accepted text (waiting for search-clear alone cannot fail).
 - extendedWaitUntil:
     visible:
-      id: "search-clear"
-    timeout: 10000
+      id: "search-result-product"
+    timeout: 20000
 - tapOn:
     id: "search-clear"
 - hideKeyboard
@@ -84,12 +106,16 @@ tags:
     timeout: 15000
 
 # --- service switch round-trip (state-leak detector) -----------------------
-# Mode persists across flows — tolerate either start mode, then round-trip.
-- assertVisible: "Shop by category|Restaurants delivering here|Restaurants on Faltu"
+# Grocery was pinned above, so this assert has one expected state.
+- assertVisible: "Shop by category"
 - tapOn:
     id: "home-service-food"
+# Seed has 6 food stores with distinct cuisines. restaurant-card is the
+# serviceability-safe anchor: the cuisine rail needs >1 serviceable store and the
+# reorder carousel needs order history, so neither is guaranteed.
 - extendedWaitUntil:
-    visible: "Restaurants delivering here|Restaurants on Faltu"
+    visible:
+      id: "restaurant-card"
     timeout: 20000
 - tapOn:
     id: "home-service-grocery"
@@ -98,18 +124,27 @@ tags:
     timeout: 20000
 
 # --- cart gate --------------------------------------------------------------
+# This flow seeds no cart and the runner cleared it, so the empty state is the
+# only correct state here.
 - tapOn:
     id: "tab-cart"
 - extendedWaitUntil:
-    visible: "Your cart is empty|Bill details"
+    visible:
+      id: "empty-state-cart"
     timeout: 15000
 
 # --- auth gate + dev sign-in (guarded; seed buyer) -------------------------
+# "Orders" is also the always-visible bottom-tab label, so the old text union
+# proved nothing. Guest state is the guest-only auth-dev-login id; the signed-in
+# proof is orders-count, which renders only on the signed-in orders screen.
+# Precondition: dev build with EXPO_PUBLIC_DEV_LOGIN=1 (make dev / e2e stack).
 - tapOn:
     id: "tab-orders"
+# The dock paints after the tab screen commits, so this settles the switch before
+# the guest probe below.
 - extendedWaitUntil:
     visible:
-      id: "orders-count|auth-dev-login"
+      id: "tab-active-indicator-orders"
     timeout: 15000
 - runFlow:
     when:
@@ -118,8 +153,9 @@ tags:
     commands:
       - tapOn:
           id: "auth-dev-login"
-      - extendedWaitUntil:
-          visible:
-            id: "orders-count"
-          timeout: 20000
+# Unconditional: a run that never reaches a signed-in orders screen fails here.
+- extendedWaitUntil:
+    visible:
+      id: "orders-count"
+    timeout: 20000
 - takeScreenshot: "smoke-final"
