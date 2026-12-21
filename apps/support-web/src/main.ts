@@ -158,7 +158,7 @@ function confirmModal(kind: SupportActionKind, target: string): Promise<boolean>
 }
 
 function client() {
-  return createApiClient({ baseUrl: API_BASE, getToken: () => null });
+  return createApiClient({ baseUrl: API_BASE, getSupportActor: () => me?.sub ?? null, getToken: () => null });
 }
 
 

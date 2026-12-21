@@ -78,7 +78,10 @@
       "effect": "^3.22.1",
       "undici": "^6.29.1",
       "source-map-js": "^1.2.2",
-      "react-native>ws": "^7.5.14"
+      "react-native>ws": "^7.5.14",
+      "glob": "14.0.6",
+      "minimatch": "11.0.19",
+      "react-native>semver": "7.8.6"
     }
   },
   "devDependencies": {
@@ -87,7 +90,7 @@
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.11",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "@vitest/coverage-v8": "^4.1.10",
+    "@vitest/coverage-v8": "^4.1.12",
     "c8": "^12.0.0",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
@@ -96,7 +99,7 @@
     "lint-staged": "^17.6.3",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.74.0",
-    "vitest": "^4.1.10",
+    "vitest": "^4.1.12",
     "ioredis": "^6.1.1"
   }
 }

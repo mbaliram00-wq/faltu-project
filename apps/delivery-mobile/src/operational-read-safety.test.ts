@@ -72,7 +72,7 @@ describe('rider read lifecycle wiring', () => {
     expect(toggle).toContain('const sessionClient = createClient(() => session);');
     expect(toggle).toContain('availabilityVersion.current += 1;');
     expect(toggle).toContain('await checkLocationReadiness();\n          if (!current()) return;');
-    expect(toggle).toContain('await sessionClient.setRiderAvailability(true);\n          if (!current()) return;');
+    expect(toggle).toContain("await sessionClient.setRiderAvailability(true, { intent: 'explicit' });\n          if (!current()) return;");
     expect(toggle).toContain('await sessionClient.setRiderAvailability(false);\n        if (!current()) return;');
     const heartbeat = source.slice(source.indexOf('// Availability heartbeat:'), source.indexOf('// Dispatch can only see'));
     expect(heartbeat).toContain('availabilityTogglePending.current || availabilityHeartbeatPending.current');

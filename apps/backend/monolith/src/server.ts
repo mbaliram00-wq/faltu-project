@@ -166,7 +166,7 @@ import {
 } from '@faltu/modules/support';
 import { classifyTicket, topTicketIntent } from '@faltu/modules/moderation';
 import { createPayoutSettlementRoutes } from '@faltu/modules/payout-settlement';
-import { createCatalogRoutes, searchProducts } from '@faltu/modules/catalog';
+import { createCatalogRoutes, searchProducts, assertRestaurantProductsSellable } from '@faltu/modules/catalog';
 import { createSparkRoutes, type SparkDeps } from './spark-routes.js';
 import { createAiRoutes, createAssistantRoutes, type AiDeps } from './ai-routes.js';
 import { MapMatchService, MatchWindow, WINDOW_MIN_FIXES, mapMatchRoutes } from '@faltu/modules/map-match';
@@ -432,6 +432,19 @@ const redisKv = {
     );
     return Number(deleted) === 1;
   },
+  compareAndSet: async (k: string, expectedValue: string, v: string, ttlSec: number) => {
+    const saved = await redis.eval(
+      "if redis.call('GET', KEYS[1]) == ARGV[1] then redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3]) return 1 else return 0 end",
+      1,
+      k,
+      expectedValue,
+      v,
+      String(ttlSec),
+    );
+    return Number(saved) === 1;
+  },
+  setNx: async (k: string, v: string, ttlSec: number) =>
+    (await redis.set(k, v, 'EX', ttlSec, 'NX')) === 'OK',
 };
 
 // Map-match daemon (DELIVERY_MATCHING.md): Valhalla /trace_route seam, fail-open
@@ -3554,6 +3567,9 @@ const cartDeps = {
         closeLocal: hit.closeLocal,
       });
     }
+  },
+  assertRestaurantSellable: async (storeId: string, productIds: string[]) => {
+    await assertRestaurantProductsSellable(storeId, productIds);
   },
   createOrder: (
     input: Parameters<typeof createOrder>[0],

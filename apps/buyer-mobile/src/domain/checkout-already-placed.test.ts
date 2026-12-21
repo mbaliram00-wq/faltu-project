@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { ApiError, getAlreadyPlacedCheckoutOrderId } from '@faltu/api-client';
 import { runCheckoutCart } from './checkout';
@@ -40,23 +41,23 @@ describe('already-placed quoted checkout', () => {
 
 describe('mobile committed-order recovery wiring', () => {
   it('keeps the buyer-scoped order and quote pointer before routing to tracking', () => {
-    const provider = readFileSync(new URL('../state/CartProvider.tsx', import.meta.url), 'utf8');
+    const provider = readFileSync(path.join(import.meta.dirname, '../state/CartProvider.tsx'), 'utf8');
     const start = provider.indexOf('const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);');
-    const end = provider.indexOf('if (e instanceof PendingOnlinePaymentError)', start);
+    const end = provider.indexOf('const rejected = dispatched', start);
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const recovery = provider.slice(start, end);
-    expect(recovery).toContain('setPendingOrderId(existingOrderId)');
+    expect(recovery).toContain('const knownOrderId = existingOrderId ??');
+    expect(recovery).toContain('setPendingOrderId(knownOrderId)');
     expect(recovery).toContain('pendingQuoteIdRef.current = opts.quoteId');
-    expect(recovery).toContain('pendingOrderKeyForBuyer(buyerId)');
-    expect(recovery).toContain('await AsyncStorage.setMany');
+    expect(recovery).toContain('await wait(saveCheckoutPointer(buyerId, knownOrderId, opts.quoteId,');
     expect(recovery).toContain('assertCurrent();');
     expect(recovery).not.toContain('runCheckoutCart(');
-    expect(provider).toContain('const existing = await api.getOrder(pendingOrderId);');
+    expect(provider).toContain('const existing = await wait(api.getOrder(pendingOrderId));');
   });
 
   it('routes a validated existing order to tracking without initiating payment', () => {
-    const screen = readFileSync(new URL('../screens/CheckoutScreen.tsx', import.meta.url), 'utf8');
+    const screen = readFileSync(path.join(import.meta.dirname, '../screens/CheckoutScreen.tsx'), 'utf8');
     const start = screen.indexOf('const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);');
     const end = screen.indexOf('if (e instanceof PendingOnlinePaymentError)', start);
     expect(start).toBeGreaterThan(-1);

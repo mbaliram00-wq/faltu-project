@@ -1,9 +1,10 @@
 // Source-grep test only (reads RestaurantCard.tsx; no DOM needed).
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync(new URL('./RestaurantCard.tsx', import.meta.url), 'utf8');
+const source = readFileSync(path.join(import.meta.dirname, './RestaurantCard.tsx'), 'utf8');
 
 describe('RestaurantCard availability contract', () => {
   it('does not default missing availability to open', () => {

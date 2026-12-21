@@ -11,6 +11,7 @@ vi.mock('@faltu/db', () => {
 
 import { prisma } from '@faltu/db';
 import {
+  assertRestaurantProductsSellable,
   listStores,
   getStore,
   searchProducts,
@@ -1111,5 +1112,73 @@ describe('parseProductWriteBody', () => {
     expect(() => parseProductWriteBody({ meatType: 'beef' }, { requireName: false })).toThrow(/meatType/);
     expect(() => parseProductWriteBody({ nutritionalInfo: '420 kcal' }, { requireName: false })).toThrow(/nutritionalInfo/);
     expect(() => parseProductWriteBody({ servingInfo: 2 }, { requireName: false })).toThrow(/servingInfo/);
+  });
+});
+
+describe('restaurant sellability during scheduled reopening', () => {
+  const now = new Date('2026-12-17T05:00:00Z');
+  const restaurant = {
+    id: 'kitchen', cuisine: 'Bihari', isOpen: false, approvedAt: now,
+    intakeMode: 'SCHEDULED', intakeResumeAt: now,
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    vi.mocked(prisma.product.findMany).mockResolvedValue([{ id: 'item', listed: true }] as never);
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([0, 1])('reflects scheduled intake in lists and search at offset %i ms', async (offset) => {
+    vi.mocked(prisma.store.findMany).mockResolvedValue([{
+      ...restaurant, name: 'Kitchen', createdAt: now, updatedAt: now, intakeResumeAt: new Date(now.getTime() + offset),
+    }] as never);
+    vi.mocked(prisma.product.findMany).mockResolvedValue([] as never);
+    const deps = { getStoreFulfillment: async () => ({
+      openNow: true, etaMinutes: null, timezone: null, openLocal: null, closeLocal: null,
+      deliveryFeePaisa: null, freeDeliveryAbovePaisa: null,
+    }) };
+    const rows = await listStores({}, deps);
+    const search = await searchGlobal({ q: 'Kitchen', mode: 'food' }, deps);
+    for (const store of [rows[0], search.stores[0]]) {
+      expect(store?.openNow).toBe(offset === 0);
+    }
+    expect(prisma.store.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      select: expect.objectContaining({ intakeResumeAt: true }),
+    }));
+  });
+
+  it.each([0, -1])('allows an approved kitchen due at or before now (%i ms)', async (offset) => {
+    vi.mocked(prisma.store.findUnique).mockResolvedValue({
+      ...restaurant, intakeResumeAt: new Date(now.getTime() + offset),
+    } as never);
+    await expect(assertRestaurantProductsSellable('kitchen', ['item'])).resolves.toBeUndefined();
+    expect(prisma.store.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      select: expect.objectContaining({ intakeResumeAt: true }),
+    }));
+  });
+
+  it.each([
+    { intakeResumeAt: new Date(now.getTime() + 1), isOpen: true },
+    { intakeResumeAt: null }, { approvedAt: null }, { intakeMode: 'PAUSED', isOpen: true },
+    { intakeMode: 'OPEN', isOpen: false },
+  ])('rejects unavailable intake with a business error %j', async (overrides) => {
+    vi.mocked(prisma.store.findUnique).mockResolvedValue({ ...restaurant, ...overrides } as never);
+    await expect(assertRestaurantProductsSellable('kitchen', ['item'])).rejects.toMatchObject({
+      statusCode: 409, details: { code: 'STORE_NOT_ACCEPTING' },
+    });
+  });
+
+  it('still rejects an unlisted item after reopening', async () => {
+    vi.mocked(prisma.store.findUnique).mockResolvedValue(restaurant as never);
+    vi.mocked(prisma.product.findMany).mockResolvedValue([{ id: 'item', listed: false }] as never);
+    await expect(assertRestaurantProductsSellable('kitchen', ['item'])).rejects.toMatchObject({
+      statusCode: 409, details: { code: 'PRODUCT_NOT_AVAILABLE' },
+    });
+  });
+
+  it('does not apply restaurant approval rules to grocery', async () => {
+    vi.mocked(prisma.store.findUnique).mockResolvedValue({ ...restaurant, cuisine: null, approvedAt: null } as never);
+    await expect(assertRestaurantProductsSellable('grocery', ['item'])).resolves.toBeUndefined();
   });
 });

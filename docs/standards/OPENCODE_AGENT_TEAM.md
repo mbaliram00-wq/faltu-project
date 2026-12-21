@@ -50,7 +50,7 @@ The Product Architect is the independent architecture decision analyst: it recon
 
 | Agent | Authority | Responsibility |
 |---|---|---|
-| `faltu-lead` | Sole coordinator; sensitive paths remain approval-gated | Frames one measurable outcome, assigns minimum roles and non-overlapping writers, resolves seams, reviews every diff, requires independent QA and reports evidence. No blanket fan-out or recursive delegation. |
+| `faltu-lead` | Sole OpenCode coordinator; sensitive paths remain approval-gated | Frames one measurable outcome, assigns minimum roles and non-overlapping writers, resolves seams, reviews every diff, requires independent QA and reports evidence. No blanket fan-out or recursive delegation. |
 
 ### Core engineering roles
 

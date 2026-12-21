@@ -115,12 +115,13 @@ vi.mock('@faltu/db', () => {
     findMany: vi.fn().mockResolvedValue([]),
     create: vi.fn().mockResolvedValue({}),
   };
+  const inventoryAdjustment = { create: vi.fn().mockResolvedValue({}) };
   return {
     prisma: {
       stockSlot,
       stockOperation,
+      inventoryAdjustment,
       $transaction: vi.fn(async (fn: (tx: never) => Promise<void>) => {
-        const inventoryAdjustment = { create: vi.fn().mockResolvedValue({}) };
         return fn({ stockSlot, stockOperation, inventoryAdjustment, $queryRaw: vi.fn().mockResolvedValue([{ locked: 1 }]) } as never);
       }),
     },
@@ -638,6 +639,7 @@ describe('restock (service)', () => {
 describe('countLines (service)', () => {
   const storeId = crypto.randomUUID();
   const productId = crypto.randomUUID();
+  const actor = { actorId: crypto.randomUUID(), actorRole: 'manager', reason: 'cycle count' };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -650,7 +652,14 @@ describe('countLines (service)', () => {
     vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
 
-    expect(await countLines(storeId, lines)).toBe(true);
+    expect(await countLines(storeId, lines, actor)).toBe(true);
+    expect(prisma.inventoryAdjustment.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        actorId: actor.actorId,
+        actorRole: actor.actorRole,
+        reason: actor.reason,
+      }),
+    });
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
       where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: '' } },
       create: { storeId, productId, quantity: 7, status: 'AVAILABLE', holderKey: '' },
@@ -669,7 +678,7 @@ describe('countLines (service)', () => {
   it('subtracts SOFT/HARD so a shelf count cannot oversell reservations', async () => {
     vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([{ quantity: 4 }] as never);
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
-    expect(await countLines(storeId, [{ productId, countedQty: 10 }])).toBe(true);
+    expect(await countLines(storeId, [{ productId, countedQty: 10 }], actor)).toBe(true);
     expect(prisma.stockSlot.upsert).toHaveBeenCalledWith({
       where: { storeId_productId_status_holderKey: { storeId, productId, status: 'AVAILABLE', holderKey: '' } },
       create: { storeId, productId, quantity: 6, status: 'AVAILABLE', holderKey: '' },
@@ -680,16 +689,17 @@ describe('countLines (service)', () => {
   it('accepts zero (shelf empty) and rejects negatives / duplicates / empty', async () => {
     vi.mocked(prisma.stockSlot.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.stockSlot.upsert).mockResolvedValue({} as never);
-    expect(await countLines(storeId, [{ productId, countedQty: 0 }])).toBe(true);
+    expect(await countLines(storeId, [{ productId, countedQty: 0 }], actor)).toBe(true);
     vi.mocked(prisma.$transaction).mockClear();
-    expect(await countLines(storeId, [{ productId, countedQty: -1 }])).toBe(false);
+    expect(await countLines(storeId, [{ productId, countedQty: -1 }], actor)).toBe(false);
     expect(
       await countLines(storeId, [
         { productId, countedQty: 1 },
         { productId, countedQty: 2 },
-      ]),
+      ], actor),
     ).toBe(false);
-    expect(await countLines(storeId, [])).toBe(false);
+    expect(await countLines(storeId, [], actor)).toBe(false);
+    expect(await countLines(storeId, [{ productId, countedQty: 1 }], { actorId: '', actorRole: 'manager' })).toBe(false);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });

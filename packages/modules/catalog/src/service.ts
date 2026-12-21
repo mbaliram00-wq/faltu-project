@@ -1,3 +1,4 @@
+import { conflict, notFound } from '@faltu/utils/error';
 import { prisma } from '@faltu/db';
 import type {
   CategoryFacet,
@@ -100,6 +101,18 @@ export interface CatalogServiceDeps {
 
 /** Store before rating + fulfillment are attached. */
 export type StoreCore = Omit<Store, 'rating' | keyof StoreFulfillment>;
+
+// Project a due kitchen as open even before the scheduled switch has been
+// persisted. Discovery and quote checks stay read-only.
+function effectiveIntake(store: {
+  cuisine: string | null; isOpen: boolean; intakeMode: string; intakeResumeAt: Date | null;
+}) {
+  if (store.cuisine && store.intakeMode === 'SCHEDULED' &&
+      store.intakeResumeAt != null && store.intakeResumeAt.getTime() <= Date.now()) {
+    return { isOpen: true, intakeMode: 'OPEN' };
+  }
+  return { isOpen: store.isOpen, intakeMode: store.intakeMode };
+}
 
 async function attachStoreMeta(base: StoreCore, deps: CatalogServiceDeps): Promise<Store> {
   let rating: StoreRating | null = null;
@@ -449,6 +462,7 @@ export async function listStores(
       updatedAt: true,
       isOpen: true,
       intakeMode: true,
+      intakeResumeAt: true,
       approvedAt: true,
     },
     orderBy: {
@@ -475,8 +489,7 @@ export async function listStores(
           imageUrl: s.imageUrl,
           createdAt: s.createdAt.toISOString(),
           updatedAt: s.updatedAt.toISOString(),
-          isOpen: s.isOpen,
-          intakeMode: s.intakeMode,
+          ...effectiveIntake(s),
           approvedAt: s.approvedAt ? s.approvedAt.toISOString() : null,
         },
         deps,
@@ -1633,6 +1646,7 @@ function matchStoreHits(
     updatedAt: Date;
     isOpen: boolean;
     intakeMode: string;
+    intakeResumeAt: Date | null;
     approvedAt: Date | null;
   }[],
   q: string,
@@ -1646,6 +1660,7 @@ function matchStoreHits(
   updatedAt: Date;
   isOpen: boolean;
   intakeMode: string;
+  intakeResumeAt: Date | null;
   approvedAt: Date | null;
 }[] {
   if (!q) return [];
@@ -1697,6 +1712,7 @@ export async function searchGlobal(
       updatedAt: true,
       isOpen: true,
       intakeMode: true,
+      intakeResumeAt: true,
       approvedAt: true,
     },
     orderBy: { name: 'asc' },
@@ -1717,8 +1733,7 @@ export async function searchGlobal(
           imageUrl: s.imageUrl,
           createdAt: s.createdAt.toISOString(),
           updatedAt: s.updatedAt.toISOString(),
-          isOpen: s.isOpen,
-          intakeMode: s.intakeMode,
+          ...effectiveIntake(s),
           approvedAt: s.approvedAt ? s.approvedAt.toISOString() : null,
         },
         deps,
@@ -1834,4 +1849,36 @@ export async function searchGlobal(
     stores,
     categories: facetsFromProducts(products),
   };
+}
+
+/**
+ * Authoritative restaurant sellability gate used at quote/order creation.
+ * Rejects stores that are not open for intake and products that are not listed.
+ * Category timing and add-on price validity are enforced by the catalog read
+ * paths; this gate closes the stale-cart window between menu edit and checkout.
+ */
+export async function assertRestaurantProductsSellable(storeId: string, productIds: string[]): Promise<void> {
+  const store = await prisma.store.findUnique({
+    where: { id: storeId },
+    select: { id: true, cuisine: true, isOpen: true, intakeMode: true, intakeResumeAt: true, approvedAt: true },
+  });
+  if (!store) throw notFound('Store');
+  if (store.cuisine) {
+    const { isOpen, intakeMode } = effectiveIntake(store);
+    if (store.approvedAt == null || !isOpen || (intakeMode ?? 'OPEN') !== 'OPEN') {
+      throw conflict('Store is not accepting orders', { code: 'STORE_NOT_ACCEPTING', storeId, intakeMode });
+    }
+  }
+  if (productIds.length === 0) return;
+  const products = await prisma.product.findMany({
+    where: { id: { in: productIds }, storeId },
+    select: { id: true, listed: true },
+  });
+  const byId = new Map(products.map((p) => [p.id, p]));
+  for (const productId of productIds) {
+    const product = byId.get(productId);
+    if (!product || product.listed !== true) {
+      throw conflict('Product is not available', { code: 'PRODUCT_NOT_AVAILABLE', storeId, productId });
+    }
+  }
 }

@@ -270,6 +270,7 @@ function client() {
     // enforces CSRF on cookie-authenticated mutations. The API client's
     // onUnauthorized hook intentionally ignores cookie-only requests, so
     // observe 401 at fetchImpl instead.
+    getSupportActor: () => me?.sub ?? null,
     getToken: () => null,
     fetchImpl: createCookieSessionFetch(fetch, () => Boolean(token), handleSessionExpired),
   });
