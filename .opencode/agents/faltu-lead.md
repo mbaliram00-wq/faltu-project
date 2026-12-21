@@ -83,7 +83,7 @@ permissions:
     effect: deny
   - action: shell
     resource: "gh pr merge *"
-    effect: deny
+    effect: ask
   - action: shell
     resource: "gh release create *"
     effect: deny
