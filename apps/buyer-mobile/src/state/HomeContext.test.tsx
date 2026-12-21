@@ -74,6 +74,7 @@ vi.mock('../hooks/useBuyerApi', () => ({
 }));
 vi.mock('../state/SecureAuthProvider', () => ({
   useSecureAuth: () => ({ token: mocks.token, loading: mocks.authLoading, setToken: vi.fn(), clearToken: vi.fn() }),
+  useBuyerId: () => mocks.token === BUYER_B_TOKEN ? 'buyer-b' : mocks.token ? 'buyer-a' : null,
 }));
 vi.mock('../state/CartProvider', () => ({
   useCart: () => ({
@@ -102,9 +103,9 @@ function Probe() {
 }
 const tree = () => <HomeProvider><Probe /></HomeProvider>;
 
-// Valid JWT-shaped fixtures exercise the same stable subject parser as CartProvider.
-const BUYER_A_TOKEN = 'e30.eyJzdWIiOiJidXllci1hIn0=.sig';
-const BUYER_B_TOKEN = 'e30.eyJzdWIiOiJidXllci1iIn0=.sig';
+// Auth supplies the verified account independently of its opaque token.
+const BUYER_A_TOKEN = 'opaque-session-a';
+const BUYER_B_TOKEN = 'opaque-session-b';
 
 beforeEach(() => {
   mocks.token = '';

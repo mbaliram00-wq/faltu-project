@@ -11,12 +11,12 @@ name: Dev sign-in + data check
 - tapOn:
     id: "tab-profile"
 - extendedWaitUntil:
-    visible: "Sign in to Faltu|Addresses"
+    visible: "Welcome to Faltu|Addresses"
     timeout: 20000
 # Session may already be live (auth flows ran) — only sign in at the gate.
 - runFlow:
     when:
-      visible: "Sign in to Faltu"
+      visible: "Welcome to Faltu"
     commands:
       - tapOn: "Continue as seed buyer (dev)"
       - extendedWaitUntil:

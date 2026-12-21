@@ -15,7 +15,7 @@ import {
   availabilityBodySchema,
 } from './validators.js';
 import type { DispatchServiceDeps } from './service.js';
-import { getRiderAvailability, setRiderAvailability } from './availability.js';
+import { getRiderAvailability, setRiderAvailability, type AvailabilityIntent } from './availability.js';
 import { haversineKm } from '@faltu/utils/geo';
 import { assertPingAllowed, LOCATION_BATCH_MIN_INTERVAL_SEC } from './location.js';
 import { latLngToCell } from 'h3-js';
@@ -1494,8 +1494,42 @@ export function createDispatchRoutes(deps: DispatchRouteDeps = {}): ReturnType<t
       if (!deps.availabilityKv) {
         throw new AppError(503, 'UNAVAILABLE', 'Availability store not configured');
       }
-      const { online } = req.body as { online: boolean };
-      const rec = await setRiderAvailability(deps.availabilityKv, user.sub, online);
+      const { online, heartbeat, intent } = req.body as {
+        online: boolean;
+        heartbeat?: boolean;
+        intent?: AvailabilityIntent;
+      };
+      // Clients that predate `intent` send a bare {online:true} for BOTH the
+      // rider toggle and the 60s keepalive, so they cannot be allowed to flip
+      // offline presence back on. They may keep renewing a live record and may
+      // always go offline; going online requires an upgraded client.
+      const legacy = online && !intent && heartbeat !== true;
+      let resolved: AvailabilityIntent = intent ?? (heartbeat === true ? 'heartbeat' : 'explicit');
+      if (legacy) {
+        const current = await getRiderAvailability(deps.availabilityKv, user.sub);
+        if (current?.online !== true) {
+          throw new AppError(
+            409,
+            'CLIENT_UPGRADE_REQUIRED',
+            'Update the rider app to go online again',
+          );
+        }
+        resolved = 'heartbeat';
+      }
+      if (!online) resolved = 'explicit';
+      const rec = await setRiderAvailability(deps.availabilityKv, user.sub, online, {
+        intent: resolved,
+        ...(user.sessionId ? { fence: user.sessionId } : {}),
+      });
+      // A racing explicit offline may win between the read and the renewal.
+      // Never answer 200/online to a legacy client that is now offline.
+      if (legacy && rec.online !== true) {
+        throw new AppError(
+          409,
+          'CLIENT_UPGRADE_REQUIRED',
+          'Update the rider app to go online again',
+        );
+      }
       res.status(200).json(rec);
     }),
   );

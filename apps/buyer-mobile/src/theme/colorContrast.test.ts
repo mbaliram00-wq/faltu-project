@@ -1,6 +1,7 @@
 // Source-grep + pure-contrast tests (no DOM needed).
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { dark, light } from '../../../../packages/modules/web-tokens/rn-tokens.js';
 import { mediaTint } from '../utils/mediaTint';
@@ -138,23 +139,23 @@ describe('buyer-mobile semantic colour contrast', () => {
   });
 
   it('ServiceSwitcher consumes the mode-specific service foreground and tint tokens', () => {
-    const source = readFileSync(new URL('../components/ServiceSwitcher.tsx', import.meta.url), 'utf8');
+    const source = readFileSync(path.join(import.meta.dirname, '../components/ServiceSwitcher.tsx'), 'utf8');
     expect(source).toContain('isDark ? opt.tintDark : opt.tint');
     expect(source).toContain('isDark ? opt.onTintDark : opt.onTint');
   });
 
   it('primary controls use the primary on-accent foreground token', () => {
-    const appButton = readFileSync(new URL('../components/AppButton.tsx', import.meta.url), 'utf8');
-    const stickyCart = readFileSync(new URL('../components/StickyCartBar.tsx', import.meta.url), 'utf8');
+    const appButton = readFileSync(path.join(import.meta.dirname, '../components/AppButton.tsx'), 'utf8');
+    const stickyCart = readFileSync(path.join(import.meta.dirname, '../components/StickyCartBar.tsx'), 'utf8');
     expect(appButton).toContain('colors.textOnAccentPrimary');
     expect(stickyCart).toContain('colors.textOnAccentPrimary');
     expect(stickyCart).toContain('colors.textOnAccentMutedPrimary');
   });
 
   it('offer and success badges use their dedicated foreground tokens', () => {
-    const productTile = readFileSync(new URL('../components/ProductTile.tsx', import.meta.url), 'utf8');
-    const productCard = readFileSync(new URL('../components/ProductCard.tsx', import.meta.url), 'utf8');
-    const restaurantCard = readFileSync(new URL('../components/RestaurantCard.tsx', import.meta.url), 'utf8');
+    const productTile = readFileSync(path.join(import.meta.dirname, '../components/ProductTile.tsx'), 'utf8');
+    const productCard = readFileSync(path.join(import.meta.dirname, '../components/ProductCard.tsx'), 'utf8');
+    const restaurantCard = readFileSync(path.join(import.meta.dirname, '../components/RestaurantCard.tsx'), 'utf8');
     expect(productTile).toContain('colors.textOnOffer');
     expect(productCard).toContain('colors.textOnOffer');
     expect(restaurantCard).toContain('colors.textOnOffer');
@@ -175,13 +176,13 @@ describe('buyer-mobile semantic colour contrast', () => {
   });
 
   it('sticky cart uses the existing muted-on-accent token spelling', () => {
-    const stickyCart = readFileSync(new URL('../components/StickyCartBar.tsx', import.meta.url), 'utf8');
+    const stickyCart = readFileSync(path.join(import.meta.dirname, '../components/StickyCartBar.tsx'), 'utf8');
     expect(stickyCart).toContain('colors.textOnAccentMutedPrimary');
     expect(stickyCart).not.toContain('textOnAccentPrimaryMutedPrimary');
   });
 
   it('destructive order cancellation uses the destructive foreground token', () => {
-    const orderDetail = readFileSync(new URL('../screens/OrderDetailScreen.tsx', import.meta.url), 'utf8');
+    const orderDetail = readFileSync(path.join(import.meta.dirname, '../screens/OrderDetailScreen.tsx'), 'utf8');
     expect(orderDetail).toContain("color: colors.textOnError }]}>{t('orderDetail.cancel')}</Text>");
   });
 
@@ -190,32 +191,32 @@ describe('buyer-mobile semantic colour contrast', () => {
   });
 
   it('hero actions use a theme-safe accent on their surface', () => {
-    const hero = readFileSync(new URL('../components/HeroBanner.tsx', import.meta.url), 'utf8');
+    const hero = readFileSync(path.join(import.meta.dirname, '../components/HeroBanner.tsx'), 'utf8');
     expect(hero).toContain('const actionForeground = colors.accent');
     expect(hero).toContain('color: actionForeground');
   });
 
   it('search and voice controls use theme-safe foregrounds', () => {
-    const search = readFileSync(new URL('../screens/SearchScreen.tsx', import.meta.url), 'utf8');
+    const search = readFileSync(path.join(import.meta.dirname, '../screens/SearchScreen.tsx'), 'utf8');
     expect(search).toContain('backgroundColor: colors.accent,');
     expect(search).toContain('voiceBtnText: { color: colors.textOnAccentPrimary');
     expect(search).not.toContain('color={colors.accentDeep}');
   });
 
   it('profile action links stay readable on surface cards in dark mode', () => {
-    const profile = readFileSync(new URL('../screens/ProfileScreen.tsx', import.meta.url), 'utf8');
+    const profile = readFileSync(path.join(import.meta.dirname, '../screens/ProfileScreen.tsx'), 'utf8');
     expect(profile).toContain("color: colors.accent }]}>{t('profile.retryOrders')");
     expect(profile).toContain("color: colors.accent }]}>{t('profile.retryAddresses')");
     expect(profile).toContain("color: colors.accent }]}>{t('profile.track')");
   });
 
   it('orders count chip uses a foreground distinct from accent-soft in both themes', () => {
-    const orders = readFileSync(new URL('../screens/OrdersScreen.tsx', import.meta.url), 'utf8');
+    const orders = readFileSync(path.join(import.meta.dirname, '../screens/OrdersScreen.tsx'), 'utf8');
     expect(orders).toContain("countChipText: { fontSize: 13, fontWeight: '700', color: colors.text }");
   });
 
   it('tracking ETA and avatar icons remain legible over every phase surface', () => {
-    const tracking = readFileSync(new URL('../screens/OrderTrackingScreen.tsx', import.meta.url), 'utf8');
+    const tracking = readFileSync(path.join(import.meta.dirname, '../screens/OrderTrackingScreen.tsx'), 'utf8');
     expect(tracking).toContain("etaNum: { fontSize: 34, fontWeight: '800', color: colors.text }");
     expect(tracking).toContain("etaUnit: { fontSize: 15, fontWeight: '700', color: colors.text }");
     expect(tracking).toContain('color={colors.text}');
@@ -227,7 +228,7 @@ describe('buyer-mobile semantic colour contrast', () => {
   });
 
   it('sold-out product overlay uses the dedicated image scrim and inverse foreground', () => {
-    const productTile = readFileSync(new URL('../components/ProductTile.tsx', import.meta.url), 'utf8');
+    const productTile = readFileSync(path.join(import.meta.dirname, '../components/ProductTile.tsx'), 'utf8');
     expect(productTile).toContain('backgroundColor: colors.imageScrim');
     expect(productTile).toContain('color: colors.textOnAccent');
   });
@@ -240,7 +241,7 @@ describe('buyer-mobile semantic colour contrast', () => {
   });
 
   it('hero banner uses the shared muted on-accent token', () => {
-    const hero = readFileSync(new URL('../components/HeroBanner.tsx', import.meta.url), 'utf8');
+    const hero = readFileSync(path.join(import.meta.dirname, '../components/HeroBanner.tsx'), 'utf8');
     expect(hero).toContain('colors.textOnAccentMuted');
   });
 });

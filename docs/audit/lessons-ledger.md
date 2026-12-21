@@ -1,6 +1,6 @@
 # Lessons Ledger
 
-**Last Updated:** 2026-11-26
+**Last Updated:** 2026-12-17
 **Status: Implemented** — failure-response ledger for the implementation loop.
 
 > The self-improving half of the loop. Every fix that taught the codebase something
@@ -35,6 +35,15 @@
 ---
 
 ## Entries
+
+### 2026-12-17 — Account changes, interrupted orders and support retries
+
+- **Symptom** A delayed 401 could resend a mutation under the next buyer. Opaque credentials blocked cart hydration. Recovery could discard a quote while its order was still unresolved.
+- **Root cause** The client read mutable credentials after its ownership check. Cart guards decoded a token with no claims. Checkout treated unrelated conflicts and failed storage writes as conclusive.
+- **Fix** Publish login and identity together, recheck the session after credential reads, preserve ambiguous intents, and save the order and quote before removing recovery data. Support retries use durable actor-specific operation keys and transaction locks.
+- **Prevention rule** Test the last asynchronous credential read, account changes during storage, restart after lost responses, parallel keyed writes and exact scheduled opening times. Run a real Android export because typechecking alone missed Metro source resolution.
+- **Promoted** Regression tests accompany the fixes. Physical device and production rollout gates remain separate.
+
 
 ### 2026-11-25 — integration import and checkout guard assertion drift
 
@@ -1059,3 +1068,65 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Prevention rule:** When extracting code out of an ESLint-exempt file such as `apps/backend/monolith/src/server.ts`, run `pnpm exec eslint <new files>` immediately — the exemption does not travel with the code. A typecheck pass and a test pass do not substitute for lint.
 - **Verification:** First `pnpm verify` failed at lint (exit 1); after the fix, focused eslint exit 0, `pnpm --filter @faltu/monolith build` exit 0, publisher test 5/5, and the pre-push `pnpm verify` on `f323fa4fc` ran to completion (exit 0). PR #449.
 - **Promoted:** Not yet. Candidate: extend the extract-from-exempt-file note into `AGENTS.md` verification guidance only if this recurs.
+
+### 2026-12-17 — PR #409/master merge resolution exposed three build-order and fixture traps
+
+- **Symptom:** After resolving 16 conflicted paths, `pnpm build:packages` failed on `packages/modules/support/src/idempotency.test.ts` TS2741 (new required `CreateCaseInput.viewer` missing from fixtures), and `@faltu/restaurant-mobile` `tsc --noEmit` failed with TS1117 duplicate `support.sendUnconfirmed` / `support.reviewed` properties in `src/i18n.ts` after conflict hunk resolution.
+- **Root cause:** Adding a required field to a service input type without updating every existing test fixture breaks the package build; unioning object literals in a conflict can leave the same key twice even when each side was individually valid. Earlier standalone app tests also failed with unresolved `@faltu/utils/*` imports until workspace packages were built (`pnpm build:packages`).
+- **Fix:** Added `viewer` to all support idempotency test inputs; removed duplicate i18n keys while keeping one English and one Hindi entry; ran `pnpm build:packages` before app typechecks/builds. Full `pnpm verify` then passed (root 4,620 tests, buyer-mobile `test:tsx` 295 tests, restaurant-mobile 281 tests, exit 0).
+- **Prevention rule:** When a merged service interface gains a required field, grep and update all package test fixtures before building. After resolving conflict hunks in i18n/object-literal files, run the package `tsc --noEmit` (it catches TS1117) rather than relying on unit tests alone. Build workspace packages before typechecking apps that import `@faltu/utils/*` subpaths.
+- **Verification:** `pnpm verify` exit 0; guarded Postgres/Redis integration suite 29 files / 257 tests passed. PR #409 reconciliation report: `docs/audit/PR409_RECONCILIATION_2026-12-17.md`.
+- **Promoted:** Not yet.
+
+### 2026-12-17 — Stale buyer Maestro auth selectors and unpinned location hid real-device flow
+
+- **Symptom:** On physical Moto G85, existing `.maestro/smoke.yaml` failed asserting `"Shop by category|Order again from your history"` and `.maestro/auth/login.yaml` failed waiting for `"Sign in to Faltu"`. After dev sign-in, Home still showed `"Set delivery location"` and loading shelves with no categories.
+- **Root cause:** Current `RootNavigator.tsx` renders `AuthScreen` directly for signed-out Orders/Profile, and `AuthScreen` titles `"Welcome to Faltu"` (with `auth-dev-login`); the old flows only guard on `"Sign in to Faltu"`, so conditional dev-login was skipped. `scripts/e2e-fixtures.mjs seed-home-pin` creates a saved pin via API but does not select it as active delivery context; the app needs `POST /pins/:id/use` through Profile → Addresses → `address-saved-home`.
+- **Fix:** No product or existing flow edits in this pass; ran a temporary device flow using current `auth-dev-login`/screen testIDs and selected the seeded pin through the picker. Existing stale flows recorded for test-automation/QA follow-up.
+- **Prevention rule:** Do not treat committed Maestro flows as passing acceptance evidence until executed at the revision; capture UI hierarchy on failure. For address-fixture flows, select the saved pin through the UI (or call the use-pin endpoint) rather than assuming fixture creation sets active location.
+- **Verification:** `/tmp/opencode/maestro-final-journey.yaml` exit 0 covering signed-out gate, dev sign-in, pin selection, Food/Grocery switch, search, cart, logout confirmation, signed-out cold relaunch and signed-in restore. Existing `.maestro/smoke.yaml` and `.maestro/auth/login.yaml` exited 1 with artifacts `e2e-artifacts/20261217_140053` and `e2e-artifacts/20261217_140418`. PR #409 report appendix 8.
+- **Promoted:** Not yet.
+
+### 2026-12-17 — Buyer Maestro selector repair passed targeted device flows; known-red flows remain
+
+- **Symptom:** After repairing stale auth gates and Orders-tab collisions, `smoke.yaml` still failed its Food-mode wait (`"Order again from your history"`) and settings flows failed at stale coordinates/text.
+- **Root cause:** `AuthScreen` now titles `"Welcome to Faltu"` with `auth-dev-login`; signed-out Home/Orders/Profile gates need testIDs (`orders-count`, `auth-dev-login`, `home-signin`). `LocationContext` is session-local and `launchApp` force-stops the app, so seeded `address-saved-home` must be selected in-session before Home shelves render. Seed buyer has zero orders, so Food Home shows `"Cuisines"`/`"Restaurants delivering here"`, not an order-again rail. `point: "88%,93%"` landed above `tab-profile` bounds on the 1080x2400 device.
+- **Fix:** Test-automation-only changes in 23 files under `apps/buyer-mobile/.maestro/**`: current auth text/testIDs, Orders-tab testID gates, `home-signin`, `tab-profile`, `auth-send-otp`, conditional saved-pin heal in `smoke.yaml`, Food header wait, README seed-pin prerequisite. No product/CI/config code changed.
+- **Prevention rule:** Use testIDs before text/coordinates for tab and dialog controls; never reuse coordinates across screen densities. For session-local location fixtures, select the saved pin through the UI or call the use-pin endpoint. Assert current zero-order Home state instead of assuming order-history cards. Treat QA approval of a test-only scope as scope-only, not full-suite green.
+- **Verification:** Moto G85 device runs: `smoke.yaml` exit 0 (1m49s, `e2e-artifacts/20261217_152307`), `auth/login.yaml` exit 0 (33s, `e2e-artifacts/20261217_145919`), subset pass for `auth/first-launch`, `auth/logout`, `auth/session-restore`, `home/home-deeplink` (`e2e-artifacts/20261217_151626`). Known-red not falsely passed: `auth/invalid-auth` (local `/auth/otp/send` 200 shows OTP screen, not `auth-error`), `auth/expired-session` (keyboard hides `Developer`), `settings/logout` (`scrollUntilVisible` cannot center visible bottom row), `settings/hub` (stale `"Wallet"`), unchanged `home/home-render` (order-again assertions need food order fixture). Independent `qa-reliability` read-only review returned APPROVE for the scoped test-only local commit only and did not run device tests; remaining 100+ Maestro files unrun.
+- **Promoted:** Not yet. Candidate: testID-first selector guidance and device-artifact classification in test-automation guidance.
+
+### 2026-12-17 — PR #409 session findings are approval-gated and need rotation-window checks
+
+- **Symptom:** On the local synthetic stack, refresh returned 200 with a successor credential; `POST /auth/logout` using the pre-refresh retired access token returned 401 `Invalid or expired session`, while the successor `GET /me` and refresh returned 200 and the old token `/me` returned 401. Static review also found restore `/me` non-2xx/network failures clear stored tokens without queueing a logout revocation, and the 1.5s restore timeout leaves stored tokens.
+- **Root cause:** `expressAuth` rejects a retired/unknown access token before the logout route can resolve the session family and revoke it; logout needs to work even when the presented access credential just rotated. On buyer restore, `verifyRestoredSession` collapses network/5xx failures into `ok:false`, and `finish` clears keys without enqueuing family revocation; timeout calls `finish(null,null)` without clearing SecureStore.
+- **Fix:** No code change in this pass; both findings are approval-gated auth/session work requiring owner approval and `backend-data-engineer`/security coordination. Findings attributed: logout/refresh race pre-exists in both reconciled parents; restore validation branch came from the candidate branch before merge.
+- **Prevention rule:** Auth tests must exercise logout with both pre-rotation and post-rotation credentials; a 401 from a retired token must not be treated as proof of family revocation. Distinguish invalid/unauthorized `/me` responses from network/5xx and timeout; do not drop stored credentials without either verified invalidity or a queued revocation record.
+- **Verification:** Lead live sequential check `/tmp/opencode/auth-race-sequential-check.log` (statuses only, no secrets); source traces at `packages/utils/src/auth.ts:170` (`expressAuth`), `apps/backend/monolith/src/server.ts:755,2267` (logout route), `apps/buyer-mobile/src/state/SecureAuthProvider.tsx:111-123,356-376,391-392,480-508`. `security-reviewer` returned a partial static handoff after max steps; full security clearance not obtained.
+- **Promoted:** Not yet.
+
+### 2026-12-17 — Fresh-DB migration success does not clear production lock/rollout review
+
+- **Symptom:** `data-migration-reviewer` (partial static review, max steps) flagged medium rollout hazards for `20261217051000_support_case_actor_keys`: non-concurrent `CREATE UNIQUE INDEX` builds with `SET LOCAL lock_timeout = '5s'` and explicit `BEGIN/COMMIT` under Prisma migrate. The migration SQL contains the lock timeout, duplicate precheck and non-concurrent indexes, but not the reviewer's mixed-writer caution.
+- **Root cause / fix:** No migration edits were made (approval-gated). Lead executed verification on a fresh disposable `faltu_mig_test_409` database and dropped it afterward.
+- **Prevention rule:** A clean fresh-database `migrate deploy` plus schema diff proves chain executability and parity, not lock-safe rollout on a populated production-scale table. Do not attribute reviewer analysis to migration text; report SQL content and reviewer commentary separately.
+- **Verification:** Worktree root commands/exits: `pnpm check:migration-chains` 0 (`checked=18 dirs problems=0`); `pnpm --filter @faltu/db exec prisma migrate deploy` on fresh disposable `faltu_mig_test_409` 0 (18 migrations applied, including `20261217051000_support_case_actor_keys`); Prisma `migrate diff` 0 (`No difference detected`). Logs `/tmp/opencode/check-migration-chains.log`, `/tmp/opencode/prisma-migrate-deploy-test.log`, `/tmp/opencode/prisma-migrate-diff-test.log`.
+- **Promoted:** Not yet.
+
+### 2026-12-18 — Local OTP send returns 200; zero-order Home lacks history rails
+
+- **Symptom:** `auth/invalid-auth.yaml` timed out waiting for `auth-error` because local `/auth/otp/send` returned 200 and the UI showed `"OTP sent to +919876543210"`. `home/home-render.yaml` failed at `".*from your orders.*"`: with zero `Order`/`OrderItem` rows, Buy Again, the store-popular rail and food reorder do not render.
+- **Root cause:** Both flows encoded states the local seed does not provide: a provider-failure OTP send rather than the server's 60s resend cooldown, and order-history Home rails plus a stale section order. Current Home renders grocery `categories → (history rails) → products → stores → hero` and food `cuisines → (reorder) → directory → hero → feed`; food's localized placeholder uses `"and"`, not `"&"`.
+- **Fix:** Test-only flow edits: `invalid-auth` sends once, waits for OTP phase or a cooldown/rate-limit error, and on OTP phase taps `Change number` and resends to hit 429 `OTP_RESEND_COOLDOWN`. `home-render` asserts the current zero-order section order and keeps the `smoke`-style saved-pin heal. `csrfGuard` now gates CSRF on a resolved `authSource === 'cookie'` session so stale cookies cannot 403 dev-login; `cookies.test.ts` encodes that contract.
+- **Prevention rule:** On local-dev OTP error-path flows, trigger the documented resend cooldown instead of expecting SMS-provider failure. Assert Home sections from current `HomeScreen` conditions and order; order-history rails belong in flows that create an order first. Match current localized copy and testIDs.
+- **Verification:** Worktree root, disposable stack: `invalid-auth.yaml` exit 0 (43s, `e2e-artifacts/20261218_085811`); `home-render.yaml` exit 0 (1m9s, `e2e-artifacts/20261218_085909`); `pnpm check:monorepo` exit 0; `pnpm verify` exit 0 (root 450 files/4,620 tests + buyer-mobile 25 files/295 tests passed). Logs `/tmp/opencode/maestro-invalid-auth-1.log`, `/tmp/opencode/maestro-home-render-2.log`, `/tmp/opencode/check-monorepo-409.log`, `/tmp/opencode/verify-409.log`.
+- **Promoted:** Not yet.
+
+### 2026-12-19 — Dependabot alert list lagged a full `pnpm audit` finding
+
+- **Symptom:** After bumping vitest to 4.1.12 and overriding glob 14.0.6 / minimatch 11.0.19, `pnpm verify` passed but `pnpm audit` exited 1 on a newly published moderate `semver@7.8.5` ReDoS advisory (GHSA-rfgr-cjwv-66j6) reached via `react-native`.
+- **Root cause:** The open Dependabot alert set was a snapshot; full audit against the installed lockfile reported an additional advisory path not in the seven open alerts. Manifest/lockfile edits also left earlier vulnerable package resolutions if any workspace manifest still pinned the old range.
+- **Fix:** Added `react-native>semver: 7.8.6` override and updated every workspace `vitest` spec to `^4.1.12`, then reinstalled. Lockfile resolves only vitest/@vitest/mocker/@vitest/coverage-v8 4.1.12, glob 14.0.6, minimatch 11.0.19 and semver 7.8.6/6.3.2.
+- **Prevention rule:** After any advisory remediation, run `pnpm audit --audit-level=moderate` and grep the lockfile for old vulnerable versions before declaring clean; update all workspace manifests sharing a vulnerable devDependency, not just the root. Smoke-test major-crossing transitive override consumers (`test-exclude`, `@sentry/bundler-plugins`, `@expo/fingerprint`).
+- **Verification:** Worktree `chore/deps-advisories-20261219` at `d01311b53`: `pnpm verify` exit 0 (root 450 files/4,620 passed, 1 skipped; buyer-mobile 25 files/295 passed), `pnpm check:monorepo` exit 0, `pnpm audit --audit-level=moderate` exit 0 (0 advisories). Logs `/tmp/opencode/verify-deps-409-final.log`, `/tmp/opencode/check-monorepo-deps-409-final.log`, `/tmp/opencode/audit-deps-409-verify.log`. Independent `security-reviewer` and `qa-reliability` static reviews returned APPROVE; no native prebuild or remote CI run.
+- **Promoted:** Not yet.
