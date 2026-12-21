@@ -39,8 +39,8 @@ export function AuthScreen() {
   const route = useRoute<any>();
   const resumeCheckout = useMemo(() => checkoutResumeParams(route.params), [route.params]);
 
-  const completeSignIn = useCallback(async (accessToken: string, refreshToken?: string) => {
-    await setToken(accessToken, refreshToken);
+  const completeSignIn = useCallback(async (accessToken: string, refreshToken?: string, buyerId?: string) => {
+    await setToken(accessToken, refreshToken, buyerId);
     if (resumeCheckout) {
       // This screen is inside CartStack only for the checkout continuation.
       // Replace it so Back returns to the cart, not the sign-in form.
@@ -97,7 +97,7 @@ export function AuthScreen() {
     setError('');
     try {
       const session = await verifyLoginOtp(apiBaseUrl(), phone, otp);
-      await completeSignIn(session.token, session.refreshToken);
+      await completeSignIn(session.token, session.refreshToken, session.role === 'buyer' ? session.userId : undefined);
     } catch (e) {
       setError(e instanceof LoginOtpError ? e.message : t('auth.verifyFailed'));
     } finally {

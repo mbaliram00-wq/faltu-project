@@ -96,6 +96,9 @@ import {
   type OrderBucket,
 } from './src/labels';
 import { awaitingIds, unacknowledgedIds, shouldRing, eventKey, freshEventKeys } from './src/alerts';
+import { isCurrentStoreWrite, restockMenuBatch, retireStoreWrite, type StoreWriteOwner } from './src/menu-write';
+import { createForegroundReadGate } from './src/refresh-policy';
+import { readScopedRider, riderOrderKey, type RiderReadState } from './src/rider-read';
 import { AuthScreen } from './src/auth-screen';
 import {
   BUSINESS_TABS,
@@ -132,6 +135,7 @@ import { printTicket, sharePdf, shareTicket } from './src/ticket';
 import {
   codOutstandingPaisa,
   orderBoardEmptyState,
+  orderSlaMinutes,
   handoverCodeDisplay,
   handoverEligible,
   activeHandoverCode,
@@ -356,16 +360,18 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** Persistent sync failure: a toast disappears, the banner must not. */
   const [syncIssue, setSyncIssue] = useState('');
   const [lastLoadedAt, setLastLoadedAt] = useState(0);
-  const [boardLoadedAt, setBoardLoadedAt] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifBusy, setNotifBusy] = useState(false);
   const [notifError, setNotifError] = useState('');
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   /** Dispatch assignment per order: read-only rider truth, 404 = none yet. */
-  const [riderInfo, setRiderInfo] = useState<
-    Record<string, { status: string; riderId: string | null } | 'loading' | 'none' | 'error'>
-  >({});
+  const [riderInfo, setRiderInfo] = useState<Record<string, RiderReadState>>({});
+  const riderReadId = useRef(0);
+  const retireRiderRead = useCallback(() => {
+    riderReadId.current += 1;
+    setRiderInfo({});
+  }, []);
   /** Accept prompt: prep minutes are declared on STORE_ACCEPTED (server 1–180). */
   const [acceptFor, setAcceptFor] = useState('');
   const [prepDraft, setPrepDraft] = useState('');
@@ -376,7 +382,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const handoverFlight = useRef<object | null>(null);
   const handoverDetailVersion = useRef(0);
   const handoverFlagVersion = useRef(0);
-  const expandedRef = useRef<string | null>(null);
   const clearHandover = useCallback(() => {
     handoverDetailVersion.current += 1;
     setHandoverCode({});
@@ -387,16 +392,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [storeId, setStoreId] = useState('');
   const [store, setStore] = useState<Store | null>(null);
   const storeReadId = useRef(0);
-  const intakeFlight = useRef<object | null>(null);
+  const intakeFlight = useRef<StoreWriteOwner | null>(null);
+  const [orders, setOrders] = useState<Order[]>([]);
   const menuReadId = useRef(0);
-  const menuFlight = useRef<object | null>(null);
+  const menuFlight = useRef<StoreWriteOwner | null>(null);
   const [menuConfirmed, setMenuConfirmed] = useState(false);
   const menuConfirmedRef = useRef(false);
   const confirmMenu = useCallback((confirmed: boolean) => {
     menuConfirmedRef.current = confirmed;
     setMenuConfirmed(confirmed);
   }, []);
-  const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const productsScopeRef = useRef('');
   const [settlements, setSettlements] = useState<PayoutSettlement[]>([]);
@@ -467,7 +472,14 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   }, []);
   const [tab, setTab] = useState<Tab>('home');
   const [busy, setBusy] = useState('');
+  const retireMenu = useCallback((resetScope = false) => {
+    menuReadId.current += 1;
+    const retired = retireStoreWrite(menuFlight, resetScope);
+    confirmMenu(false);
+    if (retired) setBusy((value) => value === retired.key ? '' : value);
+  }, [confirmMenu]);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const expandedRef = useRef<string | null>(null);
   const [outletPicker, setOutletPicker] = useState(false);
   /** Board scope (Swiggy "All Outlets"): the outlets whose orders are shown. Empty = all. */
   const [outletSelection, setOutletSelection] = useState<string[]>([]);
@@ -480,20 +492,27 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const boardReadStateRef = useRef<typeof boardReadState>('unknown');
   const publishBoardState = useCallback((state: typeof boardReadState) => {
     boardReadStateRef.current = state;
+    if (state !== 'confirmed') retireRiderRead();
+    if (state !== 'confirmed') clearHandover();
     setBoardReadState(state);
-    if (state !== 'confirmed') {
-      handoverDetailVersion.current += 1;
-      setHandoverCode({});
-    }
-  }, []);
+  }, [retireRiderRead, clearHandover]);
   const publishBoardRows = useCallback((rows: Order[]) => {
+    const selected = expandedRef.current;
+    const nextKey = riderOrderKey(rows, selected);
+    if (selected && (!nextKey || nextKey !== riderOrderKey(boardRowsRef.current, selected))) {
+      retireRiderRead();
+      if (!nextKey) {
+        expandedRef.current = null;
+        setExpanded(null);
+      }
+    }
     boardRowsRef.current = rows;
     setOrders(rows);
     setHandoverCode((previous) => Object.fromEntries(
       Object.entries(previous).filter(([id, value]) =>
         activeHandoverCode(value) && rows.some((row) => String(row.id) === id && handoverEligible(row.status))),
     ));
-  }, []);
+  }, [retireRiderRead]);
   /** Add-outlet form (Swiggy owner app: register another restaurant). */
   const [addOutletOpen, setAddOutletOpen] = useState(false);
   const [addOutletName, setAddOutletName] = useState('');
@@ -513,10 +532,10 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [detailFields, setDetailFields] = useState<Record<string, string>>({});
   const [productAddons, setProductAddons] = useState<Addon[]>([]);
   const [addonsLoadState, setAddonsLoadState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  const addonFlight = useRef<object | null>(null);
-  const addonConfirmedOwner = useRef<object | null>(null);
   const dishEditorRef = useRef<{ generation: number; storeId: string; pid: string } | null>(null);
   const addonReadId = useRef(0);
+  const addonFlight = useRef<StoreWriteOwner | null>(null);
+  const addonConfirmedOwner = useRef<object | null>(null);
   const closeDishEditor = useCallback(() => {
     dishEditorRef.current = null;
     addonConfirmedOwner.current = null;
@@ -531,21 +550,42 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const [storeCases, setStoreCases] = useState<SupportCase[]>([]);
   const [storeCasesLoadError, setStoreCasesLoadError] = useState('');
   const storeCasesScopeRef = useRef('');
-  // Lost acknowledgement is not proof of failure. Block repeated submissions
-  // until a fresh scoped inbox read and explicit operator acknowledgement.
-  // This is an in-memory UI safeguard, not server idempotency.
-  const supportRetryRef = useRef<Record<string, 'refresh' | 'review'>>({});
-  const [supportRetry, setSupportRetry] = useState<Record<string, 'refresh' | 'review'>>({});
-  const publishSupportRetry = useCallback((next: Record<string, 'refresh' | 'review'>) => {
+  const supportReadId = useRef(0);
+  const supportFlight = useRef<{ key: string } | null>(null);
+  const supportConfirmedRef = useRef(false);
+  const [supportConfirmed, setSupportConfirmed] = useState(false);
+  const [supportBusy, setSupportBusy] = useState('');
+  // In-memory recovery only. A missing acknowledgement does not prove failure.
+  const supportRetryRef = useRef<'refresh' | 'review' | null>(null);
+  const [supportRetry, setSupportRetry] = useState<'refresh' | 'review' | null>(null);
+  const confirmSupport = useCallback((confirmed: boolean) => {
+    supportConfirmedRef.current = confirmed;
+    setSupportConfirmed(confirmed);
+  }, []);
+  const publishSupportRetry = useCallback((next: 'refresh' | 'review' | null) => {
     supportRetryRef.current = next;
     setSupportRetry(next);
   }, []);
-  const resetSupportRetry = useCallback(() => publishSupportRetry({}), [publishSupportRetry]);
+  const retireSupport = useCallback(() => {
+    supportReadId.current += 1;
+    confirmSupport(false);
+    setStoreCases([]);
+    // Keep a same-scope write locked until it settles. A temporary board
+    // retirement must not permit an inbox read to overtake that write.
+  }, [confirmSupport]);
+  const resetSupportScope = useCallback(() => {
+    retireSupport();
+    supportFlight.current = null;
+    setSupportBusy('');
+    publishSupportRetry(null);
+    storeCasesScopeRef.current = '';
+    setStoreCasesLoadError('');
+  }, [retireSupport, publishSupportRetry]);
   const [supportCaseFilter, setSupportCaseFilter] = useState<'all' | 'OPEN' | 'RESOLVED' | 'CLOSED'>('all');
   const [supportCaseSearch, setSupportCaseSearch] = useState('');
   const [categoryConfigs, setCategoryConfigs] = useState<CategoryConfig[]>([]);
   const categoryReadId = useRef(0);
-  const categoryFlight = useRef<object | null>(null);
+  const categoryFlight = useRef<StoreWriteOwner | null>(null);
   const categoryConfirmedRef = useRef(false);
   const [categoryConfirmed, setCategoryConfirmed] = useState(false);
   const confirmCategories = useCallback((confirmed: boolean) => {
@@ -559,6 +599,28 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** "+ Create Category" (Swiggy's menu header). */
   const [showCreateCategory, setShowCreateCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
+  const retireCategory = useCallback((resetScope = false) => {
+    categoryReadId.current += 1;
+    const retired = retireStoreWrite(categoryFlight, resetScope);
+    confirmCategories(false);
+    setCategoryConfigs([]);
+    if (resetScope) {
+      setOwnerForm((form) => Object.fromEntries(Object.entries(form).filter(([key]) => !key.startsWith('cat-from:') && !key.startsWith('cat-to:'))));
+      setNewCategoryName('');
+      setShowCreateCategory(false);
+    }
+    if (retired) setBusy((value) => value === retired.key ? '' : value);
+  }, [confirmCategories]);
+  const retireStoreControls = useCallback((resetScope = false) => {
+    storeReadId.current += 1;
+    const intake = retireStoreWrite(intakeFlight, resetScope);
+    const addon = retireStoreWrite(addonFlight, resetScope);
+    setStore(null);
+    closeDishEditor();
+    retireCategory(resetScope);
+    retireSupport();
+    setBusy((value) => (intake && value === intake.key) || (addon && value === addon.key) ? '' : value);
+  }, [closeDishEditor, retireCategory, retireSupport]);
   /** The store's add-on groups (the "Add-ons" tab). */
   const [storeAddons, setStoreAddons] = useState<{ name: string; count: number; pricePaisa: number; products: number }[]>([]);
   const [editImageUrlValue, setEditImageUrlValue] = useState('');
@@ -624,8 +686,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     kitchenFlight.current = null;
     publishBoardRows([]);
     publishBoardState('unknown');
+    retireMenu(true);
+    retireStoreControls(true);
     setProducts([]);
     productsScopeRef.current = '';
+    resetSupportScope();
     setSettlements([]);
     setSettlementsLoadState('idle');
     setExportingStatements(false);
@@ -664,7 +729,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setHandoverCode({});
     setHandoverEnabled(false);
     setHandoverBusy('');
-    setPushSetup('pending');
     ackedRef.current.clear();
     seenEventsRef.current.clear();
     coldStartRef.current = false;
@@ -691,7 +755,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setStoreLeaves([]);
     setStoreCases([]);
     storeCasesScopeRef.current = '';
-    resetSupportRetry();
     setCategoryConfigs([]);
     setOwnerForm({});
     setStoreAddons([]);
@@ -710,17 +773,19 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     setBusy('');
     setSyncIssue('');
     setLastLoadedAt(0);
-    setBoardLoadedAt(0);
     setLoading(false);
     setRefreshing(false);
     setLive(false);
-  }, [clearTimeline, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu, confirmCategories, resetSupportRetry]);
+  }, [clearTimeline, closeDishEditor, publishBoardRows, publishBoardState, retireMenu, retireStoreControls, resetSupportScope]);
 
   const api = useMemo(
     () =>
       createApiClient({
         baseUrl: API_BASE,
         getToken: () => token || null,
+        getSessionGeneration: () => authGenerationRef.current,
+        getSupportActor: () => storeCasesScopeRef.current || null,
+        supportRetryStore: async () => SecureStore,
         onUnauthorized: () => {
           if (token) {
             void queuePendingPartnerLogout(token)
@@ -934,6 +999,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (productsScopeRef.current !== productsScope) {
           // Never display a prior account/outlet catalog while a new scope loads.
           productsScopeRef.current = productsScope;
+          setLastLoadedAt(0);
+          retireMenu(true);
+          retireStoreControls(true);
+          retireRiderRead();
+          expandedRef.current = null;
+          setExpanded(null);
+          resetSupportScope();
+          reportFlight.current = null;
+          reportRequestIds.current.business += 1;
+          reportRequestIds.current.store += 1;
+          reportRequestIds.current.metrics += 1;
+          setReportRangeLoading(false);
+          setBusiness(null);
+          setReport(null);
+          setMetrics(null);
           closeDishEditor();
           menuReadId.current += 1;
           storeReadId.current += 1;
@@ -947,6 +1027,20 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         setStoreId(sid);
 
         let menuReadFailed = false;
+        if (sid) {
+          const request = intakeFlight.current ? null : ++storeReadId.current;
+          const current = () => isCurrentSession() && request !== null && request === storeReadId.current && !intakeFlight.current;
+          try {
+            const result = request === null ? null : await api.getStore(sid);
+            if (!isCurrentSession()) return;
+            if (result && current()) setStore(result);
+          } catch {
+            if (!isCurrentSession()) return;
+            if (current()) setStore(null);
+          }
+        } else {
+          setStore(null);
+        }
 
         // Outlets first: the board scope decides which stores' orders we pull.
         let outlets: { id: string; name: string; isOpen: boolean; intakeMode: string; approvedAt: string | null; location: string | null }[] = [];
@@ -961,12 +1055,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             // Fail closed: without a verified outlet list, never query an unscoped partner order board.
             setMyStores([]);
             if (currentBoard()) { publishBoardRows([]); publishBoardState('unavailable'); }
+            retireMenu();
+            retireStoreControls();
+            setProducts([]);
             reportFlight.current = null;
             reportRequestIds.current.business += 1;
             reportRequestIds.current.store += 1;
             reportRequestIds.current.metrics += 1;
             setReportRangeLoading(false);
             setBusiness(null);
+            setReport(null);
+            setMetrics(null);
             setRealCounts(null);
             setSyncIssue('Outlet access could not be verified. Orders are hidden until outlet access can be refreshed.');
             return;
@@ -983,12 +1082,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         const boardScope = u.role === 'partner' ? scope : undefined;
         if (u.role === 'partner' && scope.length === 0) {
           if (currentBoard()) { publishBoardRows([]); publishBoardState('unavailable'); }
+          retireMenu();
+          retireStoreControls();
+          setProducts([]);
           reportFlight.current = null;
           reportRequestIds.current.business += 1;
           reportRequestIds.current.store += 1;
           reportRequestIds.current.metrics += 1;
           setReportRangeLoading(false);
           setBusiness(null);
+          setReport(null);
+          setMetrics(null);
           setRealCounts(null);
           setSyncIssue('No outlets are currently available to this partner account. Verify outlet access before loading orders.');
           return;
@@ -999,7 +1103,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (currentBoard()) {
           publishBoardRows(inRoles ? all : []);
           publishBoardState('confirmed');
-          setBoardLoadedAt(Date.now());
+          setLastLoadedAt(Date.now());
           boardPublished = true;
         }
 
@@ -1025,22 +1129,6 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           settlementFlight.current = null;
           setSettlements([]);
           setSettlementsLoadState('idle');
-        }
-
-        // Selected outlet metadata is not a prerequisite for an authorized board read.
-        if (sid) {
-          const request = ++storeReadId.current;
-          const current = () => isCurrentSession() && request === storeReadId.current && !intakeFlight.current;
-          try {
-            const result = await api.getStore(sid);
-            if (!isCurrentSession()) return;
-            if (current()) setStore(result);
-          } catch {
-            if (!isCurrentSession()) return;
-            if (current()) setStore(null);
-          }
-        } else {
-          setStore(null);
         }
 
         // Reports are read-only and not a prerequisite for the next board refresh.
@@ -1177,8 +1265,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           if (OWNER_ROLES.has(String(u.role))) {
             const supportScopeKey = `${String(u.sub ?? '')}|${String(u.role ?? '')}|${sid}`;
             if (storeCasesScopeRef.current !== supportScopeKey) {
+              resetSupportScope();
               storeCasesScopeRef.current = supportScopeKey;
-              resetSupportRetry();
               setStoreCases([]);
               setStoreCasesLoadError('');
               setSupportCaseFilter('all');
@@ -1203,19 +1291,26 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               if (!isCurrentSession()) return;
               setStoreLeaves([]);
             }
+            const supportRequest = supportFlight.current ? null : ++supportReadId.current;
             const retrySnapshot = supportRetryRef.current;
+            const currentSupport = () => isCurrentSession() && storeCasesScopeRef.current === supportScopeKey &&
+              productsScopeRef.current === supportScopeKey && supportRequest !== null &&
+              supportRequest === supportReadId.current && !supportFlight.current;
             try {
-              const result = await api.getStoreSupportCases(sid);
-              if (!isCurrentSession() || storeCasesScopeRef.current !== supportScopeKey) return;
-              setStoreCases(result);
-              setStoreCasesLoadError('');
-              if (retrySnapshot === supportRetryRef.current && Object.keys(retrySnapshot).length > 0) {
-                publishSupportRetry(Object.fromEntries(Object.keys(retrySnapshot).map((key) => [key, 'review' as const])));
+              const result = supportRequest === null ? null : await api.getStoreSupportCases(sid);
+              if (!isCurrentSession()) return;
+              if (result !== null && currentSupport()) {
+                setStoreCases(result);
+                setStoreCasesLoadError('');
+                confirmSupport(true);
+                if (retrySnapshot && supportRetryRef.current === retrySnapshot) publishSupportRetry('review');
               }
             } catch {
               if (!isCurrentSession()) return;
-              // Keep only the last confirmed snapshot for this authenticated subject/role/outlet.
-              setStoreCasesLoadError('Support cases could not be refreshed. Pull down to retry; showing the last confirmed cases.');
+              if (currentSupport()) {
+                confirmSupport(false);
+                setStoreCasesLoadError('Support cases could not be refreshed. Pull down to retry; showing the last confirmed cases.');
+              }
             }
             const categoryRequest = categoryFlight.current ? null : ++categoryReadId.current;
             const currentCategory = () => isCurrentSession() && categoryRequest !== null &&
@@ -1236,49 +1331,37 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             setStoreLeaves([]);
             setStoreCases([]);
             setStoreCasesLoadError('');
-            storeCasesScopeRef.current = '';
-            resetSupportRetry();
+            resetSupportScope();
             setSupportCaseFilter('all');
             setSupportCaseSearch('');
             setOwnerForm((form) => Object.fromEntries(
               Object.entries(form).filter(([key]) => !key.startsWith('case-')),
             ));
-            setCategoryConfigs([]);
-            confirmCategories(false);
+            retireCategory(true);
           }
         } else {
           setProducts([]);
           confirmMenu(false);
-          confirmCategories(false);
           setFeedback([]);
           setDishRatings([]);
           setStoreAddons([]);
           setAdCampaigns([]);
-          if (currentRange()) {
-            reportRequestIds.current.store += 1;
-            reportRequestIds.current.metrics += 1;
-            setReport(null);
-            setMetrics(null);
-            setReportRangeLoading(false);
-          }
           setStoreStaff([]);
           setStoreLeaves([]);
           setStoreCases([]);
           setStoreCasesLoadError('');
-          storeCasesScopeRef.current = '';
-          resetSupportRetry();
+          resetSupportScope();
           setSupportCaseFilter('all');
           setSupportCaseSearch('');
           setOwnerForm((form) => Object.fromEntries(
             Object.entries(form).filter(([key]) => !key.startsWith('case-')),
           ));
-          setCategoryConfigs([]);
+          retireCategory(true);
         }
 
         if (!isCurrentSession()) return;
-        // Do not clear a menu-read warning merely because unrelated reads worked.
-        if (!menuReadFailed && (!sid || menuConfirmedRef.current)) setSyncIssue('');
-        setLastLoadedAt(Date.now());
+        // Only a current authoritative board and confirmed menu can clear this warning.
+        if (boardPublished && currentBoard() && !menuReadFailed && (!sid || menuConfirmedRef.current)) setSyncIssue('');
       } catch (e) {
         if (!isCurrentSession()) return;
         if (currentBoard() && !boardPublished) publishBoardState('unavailable');
@@ -1291,12 +1374,32 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (pendingLoadRef.current) {
           pendingLoadRef.current = false;
           void loadRef.current?.({ quiet: true });
+        } else if (isCurrentSession()) {
+          setRefreshing(false);
         }
       }
     },
-    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu, confirmCategories, publishSupportRetry, resetSupportRetry],
+    [api, say, loadGeneration, closeDishEditor, publishBoardRows, publishBoardState, confirmMenu, retireMenu, confirmCategories, retireStoreControls, retireCategory, confirmSupport, publishSupportRetry, resetSupportScope, retireRiderRead],
   );
   loadRef.current = load;
+
+  // Rollout truth is re-checked on every account/store/app-active change.
+  useEffect(() => {
+    const version = ++handoverFlagVersion.current;
+    let active = true;
+    setHandoverEnabled(false);
+    clearHandover();
+    if (token && me && appActive && RESTAURANT_ROLES.has(String(me.role))) {
+      void api.getFlag('pickup_handover_verification').then((flag) => {
+        if (active && version === handoverFlagVersion.current && loadGeneration === authGenerationRef.current) {
+          setHandoverEnabled(restaurantHandoverFlagEnabled(flag));
+        }
+      }).catch(() => {
+        if (active && version === handoverFlagVersion.current) setHandoverEnabled(false);
+      });
+    }
+    return () => { active = false; };
+  }, [api, token, me?.sub, me?.role, storeId, appActive, loadGeneration, clearHandover]);
 
   useEffect(() => {
     if (!booting && token) void load();
@@ -1306,39 +1409,48 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   useEffect(() => {
     if (!token) return;
-    const socketGeneration = authGenerationRef.current;
-    const isCurrentSocket = () => socketGeneration === authGenerationRef.current;
+    const socketGeneration = loadGeneration;
+    let disposed = false;
+    const isCurrentSocket = () => !disposed && socketGeneration === authGenerationRef.current;
+    const foreground = AppState.currentState === 'active' || AppState.currentState == null;
+    setAppActive(foreground);
+    const gate = createForegroundReadGate(foreground, () => {
+      if (isCurrentSocket()) void load({ quiet: true });
+    });
     const sock = connectOpsSocket({
       url: WS_URL,
       getToken: () => (isCurrentSocket() ? token : null),
-      onEvent: () => {
-        if (isCurrentSocket()) void load({ quiet: true });
-      },
+      onEvent: () => gate.signal(),
       onStatus: (s) => {
         if (!isCurrentSocket()) return;
         const open = s === 'open';
-        if (open) {
-          if (!liveRef.current) AccessibilityInfo.announceForAccessibility('Live updates connected');
-          // A socket reconnect is not proof that the server snapshot recovered.
-          void load({ quiet: true });
+        if (open && !liveRef.current) {
+          AccessibilityInfo.announceForAccessibility('Live updates connected');
+          // Transport connectivity is not proof that the board is synchronized.
+          gate.signal();
         }
         liveRef.current = open;
         setLive(open);
       },
     });
-    const poll = setInterval(() => void load({ quiet: true }), 60_000);
+    const poll = setInterval(() => gate.signal(), 60_000);
     const sub = AppState.addEventListener('change', (s) => {
-      setAppActive(s === 'active');
-      if (s === 'active') void load({ quiet: true });
+      if (!isCurrentSocket()) return;
+      const foreground = s === 'active';
+      setAppActive(foreground);
+      if (!foreground) clearHandover();
+      gate.setActive(s === 'active');
     });
     return () => {
+      disposed = true;
+      gate.stop();
       sock.close();
       clearInterval(poll);
       sub.remove();
       liveRef.current = false;
       setLive(false);
     };
-  }, [token, load]);
+  }, [token, load, loadGeneration]);
 
   useEffect(() => {
     void AsyncStorage.getItem(ALERTS_KEY).then((v) => {
@@ -1462,9 +1574,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   }, [token, load, loadGeneration]);
 
   const onRefresh = useCallback(() => {
+    if (loadGeneration !== authGenerationRef.current) return;
     setRefreshing(true);
-    void load({ quiet: true }).finally(() => setRefreshing(false));
-  }, [load]);
+    // The real loader clears the spinner only after draining a queued read.
+    void load({ quiet: true });
+  }, [load, loadGeneration]);
 
   const run = useCallback(
     async (key: string, fn: () => Promise<string>) => {
@@ -1553,32 +1667,31 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     void advance(o, 'STORE_ACCEPTED', parsed.minutes ? { prepMinutes: parsed.minutes } : undefined);
   };
 
-  const riderReadId = useRef(0);
-  /** Read-only rider truth for the expanded card; 404 means no assignment yet. */
+  /** Read-only assignment details belong to a confirmed, currently expanded row. */
   const loadRider = useCallback(
     async (orderId: string) => {
       const generation = loadGeneration;
-      if (generation !== authGenerationRef.current || expandedRef.current !== orderId) return;
-      const request = ++riderReadId.current;
       const boardVersion = boardVersionRef.current;
+      const scope = productsScopeRef.current;
+      const key = riderOrderKey(boardRowsRef.current, orderId);
+      if (!appActive || !key || generation !== authGenerationRef.current ||
+          boardReadStateRef.current !== 'confirmed' || expandedRef.current !== orderId) return;
+      const request = ++riderReadId.current;
       const current = () => generation === authGenerationRef.current && boardVersion === boardVersionRef.current &&
-        request === riderReadId.current && expandedRef.current === orderId;
-      setRiderInfo((prev) => ({ ...prev, [orderId]: 'loading' }));
-      try {
-        const assignment = await api.getDispatchAssignment(orderId);
-        if (!current()) return;
-        setRiderInfo((prev) => ({
-          ...prev,
-          [orderId]: { status: String(assignment.status), riderId: assignment.riderId ?? null },
-        }));
-      } catch (e) {
-        if (!current()) return;
-        const msg = e instanceof Error ? e.message : String(e);
-        setRiderInfo((prev) => ({ ...prev, [orderId]: /404|not found/i.test(msg) ? 'none' : 'error' }));
-      }
+        scope === productsScopeRef.current && request === riderReadId.current && expandedRef.current === orderId &&
+        boardReadStateRef.current === 'confirmed' && key === riderOrderKey(boardRowsRef.current, orderId);
+      await readScopedRider(orderId, current, () => api.getDispatchAssignment(orderId), (value) => {
+        setRiderInfo({ [orderId]: value });
+      });
     },
-    [api, loadGeneration],
+    [api, appActive, loadGeneration],
   );
+  const expandedRiderKey = useMemo(() => riderOrderKey(orders, expanded), [orders, expanded]);
+  useEffect(() => {
+    if (!token || !appActive || tab !== 'orders' || boardReadState !== 'confirmed' || !expanded || !expandedRiderKey) return;
+    void loadRider(expanded);
+    return () => { riderReadId.current += 1; };
+  }, [token, appActive, tab, boardReadState, expanded, expandedRiderKey, loadRider]);
 
   /** MAC confirm is destructive: the buyer's order is cancelled. */
   const confirmMac = (o: Order) => {
@@ -1702,33 +1815,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     };
   }, [token, api, loadGeneration]);
 
-  // Flag truth is checked after identity is available and again before issuance.
-  useEffect(() => {
-    const version = ++handoverFlagVersion.current;
-    let active = true;
-    setHandoverEnabled(false);
-    clearHandover();
-    if (token && me && appActive && RESTAURANT_ROLES.has(String(me.role))) {
-      void api.getFlag('pickup_handover_verification').then((flag) => {
-        if (active && version === handoverFlagVersion.current && loadGeneration === authGenerationRef.current) {
-          setHandoverEnabled(restaurantHandoverFlagEnabled(flag));
-        }
-      }).catch(() => {
-        if (active && version === handoverFlagVersion.current) setHandoverEnabled(false);
-      });
-    }
-    return () => { active = false; };
-  }, [api, token, me?.sub, me?.role, storeId, appActive, loadGeneration, clearHandover]);
-
   const canIssueHandover = (orderId: string) => {
-    const row = boardRowsRef.current.find((order) => String(order.id) === orderId);
+    const row = boardRowsRef.current.find((o) => String(o.id) === orderId);
     return !!row && handoverEligible(row.status) && !!me &&
       RESTAURANT_ROLES.has(String(me.role)) &&
       (me.role === 'admin' || (!!storeId && String(row.storeId) === storeId)) &&
       loadGeneration === authGenerationRef.current &&
-      actionBoardVersion === boardVersionRef.current &&
-      boardReadStateRef.current === 'confirmed' && !kitchenFlight.current &&
-      expandedRef.current === orderId && AppState.currentState === 'active';
+      boardReadStateRef.current === 'confirmed' &&
+      !kitchenFlight.current &&
+      expandedRef.current === orderId &&
+      appActive;
   };
 
   /** Issue a pickup handover code (explicit user action only). */
@@ -1738,8 +1834,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     handoverFlight.current = flight;
     const detail = handoverDetailVersion.current;
     const flagVersion = ++handoverFlagVersion.current;
-    const current = () => handoverFlight.current === flight &&
-      detail === handoverDetailVersion.current && canIssueHandover(orderId);
+    const boardVersion = boardVersionRef.current;
+    const current = () =>
+      handoverFlight.current === flight &&
+      detail === handoverDetailVersion.current &&
+      boardVersion === boardVersionRef.current &&
+      canIssueHandover(orderId);
     setHandoverBusy(orderId);
     setHandoverCode({});
     let issuedRequest = false;
@@ -1753,7 +1853,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       issuedRequest = true;
       const result = await api.issuePickupHandover(orderId);
       if (!current()) return;
-      const value = { code: String(result.handoverCode ?? ''), expiresAt: result.expiresAt };
+      const value: HandoverDisplayCode = { code: String(result.handoverCode ?? ''), expiresAt: result.expiresAt };
       if (String(result.orderId) !== orderId || !activeHandoverCode(value)) {
         throw new Error('Invalid or expired pickup code');
       }
@@ -1764,7 +1864,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         if (!issuedRequest) setHandoverEnabled(false);
         say(t(lang, 'orders.actionUnconfirmed'), 'warning');
       }
-      if (issuedRequest && loadGeneration === authGenerationRef.current && actionBoardVersion === boardVersionRef.current) {
+      if (issuedRequest && loadGeneration === authGenerationRef.current && boardVersion === boardVersionRef.current) {
         boardReadRevision.current += 1;
         publishBoardState('unknown');
         void loadRef.current?.({ quiet: true });
@@ -1866,9 +1966,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const reloadProducts = async () => {
     const generation = loadGeneration;
     const scope = productsScopeRef.current;
-    if (generation !== authGenerationRef.current || !storeId || !scope.endsWith(`|${storeId}`)) return;
+    if (generation !== authGenerationRef.current || actionBoardVersion !== boardVersionRef.current || !storeId || !scope.endsWith(`|${storeId}`)) return;
     const request = ++menuReadId.current;
-    const current = () => generation === authGenerationRef.current && scope === productsScopeRef.current &&
+    const current = () => generation === authGenerationRef.current && actionBoardVersion === boardVersionRef.current && scope === productsScopeRef.current &&
       request === menuReadId.current;
     try {
       const result = await api.listStoreProducts(storeId, { includeUnlisted: true });
@@ -1888,12 +1988,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const runAvailability = async (key: string, write: (current: () => boolean) => Promise<string>) => {
     const generation = loadGeneration;
     const scope = productsScopeRef.current;
-    if (generation !== authGenerationRef.current || !storeId || !scope.endsWith(`|${storeId}`) ||
+    if (generation !== authGenerationRef.current || actionBoardVersion !== boardVersionRef.current || !storeId || !scope.endsWith(`|${storeId}`) ||
         menuFlight.current || !menuConfirmedRef.current) return;
-    const owner = {};
+    const owner: StoreWriteOwner = { key, retired: false };
     menuFlight.current = owner;
-    const current = () => generation === authGenerationRef.current && scope === productsScopeRef.current &&
-      menuFlight.current === owner;
+    const current = () => generation === authGenerationRef.current && actionBoardVersion === boardVersionRef.current && scope === productsScopeRef.current &&
+      isCurrentStoreWrite(menuFlight, owner);
     menuReadId.current += 1;
     confirmMenu(false);
     setBusy(key);
@@ -1914,7 +2014,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       if (menuFlight.current === owner) {
         menuFlight.current = null;
         if (generation === authGenerationRef.current) setBusy((value) => value === key ? '' : value);
-        if (generation === authGenerationRef.current && !menuConfirmedRef.current) void loadRef.current?.({ quiet: true });
+        if (generation === authGenerationRef.current && scope === productsScopeRef.current && !menuConfirmedRef.current) void loadRef.current?.({ quiet: true });
       }
     }
   };
@@ -1923,43 +2023,43 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   const restockAll = () =>
     runAvailability('restock-all', async (current) => {
       const ids = restockIds(products);
-      for (const id of ids) {
-        if (!current()) return '';
-        await api.patchProduct(id, { listed: true });
-      }
+      const completed = await restockMenuBatch(ids, current, (id) => api.patchProduct(id, { listed: true }));
+      if (!completed) return '';
       return `Back on menu · ${ids.length} ${ids.length === 1 ? 'dish' : 'dishes'}`;
     });
 
-  const toggleIntake = () =>
-    run('intake', async () => {
-      const action = intakeAction(store?.intakeMode);
-      const generation = loadGeneration;
-      const scope = productsScopeRef.current;
-      if (!action || !storeId || !scope.endsWith(`|${storeId}`) || intakeFlight.current) return '';
-      const owner = {};
-      intakeFlight.current = owner;
-      const current = () => generation === authGenerationRef.current && scope === productsScopeRef.current &&
-        intakeFlight.current === owner;
-      storeReadId.current += 1;
-      try {
-        const next = await api.setStoreIntake(storeId, action.to);
-        if (!current()) return '';
-        setStore(next);
-        return `${action.label} · ${storeStatusLabel(next.intakeMode, next.isOpen)}`;
-      } catch {
-        if (current()) {
-          setStore(null);
-          say(t(lang, 'orders.actionUnconfirmed'), 'warning');
-        }
-        return '';
-      } finally {
-        if (intakeFlight.current === owner) {
-          intakeFlight.current = null;
-          storeReadId.current += 1;
-          if (generation === authGenerationRef.current) void loadRef.current?.({ quiet: true });
-        }
+  const toggleIntake = async () => {
+    const action = store ? intakeAction(store.intakeMode) : null;
+    const generation = loadGeneration;
+    const scope = productsScopeRef.current;
+    if (!action || !storeId || store?.id !== storeId || !scope.endsWith(`|${storeId}`) ||
+        generation !== authGenerationRef.current || actionBoardVersion !== boardVersionRef.current || intakeFlight.current) return;
+    const owner: StoreWriteOwner = { key: 'intake', retired: false };
+    intakeFlight.current = owner;
+    const current = () => generation === authGenerationRef.current && actionBoardVersion === boardVersionRef.current &&
+      scope === productsScopeRef.current && isCurrentStoreWrite(intakeFlight, owner);
+    storeReadId.current += 1;
+    setBusy('intake');
+    try {
+      const next = await api.setStoreIntake(storeId, action.to);
+      if (!current()) return;
+      if (next.id !== storeId) throw new Error('Intake response outlet mismatch');
+      setStore(next);
+      say(`${action.label} · ${storeStatusLabel(next.intakeMode, next.isOpen)}`, 'success');
+    } catch {
+      if (current()) {
+        setStore(null);
+        say(t(lang, 'menu.updateUnconfirmed'), 'warning');
       }
-    });
+    } finally {
+      if (intakeFlight.current === owner) {
+        intakeFlight.current = null;
+        storeReadId.current += 1;
+        setBusy((value) => value === 'intake' ? '' : value);
+        if (generation === authGenerationRef.current && scope === productsScopeRef.current) void loadRef.current?.({ quiet: true });
+      }
+    }
+  };
 
   /** 86 toggle — listed is the restaurant menu availability switch, not grocery stock. */
   const toggleListed = (p: StoreProduct) =>
@@ -2011,19 +2111,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     });
 
   /** Load the open dish's add-on list (Phase 3 Zomato add-ons). */
-  const fetchAddons = async (pid: string, mutationOwner?: object): Promise<boolean> => {
+  const fetchAddons = async (pid: string, mutationOwner?: StoreWriteOwner): Promise<boolean> => {
     const owner = dishEditorRef.current;
     if (!owner || !storeId || owner.pid !== pid || owner.storeId !== storeId ||
-        owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current) return false;
+        owner.generation !== loadGeneration || loadGeneration !== authGenerationRef.current || actionBoardVersion !== boardVersionRef.current) return false;
     addonConfirmedOwner.current = null;
-    if (addonFlight.current && addonFlight.current !== mutationOwner) {
+    if ((mutationOwner && !isCurrentStoreWrite(addonFlight, mutationOwner)) ||
+        (addonFlight.current && addonFlight.current !== mutationOwner)) {
       setProductAddons([]);
       setAddonsLoadState('error');
       return false;
     }
     const request = ++addonReadId.current;
     const current = () => dishEditorRef.current === owner &&
-      owner.generation === authGenerationRef.current && request === addonReadId.current;
+      owner.generation === authGenerationRef.current && actionBoardVersion === boardVersionRef.current && request === addonReadId.current &&
+      (!mutationOwner || isCurrentStoreWrite(addonFlight, mutationOwner));
     setProductAddons([]);
     setAddonsLoadState('loading');
     try {
@@ -2043,25 +2145,30 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   // A dish editor can only mutate its latest confirmed add-on list. Reconcile
   // after uncertain writes, and never submit a second write while one is pending.
-  const runAddonMutation = (pid: string, key: string, write: () => Promise<string>) =>
-    run(key, async () => {
+  const runAddonMutation = (pid: string, key: string, write: (current: () => boolean) => Promise<string>) =>
+    (async () => {
       const owner = dishEditorRef.current;
       if (!owner || owner.pid !== pid || owner.storeId !== storeId ||
           owner.generation !== authGenerationRef.current || owner.generation !== loadGeneration ||
+          actionBoardVersion !== boardVersionRef.current || !productsScopeRef.current.endsWith(`|${storeId}`) ||
           addonFlight.current || addonConfirmedOwner.current !== owner) return '';
-      const flight = {};
+      const scope = productsScopeRef.current;
+      const flight: StoreWriteOwner = { key, retired: false };
       addonFlight.current = flight;
+      setBusy(key);
       addonConfirmedOwner.current = null;
       addonReadId.current += 1;
       const current = () => dishEditorRef.current === owner && owner.generation === authGenerationRef.current &&
-        addonFlight.current === flight;
+        actionBoardVersion === boardVersionRef.current && scope === productsScopeRef.current &&
+        isCurrentStoreWrite(addonFlight, flight);
       setAddonsLoadState('loading');
       try {
-        const message = await write();
+        const message = await write(current);
         if (!current()) return '';
         const confirmed = await fetchAddons(pid, flight);
         if (!confirmed && current()) say(t(lang, 'menu.updateUnconfirmed'), 'warning');
-        return current() && confirmed ? message : '';
+        if (current() && confirmed && message) say(message, 'success');
+        return '';
       } catch {
         if (current()) {
           say(t(lang, 'menu.updateUnconfirmed'), 'warning');
@@ -2069,9 +2176,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         }
         return '';
       } finally {
-        if (addonFlight.current === flight) addonFlight.current = null;
+        if (addonFlight.current === flight) {
+          addonFlight.current = null;
+          setBusy((value) => value === key ? '' : value);
+        }
       }
-    });
+    })();
 
   const addAddon = (p: StoreProduct) => {
     const name = (detailFields['addon-name'] ?? '').trim();
@@ -2081,10 +2191,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       say('Enter an add-on name and valid price', 'warning');
       return;
     }
-    const owner = dishEditorRef.current;
-    return runAddonMutation(String(p.id), `addon-add:${String(p.id)}`, async () => {
+    return runAddonMutation(String(p.id), `addon-add:${String(p.id)}`, async (current) => {
       await api.createProductAddon(storeId, String(p.id), { name, pricePaisa: Math.round(rupees * 100) });
-      if (dishEditorRef.current === owner && owner?.generation === authGenerationRef.current) {
+      if (current()) {
         setDetailFields((v) => v['addon-name'] === detailFields['addon-name'] && v['addon-price'] === detailFields['addon-price']
           ? { ...v, 'addon-name': '', 'addon-price': '' } : v);
       }
@@ -2188,17 +2297,18 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     });
 
   const runCategoryMutation = (key: string, write: (current: () => boolean) => Promise<string>) =>
-    run(key, async () => {
+    (async () => {
       const generation = loadGeneration;
       const scope = productsScopeRef.current;
-      if (!storeId || !scope.endsWith(`|${storeId}`) || generation !== authGenerationRef.current ||
+      if (!storeId || !scope.endsWith(`|${storeId}`) || generation !== authGenerationRef.current || actionBoardVersion !== boardVersionRef.current ||
           categoryFlight.current || !categoryConfirmedRef.current) return '';
-      const owner = {};
+      const owner: StoreWriteOwner = { key, retired: false };
       categoryFlight.current = owner;
+      setBusy(key);
       categoryReadId.current += 1;
       confirmCategories(false);
-      const current = () => generation === authGenerationRef.current && scope === productsScopeRef.current &&
-        categoryFlight.current === owner;
+      const current = () => generation === authGenerationRef.current && actionBoardVersion === boardVersionRef.current && scope === productsScopeRef.current &&
+        isCurrentStoreWrite(categoryFlight, owner);
       const reconcile = async () => {
         const rows = await api.getStoreCategories(storeId);
         if (!current()) return false;
@@ -2209,7 +2319,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       try {
         const message = await write(current);
         if (!current()) return '';
-        return await reconcile() ? message : '';
+        const confirmed = await reconcile();
+        if (confirmed && current() && message) say(message, 'success');
+        return '';
       } catch {
         if (current()) {
           say(t(lang, 'menu.updateUnconfirmed'), 'warning');
@@ -2219,12 +2331,13 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       } finally {
         if (categoryFlight.current === owner) {
           categoryFlight.current = null;
-          if (generation === authGenerationRef.current && !categoryConfirmedRef.current) {
+          setBusy((value) => value === key ? '' : value);
+          if (generation === authGenerationRef.current && scope === productsScopeRef.current && !categoryConfirmedRef.current) {
             void loadRef.current?.({ quiet: true });
           }
         }
       }
-    });
+    })();
 
   const saveCategoryTimings = (name: string) =>
     runCategoryMutation(`cat-timing:${name}`, async () => {
@@ -2235,88 +2348,83 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
       const from = (ownerForm[`cat-from:${name}`] ?? (typeof timings.from === 'string' ? timings.from : '')).trim();
       const to = (ownerForm[`cat-to:${name}`] ?? (typeof timings.to === 'string' ? timings.to : '')).trim();
       await api.putStoreCategoryConfig(storeId, name, { listed: cfg?.listed ?? true, sortOrder: cfg?.sortOrder ?? 0, timings: from || to ? { from: from || null, to: to || null } : null });
-      return `Timings saved · ${name}`;
+      return t(lang, 'menu.timingSaved', { name });
     });
 
-  const acknowledgeSupportRetry = (key: string) => {
-    if (loadGeneration !== authGenerationRef.current || storeCasesScopeRef.current !== productsScopeRef.current ||
-        supportRetryRef.current[key] !== 'review') return;
-    const next = { ...supportRetryRef.current };
-    delete next[key];
-    publishSupportRetry(next);
+  const supportScopeCurrent = () => loadGeneration === authGenerationRef.current &&
+    actionBoardVersion === boardVersionRef.current && !!storeId &&
+    productsScopeRef.current.endsWith(`|${storeId}`) &&
+    storeCasesScopeRef.current === productsScopeRef.current;
+
+  const acknowledgeSupportRetry = () => {
+    if (!supportScopeCurrent() || !supportConfirmedRef.current || supportFlight.current ||
+        supportRetryRef.current !== 'review') return;
+    publishSupportRetry(null);
   };
 
-  const openSupportCase = () =>
-    run('case-open', async () => {
-      const generation = loadGeneration;
-      const scope = productsScopeRef.current;
-      const current = () => generation === authGenerationRef.current && scope === productsScopeRef.current;
-      if (supportRetryRef.current['case-open'] || storeCasesScopeRef.current !== scope) return '';
-      const submitted = ownerForm;
-      const topicId = ownerForm['case-topic'] ?? 'orders';
-      const topic = getPartnerSupportTopic(topicId);
-      const subject = formatPartnerSupportSubject(topicId, ownerForm['case-subject'] ?? '', lang);
-      const bodyMsg = formatPartnerSupportMessage(topicId, ownerForm['case-body'] ?? '', lang);
-      if (!topic) return 'Choose a support topic';
-      if (!subject || !bodyMsg) return 'Subject + message required';
-      if (!storeId) return 'No store';
-      try {
-        await api.createStoreSupportCase(storeId, { subject, message: bodyMsg });
-      } catch {
-        if (current() && storeCasesScopeRef.current === scope) {
-          publishSupportRetry({ ...supportRetryRef.current, 'case-open': 'refresh' });
-          say(t(lang, 'support.sendUnconfirmed'), 'warning');
-          void loadRef.current?.({ quiet: true });
-        }
-        return '';
+  // Serialize all inbox writes. Never automatically repeat an uncertain request.
+  const runSupportMutation = async (key: string, write: () => Promise<unknown>, confirmed: () => void, message: string) => {
+    if (!supportScopeCurrent() || !supportConfirmedRef.current || supportRetryRef.current || supportFlight.current) return;
+    const scope = productsScopeRef.current;
+    const owner = { key };
+    supportFlight.current = owner;
+    const writeRevision = ++supportReadId.current;
+    confirmSupport(false);
+    publishSupportRetry('refresh');
+    setSupportBusy(key);
+    const current = () => supportScopeCurrent() && productsScopeRef.current === scope &&
+      supportReadId.current === writeRevision && supportFlight.current === owner;
+    try {
+      await write();
+      if (!current()) return;
+      confirmed();
+      publishSupportRetry(null);
+      say(message, 'success');
+    } catch {
+      if (current()) {
+        setSupportCaseFilter('all');
+        setSupportCaseSearch('');
+        say(t(lang, 'support.sendUnconfirmed'), 'warning');
       }
-      if (!current()) return '';
+    } finally {
+      if (supportFlight.current === owner) {
+        supportFlight.current = null;
+        setSupportBusy('');
+        // A board-filter change retires publication, not the current outlet's
+        // pending write. Reconcile it once settled using the latest loader.
+        if (loadGeneration === authGenerationRef.current && productsScopeRef.current === scope &&
+            storeCasesScopeRef.current === scope) void loadRef.current?.({ quiet: true });
+      }
+    }
+  };
+
+  const openSupportCase = () => {
+    const submitted = ownerForm;
+    const topicId = submitted['case-topic'] ?? 'orders';
+    const topic = getPartnerSupportTopic(topicId);
+    const subject = formatPartnerSupportSubject(topicId, submitted['case-subject'] ?? '', lang);
+    const bodyMsg = formatPartnerSupportMessage(topicId, submitted['case-body'] ?? '', lang);
+    if (!topic || !subject || !bodyMsg) { say(t(lang, 'support.subjectRequired'), 'warning'); return; }
+    return runSupportMutation('case-open', () => api.createStoreSupportCase(storeId, { subject, message: bodyMsg }), () => {
       setOwnerForm((f) => f['case-topic'] === submitted['case-topic'] && f['case-subject'] === submitted['case-subject'] &&
         f['case-body'] === submitted['case-body'] ? { ...f, 'case-topic': 'orders', 'case-subject': '', 'case-body': '' } : f);
       setSupportCaseFilter('all');
       setSupportCaseSearch('');
-      await load({ quiet: true });
-      return 'Case opened';
-    });
+    }, t(lang, 'support.caseOpened'));
+  };
 
   const closeSupportCase = (c: SupportCase) =>
-    run(`case-close:${c.id}`, async () => {
-      const generation = loadGeneration;
-      const scope = productsScopeRef.current;
-      try {
-        await api.patchStoreSupportCase(storeId, c.id, { status: 'RESOLVED' });
-      } finally {
-        if (generation === authGenerationRef.current && scope === productsScopeRef.current) void loadRef.current?.({ quiet: true });
-      }
-      if (generation !== authGenerationRef.current || scope !== productsScopeRef.current) return '';
-      return 'Case resolved';
-    });
+    runSupportMutation(`case-close:${c.id}`, () => api.patchStoreSupportCase(storeId, c.id, { status: 'RESOLVED' }), () => {}, t(lang, 'support.caseResolved'));
 
-  const replySupportCase = (c: SupportCase) =>
-    run(`case-reply:${c.id}`, async () => {
-      const bodyMsg = (ownerForm[`case-reply:${c.id}`] ?? '').trim();
-      if (!bodyMsg) return 'Reply text required';
-      const generation = loadGeneration;
-      const scope = productsScopeRef.current;
-      const current = () => generation === authGenerationRef.current && scope === productsScopeRef.current;
-      const key = `case-reply:${c.id}`;
-      if (supportRetryRef.current[key] || storeCasesScopeRef.current !== scope) return '';
-      const submitted = ownerForm[key];
-      try {
-        await api.replyStoreSupportCase(storeId, c.id, { body: bodyMsg });
-      } catch {
-        if (current() && storeCasesScopeRef.current === scope) {
-          publishSupportRetry({ ...supportRetryRef.current, [key]: 'refresh' });
-          say(t(lang, 'support.sendUnconfirmed'), 'warning');
-          void loadRef.current?.({ quiet: true });
-        }
-        return '';
-      }
-      if (!current()) return '';
+  const replySupportCase = (c: SupportCase) => {
+    const key = `case-reply:${c.id}`;
+    const submitted = ownerForm[key];
+    const bodyMsg = (submitted ?? '').trim();
+    if (!bodyMsg) { say(t(lang, 'support.replyRequired'), 'warning'); return; }
+    return runSupportMutation(key, () => api.replyStoreSupportCase(storeId, c.id, { body: bodyMsg }), () => {
       setOwnerForm((f) => f[key] === submitted ? { ...f, [key]: '' } : f);
-      await load({ quiet: true });
-      return 'Reply sent';
-    });
+    }, t(lang, 'support.replySent'));
+  };
 
   /** P2 Zomato parity: merchant reply to one buyer rating. */
   const replyRating = (f: (typeof feedback)[number]) =>
@@ -2433,8 +2541,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
   /** /me/stores lists partner-owned stores (admin: all). A manager has none to switch. */
   const canSeeOutlets = role === 'partner' || role === 'admin';
 
-  // Other outlets have no confirmed SLA in the current store-list contract.
-  const orderSla = useCallback((o: Order) => String(o.storeId) === storeId ? (store?.slaMinutes ?? store?.etaMinutes ?? 0) : 0, [storeId, store]);
+  // Only a matching loaded outlet provides a confirmed SLA; delivery ETA is not kitchen SLA.
+  const orderSla = useCallback((o: Order) => orderSlaMinutes(o.storeId, storeId, store), [storeId, store]);
   const delayedCount = useMemo(() => {
     return orders.filter((o) => {
       if (bucketOf(o.status) !== 'NEW') return false;
@@ -2745,15 +2853,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           <View style={{ flex: 1 }}>
             <Press
               onPress={() => {
-                expandedRef.current = isExpanded ? null : id;
-                riderReadId.current += 1;
-                clearHandover();
-                setExpanded(expandedRef.current);
-                if (isExpanded) {
+                if (loadGeneration !== authGenerationRef.current || actionBoardVersion !== boardVersionRef.current) return;
+                const next = expandedRef.current === id ? null : id;
+                retireRiderRead();
+                expandedRef.current = next;
+                setExpanded(next);
+                if (!next) {
                   clearTimeline();
+                  handoverDetailVersion.current += 1;
+                  setHandoverCode({});
                 } else {
                   void loadTimeline(id);
-                  void loadRider(id);
                 }
               }}
               accessibilityLabel={`Order ${short(id)}, status ${orderStatusText(lang, st)}`}
@@ -3109,16 +3219,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               <Text style={{ color: colors.textMuted, fontSize: 11 }}>
                 {t(lang, 'card.rider')}:{' '}
                 {(() => {
+                  if (boardReadState !== 'confirmed') return t(lang, 'card.riderUnavailable');
                   const ri = riderInfo[id];
                   if (ri === 'loading') return t(lang, 'common.loading');
-                  if (ri === 'none') return t(lang, 'card.noRider');
-                  if (ri === 'error') return t(lang, 'card.riderUnavailable');
+                  if (ri === 'error' || !ri) return t(lang, 'card.riderUnavailable');
                   if (ri) {
                     return `${orderStatusText(lang, ri.status)}${ri.riderId ? ` · ${short(ri.riderId)}` : ''}`;
                   }
-                  return '—';
+                  return t(lang, 'card.riderUnavailable');
                 })()}
               </Text>
+              {boardReadState === 'confirmed' ? (
+                <Btn title={t(lang, 'common.retry')} compact variant="soft"
+                  loading={riderInfo[id] === 'loading'} onPress={() => void loadRider(id)}
+                  accessibilityLabel={`${t(lang, 'card.rider')}: ${t(lang, 'common.retry')}`} />
+              ) : null}
             </View>
             {o.mac === 'PENDING' ? (
               <View
@@ -3609,13 +3724,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
     runCategoryMutation('create-category', async (current) => {
       const name = newCategoryName.trim();
       if (!name) {
-        say('Category name is required', 'warning');
+        say(t(lang, 'menu.categoryRequired'), 'warning');
+        return '';
+      }
+      if (categoryConfigs.some((cfg) => cfg.name === name)) {
+        say(t(lang, 'menu.categoryExists'), 'warning');
         return '';
       }
       await api.putStoreCategoryConfig(storeId, name, { listed: true });
       if (!current()) return '';
       setNewCategoryName((value) => value.trim() === name ? '' : value);
-      return `Category "${name}" created`;
+      return t(lang, 'menu.categoryCreated', { name });
     });
 
   /** Faltu business shortcuts — only surfaces backed by real workflows. */
@@ -3674,8 +3793,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           </Text>
           <View style={{ flexDirection: 'row', gap: 6, marginTop: 4, alignItems: 'center' }}>
             <Pill
-              label={storeStatusLabel(store?.intakeMode, store?.isOpen)}
-              tone={storeStatusLabel(store?.intakeMode, store?.isOpen) === 'Open' ? 'success' : 'warning'}
+              label={store ? storeStatusLabel(store.intakeMode, store.isOpen) : t(lang, 'home.intakeUnknown')}
+              tone={store && storeStatusLabel(store.intakeMode, store.isOpen) === 'Open' ? 'success' : 'warning'}
             />
             {store?.cuisine ? <Text style={{ color: colors.textMuted, fontSize: 12 }}>{store.cuisine}</Text> : null}
             {store?.rating ? (
@@ -3685,14 +3804,17 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             ) : null}
           </View>
         </View>
-        {isOwnerRole && intakeAction(store?.intakeMode) ? (
+        {isOwnerRole && !store ? (
+          <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={loading || refreshing} onPress={onRefresh} />
+        ) : null}
+        {isOwnerRole && store && intakeAction(store.intakeMode) ? (
           <Btn
-            title={intakeAction(store?.intakeMode)?.label ?? ''}
+            title={t(lang, intakeAction(store.intakeMode)?.to === 'OPEN' ? 'home.resumeIntake' : 'home.pauseIntake')}
             compact
             variant="soft"
             loading={busy === 'intake'}
-            onPress={toggleIntake}
-            accessibilityHint="Pauses or resumes new orders. Live orders are not cancelled."
+            onPress={() => void toggleIntake()}
+            accessibilityHint={t(lang, 'home.intakeHint')}
           />
         ) : null}
       </View>
@@ -4105,7 +4227,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               {syncIssue}
             </Text>
             <Text style={{ color: colors.textMuted, fontSize: 11 }}>
-              {lastLoadedAt ? `Last successful sync: ${new Date(lastLoadedAt).toLocaleTimeString()}` : 'No successful sync in this session'}
+              {lastLoadedAt ? `Last confirmed order read: ${new Date(lastLoadedAt).toLocaleTimeString()}` : 'No confirmed order read in this scope'}
             </Text>
             <Btn title="Retry sync" compact variant="soft" loading={loading} onPress={() => void load()} accessibilityLabel="Retry partner data sync" />
           </View>
@@ -4143,10 +4265,11 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           <Press
             onPress={() => setShowCreateCategory((v) => !v)}
             accessibilityRole="button"
-            accessibilityLabel="Create a category"
-            style={{ paddingVertical: 6 }}
+            accessibilityLabel={t(lang, 'menu.createCategory')}
+            accessibilityState={{ selected: showCreateCategory }}
+            style={{ minHeight: 48, justifyContent: 'center', paddingVertical: 6 }}
           >
-            <Text style={{ color: colors.accent, fontSize: 13, fontWeight: '700' }}>+ Create Category</Text>
+            <Text style={{ color: colors.accent, fontSize: 13, fontWeight: '700' }}>{t(lang, 'menu.createCategory')}</Text>
           </Press>
         </View>
         {showCreateCategory ? (
@@ -4155,9 +4278,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
               value={newCategoryName}
               onChangeText={setNewCategoryName}
-              placeholder="Category name (e.g. Breakfast Specials)"
+              placeholder={t(lang, 'menu.categoryName')}
               placeholderTextColor={colors.textMuted}
-              accessibilityLabel="New category name"
+              accessibilityLabel={t(lang, 'menu.categoryName')}
             />
             <Btn
               title="Create"
@@ -4168,6 +4291,12 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               accessibilityLabel="Create the category"
             />
             <Btn title="Cancel" compact variant="ghost" onPress={() => setShowCreateCategory(false)} />
+          </View>
+        ) : null}
+        {showCreateCategory && !categoryConfirmed ? (
+          <View style={{ gap: space.xs }}>
+            <Text accessibilityLiveRegion="polite" style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'menu.categoryUnknown')}</Text>
+            <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={loading || refreshing} onPress={onRefresh} />
           </View>
         ) : null}
         {menuTab === 'items' ? (
@@ -4184,21 +4313,26 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           />
           <Btn title={showAddDish ? 'Cancel' : 'Add'} compact variant={showAddDish ? 'ghost' : 'primary'} onPress={() => setShowAddDish((v) => !v)} />
         </View>
-        {!menuConfirmed ? <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'menu.syncUnknownSub')}</Text> : null}
+        {!menuConfirmed ? (
+          <View style={{ gap: space.xs }}>
+            <Text accessibilityLiveRegion="polite" style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'menu.syncUnknownSub')}</Text>
+            <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={loading || refreshing} onPress={onRefresh} />
+          </View>
+        ) : null}
         {hiddenCount > 0 ? (
           <View>
             <Btn
-              title={`Restock all (${hiddenCount})`}
+              title={t(lang, 'menu.restoreAll', { n: hiddenCount })}
               compact
               variant="soft"
               loading={busy === 'restock-all'}
               disabled={!menuConfirmed}
               onPress={() => void restockAll()}
-              accessibilityLabel={`Put all ${hiddenCount} hidden dishes back on the menu`}
-              accessibilityHint="86 stays until you restock - dishes do not return automatically at open"
+              accessibilityLabel={t(lang, 'menu.restoreAllLabel', { n: hiddenCount })}
+              accessibilityHint={t(lang, 'menu.restoreHint')}
             />
             <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
-              86'd dishes stay hidden until you restock - nothing resets automatically at open.
+              {t(lang, 'menu.restoreHint')}
             </Text>
           </View>
         ) : null}
@@ -4306,9 +4440,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 6 }}>
                   {hidden ? (
-                    <Btn title="Back on menu" compact variant="soft" loading={busy === `listed:${String(p.id)}`} disabled={!menuConfirmed} onPress={() => toggleListed(p)} accessibilityLabel={`Put ${p.name} back on the menu`} />
+                    <Btn title={t(lang, 'menu.restoreDish')} compact variant="soft" loading={busy === `listed:${String(p.id)}`} disabled={!menuConfirmed} onPress={() => toggleListed(p)} accessibilityLabel={t(lang, 'menu.restoreDishLabel', { name: p.name })} />
                   ) : (
-                    <Btn title="86" compact variant="danger" loading={busy === `listed:${String(p.id)}`} disabled={!menuConfirmed} onPress={() => toggleListed(p)} accessibilityLabel={`86 ${p.name}`} />
+                    <Btn title={t(lang, 'menu.hideDish')} compact variant="danger" loading={busy === `listed:${String(p.id)}`} disabled={!menuConfirmed} onPress={() => toggleListed(p)} accessibilityLabel={t(lang, 'menu.hideDishLabel', { name: p.name })} />
                   )}
                   <Btn
                     title="Edit"
@@ -4588,7 +4722,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         ListEmptyComponent={
           loading || refreshing ? (
             <SkeletonList rows={4} />
-          ) : syncIssue ? (
+          ) : storeId && !menuConfirmed ? (
             <Empty icon="alert-circle" title={t(lang, 'menu.syncUnknown')} sub={t(lang, 'menu.syncUnknownSub')} />
           ) : !storeId ? (
             <Empty icon="book" title={t(lang, 'menu.outletMissing')} sub={t(lang, 'menu.outletMissingSub')} />
@@ -5139,16 +5273,16 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         </View>
       </Card>
 
-          <SectionTitle>Category timings</SectionTitle>
+          <SectionTitle>{t(lang, 'menu.categoryTimings')}</SectionTitle>
       <Card>
         {!categoryConfirmed ? (
-          <View style={{ gap: space.xs }} accessibilityRole="alert">
-            <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'menu.updateUnconfirmed')}</Text>
+          <View style={{ gap: space.xs }}>
+            <Text accessibilityLiveRegion="polite" style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'menu.categoryUnknown')}</Text>
             <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={loading || refreshing} onPress={onRefresh} />
           </View>
         ) : null}
         {categoryConfigs.length === 0 && categories.length === 0 ? (
-          categoryConfirmed ? <Text style={{ color: colors.textMuted, fontSize: 12 }}>No categories yet</Text> : null
+          categoryConfirmed ? <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'menu.categoryEmpty')}</Text> : null
         ) : (
           (categoryConfigs.length > 0 ? categoryConfigs.map((c) => c.name) : categories).map((name) => {
             const cfg = categoryConfigs.find((x) => x.name === name);
@@ -5158,7 +5292,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 <View style={styles.rowBetween}>
                   <Text style={{ color: colors.text, fontSize: 12, flex: 1 }} numberOfLines={1}>{name}</Text>
                   {cfg ? <Pill label={cfg.listed ? 'listed' : 'hidden'} tone={cfg.listed ? 'success' : 'neutral'} /> : null}
-                  <Btn title="Save" compact variant="soft" loading={busy === `cat-timing:${name}`} disabled={!categoryConfirmed} onPress={() => void saveCategoryTimings(name)} accessibilityLabel={`Save timings for ${name}`} />
+                  <Btn title={t(lang, 'menu.save')} compact variant="soft" loading={busy === `cat-timing:${name}`} disabled={!categoryConfirmed} onPress={() => void saveCategoryTimings(name)} accessibilityLabel={t(lang, 'menu.timingSaveLabel', { name })} />
                 </View>
                 <View style={{ flexDirection: 'row', gap: space.xs }}>
                   <TextInput
@@ -5167,7 +5301,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     onChangeText={(v) => setOwnerForm((f) => ({ ...f, [`cat-from:${name}`]: v }))}
                     placeholder="from 08:00"
                     placeholderTextColor={colors.textMuted}
-                    accessibilityLabel={`${name} show-from time`}
+                    accessibilityLabel={t(lang, 'menu.timingFrom', { name })}
                   />
                   <TextInput
                     style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
@@ -5175,7 +5309,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     onChangeText={(v) => setOwnerForm((f) => ({ ...f, [`cat-to:${name}`]: v }))}
                     placeholder="to 12:00"
                     placeholderTextColor={colors.textMuted}
-                    accessibilityLabel={`${name} show-to time`}
+                    accessibilityLabel={t(lang, 'menu.timingTo', { name })}
                   />
                 </View>
               </View>
@@ -5324,6 +5458,20 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
           {anchor('support', <SectionTitle>{t(lang, 'support.title')}</SectionTitle>)}
       <Card>
         <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'support.subtitle')}</Text>
+        {supportBusy ? (
+          <Text accessibilityLiveRegion="polite" style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'support.sending')}</Text>
+        ) : supportRetry ? (
+          <View style={{ gap: space.xs }}>
+            <Text accessibilityLiveRegion="polite" style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'support.sendUnconfirmed')}</Text>
+            <Btn title={t(lang, supportRetry === 'review' && supportConfirmed ? 'support.reviewed' : 'common.retry')}
+              compact variant="soft" loading={refreshing} onPress={supportRetry === 'review' && supportConfirmed ? acknowledgeSupportRetry : onRefresh} />
+          </View>
+        ) : !supportConfirmed && !supportBusy && !storeCasesLoadError ? (
+          <View style={{ gap: space.xs }}>
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t(lang, 'support.awaitConfirmation')}</Text>
+            <Btn title={t(lang, 'common.retry')} compact variant="soft" loading={refreshing} onPress={onRefresh} />
+          </View>
+        ) : null}
         {storeCasesLoadError ? (
           <View style={{ gap: space.xs, padding: space.sm, borderRadius: radius.md, backgroundColor: colors.statusWarningSurface }}>
             <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'support.retry')}</Text>
@@ -5352,6 +5500,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
               compact
               variant={supportCaseFilter === filter.id ? 'primary' : 'soft'}
               onPress={() => setSupportCaseFilter(filter.id)}
+              accessibilityState={{ selected: supportCaseFilter === filter.id }}
               accessibilityLabel={`${filter.label}: ${filter.count}`}
             />
           ))}
@@ -5359,8 +5508,8 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
         {visibleStoreCases.length === 0 ? (
           <Empty
             icon="message-circle"
-            title={storeCasesLoadError && storeCases.length === 0
-              ? t(lang, 'support.loadFailed')
+            title={!supportConfirmed && storeCases.length === 0
+              ? t(lang, storeCasesLoadError ? 'support.loadFailed' : 'support.checking')
               : storeCases.length === 0
                 ? t(lang, 'support.empty')
                 : t(lang, 'support.noMatches')}
@@ -5381,7 +5530,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                     </View>
                     <Pill label={c.status} tone={c.status === 'OPEN' ? 'warning' : c.status === 'RESOLVED' ? 'success' : 'neutral'} />
                     {c.status === 'OPEN' ? (
-                      <Btn title="Resolve" compact variant="soft" loading={busy === `case-close:${c.id}`} onPress={() => void closeSupportCase(c)} accessibilityLabel="Resolve support case" />
+                      <Btn title={t(lang, 'support.resolveAction')} compact variant="soft" loading={supportBusy === `case-close:${c.id}`} disabled={!supportConfirmed || !!supportRetry || !!supportBusy} onPress={() => void closeSupportCase(c)} accessibilityLabel={t(lang, 'support.resolveLabel', { id: short(c.id) })} />
                     ) : null}
                   </View>
                   {messages.map((m) => (
@@ -5392,7 +5541,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                   ))}
                   {(c.messages ?? []).length > messages.length ? (
                     <Text style={{ color: colors.textMuted, fontSize: 10 }}>
-                      Showing the latest {messages.length} of {(c.messages ?? []).length} messages.
+                      {t(lang, 'support.recentMessages', { shown: messages.length, total: (c.messages ?? []).length })}
                     </Text>
                   ) : null}
                   {c.status === 'OPEN' ? (
@@ -5401,29 +5550,21 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.surfaceLow, borderRadius: radius.md }]}
                         value={ownerForm[`case-reply:${c.id}`] ?? ''}
                         onChangeText={(v) => setOwnerForm((f) => ({ ...f, [`case-reply:${c.id}`]: v }))}
-                        placeholder="Add a message…"
+                        placeholder={t(lang, 'support.replyPlaceholder')}
                         placeholderTextColor={colors.textMuted}
                         maxLength={1000}
-                        accessibilityLabel="Support reply"
+                        accessibilityLabel={t(lang, 'support.replyLabel', { id: short(c.id) })}
                       />
-                      <Btn title="Send" compact variant="soft" loading={busy === `case-reply:${c.id}`} disabled={!!supportRetry[`case-reply:${c.id}`]} onPress={() => void replySupportCase(c)} accessibilityLabel="Send support reply" />
+                      <Btn title={t(lang, 'support.replyAction')} compact variant="soft" loading={supportBusy === `case-reply:${c.id}`} disabled={!supportConfirmed || !!supportRetry || !!supportBusy} onPress={() => void replySupportCase(c)} accessibilityLabel={t(lang, 'support.replyLabel', { id: short(c.id) })} />
                     </View>
                   ) : (
                     <Text style={{ color: colors.textMuted, fontSize: 11 }}>This case is {c.status.toLowerCase()}.</Text>
                   )}
-                  {supportRetry[`case-reply:${c.id}`] ? (
-                    <View accessibilityRole="alert" style={{ gap: space.xs }}>
-                      <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'support.sendUnconfirmed')}</Text>
-                      <Btn title={t(lang, supportRetry[`case-reply:${c.id}`] === 'review' ? 'support.reviewed' : 'common.retry')}
-                        compact variant="soft" onPress={supportRetry[`case-reply:${c.id}`] === 'review'
-                          ? () => acknowledgeSupportRetry(`case-reply:${c.id}`) : onRefresh} />
-                    </View>
-                  ) : null}
                 </View>
               );
             })}
             {visibleStoreCases.length > 12 ? (
-              <Text style={{ color: colors.textMuted, fontSize: 10 }}>Showing the latest 12 matching cases.</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 10 }}>{t(lang, 'support.recentCases')}</Text>
             ) : null}
           </>
         )}
@@ -5438,6 +5579,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                 compact
                 variant={(ownerForm['case-topic'] ?? 'orders') === topic.id ? 'primary' : 'soft'}
                 onPress={() => setOwnerForm((form) => ({ ...form, 'case-topic': topic.id }))}
+                accessibilityState={{ selected: (ownerForm['case-topic'] ?? 'orders') === topic.id }}
                 accessibilityLabel={lang === 'hi' ? topic.labelHi : topic.label}
               />
             ))}
@@ -5467,15 +5609,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             accessibilityLabel={t(lang, 'support.message')}
           />
           <Text style={{ color: colors.statusWarning, fontSize: 11 }}>{t(lang, 'support.privacy')}</Text>
-          {supportRetry['case-open'] ? (
-            <View accessibilityRole="alert" style={{ gap: space.xs }}>
-              <Text style={{ color: colors.statusWarning, fontSize: 12 }}>{t(lang, 'support.sendUnconfirmed')}</Text>
-              <Btn title={t(lang, supportRetry['case-open'] === 'review' ? 'support.reviewed' : 'common.retry')}
-                compact variant="soft" onPress={supportRetry['case-open'] === 'review'
-                  ? () => acknowledgeSupportRetry('case-open') : onRefresh} />
-            </View>
-          ) : null}
-          <Btn title={t(lang, 'support.newCase')} compact variant="primary" loading={busy === 'case-open'} disabled={!!supportRetry['case-open']} onPress={() => void openSupportCase()} accessibilityLabel={t(lang, 'support.newCase')} />
+          <Btn title={t(lang, 'support.newCase')} compact variant="primary" loading={supportBusy === 'case-open'} disabled={!supportConfirmed || !!supportRetry || !!supportBusy} onPress={() => void openSupportCase()} accessibilityLabel={t(lang, 'support.newCase')} />
         </View>
       </Card>
         </>
@@ -5583,8 +5717,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
 
   // Stale only when data is genuinely old — independent of socket state, so a
   // closed socket with a recent successful refresh does not cry "stale".
-  const stale = boardLoadedAt > 0 && now - boardLoadedAt > 120_000;
-  const reconnecting = !live && boardLoadedAt > 0;
+  const stale = lastLoadedAt > 0 && now - lastLoadedAt > 120_000;
   const syncBanner = syncIssue || stale || boardReadState !== 'confirmed' ? (
     <Press
       onPress={onRefresh}
@@ -5610,7 +5743,7 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
             {t(lang, 'offline.title')}
           </Text>
           <Text style={{ color: colors.textSecondary, fontSize: 11 }} numberOfLines={2}>
-            {(boardReadState !== 'confirmed' ? t(lang, 'orders.syncUnknownSub') : syncIssue) || (boardLoadedAt ? t(lang, 'offline.updated', { time: relativeTimeText(lang, new Date(boardLoadedAt).toISOString()) }) : t(lang, 'offline.stale'))}
+            {(boardReadState !== 'confirmed' ? t(lang, 'orders.syncUnknownSub') : syncIssue) || (lastLoadedAt ? t(lang, 'offline.updated', { time: relativeTimeText(lang, new Date(lastLoadedAt).toISOString()) }) : t(lang, 'offline.stale'))}
           </Text>
         </View>
         <Text style={{ color: colors.statusWarning, fontWeight: '700', fontSize: 12 }}>
@@ -5737,13 +5870,15 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                         : [...currentScope, o.id];
                       const all = next.length === myStores.length;
                       boardVersionRef.current += 1;
+                      setLastLoadedAt(0);
+                      retireMenu();
+                      retireStoreControls();
                       reportFlight.current = null;
                       setReportRangeLoading(false);
                       outletSelectionRef.current = all ? [] : next;
                       setOutletSelection(outletSelectionRef.current);
                       publishBoardRows([]);
                       publishBoardState('unknown');
-                      setBoardLoadedAt(0);
                       setAcceptFor('');
                       setRejectFor(null);
                       setRejectPicker(false);
@@ -5753,7 +5888,9 @@ function RestaurantShell({ dark, onToggleTheme }: { dark: boolean; onToggleTheme
                       expandedRef.current = null;
                       setExpanded(null);
                       clearTimeline();
-                      clearHandover();
+                      setHandoverCode({});
+                      handoverDetailVersion.current += 1;
+                      handoverFlight.current = null;
                       setLoading(true);
                       void load();
                     }}

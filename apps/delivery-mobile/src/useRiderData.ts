@@ -190,7 +190,8 @@ export interface RiderData {
 
 export function useRiderData(): RiderData {
   const tokenRef = useRef<string>('');
-  const client = useMemo(() => createClient(() => tokenRef.current || null), []);
+  const supportActor = useRef<string | null>(null);
+  const client = useMemo(() => createClient(() => tokenRef.current || null, () => supportActor.current), []);
   /** Last value the server confirmed for availability — the only safe rollback target. */
   const confirmedOnlineRef = useRef<boolean | null>(null);
 
@@ -218,6 +219,7 @@ export function useRiderData(): RiderData {
   const [vehicle, setVehicleState] = useState<RiderVehicle>();
   const vehicleRef = useRef<RiderVehicle | undefined>(undefined);
   const [riderId, setRiderId] = useState('');
+  supportActor.current = riderId || null;
   const setVehicle = useCallback((value?: RiderVehicle) => {
     if (!tokenRef.current || !riderId) return;
     vehicleRef.current = value;
@@ -760,7 +762,7 @@ export function useRiderData(): RiderData {
           // READY → server call; SERVER_OK confirms online.
           if (!current()) return;
           setAvailabilityState((cur) => setAvailability(cur, true));
-          const rec = await sessionClient.setRiderAvailability(true);
+          const rec = await sessionClient.setRiderAvailability(true, { intent: 'explicit' });
           if (!current()) return;
           confirmedOnlineRef.current = rec.online;
           dispatchOperational({ type: 'SERVER_OK', online: rec.online });
@@ -1391,10 +1393,17 @@ export function useRiderData(): RiderData {
       const current = () => !stopped && tokenRef.current === token &&
         availabilityEpoch.current === epoch && availabilityVersion.current === version;
       void createClient(() => token)
-        .setRiderAvailability(true)
+        .setRiderAvailability(true, { intent: 'heartbeat' })
         .then((rec) => {
           if (!current()) return;
           confirmedOnlineRef.current = rec.online;
+          if (!rec.online) {
+            // Server presence is gone (expired or ended elsewhere): stop
+            // claiming online and let the rider toggle back on explicitly.
+            setAvailabilityState(confirmAvailability(false));
+            dispatchOperational({ type: 'SERVER_OK', online: false });
+            return;
+          }
           dispatchOperational({ type: 'REASSERT_OK' });
         })
         .catch((e) => {

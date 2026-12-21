@@ -362,6 +362,8 @@ describe('getCase', () => {
 });
 
 describe('replyToCase', () => {
+  beforeEach(() => { mockSupportTransaction(); });
+
   it('rejects buyer reply on non-open case', async () => {
     (prisma.supportCase.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
       ...caseRow,

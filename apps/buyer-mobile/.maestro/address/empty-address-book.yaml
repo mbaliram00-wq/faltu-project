@@ -21,7 +21,7 @@ tags:
 - tapOn:
     id: "tab-profile"
 - extendedWaitUntil:
-    visible: "Sign in to Faltu"
+    visible: "Welcome to Faltu"
     timeout: 15000
 - tapOn:
     id: "auth-dev-login"

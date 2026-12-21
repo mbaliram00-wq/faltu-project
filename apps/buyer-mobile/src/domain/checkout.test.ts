@@ -6,6 +6,57 @@ const mockOrder = { id: 'order_1', status: 'CONFIRMED', totalPaisa: ORDER_TOTAL 
 const mockPayment = { id: 'pay_1', amountPaisa: ORDER_TOTAL } as const;
 
 describe('runCheckoutCart', () => {
+  it('honors cancellation supplied through checkout options', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const api = {
+      checkoutCart: vi.fn().mockResolvedValue({ order: mockOrder }),
+      createPaymentCheckout: vi.fn(),
+      confirmPayment: vi.fn(),
+    };
+    await expect(runCheckoutCart(api as any, {
+      quoteId: 'quote_1', paymentMethod: 'COD', signal: controller.signal,
+    })).rejects.toThrow('Checkout aborted before dispatch.');
+    expect(api.checkoutCart).not.toHaveBeenCalled();
+  });
+
+  it('removes the abort listener after a successful retry delay', async () => {
+    const controller = new AbortController();
+    const remove = vi.spyOn(controller.signal, 'removeEventListener');
+    const api = {
+      checkoutCart: vi.fn().mockRejectedValueOnce(new Error('network error'))
+        .mockResolvedValueOnce({ order: mockOrder }),
+      createPaymentCheckout: vi.fn(),
+      confirmPayment: vi.fn(),
+    };
+    try {
+      await runCheckoutCart(api as any, {
+        quoteId: 'quote_1', paymentMethod: 'COD', signal: controller.signal,
+      });
+      expect(api.checkoutCart).toHaveBeenCalledTimes(2);
+      expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+    } finally {
+      remove.mockRestore();
+    }
+  });
+
+  it('does not invoke checkout or payment adapters when the deadline is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const api = {
+      checkoutCart: vi.fn().mockResolvedValue({ order: mockOrder }),
+      createPaymentCheckout: vi.fn(),
+      confirmPayment: vi.fn(),
+    };
+    await expect(runCheckoutCart(api as any, {
+      quoteId: 'quote_1',
+      paymentMethod: 'COD',
+    }, controller.signal)).rejects.toThrow('Checkout aborted before dispatch.');
+    expect(api.checkoutCart).not.toHaveBeenCalled();
+    expect(api.createPaymentCheckout).not.toHaveBeenCalled();
+    expect(api.confirmPayment).not.toHaveBeenCalled();
+  });
+
   it('happy path', async () => {
     const api = {
       checkoutCart: vi.fn().mockResolvedValue({ order: mockOrder }),
