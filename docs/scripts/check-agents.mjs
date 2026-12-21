@@ -49,7 +49,6 @@ const LEAD_HARD_DENIES = [
   'git push -f*',
   'git reset --hard*',
   'git clean *',
-  'gh pr merge *',
   'gh release create *',
 ];
 

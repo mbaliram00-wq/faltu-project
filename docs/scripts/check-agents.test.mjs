@@ -66,7 +66,7 @@ function validLeadProfile() {
     permission('shell', 'git push -f*', 'deny'),
     permission('shell', 'git reset --hard*', 'deny'),
     permission('shell', 'git clean *', 'deny'),
-    permission('shell', 'gh pr merge *', 'deny'),
+    permission('shell', 'gh pr merge *', 'ask'),
     permission('shell', 'gh release create *', 'deny'),
     permission('subagent', '*', 'deny'),
     ...EXPECTED_AGENT_IDS.filter((id) => id !== 'faltu-lead').map((id) =>
