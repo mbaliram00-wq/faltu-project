@@ -130,7 +130,19 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+          # Maven Central rate-limits shared runners; retry the whole build only on
+          # resolution failures, after Gradle's own repo retries are exhausted.
+          log=/tmp/gradle-attempt.log
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --stacktrace                 -Dorg.gradle.internal.repository.max.tentatives=8                 -Dorg.gradle.internal.repository.initial.backoff=1000                 :app:assembleDebug 2>&1 | tee "$log"; then
+              break
+            fi
+            if [ "$attempt" = 3 ] || ! grep -qE 'status code 429|Could not resolve all (dependencies|artifacts)' "$log"; then
+              exit 1
+            fi
+            sleep $((attempt * 60))
+          done
+          test -s app/build/outputs/apk/debug/app-debug.apk
       - name: Verify APK output
         run: |
           set -euo pipefail
