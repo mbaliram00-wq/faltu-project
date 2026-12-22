@@ -121,6 +121,8 @@ jobs:
             docker compose logs --no-color --tail=120 monolith >&2
             exit 1
           fi
+      - name: Seed buyer home pin fixture
+        run: node scripts/e2e-fixtures.mjs seed-home-pin
 
       # ---- App under test: same revision, explicit build + install ----------
       - name: Assemble buyer debug APK
