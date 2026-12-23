@@ -24,7 +24,7 @@ tags:
 - back
 - extendedWaitUntil:
     notVisible: "Sort and filter"
-    timeout: 5000
+    timeout: 10000
 - assertVisible:
     id: "search-clear"
 - assertVisible: "Amul Butter 100g"

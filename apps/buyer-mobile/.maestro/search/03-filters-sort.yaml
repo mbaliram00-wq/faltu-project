@@ -37,7 +37,7 @@ tags:
 - assertVisible: "In stock"
 - assertVisible: "Under ₹50"
 - assertVisible: "Under ₹100"
-- assertVisible: "Reset"
+- assertVisible: "Reset filters"
 - assertVisible: "Apply"
 - takeScreenshot: "search-03-filter-sheet"
 

@@ -146,7 +146,8 @@ tags:
 
 # --- product card → ProductDetail, back -------------------------------------
 - scrollUntilVisible:
-    element: "Products"
+    element:
+      id: "product-tile"
     direction: DOWN
     timeout: 20000
 - tapOn:

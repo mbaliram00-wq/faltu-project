@@ -29,7 +29,7 @@ name: Cart + product detail visual check
     timeout: 20000
 - scrollUntilVisible:
     element:
-      text: "Products"
+      id: "product-tile"
     direction: DOWN
     timeout: 20000
 - takeScreenshot: "v2-home-products"
