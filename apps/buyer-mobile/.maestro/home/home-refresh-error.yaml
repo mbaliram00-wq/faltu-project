@@ -4,10 +4,12 @@ tags:
   - home
 ---
 # Leg 3 of run-error-recovery.sh only: the app process is warm (signed in,
-# shelves loaded by leg 2's recovery), monolith is STOPPED. No launchApp —
-# a cold start would exercise the cold-load path (home-error.yaml) instead.
-- assertVisible:
-    id: "home-search-entry"
+- tapOn:
+    id: "tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 30000
 - scrollUntilVisible:
     element: "What do you need today\\?|Search dishes and cuisines…"
     direction: UP

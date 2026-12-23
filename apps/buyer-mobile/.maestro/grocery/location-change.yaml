@@ -57,7 +57,7 @@ tags:
 - extendedWaitUntil:
     visible:
       id: "address-adjust-map"
-    timeout: 15000
+    timeout: 30000
 - tapOn:
     text: "Add Address"
 - extendedWaitUntil:

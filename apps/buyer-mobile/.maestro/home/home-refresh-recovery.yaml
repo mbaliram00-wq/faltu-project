@@ -4,10 +4,12 @@ tags:
   - home
 ---
 # Leg 4 of run-error-recovery.sh: same warm process still showing leg 3's
-# "Network request failed", monolith is back up. Pull-to-refresh must clear
-# the error status and re-render the shelves.
-- assertVisible:
-    id: "home-search-entry"
+- tapOn:
+    id: "tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 30000
 - extendedWaitUntil:
     visible: "Could not refresh"
     timeout: 10000

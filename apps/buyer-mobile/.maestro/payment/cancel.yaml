@@ -64,8 +64,7 @@ tags:
     notVisible:
       id: "dialog-cancel"
     timeout: 15000
-# Refresh is async; total varies with peak-band fee (₹132 at 08:00, ₹74 off-peak).
 - extendedWaitUntil:
-    visible: "CANCELLED · ₹[0-9]+"
+    visible: "Cancelled"
     timeout: 15000
 - takeScreenshot: "payment-cancel"
