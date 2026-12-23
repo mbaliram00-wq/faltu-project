@@ -16,7 +16,11 @@ tags:
     visible:
       id: "category-back"
     timeout: 20000
-- assertVisible: "Categories"
+- assertVisible: "Shop by category"
+# The category screen's own search entry proves the real grid rendered (Home's
+# section header behind it carries the same copy).
+- assertVisible:
+    id: "category-search-entry"
 - tapOn:
     text: "Dairy, 5 items"
 - extendedWaitUntil:

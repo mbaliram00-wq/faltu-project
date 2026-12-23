@@ -3,6 +3,10 @@ name: Cart + product detail visual check
 ---
 - launchApp
 - tapOn: "Home"
+# Session-local pin is gone after the cold start above: heal it from the
+# seeded address book (shared subflow is guarded, so a live pin is a no-op).
+- runFlow:
+    file: "shared/heal-location.yaml"
 - extendedWaitUntil:
     visible: "Shop by category|Nearby"
     timeout: 20000

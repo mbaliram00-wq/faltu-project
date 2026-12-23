@@ -20,6 +20,19 @@ tags:
     when:
       visible: "Your cart is empty"
     commands:
+      # Pin grocery mode: search "butter" only exists in the grocery catalogue;
+      # a cold start can inherit food mode from a prior flow's persisted state.
+      - tapOn:
+          id: "tab-home"
+      - extendedWaitUntil:
+          visible:
+            id: "home-search-entry"
+          timeout: 15000
+      - tapOn:
+          id: "home-service-grocery"
+      - extendedWaitUntil:
+          visible: "What do you need today?"
+          timeout: 15000
       - tapOn:
           id: "tab-search"
       - extendedWaitUntil:
@@ -35,7 +48,10 @@ tags:
           timeout: 20000
       # Keyboard covers the dock: a tab tap under it hits Gboard, not the app.
       - hideKeyboard
-      - tapOn: "Add to cart"
+      # CartStepper's visible label is "Add" (only its a11yLabel says "Add to
+      # cart"), so match the deterministic add-button testID instead of text.
+      - tapOn:
+          id: "product-33333333-3333-4333-8333-333333333333-add"
       - tapOn:
           id: "tab-cart"
       - extendedWaitUntil:
@@ -50,7 +66,7 @@ tags:
     visible: "Clear cart?"
     timeout: 10000
 - tapOn:
-    id: "dialog-clear-cart"
+    id: "dialog-clear"
 - extendedWaitUntil:
     visible: "Your cart is empty"
     timeout: 20000

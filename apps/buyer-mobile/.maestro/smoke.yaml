@@ -30,37 +30,11 @@ tags:
 - runFlow:
     file: "home/shared/auth.yaml"
 # LocationContext is session-local and launchApp force-stops the app, so heal
-# the delivery pin only when unset: Profile → Addresses → seeded Home pin →
-# Home. Requires the seed-home-pin fixture; without a saved pin the heal fails
-# at address-saved-home instead of silently passing.
+# the delivery pin from the seeded Home address. The shared subflow carries the
+# "Set delivery location" guard (idempotent) and fails at address-saved-home
+# without the seed-home-pin fixture instead of silently passing.
 - runFlow:
-    when:
-      visible: "Set delivery location"
-    commands:
-      - tapOn:
-          id: "tab-profile"
-      - extendedWaitUntil:
-          visible:
-            id: "profile-stat-addresses"
-          timeout: 15000
-      - tapOn:
-          id: "profile-stat-addresses"
-      - extendedWaitUntil:
-          visible:
-            id: "address-saved-home"
-          timeout: 15000
-      - tapOn:
-          id: "address-saved-home"
-      - extendedWaitUntil:
-          visible:
-            id: "tab-home"
-          timeout: 15000
-      - tapOn:
-          id: "tab-home"
-      - extendedWaitUntil:
-          visible:
-            id: "home-search-entry"
-          timeout: 15000
+    file: "shared/heal-location.yaml"
 - assertVisible:
     id: "tab-home"
 

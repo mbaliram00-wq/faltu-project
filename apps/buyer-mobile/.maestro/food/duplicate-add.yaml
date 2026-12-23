@@ -30,7 +30,8 @@ tags:
       - tapOn:
           id: "product-61000000-0000-4000-8000-000000000141-add"
 
-- tapOn: "View Cart"
+- tapOn:
+    id: "sticky-cart-bar"
 - extendedWaitUntil:
     visible: "Bill details"
     timeout: 15000

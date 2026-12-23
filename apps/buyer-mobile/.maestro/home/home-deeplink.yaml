@@ -30,6 +30,10 @@ tags:
 
 - runFlow:
     file: "shared/auth.yaml"
+# Session-local pin is gone after the cold start above: heal it from the
+# seeded address book (shared subflow is guarded, so a live pin is a no-op).
+- runFlow:
+    file: "../shared/heal-location.yaml"
 
 # --- warm links: token changed after DeepLinkProvider mounted --------------
 - openLink: "faltu://cart"

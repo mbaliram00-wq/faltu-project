@@ -34,6 +34,14 @@ tags:
 - tapOn:
     text: "Address line 1"
 - inputText: "E2E Test Pin"
+# The keyboard covers the draft form on this emulator: dismiss it and scroll
+# the pin field on screen before tapping its deterministic testID.
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "address-draft-pin"
+    direction: DOWN
+    timeout: 10000
 - tapOn:
     id: "address-draft-pin"
 - tapOn:

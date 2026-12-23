@@ -9,18 +9,22 @@ tags:
 - assertVisible:
     id: "home-search-entry"
 - extendedWaitUntil:
-    visible: "Network request failed"
+    visible: "Could not refresh"
     timeout: 10000
+- assertVisible: "Try again. Check your connection if the problem continues."
+- assertVisible:
+    id: "empty-state-offline"
 - scrollUntilVisible:
-    element: "What do you need today?|Search dishes & cuisines…"
+    element: "What do you need today\\?|Search dishes and cuisines…"
     direction: UP
     timeout: 30000
 - swipe:
     direction: DOWN
 # success signal: load() ends with setStatus(category ? Showing : '') — with
-# no filter the status line clears entirely
+# no filter the status line clears entirely, and loadFailed flips back so the
+# offline empty state unmounts
 - extendedWaitUntil:
-    notVisible: "Network request failed"
+    notVisible: "Could not refresh"
     timeout: 20000
 - assertVisible:
     id: "home-search-entry"

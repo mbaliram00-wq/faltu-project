@@ -9,17 +9,22 @@ tags:
 - assertVisible:
     id: "home-search-entry"
 - extendedWaitUntil:
-    visible: "You're offline"
+    visible: "Could not refresh"
     timeout: 10000
+- assertVisible: "Try again. Check your connection if the problem continues."
 - scrollUntilVisible:
-    element: "Retry"
+    element:
+      id: "empty-state-cta"
     direction: DOWN
     timeout: 10000
-- tapOn: "Retry"
+- tapOn:
+    id: "empty-state-cta"
+    childOf:
+      id: "empty-state-offline"
 # mode-agnostic success signal: grocery renders the category rail, food the
 # cuisine rail — both only appear once load() actually succeeds
 - extendedWaitUntil:
     visible: "Shop by category|Cuisines"
     timeout: 20000
-- assertNotVisible: "You're offline"
+- assertNotVisible: "Could not refresh"
 - takeScreenshot: "home-recovery"

@@ -15,7 +15,11 @@ tags:
     visible:
       id: "category-back"
     timeout: 20000
-- assertVisible: "Categories"
+- assertVisible: "Shop by category"
+# The category screen's own search entry proves the real grid rendered (Home's
+# section header behind it carries the same copy).
+- assertVisible:
+    id: "category-search-entry"
 - assertVisible: "Dairy, 5 items"
 
 # --- grid → Dairy listing ----------------------------------------------------
@@ -73,7 +77,9 @@ tags:
       id: "category-back"
     timeout: 15000
 # Pre-fix this render threw "Changing numColumns on the fly…" → ErrorBoundary.
-- assertVisible: "Categories"
+- assertVisible: "Shop by category"
+- assertVisible:
+    id: "category-search-entry"
 - tapOn:
     id: "category-back"
 - extendedWaitUntil:

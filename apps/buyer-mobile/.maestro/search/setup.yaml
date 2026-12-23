@@ -52,7 +52,7 @@ tags:
       - tapOn:
           id: "home-service-grocery"
           waitToSettleTimeoutMs: 1500
-      - assertVisible: "Search products & brands…"
+      - assertVisible: "What do you need today?"
 - assertVisible:
     id: "home-search-entry"
 # --- open Discover --------------------------------------------------------
@@ -62,6 +62,6 @@ tags:
     visible:
       id: "search-input"
     timeout: 15000
-- assertVisible: "Search products & brands…"
+- assertVisible: "Search products and brands…"
 - assertVisible:
     id: "tab-search"

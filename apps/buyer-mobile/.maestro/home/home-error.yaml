@@ -15,24 +15,43 @@ tags:
       - tapOn:
           point: "92%,90%"
 - extendedWaitUntil:
-    visible: "You're offline"
+    visible: "Could not refresh"
     timeout: 30000
 # this leg must run ON HOME — Cart's offline state shares the copy below
 - assertVisible:
     id: "home-search-entry"
-- assertVisible: "Retry"
+# Current product copy: EmptyStateView kind="offline" is overridden in
+# HomeScreen with aux.loadFailed + aux.loadFailedBody; "Retry" is its CTA
+# (empty.offlineCTA). Assert by testID — the global NetworkBanner renders a
+# second "Retry" (network.retry), so a bare text tap/assert is ambiguous.
+- assertVisible: "Try again. Check your connection if the problem continues."
+- assertVisible:
+    id: "empty-state-offline"
+- assertVisible:
+    id: "empty-state-cta"
+# Unreachable-API banner (network.unreachable + network-retry) — bounded wait
+# so the mount-time health probe cannot race the assert.
+- extendedWaitUntil:
+    visible:
+      id: "network-retry"
+    timeout: 15000
 # catalog must be empty, not stale/optimistic
 - assertNotVisible: "8 items"
 - assertNotVisible: "Shop by category"
 - takeScreenshot: "home-error-offline"
 # Retry while still down: land back on the offline state, never a spinner hang
 - scrollUntilVisible:
-    element: "Retry"
+    element:
+      id: "empty-state-cta"
     direction: DOWN
     timeout: 10000
-- tapOn: "Retry"
+- tapOn:
+    id: "empty-state-cta"
+    childOf:
+      id: "empty-state-offline"
 - extendedWaitUntil:
-    visible: "You're offline"
+    visible: "Could not refresh"
     timeout: 30000
-- assertVisible: "Retry"
+- assertVisible:
+    id: "empty-state-cta"
 - takeScreenshot: "home-error-retry"
