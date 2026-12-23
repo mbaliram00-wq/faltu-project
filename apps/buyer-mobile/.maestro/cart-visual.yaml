@@ -2,7 +2,18 @@ appId: app.faltu.buyer
 name: Cart + product detail visual check
 ---
 - launchApp
-- tapOn: "Home"
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "tab-home"
+    timeout: 20000
+- tapOn:
+    id: "tab-home"
 # Session-local pin is gone after the cold start above: heal it from the
 # seeded address book (shared subflow is guarded, so a live pin is a no-op).
 - runFlow:
@@ -29,7 +40,8 @@ name: Cart + product detail visual check
     visible: "1 item"
     timeout: 15000
 - takeScreenshot: "v2-home-added"
-- tapOn: "Cart"
+- tapOn:
+    id: "tab-cart"
 - extendedWaitUntil:
     visible: "Bill details"
     timeout: 15000

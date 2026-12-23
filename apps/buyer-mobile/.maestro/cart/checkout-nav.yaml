@@ -75,7 +75,6 @@ tags:
 - assertVisible: "₹45"
 
 # payment section — below the fold, same trap as the bill below
-- assertVisible: "Pay with"
 - scrollUntilVisible:
     element:
       id: "checkout-payment"
@@ -84,9 +83,13 @@ tags:
     centerElement: true
 - assertVisible:
     id: "checkout-payment"
-- assertVisible: "UPI"
-- assertVisible: "CARD"
-- assertVisible: "COD"
+- assertVisible: "Pay with"
+- assertVisible: "Cash on delivery"
+- assertVisible: "Pay cash when your order arrives"
+- assertVisible: "UPI via YouPI (test)"
+- assertVisible: "Currently unavailable"
+- assertVisible: "No payment now. Pay cash at delivery."
+- assertVisible: "Check UPI availability again"
 
 # delivery-instruction presets (one tap writes the note, tap again clears)
 - assertVisible: "Delivery instructions"
@@ -107,5 +110,5 @@ tags:
 - assertVisible: "₹29"
 - assertVisible:
     id: "checkout-place-order"
-- assertVisible: "Pay ₹74"
+- assertVisible: "Place order · ₹74 due on delivery"
 - takeScreenshot: "cart-checkout-nav"

@@ -38,5 +38,5 @@ appId: app.faltu.buyer
 # Hero store slide ("Delivering now") renders only once restaurants load —
 # Nearby/order-again sit below the fold since the cuisine + feed rails landed.
 - extendedWaitUntil:
-    visible: "Delivering now|Cuisines"
+    visible: "Delivering in .+|Cuisines"
     timeout: 25000

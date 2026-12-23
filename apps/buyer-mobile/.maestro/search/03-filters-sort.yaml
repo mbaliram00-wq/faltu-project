@@ -27,7 +27,7 @@ tags:
 - tapOn:
     id: "search-filter"
 - extendedWaitUntil:
-    visible: "Sort & filter"
+    visible: "Sort and filter"
     timeout: 10000
 - assertVisible: "Sort by"
 - assertVisible: "Relevance"
@@ -45,7 +45,7 @@ tags:
 - tapOn: "Price: high to low"
 - tapOn: "Apply"
 - extendedWaitUntil:
-    notVisible: "Sort & filter"
+    notVisible: "Sort and filter"
     timeout: 5000
 # price high→low: ₹105 cheese above ₹88 butter — both stay above the fold,
 # and relevance order had butter200 first, so this proves the reversal
@@ -61,7 +61,7 @@ tags:
 - tapOn:
     id: "search-filter"
 - extendedWaitUntil:
-    visible: "Sort & filter"
+    visible: "Sort and filter"
     timeout: 10000
 - assertVisible:
     text: "Price: high to low"
@@ -90,7 +90,7 @@ tags:
 - tapOn:
     id: "search-filter"
 - extendedWaitUntil:
-    visible: "Sort & filter"
+    visible: "Sort and filter"
     timeout: 10000
 - tapOn: "Reset"
 - tapOn: "Apply"

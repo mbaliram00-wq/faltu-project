@@ -44,5 +44,5 @@ tags:
     when:
       visible: "Search dishes & cuisines…"
     commands:
-      - assertVisible: "Delivering now"
+      - assertVisible: "Delivering in .+"
 - takeScreenshot: "home-refresh-recovery"

@@ -19,11 +19,11 @@ tags:
 - tapOn:
     id: "search-filter"
 - extendedWaitUntil:
-    visible: "Sort & filter"
+    visible: "Sort and filter"
     timeout: 10000
 - back
 - extendedWaitUntil:
-    notVisible: "Sort & filter"
+    notVisible: "Sort and filter"
     timeout: 5000
 - assertVisible:
     id: "search-clear"

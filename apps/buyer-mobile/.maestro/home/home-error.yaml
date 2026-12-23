@@ -5,7 +5,7 @@ tags:
 ---
 # Only runnable via run-error-recovery.sh: monolith is STOPPED, device adb
 # reverse :3000 is dead, e2e-buyer.sh points API_URL at a health stub.
-# Home must degrade to the offline empty state — no hang, no crash, no
+# Home degrades to the signed-out offline Home — no hang, no crash, no
 # half-rendered shelves. No auth prelude: dev-login needs the backend too.
 - launchApp
 - runFlow:
@@ -15,43 +15,29 @@ tags:
       - tapOn:
           point: "92%,90%"
 - extendedWaitUntil:
-    visible: "Could not refresh"
+    visible:
+      id: "home-search-entry"
     timeout: 30000
-# this leg must run ON HOME — Cart's offline state shares the copy below
+# Signed-out offline Home: global NetworkBanner + sign-in card, no shelves.
 - assertVisible:
     id: "home-search-entry"
-# Current product copy: EmptyStateView kind="offline" is overridden in
-# HomeScreen with aux.loadFailed + aux.loadFailedBody; "Retry" is its CTA
-# (empty.offlineCTA). Assert by testID — the global NetworkBanner renders a
-# second "Retry" (network.retry), so a bare text tap/assert is ambiguous.
-- assertVisible: "Try again. Check your connection if the problem continues."
+- assertVisible: "Can't reach Faltu servers. Check your connection or retry."
 - assertVisible:
-    id: "empty-state-offline"
+    id: "network-retry"
 - assertVisible:
-    id: "empty-state-cta"
-# Unreachable-API banner (network.unreachable + network-retry) — bounded wait
-# so the mount-time health probe cannot race the assert.
+    id: "home-signin"
+- assertVisible: "Sign in to Faltu"
+- assertNotVisible: "Shop by category"
+- assertNotVisible: "8 items"
+- takeScreenshot: "home-error-offline"
+# Retry while still down: land back on the offline state, never a spinner hang.
+- tapOn:
+    id: "network-retry"
 - extendedWaitUntil:
     visible:
       id: "network-retry"
     timeout: 15000
-# catalog must be empty, not stale/optimistic
-- assertNotVisible: "8 items"
-- assertNotVisible: "Shop by category"
-- takeScreenshot: "home-error-offline"
-# Retry while still down: land back on the offline state, never a spinner hang
-- scrollUntilVisible:
-    element:
-      id: "empty-state-cta"
-    direction: DOWN
-    timeout: 10000
-- tapOn:
-    id: "empty-state-cta"
-    childOf:
-      id: "empty-state-offline"
-- extendedWaitUntil:
-    visible: "Could not refresh"
-    timeout: 30000
 - assertVisible:
-    id: "empty-state-cta"
+    id: "home-signin"
+- assertVisible: "Can't reach Faltu servers. Check your connection or retry."
 - takeScreenshot: "home-error-retry"

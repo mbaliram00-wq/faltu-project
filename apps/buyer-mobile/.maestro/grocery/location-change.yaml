@@ -44,6 +44,20 @@ tags:
     timeout: 10000
 - tapOn:
     id: "address-draft-pin"
+- runFlow:
+    when:
+      visible: "Allow"
+    commands:
+      - tapOn: "Allow"
+- runFlow:
+    when:
+      visible: "Allow only while using the app"
+    commands:
+      - tapOn: "Allow only while using the app"
+- extendedWaitUntil:
+    visible:
+      id: "address-adjust-map"
+    timeout: 15000
 - tapOn:
     text: "Add Address"
 - extendedWaitUntil:

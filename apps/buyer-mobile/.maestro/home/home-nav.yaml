@@ -72,17 +72,6 @@ tags:
     visible:
       id: "home-hero-promo-savings"
     timeout: 8000
-# Gesture probe only: fails silently if the emulator's drag doesn't take.
-- swipe:
-    start: "95%,65%"
-    end: "5%,65%"
-    duration: 600
-    optional: true
-- extendedWaitUntil:
-    visible:
-      id: "home-hero-promo-savings"
-    timeout: 3000
-    optional: true
 - tapOn:
     id: "home-hero-promo-savings"
 - extendedWaitUntil:

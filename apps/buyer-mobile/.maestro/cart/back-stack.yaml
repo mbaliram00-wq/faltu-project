@@ -67,6 +67,11 @@ tags:
     visible:
       id: "checkout-address"
     timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "checkout-payment"
+    direction: DOWN
+    timeout: 10000
 - assertVisible: "Pay with"
 
 # --- back → cart, state untouched -----------------------------------------------

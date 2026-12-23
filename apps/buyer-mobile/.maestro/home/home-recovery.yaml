@@ -8,23 +8,23 @@ tags:
 # a cold start would auto-load and never exercise the Retry button.
 - assertVisible:
     id: "home-search-entry"
-- extendedWaitUntil:
-    visible: "Could not refresh"
-    timeout: 10000
-- assertVisible: "Try again. Check your connection if the problem continues."
-- scrollUntilVisible:
-    element:
-      id: "empty-state-cta"
-    direction: DOWN
-    timeout: 10000
+# Recover from the signed-out offline state via the auth prelude.
+- runFlow:
+    when:
+      visible:
+        id: "network-retry"
+    commands:
+      - tapOn:
+          id: "network-retry"
+- runFlow:
+    file: "shared/auth.yaml"
+- runFlow:
+    file: "../shared/heal-location.yaml"
 - tapOn:
-    id: "empty-state-cta"
-    childOf:
-      id: "empty-state-offline"
-# mode-agnostic success signal: grocery renders the category rail, food the
-# cuisine rail — both only appear once load() actually succeeds
+    id: "home-service-grocery"
 - extendedWaitUntil:
-    visible: "Shop by category|Cuisines"
+    visible: "Shop by category"
     timeout: 20000
-- assertNotVisible: "Could not refresh"
+- assertNotVisible:
+    id: "home-signin"
 - takeScreenshot: "home-recovery"

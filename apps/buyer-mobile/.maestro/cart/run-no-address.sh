@@ -19,5 +19,6 @@ trap restore EXIT
 
 node "$HERE/pins.mjs" clear || exit 2
 RESTORE=1
+node "$HERE/pins.mjs" seed-cart || exit 2
 
-"$ROOT/scripts/e2e-buyer.sh" "$HERE/checkout-no-address.yaml"
+E2E_NO_CLEAR=1 "$ROOT/scripts/e2e-buyer.sh" "$HERE/checkout-no-address.yaml"
