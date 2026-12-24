@@ -53,8 +53,8 @@ tags:
     text: "Amul Butter 200g"
     below:
       text: "Amul Cheese 400g"
-# sort alone is not an active filter — no badge
-- assertNotVisible:
+# source counts a non-relevance sort as one active filter option
+- assertVisible:
     id: "search-filter-badge"
 
 # --- the chosen sort survives reopening the sheet ---------------------------

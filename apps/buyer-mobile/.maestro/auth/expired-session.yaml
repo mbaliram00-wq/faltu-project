@@ -48,6 +48,7 @@ tags:
 - scrollUntilVisible:
     element: "Developer"
     direction: DOWN
+    centerElement: true
     timeout: 15000
 - tapOn:
     below:

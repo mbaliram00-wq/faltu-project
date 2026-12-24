@@ -29,6 +29,14 @@ tags:
 - assertVisible: "Pay cash when your order arrives"
 - assertVisible: "UPI via YouPI (test)"
 - assertVisible: "Currently unavailable"
+- scrollUntilVisible:
+    element: "No payment now. Pay cash at delivery."
+    direction: DOWN
+    timeout: 10000
 - assertVisible: "No payment now. Pay cash at delivery."
+- scrollUntilVisible:
+    element: "Check UPI availability again"
+    direction: DOWN
+    timeout: 10000
 - assertVisible: "Check UPI availability again"
 - takeScreenshot: "payment-online-unavailable"

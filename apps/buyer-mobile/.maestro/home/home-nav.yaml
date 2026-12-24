@@ -149,9 +149,10 @@ tags:
     element:
       id: "product-tile"
     direction: DOWN
+    centerElement: true
     timeout: 20000
 - tapOn:
-    text: "Amul Butter 100g"
+    id: "product-tile"
     index: 0
 - extendedWaitUntil:
     visible: "Amul Butter 100g"

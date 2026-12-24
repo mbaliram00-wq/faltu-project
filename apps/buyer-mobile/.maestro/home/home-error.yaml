@@ -7,7 +7,8 @@ tags:
 # reverse :3000 is dead, e2e-buyer.sh points API_URL at a health stub.
 # Home degrades to the signed-out offline Home — no hang, no crash, no
 # half-rendered shelves. No auth prelude: dev-login needs the backend too.
-- launchApp
+- launchApp:
+    clearState: true
 - runFlow:
     when:
       visible: "Open debugger to view warnings."
