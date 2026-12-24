@@ -1,7 +1,7 @@
 # Release Process
 
-**Last Updated:** 2026-11-23
-**Status: Partial** — the intended PR verification process is documented, but current GitHub Actions runner allocation is blocked and private-repository branch protection is not enforceable on the current plan. Multi-environment promotion is Planned.
+**Last Updated:** 2026-12-23
+**Status:** Partial — verify runner execution and branch protection for each candidate. Multi-environment promotion is planned.
 
 > **Related:** [CI_CD_ARCHITECTURE.md](./CI_CD_ARCHITECTURE.md) · [CHANGELOG.md](./CHANGELOG.md) · [CONTRIBUTING.md](./CONTRIBUTING.md) · [DATA_MIGRATION.md](./DATA_MIGRATION.md) · [API_VERSIONING.md](./API_VERSIONING.md)
 
@@ -17,7 +17,9 @@ Stage 1 source is maintained on **`master`** (the repository default branch as o
 4. Merge to `master` only after the checks above pass.
 5. Build and deploy images manually through the approved operator process.
 
-**Current exception — release blocked:** On 2026-11-15, GitHub Actions jobs are failing before runner allocation (`runner_id=0`, zero steps); no CI result establishes source correctness. The private repository's current GitHub plan also does not support the required ruleset/branch-protection feature. Until both blockers are resolved, do not interpret a failed zero-step run as a passed check or deploy a change whose exact-head verification is missing. Use the manual merge controls in §14; this is an interim process, not machine-enforced protection.
+The 2026-11-15 runner and branch protection observations are historical.
+Keep the manual controls in §14 until current enforcement is confirmed.
+Block release when checks lack execution evidence for the candidate revision.
 
 No separate release branch is required today. Tags are optional for human-readable milestones.
 
@@ -40,6 +42,10 @@ No separate release branch is required today. Tags are optional for human-readab
 - [ ] [CHANGELOG.md](./CHANGELOG.md) entry for breaking or user-visible changes
 - [ ] Feature flags / env changes documented in PR and [ENV.md](./ENV.md)
 - [ ] No secrets in diff
+- [ ] For affected buyer Android changes, follow [Maestro acceptance](TESTING_STRATEGY.md#e2e-tests).
+  Record the manual `smoke` or `regression` run link, tested SHA, APK SHA-256, suite exit and JUnit totals.
+  For release candidates, require applicable regression, physical Android evidence and independent release signing checks.
+  Any missing, skipped or failed required check blocks release.
 
 ## 4. Standard release procedure
 
@@ -143,7 +149,7 @@ For current decisions use [PAYMENT_ARCHITECTURE.md](./PAYMENT_ARCHITECTURE.md), 
 
 ## 14. Current private-repository release controls (2026-11-15)
 
-### Verified platform state
+### Platform state recorded on 2026-11-15
 
 - Repository default branch: `master`.
 - `master.protected` is false; required status-check enforcement is off.
@@ -182,4 +188,4 @@ This section does not authorize spend changes, production configuration changes,
 
 The latest source-backed review is [Architecture review — 2026-11-16, fourth pass](audit/architecture-review-2026-11-16-fourth-pass.md) (reviewed `master` SHA `821450aee4172e3632481516a6185d3270388ef6`). It includes PRs #249–#251, the current zero-runner CI evidence, remaining rider/add-items/inventory/moderation/city/ETA issues and the release decision.
 
-The review is not a release certification. No project tests executed in the latest master Actions runs. Keep the manual exact-SHA gate in §14; do not merge or deploy without real runner-backed checks.
+That review found no executed project tests in the master runs it inspected. Keep the manual controls in §14 and check runner evidence for the current revision before any merge or deployment.

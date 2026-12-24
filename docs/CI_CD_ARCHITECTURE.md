@@ -1,7 +1,7 @@
 # CI/CD Architecture
 
-**Last Updated:** 2026-11-15
-**Status: Partial** — documents current workflows and a verified runner-allocation incident; merge enforcement and deployment automation are not currently operational.
+**Last Updated:** 2026-12-23
+**Status:** Partial — workflow configuration and a dated runner incident. Check the current run and repository settings for enforcement.
 
 > **Related:** [RELEASE_PROCESS.md](./RELEASE_PROCESS.md) · [TESTING_STRATEGY.md](./TESTING_STRATEGY.md) · [SECURITY.md](./SECURITY.md) · [MONOREPO.md](./MONOREPO.md)
 
@@ -26,7 +26,7 @@ flowchart TB
 | --- | --- | --- |
 | CI | `.github/workflows/ci.yml` | Push to `master` or `rebuild`; PRs targeting `master` and two explicitly listed legacy fix branches |
 | Mobile CI | `.github/workflows/mobile-ci.yml` | Path-aware PRs for mobile/package changes; push to `main` or `master` |
-| E2E Buyer Smoke | `.github/workflows/e2e-mobile.yml` | Manual `workflow_dispatch` only |
+| [E2E Buyer (Maestro)](TESTING_STRATEGY.md#e2e-tests) | [`.github/workflows/e2e-mobile.yml`](../.github/workflows/e2e-mobile.yml) | Manual `workflow_dispatch` with `smoke` (default) or `regression` |
 | Deploy | Not present | No automated deploy or GHCR publish workflow exists |
 
 ## Read-only Actions run diagnosis (runner allocation blocker #54)
@@ -34,7 +34,7 @@ flowchart TB
 Use the source-backed diagnostic when an Actions run fails, rather than assuming TypeScript or tests failed:
 
 ```bash
-# Use a GitHub token with Actions read permission on this private repository.
+# Use a GitHub token with Actions read permission for this repository.
 # Do not commit, paste or print the token.
 GH_TOKEN="$(gh auth token)" node scripts/diagnose-actions-run.mjs <numeric-run-id>
 
@@ -68,11 +68,16 @@ The integration job runs **in parallel** with the gate and Docker jobs; it does 
 | Service | Image | Port mapping |
 | --- | --- | --- |
 | PostgreSQL 17 | `postgres:17` | 5434→5432 |
-| Redis 7 | `redis:7-alpine` | 6379 |
+| Redis 7 for smoke | `redis:7-alpine` | 6379 |
+| Redis 7 for the guarded integration suite | `redis:7-alpine` | 6380→6379 |
 
-Its current sequence is: frozen-lockfile install → build workspace packages → initialize the disposable CI database from baseline migrations → validate migration chains → apply pending active Prisma migrations → guarded demo seed → start monolith → run `vitest.integration.ts` → generate integration coverage → start ws-gateway → build `@faltu/utils` for smoke imports → `pnpm demo:e2e` → `pnpm ws:smoke`.
+The job builds workspace packages, initializes the CI database from baseline migrations,
+validates the chain, deploys pending migrations, checks schema parity and seeds synthetic data.
+The smoke server and Vitest suite use separate monolith processes, databases and Redis instances.
+After integration coverage, it starts the WebSocket gateway, builds `@faltu/utils` and runs
+`pnpm demo:cod` and `pnpm ws:smoke`. Record the Android suite separately.
 
-The separate `required` job has `needs` on gate, integration, Docker and the optional Expo matrix. It succeeds only when the applicable upstream jobs succeed. This aggregate is the intended merge signal; it is not currently enforced by branch protection.
+The separate `required` job has `needs` on gate, integration, Docker and the optional Expo matrix. It succeeds only when the applicable upstream jobs succeed. Verify current branch protection settings before relying on enforcement of this aggregate.
 
 ## 4. Build and deployment boundary
 
@@ -160,7 +165,7 @@ This is a documented human process only. It does not technically prevent direct 
 
 ## 12. Runner allocation incident — 2026-11-15
 
-The current failure mode is scheduler/runner allocation, not an observed repository test failure.
+The November incident affected runner allocation. Diagnose subsequent failures from their own job steps.
 
 - CI run [43689716832](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43689716832) for PR #237: gate, integration and Docker jobs report `runner_id=0`, empty runner names and zero steps; required result also has zero steps.
 - Mobile CI run [43690310548](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43690310548) for PR #236: all 18 applicable matrix jobs report `runner_id=0`, empty runner names and zero steps.
