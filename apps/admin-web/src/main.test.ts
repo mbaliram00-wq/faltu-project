@@ -8,7 +8,7 @@ vi.mock('@faltu/utils/login-otp', () => ({
   LoginOtpError: class extends Error {},
   clearLegacyAuthStorage: () => {},
   readCsrfHeader: () => ({}),
-  restoreBrowserSession: async () => null,
+  restoreBrowserSession: vi.fn(async () => null),
   sendLoginOtp: async () => ({ resendAfter: 30 }),
   verifyLoginOtp: async () => ({ role: 'admin', token: 'ws-handshake-token' }),
 }));
@@ -227,5 +227,71 @@ describe('admin signed-in workspace', () => {
     expect(html).not.toContain('id="auth-phone"');
     expect(html).not.toContain('id="auth-send"');
     expect(html).not.toContain('Administrator sign in');
+  });
+});
+
+describe('admin inventory restocks', () => {
+  it('reuses an uncertain write only for the same store, product and quantity', async ({ onTestFinished }) => {
+    vi.resetModules();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+    document.body.innerHTML = '<div id="app"></div>';
+    const { restoreBrowserSession } = await import('@faltu/utils/login-otp');
+    vi.mocked(restoreBrowserSession).mockResolvedValueOnce('admin-session');
+    const fallback = globalThis.fetch;
+    const writes: { path: string; quantity: number; key: string | null }[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname;
+      const level = { storeId: path.split('/')[2], productId: 'milk', available: 4, reserved: 0 };
+      if (/^\/inventory\/store-[ab]$/.test(path)) return Response.json([level]);
+      if (path.endsWith('/restock') && init?.method === 'POST') {
+        const { quantity } = JSON.parse(String(init.body));
+        writes.push({ path, quantity, key: new Headers(init.headers).get('Idempotency-Key') });
+        if (writes.length === 1) throw new TypeError('Response lost');
+        if (writes.length === 4) return Response.json({ ...level, storeId: 'store-b' });
+        return Response.json(level);
+      }
+      return fallback(input, init);
+    });
+    await import('./main');
+    const click = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!.click();
+    const load = async (store: string) => {
+      document.querySelector<HTMLInputElement>('#invStoreId')!.value = store;
+      click('#loadInv');
+      await vi.waitFor(() => expect(document.querySelector(`[data-restock="milk"][data-store="${store}"]`)).toBeTruthy());
+    };
+    const confirm = async (selector: string) => {
+      const count = writes.length;
+      click(selector);
+      click('#confirm-yes');
+      await vi.waitFor(() => {
+        expect(writes).toHaveLength(count + 1);
+        expect(document.querySelector<HTMLButtonElement>(selector)?.disabled).toBe(false);
+        expect(document.querySelector('.admin-status')?.textContent).toBeTruthy();
+      });
+    };
+    await vi.waitFor(() => expect(document.querySelector('#invStoreId')).toBeTruthy());
+    await load('store-a');
+    await confirm('[data-restock]');
+    await confirm('[data-restock50]');
+    await load('store-b');
+    await confirm('[data-restock]');
+    await load('store-a');
+    await confirm('[data-restock]');
+    expect(document.querySelector('.admin-status')?.textContent).not.toContain('Restocked');
+    await confirm('[data-restock]');
+    await confirm('[data-restock]');
+
+    const [first, larger, otherStore, mismatched, retry, next] = writes;
+    for (const write of writes) expect(write.key).toMatch(/^[A-Za-z0-9._:-]{8,128}$/);
+    expect(first).toMatchObject({ path: '/inventory/store-a/milk/restock', quantity: 10 });
+    expect(larger.quantity).toBe(50);
+    expect(otherStore.path).toBe('/inventory/store-b/milk/restock');
+    expect(mismatched).toEqual(first);
+    expect(retry).toEqual(first);
+    expect(new Set([first.key, larger.key, otherStore.key, next.key]).size).toBe(4);
   });
 });

@@ -15,6 +15,7 @@ import {
   type CityConfig,
 } from '@faltu/api-client';
 import { darkModeDefault, escapeHtml, short, bindEvent, connStatus } from '@faltu/utils/ui';
+import { createIdempotencyKeyStore, runIdempotentMutation } from '@faltu/utils/idempotency';
 import { clearLegacyAuthStorage, restoreBrowserSession } from '@faltu/utils/login-otp';
 import { connectOpsSocket } from '@faltu/utils/ws';
 import { deriveFacilityHealth, LOW_STOCK_QTY, type Severity } from './lib/facility-health';
@@ -54,6 +55,9 @@ let me: AuthUser | null = null;
 let orders: Order[] = [];
 let products: StoreProduct[] = [];
 let inventory: InventoryLevel[] = [];
+let restockAttempts = createIdempotencyKeyStore();
+let restockBusy = false;
+let refreshVersion = 0;
 let dispatchQueue: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
 let flags: FeatureFlag[] = [];
@@ -124,6 +128,35 @@ function invFor(productId: string) {
   return inventory.find((i) => i.productId === productId);
 }
 
+async function restock(productId: string, sid: string, operator: string) {
+  const attempts = restockAttempts;
+  const current = () => attempts === restockAttempts && operator === me?.sub && sid === storeId();
+  if (restockBusy || !operator || !sid || !productId || !current()) return;
+
+  const scope = JSON.stringify(['restock', operator, sid, productId, 10]);
+  restockBusy = true;
+  setStatus('Submitting restock…');
+  try {
+    const result = await runIdempotentMutation(attempts, scope, async (idempotencyKey) => {
+      const level = await client().restockInventory(sid, productId, 10, { idempotencyKey });
+      if (level?.storeId !== sid || level.productId !== productId || !Number.isInteger(level.available)) {
+        throw new Error('Missing or mismatched stock confirmation');
+      }
+      return level;
+    });
+    if (!result || !current()) return;
+    const refreshed = await refresh().then(() => true, () => false);
+    if (current()) statusMsg = `Restocked ${short(productId)} +10${refreshed ? '' : '. Refresh inventory to see the new level.'}`;
+  } catch {
+    if (current()) statusMsg = 'Restock unconfirmed. Retry the same product and quantity in this tab.';
+  } finally {
+    if (attempts === restockAttempts) {
+      restockBusy = false;
+      render();
+    }
+  }
+}
+
 function switchTab(tab: Tab) {
   activeTab = tab;
   statusMsg = '';
@@ -131,37 +164,54 @@ function switchTab(tab: Tab) {
 }
 
 async function refresh() {
+  const version = ++refreshVersion;
   const api = client();
-  me = await api.me();
+  const operator = await api.me();
+  if (version !== refreshVersion) return;
+  const changedScope = me?.sub !== operator.sub || me?.storeId !== operator.storeId;
+  if (me?.sub !== operator.sub) {
+    restockAttempts = createIdempotencyKeyStore();
+    restockBusy = false;
+  }
+  me = operator;
   const sid = storeId();
-  if (!sid) {
-    // No store claim on the JWT → refuse store-scoped reads rather than guess.
+  if (!sid || changedScope) {
+    // A failed read for a different store must never leave the old stock buttons active.
     orders = [];
     products = [];
     inventory = [];
     dispatchQueue = [];
     riderLoads = [];
-    statusMsg = 'Token has no storeId — mint a store-scoped manager token';
+    flags = [];
+    promos = [];
+    cities = [];
+    loadedAt = 0;
+    statusMsg = sid ? '' : 'Token has no storeId — mint a store-scoped manager token';
     render();
-    return;
+    if (!sid) return;
   }
-  orders = await api.listOrders(statusFilter ? { status: statusFilter } : undefined);
-  products = await api.listStoreProducts(sid);
-  inventory = await api.listStoreInventory(sid);
-  try {
-    dispatchQueue = await api.listDispatchQueue();
-  } catch {
-    dispatchQueue = [];
-  }
-  try {
-    riderLoads = await api.listDispatchLoads();
-  } catch {
-    riderLoads = [];
-  }
+
+  // Reload, socket events and polling may overlap. Commit one matching snapshot.
+  const nextOrders = await api.listOrders(statusFilter ? { status: statusFilter } : undefined);
+  if (version !== refreshVersion) return;
+  const nextProducts = await api.listStoreProducts(sid);
+  if (version !== refreshVersion) return;
+  const nextInventory = await api.listStoreInventory(sid);
+  if (version !== refreshVersion) return;
+  orders = nextOrders;
+  products = nextProducts;
+  inventory = nextInventory;
+  const nextQueue = await api.listDispatchQueue().catch(() => []);
+  if (version !== refreshVersion) return;
+  dispatchQueue = nextQueue;
+  const nextLoads = await api.listDispatchLoads().catch(() => []);
+  if (version !== refreshVersion) return;
+  riderLoads = nextLoads;
   if (activeTab === 'config') {
-    try {
-      [flags, promos, cities] = await Promise.all([api.listFlags(), api.listPromos({ includeDisabled: true }), api.listCities()]);
-    } catch { flags = []; promos = []; cities = []; }
+    const config = await Promise.all([api.listFlags(), api.listPromos({ includeDisabled: true }), api.listCities()])
+      .catch(() => null);
+    if (version !== refreshVersion) return;
+    [flags, promos, cities] = config ?? [[], [], []];
   }
   loadedAt = Date.now();
   render();
@@ -313,7 +363,7 @@ function renderStock(): string {
                 <td>${escapeHtml(p.name)}${(inv?.available ?? 0) <= LOW_STOCK_QTY ? ' <span class="badge">low</span>' : ''}</td>
                 <td>${inv?.available ?? 0}</td>
                 <td>${inv?.reserved ?? 0}</td>
-                <td><button type="button" data-restock="${p.id}"${dis()}>+10</button></td>
+                <td><button type="button" data-restock="${escapeHtml(String(p.id))}"${restockBusy ? ' disabled' : dis()}>+10</button></td>
               </tr>`;
                   })
                   .join('')
@@ -489,14 +539,14 @@ function render() {
     void refresh()
       .then(() => setStatus('Loaded'))
       .catch((e) => setStatus(String(e)))
-      .finally(() => { loading = false; });
+      .finally(() => { loading = false; render(); });
   });
   bindEvent(document.querySelector('#reload'), 'click', () => {
     loading = true;
     void refresh()
       .then(() => setStatus('Reloaded'))
       .catch((e) => setStatus(String(e)))
-      .finally(() => { loading = false; });
+      .finally(() => { loading = false; render(); });
   });
   bindEvent(document.querySelector('#apply'), 'click', () => {
     statusFilter = (document.querySelector('#statusFilter') as HTMLInputElement).value.trim();
@@ -545,14 +595,11 @@ function render() {
         .finally(() => { loading = false; });
     });
   });
-  document.querySelectorAll('[data-restock]').forEach((btn) => {
+  const stockStore = storeId();
+  const stockOperator = me?.sub;
+  document.querySelectorAll<HTMLButtonElement>('[data-restock]').forEach((btn) => {
     bindEvent(btn, 'click', () => {
-      const productId = (btn as HTMLElement).dataset['restock']!;
-      loading = true;
-      void client().restockInventory(storeId(), productId, 10).then(() => refresh())
-        .then(() => setStatus(`Restocked ${short(productId)}`))
-        .catch((e) => setStatus(String(e)))
-        .finally(() => { loading = false; });
+      if (btn.isConnected && stockOperator) void restock(btn.dataset.restock ?? '', stockStore, stockOperator);
     });
   });
   bindEvent(document.querySelector('#auto-assign'), 'click', () => {
