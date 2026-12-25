@@ -15,7 +15,7 @@ Stage 1 source is maintained on **`master`** (the repository default branch as o
 2. Run `pnpm verify`, guarded PostgreSQL/Redis integration, migration-chain checks and Docker builds on the exact PR head.
 3. Obtain code review and record the tested commit SHA and verification evidence.
 4. Merge to `master` only after the checks above pass.
-5. Publish images manually via the authorized `ghcr-publish.yml` `workflow_dispatch` (`confirm=publish`) or the approved operator environment, then deploy through the approved operator process.
+5. Publish the approved images, then obtain separate authorization for deployment.
 
 The 2026-11-15 runner and branch protection observations are historical.
 Keep the manual controls in §14 until current enforcement is confirmed.
@@ -28,11 +28,11 @@ No separate release branch is required today. Tags are optional for human-readab
 | Artifact | Scheme (Stage 1) |
 | --- | --- |
 | npm workspace packages | `0.1.0` private; not published to npm |
-| Docker images | Monolith and WS gateway images build locally in CI and can be published manually to GHCR via [`.github/workflows/ghcr-publish.yml`](../.github/workflows/ghcr-publish.yml) (`workflow_dispatch`, `confirm=publish`, tags use `github.sha`); no repository `deploy.yml` or automated deploy workflow exists |
+| Docker images | CI builds both images locally. The [manual GHCR publisher](../.github/workflows/ghcr-publish.yml) tags `monolith` and `ws-gateway` with `github.sha`. |
 | API | Unversioned paths (`/orders`); date-based versioning is **Planned** ([API_VERSIONING.md](./API_VERSIONING.md)) |
 | CHANGELOG | Keep user-facing notes in [CHANGELOG.md](./CHANGELOG.md) |
 
-**Recommendation for production hardening:** the manual GHCR workflow already tags images with `github.sha`; add `vMAJOR.MINOR.PATCH` and `latest` tags through an approved release process.
+The publish job uses the `production` environment and requires a manual `workflow_dispatch` with `confirm` set to `publish`. Match the run’s commit SHA to the approved revision and verify both tags before rollout. Publishing images does not deploy them. There is no repository `deploy.yml` workflow.
 
 ## 3. Pre-release checklist
 
@@ -53,7 +53,7 @@ No separate release branch is required today. Tags are optional for human-readab
 1. Open PR → CI gate + integration jobs pass
 2. Code review + required checks
 3. Merge to master after the exact-head checks and review are verified
-4. Publish monolith + ws-gateway images manually (run `.github/workflows/ghcr-publish.yml` via `workflow_dispatch` with `confirm=publish`, or build/tag in the approved operator environment); there is no automated deploy workflow in this repository
+4. After publishing approval, verify the monolith and ws-gateway tags in GHCR against the approved SHA. Obtain deployment approval before changing the target environment.
 5. Apply reviewed DB migrations in target env (if any) BEFORE or as coordinated with app start
 6. Roll / restart monolith then ws-gateway
 7. Smoke: GET /health, GET /openapi.json, auth'd GET /orders
