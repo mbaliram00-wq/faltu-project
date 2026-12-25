@@ -27,7 +27,7 @@ tags:
 - assertVisible: "Pay with"
 - assertVisible: "Cash on delivery"
 - assertVisible: "Pay cash when your order arrives"
-- assertVisible: "UPI via YouPI (test)"
+- assertVisible: "UPI via YouPI \\(test\\)"
 - assertVisible: "Currently unavailable"
 - scrollUntilVisible:
     element: "No payment now. Pay cash at delivery."

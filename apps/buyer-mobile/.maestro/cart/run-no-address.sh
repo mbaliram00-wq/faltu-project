@@ -8,6 +8,13 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../../.." && pwd)"
 
+# Hold the shared runner lock across pin/cart setup, the Maestro flow and the
+# restore so these shared-buyer mutations never overlap another flow. Redirect
+# the runner's own flock while we hold it to avoid self-deadlock.
+exec 7>/tmp/faltu-e2e.lock
+flock -x 7
+export E2E_LOCK=/tmp/faltu-e2e-no-address.lock
+
 SNAP="$(node "$HERE/pins.mjs" snapshot)" || exit 2
 
 RESTORE=0

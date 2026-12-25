@@ -34,7 +34,7 @@ name: Cart + product detail visual check
     timeout: 20000
 - takeScreenshot: "v2-home-products"
 - tapOn:
-    id: "product-33333333-4333-4333-8333-333333333333-add"
+    id: "product-33333333-3333-4333-8333-333333333333-add"
 - extendedWaitUntil:
     visible: "1 item"
     timeout: 15000

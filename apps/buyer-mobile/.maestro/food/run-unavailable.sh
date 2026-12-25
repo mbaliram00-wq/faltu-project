@@ -10,10 +10,6 @@ TARGET=0
 
 json_field() { node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const j=JSON.parse(d);console.log(j['$1'])})"; }
 
-# A cart left over from a previous leg would make unavailable.yaml's cart
-# assertion ambiguous — reset it before capturing the stock baseline.
-node "$ROOT/scripts/e2e-fixtures.mjs" clear-cart
-
 BEFORE="$(node "$HERE/stock.mjs" capture "$ITEM" | json_field available)" || exit 2
 RESERVED=$((BEFORE - TARGET))
 if [ "$RESERVED" -lt 0 ]; then
