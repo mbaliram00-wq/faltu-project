@@ -28,7 +28,7 @@ No separate release branch is required today. Tags are optional for human-readab
 | Artifact | Scheme (Stage 1) |
 | --- | --- |
 | npm workspace packages | `0.1.0` private; not published to npm |
-| Docker images | CI builds both images locally. The [manual GHCR publisher](../.github/workflows/ghcr-publish.yml) tags `monolith` and `ws-gateway` with `github.sha`. |
+| Docker images | CI builds both images locally. The [manual GHCR publisher](../.github/workflows/ghcr-publish.yml) pushes `ghcr.io/<repository>/monolith:<github.sha>` and `ghcr.io/<repository>/ws-gateway:<github.sha>`. |
 | API | Unversioned paths (`/orders`); date-based versioning is **Planned** ([API_VERSIONING.md](./API_VERSIONING.md)) |
 | CHANGELOG | Keep user-facing notes in [CHANGELOG.md](./CHANGELOG.md) |
 

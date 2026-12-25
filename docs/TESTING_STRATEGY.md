@@ -586,8 +586,9 @@ The [payment wrapper](../apps/buyer-mobile/.maestro/payment/run-all.sh) changes 
 hours and checks order counts and cancellation state. A pass cannot establish UPI settlement.
 
 `pnpm eco e2e` delegates to `pnpm test:integration`. That backend suite provisions its own
-guarded database with `TEST_DATABASE_URL` and a dedicated Redis instance. Its result and
-the [Mobile CI](../.github/workflows/mobile-ci.yml) debug build are separate from Maestro.
+guarded PostgreSQL database from `TEST_DATABASE_URL` and requires a fresh dedicated Redis
+instance via `TEST_REDIS_URL`. Its result and the
+[Mobile CI](../.github/workflows/mobile-ci.yml) debug build are separate from Maestro.
 
 Record the checkout SHA, run link, suite, device, CLI version, APK digest from
 `e2e-apk.sha256` and JUnit totals for passed, failed, skipped and errored cases.

@@ -88,7 +88,7 @@ The separate `required` job has `needs` on gate, integration, Docker and the opt
 
 The `docker` job in [CI](../.github/workflows/ci.yml) builds both images locally on the runner. It does not push them.
 
-The [manual publisher](../.github/workflows/ghcr-publish.yml) uses the `production` environment. Its publish job runs only when `confirm` equals `publish`. It builds and pushes the `monolith` and `ws-gateway` images to GitHub Container Registry (GHCR), tagging each with `github.sha` from the selected ref.
+The [manual publisher](../.github/workflows/ghcr-publish.yml) uses the `production` environment. Its publish job runs only when `confirm` equals `publish`. It builds and pushes `ghcr.io/<repository>/monolith:<github.sha>` and `ghcr.io/<repository>/ws-gateway:<github.sha>` to GitHub Container Registry (GHCR), using `github.sha` from the selected ref.
 
 A successful publish records registry artifacts. Deployment requires a separate approved operator action and runtime smoke checks. The repository has no `deploy.yml` workflow. Do not describe the current workflow as continuous deployment.
 
