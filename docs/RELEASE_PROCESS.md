@@ -1,7 +1,7 @@
 # Release Process
 
-**Last Updated:** 2026-11-23
-**Status: Partial** — the intended PR verification process is documented, but current GitHub Actions runner allocation is blocked and private-repository branch protection is not enforceable on the current plan. Multi-environment promotion is Planned.
+**Last Updated:** 2026-12-25
+**Status:** Partial — verify runner execution and branch protection for each candidate. Multi-environment promotion is planned.
 
 > **Related:** [CI_CD_ARCHITECTURE.md](./CI_CD_ARCHITECTURE.md) · [CHANGELOG.md](./CHANGELOG.md) · [CONTRIBUTING.md](./CONTRIBUTING.md) · [DATA_MIGRATION.md](./DATA_MIGRATION.md) · [API_VERSIONING.md](./API_VERSIONING.md)
 
@@ -15,9 +15,11 @@ Stage 1 source is maintained on **`master`** (the repository default branch as o
 2. Run `pnpm verify`, guarded PostgreSQL/Redis integration, migration-chain checks and Docker builds on the exact PR head.
 3. Obtain code review and record the tested commit SHA and verification evidence.
 4. Merge to `master` only after the checks above pass.
-5. Build and deploy images manually through the approved operator process.
+5. Publish the approved images, then obtain separate authorization for deployment.
 
-**Current exception — release blocked:** On 2026-11-15, GitHub Actions jobs are failing before runner allocation (`runner_id=0`, zero steps); no CI result establishes source correctness. The private repository's current GitHub plan also does not support the required ruleset/branch-protection feature. Until both blockers are resolved, do not interpret a failed zero-step run as a passed check or deploy a change whose exact-head verification is missing. Use the manual merge controls in §14; this is an interim process, not machine-enforced protection.
+The 2026-11-15 runner and branch protection observations are historical.
+Keep the manual controls in §14 until current enforcement is confirmed.
+Block release when checks lack execution evidence for the candidate revision.
 
 No separate release branch is required today. Tags are optional for human-readable milestones.
 
@@ -26,11 +28,11 @@ No separate release branch is required today. Tags are optional for human-readab
 | Artifact | Scheme (Stage 1) |
 | --- | --- |
 | npm workspace packages | `0.1.0` private; not published to npm |
-| Docker images | Monolith and WS gateway images build locally in CI; no repository `deploy.yml` or GHCR publish workflow currently exists |
+| Docker images | CI builds both images locally. The [manual GHCR publisher](../.github/workflows/ghcr-publish.yml) pushes `ghcr.io/<repository>/monolith:<github.sha>` and `ghcr.io/<repository>/ws-gateway:<github.sha>`. |
 | API | Unversioned paths (`/orders`); date-based versioning is **Planned** ([API_VERSIONING.md](./API_VERSIONING.md)) |
 | CHANGELOG | Keep user-facing notes in [CHANGELOG.md](./CHANGELOG.md) |
 
-**Recommendation for production hardening:** tag images with `git SHA` and `vMAJOR.MINOR.PATCH` in addition to `latest`.
+The publish job uses the `production` environment and requires a manual `workflow_dispatch` with `confirm` set to `publish`. Match the run’s commit SHA to the approved revision and verify both tags before rollout. Publishing images does not deploy them. There is no repository `deploy.yml` workflow.
 
 ## 3. Pre-release checklist
 
@@ -40,6 +42,10 @@ No separate release branch is required today. Tags are optional for human-readab
 - [ ] [CHANGELOG.md](./CHANGELOG.md) entry for breaking or user-visible changes
 - [ ] Feature flags / env changes documented in PR and [ENV.md](./ENV.md)
 - [ ] No secrets in diff
+- [ ] For affected buyer Android changes, follow [Maestro acceptance](TESTING_STRATEGY.md#e2e-tests).
+  Record the manual `smoke` or `regression` run link, tested SHA, APK SHA-256, suite exit and JUnit totals.
+  For release candidates, require applicable regression, physical Android evidence and independent release signing checks.
+  Any missing, skipped or failed required check blocks release.
 
 ## 4. Standard release procedure
 
@@ -47,7 +53,7 @@ No separate release branch is required today. Tags are optional for human-readab
 1. Open PR → CI gate + integration jobs pass
 2. Code review + required checks
 3. Merge to master after the exact-head checks and review are verified
-4. Build/tag monolith + ws-gateway images using the approved operator environment (there is no automated deploy workflow in this repository)
+4. After publishing approval, verify the monolith and ws-gateway tags in GHCR against the approved SHA. Obtain deployment approval before changing the target environment.
 5. Apply reviewed DB migrations in target env (if any) BEFORE or as coordinated with app start
 6. Roll / restart monolith then ws-gateway
 7. Smoke: GET /health, GET /openapi.json, auth'd GET /orders
@@ -132,6 +138,7 @@ Watch logs for 15–30 minutes after deploy ([OBSERVABILITY.md](./OBSERVABILITY.
 ## 12. References
 
 - [.github/workflows/ci.yml](../.github/workflows/ci.yml)
+- [.github/workflows/ghcr-publish.yml](../.github/workflows/ghcr-publish.yml)
 - [DEPLOYMENT_TOPOLOGY.md](./DEPLOYMENT_TOPOLOGY.md)
 - [ON_CALL.md](./ON_CALL.md)
 
@@ -143,7 +150,7 @@ For current decisions use [PAYMENT_ARCHITECTURE.md](./PAYMENT_ARCHITECTURE.md), 
 
 ## 14. Current private-repository release controls (2026-11-15)
 
-### Verified platform state
+### Platform state recorded on 2026-11-15
 
 - Repository default branch: `master`.
 - `master.protected` is false; required status-check enforcement is off.
@@ -182,4 +189,4 @@ This section does not authorize spend changes, production configuration changes,
 
 The latest source-backed review is [Architecture review — 2026-11-16, fourth pass](audit/architecture-review-2026-11-16-fourth-pass.md) (reviewed `master` SHA `821450aee4172e3632481516a6185d3270388ef6`). It includes PRs #249–#251, the current zero-runner CI evidence, remaining rider/add-items/inventory/moderation/city/ETA issues and the release decision.
 
-The review is not a release certification. No project tests executed in the latest master Actions runs. Keep the manual exact-SHA gate in §14; do not merge or deploy without real runner-backed checks.
+That review found no executed project tests in the master runs it inspected. Keep the manual controls in §14 and check runner evidence for the current revision before any merge or deployment.
