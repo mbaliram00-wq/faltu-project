@@ -79,10 +79,11 @@ tags:
 - assertNotVisible: "Amul Cheese 400g"
 - assertVisible: "Amul Butter 100g"
 - assertVisible: "Amul Cheese 200g"
-# sort survives the filter (price_desc): ₹50 cheese above ₹45 butter
+# sort survives the filter (price_desc): the 2-column grid places ₹50 cheese
+# left of ₹45 butter
 - assertVisible:
     text: "Amul Butter 100g"
-    below:
+    rightOf:
       text: "Amul Cheese 200g"
 - takeScreenshot: "search-03-filter-applied"
 

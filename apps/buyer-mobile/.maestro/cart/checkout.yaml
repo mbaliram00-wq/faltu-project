@@ -30,7 +30,6 @@ tags:
       id: "checkout-payment"
     direction: DOWN
     timeout: 10000
-    centerElement: true
 - assertVisible:
     id: "checkout-payment"
 - assertVisible: "Pay with"

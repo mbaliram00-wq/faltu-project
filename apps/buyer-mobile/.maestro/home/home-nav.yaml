@@ -154,9 +154,13 @@ tags:
 - tapOn:
     id: "product-tile"
     index: 0
+# PDP splits the product name and pack size into separate nodes.
 - extendedWaitUntil:
-    visible: "Amul Butter 100g"
+    visible:
+      id: "product-detail-back"
     timeout: 30000
+- assertVisible: "Amul Butter"
+- assertVisible: "100 g"
 - assertVisible: "₹45"
 - back
 - scrollUntilVisible:

@@ -11,6 +11,7 @@ tags:
     element:
       id: "restaurant-card"
     direction: DOWN
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: "restaurant-card"
