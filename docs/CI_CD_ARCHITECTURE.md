@@ -1,6 +1,6 @@
 # CI/CD Architecture
 
-**Last Updated:** 2026-12-23
+**Last Updated:** 2026-12-25
 **Status:** Partial — workflow configuration and a dated runner incident. Check the current run and repository settings for enforcement.
 
 > **Related:** [RELEASE_PROCESS.md](./RELEASE_PROCESS.md) · [TESTING_STRATEGY.md](./TESTING_STRATEGY.md) · [SECURITY.md](./SECURITY.md) · [MONOREPO.md](./MONOREPO.md)
@@ -27,7 +27,8 @@ flowchart TB
 | CI | `.github/workflows/ci.yml` | Push to `master` or `rebuild`; PRs targeting `master` and two explicitly listed legacy fix branches |
 | Mobile CI | `.github/workflows/mobile-ci.yml` | Path-aware PRs for mobile/package changes; push to `main` or `master` |
 | [E2E Buyer (Maestro)](TESTING_STRATEGY.md#e2e-tests) | [`.github/workflows/e2e-mobile.yml`](../.github/workflows/e2e-mobile.yml) | Manual `workflow_dispatch` with `smoke` (default) or `regression` |
-| Deploy | Not present | No automated deploy or GHCR publish workflow exists |
+| Publish to GHCR (manual, authorized) | [`.github/workflows/ghcr-publish.yml`](../.github/workflows/ghcr-publish.yml) | Manual `workflow_dispatch` requiring `confirm=publish`; pushes SHA-tagged monolith and ws-gateway images to GHCR |
+| Deploy | Not present | No automated deploy workflow or `deploy.yml` exists |
 
 ## Read-only Actions run diagnosis (runner allocation blocker #54)
 
@@ -81,7 +82,7 @@ The separate `required` job has `needs` on gate, integration, Docker and the opt
 
 ## 4. Build and deployment boundary
 
-**No `deploy.yml` exists.** The `docker` job in `.github/workflows/ci.yml` builds the monolith and ws-gateway images but never pushes them to GHCR. Operators must build, tag, publish and run images through an approved deployment environment. Do not describe the current workflow as continuous deployment.
+**No `deploy.yml` exists.** The `docker` job in `.github/workflows/ci.yml` builds the monolith and ws-gateway images but never pushes them to GHCR. A separate manual publishing workflow, [`.github/workflows/ghcr-publish.yml`](../.github/workflows/ghcr-publish.yml), is available via `workflow_dispatch`; it runs only when `confirm=publish`, uses the `production` environment with `packages: write`, and pushes `ghcr.io/<repository>/monolith:<github.sha>` and `ghcr.io/<repository>/ws-gateway:<github.sha>`. It does not deploy. Operators must run it explicitly (or build, tag and publish through an approved deployment environment), then deploy through the approved operator process. Do not describe the current workflow as continuous deployment.
 
 ## 5. Local parity commands
 
@@ -95,7 +96,7 @@ pnpm eco dev  # local runtime via project scripts
 
 | Secret | Used for |
 | --- | --- |
-| `GITHUB_TOKEN` / GHCR auth | Image push (configure registry permissions on the repo) |
+| `GITHUB_TOKEN` / GHCR auth | Manual `.github/workflows/ghcr-publish.yml` image push (job-scoped `packages: write`) |
 | Runtime `OTP_HMAC_SECRET`, `DATABASE_URL`, `REDIS_URL` | **Not** in CI unit gate; required on deploy host |
 
 Never commit production secrets. See [SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md) and [ENV.md](./ENV.md).
@@ -150,9 +151,7 @@ This is a documented human process only. It does not technically prevent direct 
 
 ## 10. Roadmap (Planned)
 
-- Image tags per git SHA
-- Staging environment + promote to prod
-- SBOM + image vulnerability scan
+- Additional image tags beyond git SHA (semver/latest) and staging promotion
 - OIDC to cloud without long-lived keys
 - Canary / blue-green
 
