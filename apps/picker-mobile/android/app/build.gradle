@@ -87,6 +87,7 @@ android {
 
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
+    compileSdkMinor 1
 
     namespace 'app.faltu.picker'
     defaultConfig {
