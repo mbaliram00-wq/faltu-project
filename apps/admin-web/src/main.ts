@@ -81,6 +81,8 @@ let inventoryByStore = new Map<string, InventoryLevel[]>();
 let inventoryStoreId = '';
 let restockAttempts = createIdempotencyKeyStore();
 let restockBusy = false;
+let confirmingRestock = false;
+let stockReady = false;
 let promos: PromoCode[] = [];
 let returnRequests: ReturnRequest[] = [];
 let supportCases: SupportCase[] = [];
@@ -108,6 +110,7 @@ let loadError = '';
 /** Data older than this is flagged stale in the header. */
 const STALE_MS = 90_000;
 const refreshRequestGuard = createLatestRequestGuard();
+const reconciliationGuard = createLatestRequestGuard();
 
 let modalHtml = '';
 let modalReturnFocus: ReturnType<typeof captureFocusLocator> = null;
@@ -200,9 +203,22 @@ function confirmModal(kind: AdminActionKind, target: string): Promise<boolean> {
         </section>
       </div>`;
     render();
-    bindEvent(document.querySelector('#confirm-no'), 'click', () => dismissConfirmation(false));
-    bindEvent(document.querySelector('#confirm-yes'), 'click', () => dismissConfirmation(true));
+    // A detached button must never resolve a later confirmation.
+    bindEvent(document.querySelector('#confirm-no'), 'click', () => {
+      if (confirmResolve === resolve) dismissConfirmation(false);
+    });
+    bindEvent(document.querySelector('#confirm-yes'), 'click', () => {
+      if (confirmResolve === resolve) dismissConfirmation(true);
+    });
   });
+}
+
+function clearInventoryDetails(): void {
+  reconciliationGuard.invalidate();
+  inventorySummary = null;
+  inventoryAdjustments = [];
+  inventoryReconciliation = null;
+  inventoryReconLoading = false;
 }
 
 function clearAdminView(): void {
@@ -226,6 +242,7 @@ function clearAdminView(): void {
   cities = [];
   stores = [];
   inventoryByStore.clear();
+  stockReady = false;
   restockAttempts = createIdempotencyKeyStore();
   restockBusy = false;
   inventoryStoreId = '';
@@ -243,10 +260,7 @@ function clearAdminView(): void {
   moderationQueueError = '';
   moderationQueueLoading = false;
   moderationStatusFilter = 'PENDING';
-  inventorySummary = null;
-  inventoryAdjustments = [];
-  inventoryReconciliation = null;
-  inventoryReconLoading = false;
+  clearInventoryDetails();
   storeSearch = '';
   storeServiceFilter = 'all';
   loadedAt = 0;
@@ -293,13 +307,19 @@ function setStatus(msg: string) {
   render();
 }
 
+function restockDisabled() {
+  return restockBusy || loading || !stockReady;
+}
+
 async function restock(storeId: string, productId: string, quantity: 10 | 50) {
   const operator = me?.sub;
   const attempts = restockAttempts;
   const current = () => attempts === restockAttempts && operator === me?.sub && storeId === inventoryStoreId;
-  if (!operator || !storeId || !productId || !current() || restockBusy || confirmResolve) return;
-  if (!(await confirmModal('RESTOCK_INVENTORY', `${short(storeId)} · ${short(productId)} +${quantity} units`))) return;
-  if (!current() || restockBusy) return;
+  if (!operator || !storeId || !productId || !current() || restockDisabled() || confirmResolve) return;
+  confirmingRestock = true;
+  const confirmed = await confirmModal('RESTOCK_INVENTORY', `${short(storeId)} · ${short(productId)} +${quantity} units`);
+  confirmingRestock = false;
+  if (!confirmed || !current() || restockDisabled()) return;
 
   const scope = JSON.stringify(['restock', operator, storeId, productId, quantity]);
   restockBusy = true;
@@ -314,7 +334,7 @@ async function restock(storeId: string, productId: string, quantity: 10 | 50) {
     });
     if (!result || !current()) return;
     // A failed read after a confirmed write must never prompt another addition.
-    const refreshed = await refresh().then(() => inventoryByStore.has(storeId), () => false);
+    const refreshed = await refresh().then(() => stockReady && !loading, () => false);
     if (current()) statusMsg = `Restocked ${short(productId)} +${quantity}${refreshed ? '' : '. Refresh inventory to see the new level.'}`;
   } catch {
     if (current()) statusMsg = 'Restock unconfirmed. Retry the same product and quantity in this tab.';
@@ -434,21 +454,33 @@ async function loadModerationQueue(
 }
 
 async function refresh() {
+  stockReady = false;
   if (!token) return;
+  // A confirmation belongs to the operator and stock view that opened it.
+  if (confirmingRestock && confirmResolve) dismissConfirmation(false);
+  const isCurrentRefresh = refreshRequestGuard.begin();
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    loading = false;
     loadError = 'Offline — showing the last loaded snapshot. Reconnect before making admin changes.';
     render();
     throw new Error(loadError);
   }
 
-  const isCurrentRefresh = refreshRequestGuard.begin();
   loading = true;
   loadError = '';
+  document.querySelectorAll<HTMLButtonElement>('[data-restock], [data-restock50]').forEach((button) => {
+    button.disabled = true;
+  });
   updateConnStatus();
   const api = client();
   try {
     const refreshedUser = await api.me();
     if (!isCurrentRefresh()) return;
+    if (me && me.sub !== refreshedUser.sub) {
+      inventoryByStore.clear();
+      clearInventoryDetails();
+      statusMsg = '';
+    }
     me = refreshedUser;
 
     const refreshedOrders = await api.listOrders({
@@ -575,6 +607,7 @@ async function refresh() {
         const inv = await api.listStoreInventory(inventoryStoreId, { limit: 200 });
         if (!isCurrentRefresh()) return;
         inventoryByStore.set(inventoryStoreId, inv);
+        stockReady = true;
         try {
           const latestInventorySummary = await api.getStoreInventorySummary(inventoryStoreId);
           if (!isCurrentRefresh()) return;
@@ -601,9 +634,11 @@ async function refresh() {
     }
 
     loadedAt = Date.now();
+    return true;
   } catch (error) {
     if (!isCurrentRefresh()) return;
-    loadError = error instanceof Error ? error.message : 'Could not refresh admin data';
+    stockReady = false;
+    loadError = (error instanceof Error && error.message) || 'Could not refresh admin data';
     throw error;
   } finally {
     if (isCurrentRefresh()) {
@@ -1240,8 +1275,8 @@ ${opsSection.render(new Set(riderLoads.filter((l) => l.active > 0).map((l) => l.
                         <td class="muted">${i.reserved}</td>
                         <td class="muted">${i.consumed ?? '—'}</td>
                         <td>
-                          <button type="button" class="ghost" data-restock="${escapeHtml(i.productId)}" data-store="${escapeHtml(inventoryStoreId)}"${restockBusy ? ' disabled' : ''}>+10</button>
-                          <button type="button" class="ghost" data-restock50="${escapeHtml(i.productId)}" data-store="${escapeHtml(inventoryStoreId)}"${restockBusy ? ' disabled' : ''}>+50</button>
+                          <button type="button" class="ghost" data-restock="${escapeHtml(i.productId)}" data-store="${escapeHtml(inventoryStoreId)}"${restockDisabled() ? ' disabled' : ''}>+10</button>
+                          <button type="button" class="ghost" data-restock50="${escapeHtml(i.productId)}" data-store="${escapeHtml(inventoryStoreId)}"${restockDisabled() ? ' disabled' : ''}>+50</button>
                         </td>
                       </tr>`).join('') : '<tr><td colspan="5" class="muted">No inventory</td></tr>'}
                   </tbody>
@@ -1502,7 +1537,7 @@ bindEvent(document.querySelector('#save'), 'click', () => {
   });
 bindEvent(document.querySelector('#reload'), 'click', () => {
     void refresh()
-      .then(() => setStatus('Reloaded'))
+      .then((refreshed) => { if (refreshed) setStatus('Reloaded'); })
       .catch((e) => setStatus(String(e)));
   });
   bindEvent(document.querySelector('#retryFinanceQueue'), 'click', () => {
@@ -1812,23 +1847,41 @@ bindEvent(document.querySelector('#auto-assign'), 'click', () => {
   });
 
   bindEvent(document.querySelector('#loadInv'), 'click', () => {
-    inventoryStoreId = (document.querySelector('#invStoreId') as HTMLInputElement | null)?.value.trim() ?? '';
-    inventoryReconciliation = null;
+    const storeId = (document.querySelector('#invStoreId') as HTMLInputElement | null)?.value.trim() ?? '';
+    statusMsg = '';
+    if (storeId !== inventoryStoreId) {
+      inventoryStoreId = storeId;
+      stockReady = false;
+      clearInventoryDetails();
+      render();
+    }
     void refresh()
-      .then(() => setStatus(inventoryStoreId ? `Inventory loaded for ${short(inventoryStoreId)}` : 'Enter a store ID'))
-      .catch((e) => setStatus(String(e)));
+      .then((refreshed) => {
+        if (!refreshed) return;
+        if (!inventoryStoreId) return setStatus('Enter a store ID');
+        setStatus(stockReady ? `Inventory loaded for ${short(inventoryStoreId)}` : 'Inventory unavailable. Reload before restocking.');
+      })
+      // The refresh alert clears on reconnect. Do not duplicate it in the persistent footer.
+      .catch(() => undefined);
   });
   bindEvent(document.querySelector('#runInvReconciliation'), 'click', () => {
     if (!inventoryStoreId) return;
+    const storeId = inventoryStoreId;
+    const isCurrent = reconciliationGuard.begin();
     inventoryReconLoading = true;
     render();
-    void client().reconcileStore(inventoryStoreId)
+    void client().reconcileStore(storeId)
       .then((report) => {
+        if (!isCurrent()) return;
+        if (report.storeId !== storeId) throw new Error('Inventory report did not match the selected store.');
         inventoryReconciliation = report;
-        setStatus(`Reconciliation checked ${short(inventoryStoreId)} · ${report.discrepancies.length} discrepancy(s)`);
+        setStatus(`Reconciliation checked ${short(storeId)} · ${report.discrepancies.length} discrepancy(s)`);
       })
-      .catch((error) => setStatus(error instanceof Error ? error.message : String(error)))
+      .catch((error) => {
+        if (isCurrent()) setStatus(error instanceof Error ? error.message : String(error));
+      })
       .finally(() => {
+        if (!isCurrent()) return;
         inventoryReconLoading = false;
         render();
       });
