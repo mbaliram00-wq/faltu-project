@@ -58,6 +58,7 @@ let inventory: InventoryLevel[] = [];
 let restockAttempts = createIdempotencyKeyStore();
 let restockBusy = false;
 let refreshVersion = 0;
+let stockReady = false;
 let dispatchQueue: DispatchQueueItem[] = [];
 let riderLoads: RiderLoad[] = [];
 let flags: FeatureFlag[] = [];
@@ -131,7 +132,7 @@ function invFor(productId: string) {
 async function restock(productId: string, sid: string, operator: string) {
   const attempts = restockAttempts;
   const current = () => attempts === restockAttempts && operator === me?.sub && sid === storeId();
-  if (restockBusy || !operator || !sid || !productId || !current()) return;
+  if (!stockReady || restockBusy || !operator || !sid || !productId || !current()) return;
 
   const scope = JSON.stringify(['restock', operator, sid, productId, 10]);
   restockBusy = true;
@@ -145,7 +146,7 @@ async function restock(productId: string, sid: string, operator: string) {
       return level;
     });
     if (!result || !current()) return;
-    const refreshed = await refresh().then(() => true, () => false);
+    const refreshed = await refresh().then(() => stockReady, () => false);
     if (current()) statusMsg = `Restocked ${short(productId)} +10${refreshed ? '' : '. Refresh inventory to see the new level.'}`;
   } catch {
     if (current()) statusMsg = 'Restock unconfirmed. Retry the same product and quantity in this tab.';
@@ -165,6 +166,21 @@ function switchTab(tab: Tab) {
 
 async function refresh() {
   const version = ++refreshVersion;
+  // Keep the old view readable, but never submit from it while checking the operator and stock.
+  stockReady = false;
+  document.querySelectorAll<HTMLButtonElement>('[data-restock]').forEach((button) => {
+    button.disabled = true;
+  });
+  try {
+    await loadSnapshot(version);
+  } catch (error) {
+    if (version !== refreshVersion) return;
+    if (activeTab === 'stock') render();
+    throw error;
+  }
+}
+
+async function loadSnapshot(version: number) {
   const api = client();
   const operator = await api.me();
   if (version !== refreshVersion) return;
@@ -201,6 +217,7 @@ async function refresh() {
   orders = nextOrders;
   products = nextProducts;
   inventory = nextInventory;
+  stockReady = true;
   const nextQueue = await api.listDispatchQueue().catch(() => []);
   if (version !== refreshVersion) return;
   dispatchQueue = nextQueue;
@@ -351,6 +368,7 @@ function renderStock(): string {
   return `
     <section class="card">
       <h2 style="margin:0 0 .6rem;font-size:1rem">Stock</h2>
+      ${stockReady ? '' : '<p role="status">Stock may be out of date. Reload before adding units.</p>'}
       <table>
         <thead><tr><th>Product</th><th>Avail</th><th>Rsvd</th><th></th></tr></thead>
         <tbody>
@@ -363,7 +381,7 @@ function renderStock(): string {
                 <td>${escapeHtml(p.name)}${(inv?.available ?? 0) <= LOW_STOCK_QTY ? ' <span class="badge">low</span>' : ''}</td>
                 <td>${inv?.available ?? 0}</td>
                 <td>${inv?.reserved ?? 0}</td>
-                <td><button type="button" data-restock="${escapeHtml(String(p.id))}"${restockBusy ? ' disabled' : dis()}>+10</button></td>
+                <td><button type="button" data-restock="${escapeHtml(String(p.id))}"${!stockReady || restockBusy ? ' disabled' : dis()}>+10</button></td>
               </tr>`;
                   })
                   .join('')

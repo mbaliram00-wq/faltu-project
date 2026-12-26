@@ -25,7 +25,7 @@
 | `apps/admin-web/src/fleet-map.test.ts` | admin-web | 5 tests |
 | `apps/admin-web/src/lib/action-safety.test.ts` | admin-web | 7 tests |
 | `apps/admin-web/src/lib/cookie-session-fetch.test.ts` | admin-web | 3 tests |
-| `apps/admin-web/src/main.test.ts` | admin-web | 12 tests |
+| `apps/admin-web/src/main.test.ts` | admin-web | 16 tests |
 | `apps/admin-web/src/sections/ops-section.test.ts` | admin-web | 20 tests |
 | `apps/backend/monolith/src/account-delete.test.ts` | monolith | 2 tests |
 | `apps/backend/monolith/src/ai-costs.test.ts` | monolith | 2 tests |
@@ -253,7 +253,7 @@
 | `apps/delivery-mobile/src/phone.test.ts` | delivery-mobile | 2 tests |
 | `apps/delivery-mobile/src/rider-ux-presentation.test.ts` | delivery-mobile | 4 tests |
 | `apps/manager-web/src/lib/facility-health.test.ts` | manager-web | 8 tests |
-| `apps/manager-web/src/main.test.ts` | manager-web | 2 tests |
+| `apps/manager-web/src/main.test.ts` | manager-web | 5 tests |
 | `apps/picker-mobile/src/a11y-roles.test.ts` | picker-mobile | 1 tests |
 | `apps/picker-mobile/src/floor-workflow-contract.test.ts` | picker-mobile | 9 tests |
 | `apps/picker-mobile/src/lib/action-safety.test.ts` | picker-mobile | 7 tests |
