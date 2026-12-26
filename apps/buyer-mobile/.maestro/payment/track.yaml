@@ -3,8 +3,8 @@ name: Orders — Track from confirmation opens tracking with status badge
 tags:
   - payment
 ---
-# COD order lands PAYMENT_CONFIRMED at creation → tracking badge must read
-# "PAYMENT CONFIRMED" (status with underscores stripped).
+# COD order lands STORE_ACCEPTED at creation → tracking status must read
+# "Store confirmed" until the store starts preparing.
 - runFlow: ../cart/_prelude.yaml
 - runFlow: ../cart/_add-butter.yaml
 - tapOn:
@@ -24,7 +24,7 @@ tags:
       id: "checkout-payment"
     direction: DOWN
     timeout: 10000
-- tapOn: "COD"
+- tapOn: "Cash on delivery"
 - tapOn:
     id: "checkout-place-order"
 - extendedWaitUntil:
@@ -38,8 +38,9 @@ tags:
       id: "order-tracking"
     timeout: 20000
 - extendedWaitUntil:
-    visible: "PAYMENT CONFIRMED"
+    visible: "Store confirmed"
     timeout: 15000
+- assertVisible: "Store is preparing your order"
 - assertVisible:
     id: "order-tracking"
 - takeScreenshot: "payment-track"

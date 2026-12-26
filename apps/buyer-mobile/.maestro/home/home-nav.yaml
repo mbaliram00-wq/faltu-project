@@ -18,6 +18,10 @@ tags:
     timeout: 20000
 - runFlow:
     file: "shared/auth.yaml"
+# Session-local pin is gone after the cold start above: heal it from the
+# seeded address book (shared subflow is guarded, so a live pin is a no-op).
+- runFlow:
+    file: "../shared/heal-location.yaml"
 - tapOn:
     id: "home-service-grocery"
 - scrollUntilVisible:
@@ -68,17 +72,6 @@ tags:
     visible:
       id: "home-hero-promo-savings"
     timeout: 8000
-# Gesture probe only: fails silently if the emulator's drag doesn't take.
-- swipe:
-    start: "95%,65%"
-    end: "5%,65%"
-    duration: 600
-    optional: true
-- extendedWaitUntil:
-    visible:
-      id: "home-hero-promo-savings"
-    timeout: 3000
-    optional: true
 - tapOn:
     id: "home-hero-promo-savings"
 - extendedWaitUntil:
@@ -140,7 +133,8 @@ tags:
     rightOf:
       text: "Shop by category"
 - extendedWaitUntil:
-    visible: "Categories"
+    visible:
+      id: "category-back"
     timeout: 30000
 - assertVisible: "5 items"
 - back
@@ -152,15 +146,21 @@ tags:
 
 # --- product card → ProductDetail, back -------------------------------------
 - scrollUntilVisible:
-    element: "Products"
+    element:
+      id: "product-tile"
     direction: DOWN
+    centerElement: true
     timeout: 20000
 - tapOn:
-    text: "Amul Butter 100g"
+    id: "product-tile"
     index: 0
+# PDP splits the product name and pack size into separate nodes.
 - extendedWaitUntil:
-    visible: "Amul Butter 100g"
+    visible:
+      id: "product-detail-back"
     timeout: 30000
+- assertVisible: "Amul Butter"
+- assertVisible: "100 g"
 - assertVisible: "₹45"
 - back
 - scrollUntilVisible:

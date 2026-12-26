@@ -29,10 +29,14 @@ appId: app.faltu.buyer
           timeout: 20000
 - tapOn:
     id: "tab-home"
+# Session-local pin is gone after the cold start above: heal it from the
+# seeded address book (shared subflow is guarded, so a live pin is a no-op).
+- runFlow:
+    file: "../shared/heal-location.yaml"
 - tapOn:
     id: "home-service-food"
 # Hero store slide ("Delivering now") renders only once restaurants load —
 # Nearby/order-again sit below the fold since the cuisine + feed rails landed.
 - extendedWaitUntil:
-    visible: "Delivering now|Cuisines"
+    visible: "Delivering in .+|Cuisines"
     timeout: 25000

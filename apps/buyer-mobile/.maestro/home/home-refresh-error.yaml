@@ -4,21 +4,31 @@ tags:
   - home
 ---
 # Leg 3 of run-error-recovery.sh only: the app process is warm (signed in,
-# shelves loaded by leg 2's recovery), monolith is STOPPED. No launchApp —
-# a cold start would exercise the cold-load path (home-error.yaml) instead.
-- assertVisible:
-    id: "home-search-entry"
+- tapOn:
+    id: "tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 30000
 - scrollUntilVisible:
-    element: "What do you need today?|Search dishes & cuisines…"
+    element: "What do you need today\\?|Search dishes and cuisines…"
     direction: UP
     timeout: 30000
 - swipe:
     direction: DOWN
-# load() must fail fast and visibly: status text proves the refresh completed
-# with an error (spinner released, no hang), and nothing navigates away.
+# load() must fail fast and visibly: the refresh completed with an error
+# (spinner released, no hang) and nothing navigates away. A failed load sets
+# loadFailed, so Home renders the offline empty state (aux.loadFailed) above
+# the still-mounted shelves — the old status string "Network request failed"
+# is never set (every request has its own .catch).
 - extendedWaitUntil:
-    visible: "Network request failed"
+    visible: "Could not refresh"
     timeout: 20000
+- assertVisible: "Try again. Check your connection if the problem continues."
+- assertVisible:
+    id: "empty-state-offline"
+- assertVisible:
+    id: "empty-state-cta"
 - assertVisible:
     id: "home-search-entry"
 # spinner released after the failed refresh (testID flips with state —
@@ -40,5 +50,5 @@ tags:
     when:
       visible: "Search dishes & cuisines…"
     commands:
-      - assertVisible: "Delivering now"
+      - assertVisible: "Delivering in .+"
 - takeScreenshot: "home-refresh-error"

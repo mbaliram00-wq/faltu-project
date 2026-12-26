@@ -4,10 +4,14 @@ tags:
   - food
 ---
 - runFlow: _prelude.yaml
-# Don't tap the hero title — the Nearby subtitle is the card-list anchor.
+# Don't tap the hero title — anchor on a stable testID instead of the old
+# volatile "[0-9]+ stores delivering" count copy (section header is now
+# home.restaurantsDelivering).
 - scrollUntilVisible:
-    element: "[0-9]+ stores delivering"
+    element:
+      id: "restaurant-card"
     direction: DOWN
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: "restaurant-card"

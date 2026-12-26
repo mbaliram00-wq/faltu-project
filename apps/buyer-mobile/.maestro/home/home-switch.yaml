@@ -18,6 +18,10 @@ tags:
     timeout: 20000
 - runFlow:
     file: "shared/auth.yaml"
+# Session-local pin is gone after the cold start above: heal it from the
+# seeded address book (shared subflow is guarded, so a live pin is a no-op).
+- runFlow:
+    file: "../shared/heal-location.yaml"
 
 # --- grocery: apply a category filter --------------------------------------
 - tapOn:
@@ -50,7 +54,7 @@ tags:
     id: "home-service-food"
 # top-anchored food signal (Nearby moved below the fold with the new rails)
 - extendedWaitUntil:
-    visible: "Delivering now"
+    visible: "Delivering in .+"
     timeout: 20000
 - assertNotVisible: "Category Dairy"
 - assertNotVisible: "Shop by category"
@@ -87,7 +91,7 @@ tags:
 - swipe:
     direction: DOWN
 - extendedWaitUntil:
-    visible: "Delivering now"
+    visible: "Delivering in .+"
     timeout: 30000
 # back at the top: compact overlay must hide again
 - assertNotVisible:

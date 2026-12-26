@@ -3,54 +3,27 @@ name: Cart checkout validation — no delivery address → no order
 tags:
   - cart
 ---
-# Fixture (run-no-address.sh) clears the seed buyer's address book first and
-# restores it afterwards. Checkout must refuse to place an order without a
+# Fixture (run-no-address.sh) clears the seed buyer's delivery pins first, seeds
+# one cart line via the API, and restores the pins afterwards. E2E_NO_CLEAR=1
+# keeps that seeded line. Checkout must refuse to place an order without a
 # delivery pin — the server's require_pin flag is off by default, so a client
 # that fires checkout would create an order against the city anchor.
-- runFlow: _prelude.yaml
+- stopApp
+- launchApp
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn:
+          point: "92%,90%"
+- extendedWaitUntil:
+    visible:
+      id: "tab-home"
+    timeout: 25000
+- runFlow:
+    file: "../home/shared/auth.yaml"
 
-# --- butter detail → cart → checkout -------------------------------------------
-- tapOn:
-    text: "See all, Shop by category"
-- extendedWaitUntil:
-    visible:
-      id: "category-back"
-    timeout: 20000
-- tapOn:
-    text: "Dairy, 5 items"
-- extendedWaitUntil:
-    visible:
-      id: "category-list-back"
-    timeout: 20000
-- tapOn:
-    text: "Amul Butter 100g"
-- extendedWaitUntil:
-    visible:
-      id: "product-add-to-cart"
-    timeout: 15000
-- tapOn:
-    id: "product-add-to-cart"
-- extendedWaitUntil:
-    visible:
-      id: "product-quantity-increase"
-    timeout: 15000
-- tapOn:
-    id: "product-detail-back"
-- extendedWaitUntil:
-    visible:
-      id: "category-list-back"
-    timeout: 15000
-- tapOn:
-    id: "category-list-back"
-- extendedWaitUntil:
-    visible:
-      id: "category-back"
-    timeout: 15000
-- tapOn:
-    id: "category-back"
-- extendedWaitUntil:
-    visible: "Shop by category"
-    timeout: 15000
+# No heal-location: this flow deliberately has no saved delivery pin.
 - tapOn:
     id: "tab-cart"
 - extendedWaitUntil:
@@ -61,13 +34,14 @@ tags:
     id: "cart-checkout"
 - extendedWaitUntil:
     visible:
-      id: "checkout-address"
-    timeout: 15000
+      id: "checkout-place-order"
+    timeout: 20000
+- assertVisible:
+    id: "checkout-address"
 
 # --- address section says no address ------------------------------------------
-- assertVisible: "Add a delivery pin"
-- assertVisible: "Required for checkout"
-- assertVisible: "Add a delivery pin to place your order"
+- assertVisible: "Choose a delivery location"
+- assertVisible: "Choose a delivery location to continue"
 
 # --- Pay must not go through ---------------------------------------------------
 - tapOn:
@@ -78,7 +52,7 @@ tags:
     timeout: 10000
 - assertVisible:
     id: "checkout-address"
-- assertVisible: "Add a delivery pin to place your order"
+- assertVisible: "Choose a delivery location to continue"
 # Payment block sits below the fold now that the promo + fee rows are in the
 # bill — scroll to it rather than asserting an off-screen node.
 - scrollUntilVisible:

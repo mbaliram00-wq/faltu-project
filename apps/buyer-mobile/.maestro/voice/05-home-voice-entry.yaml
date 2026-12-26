@@ -48,5 +48,5 @@ tags:
     notVisible:
       id: "voice-panel"
     timeout: 10000
-- assertVisible: "Search products & brands…"
+- assertVisible: "Search products and brands…"
 - takeScreenshot: voice-home-entry

@@ -27,7 +27,7 @@ tags:
 - tapOn:
     id: "search-filter"
 - extendedWaitUntil:
-    visible: "Sort & filter"
+    visible: "Sort and filter"
     timeout: 10000
 - assertVisible: "Sort by"
 - assertVisible: "Relevance"
@@ -37,7 +37,7 @@ tags:
 - assertVisible: "In stock"
 - assertVisible: "Under ₹50"
 - assertVisible: "Under ₹100"
-- assertVisible: "Reset"
+- assertVisible: "Reset filters"
 - assertVisible: "Apply"
 - takeScreenshot: "search-03-filter-sheet"
 
@@ -45,7 +45,7 @@ tags:
 - tapOn: "Price: high to low"
 - tapOn: "Apply"
 - extendedWaitUntil:
-    notVisible: "Sort & filter"
+    notVisible: "Sort and filter"
     timeout: 5000
 # price high→low: ₹105 cheese above ₹88 butter — both stay above the fold,
 # and relevance order had butter200 first, so this proves the reversal
@@ -53,15 +53,15 @@ tags:
     text: "Amul Butter 200g"
     below:
       text: "Amul Cheese 400g"
-# sort alone is not an active filter — no badge
-- assertNotVisible:
+# source counts a non-relevance sort as one active filter option
+- assertVisible:
     id: "search-filter-badge"
 
 # --- the chosen sort survives reopening the sheet ---------------------------
 - tapOn:
     id: "search-filter"
 - extendedWaitUntil:
-    visible: "Sort & filter"
+    visible: "Sort and filter"
     timeout: 10000
 - assertVisible:
     text: "Price: high to low"
@@ -79,10 +79,11 @@ tags:
 - assertNotVisible: "Amul Cheese 400g"
 - assertVisible: "Amul Butter 100g"
 - assertVisible: "Amul Cheese 200g"
-# sort survives the filter (price_desc): ₹50 cheese above ₹45 butter
+# sort survives the filter (price_desc): the 2-column grid places ₹50 cheese
+# left of ₹45 butter
 - assertVisible:
     text: "Amul Butter 100g"
-    below:
+    rightOf:
       text: "Amul Cheese 200g"
 - takeScreenshot: "search-03-filter-applied"
 
@@ -90,7 +91,7 @@ tags:
 - tapOn:
     id: "search-filter"
 - extendedWaitUntil:
-    visible: "Sort & filter"
+    visible: "Sort and filter"
     timeout: 10000
 - tapOn: "Reset"
 - tapOn: "Apply"

@@ -1,10 +1,10 @@
 appId: app.faltu.buyer
-name: Payment availability — UPI and card disabled until verified PSP
+name: Payment availability — UPI unavailable, COD available
 tags:
   - payment
 ---
-# Buyer-mobile has no YouPI checkout/confirmation seam. Do not create a
-# misleading prepaid order; this scenario asserts the disabled presentation.
+# YouPI is test-only and currently unavailable in this environment; the flow
+# asserts the disabled presentation and leaves COD as the payable method.
 - runFlow: ../cart/_prelude.yaml
 - runFlow: ../cart/_add-butter.yaml
 - tapOn:
@@ -24,8 +24,19 @@ tags:
       id: "checkout-payment"
     direction: DOWN
     timeout: 10000
-- assertVisible: "UPI"
-- assertVisible: "CARD"
-- assertVisible: "COD"
-- assertVisible: "UPI and card payments are unavailable in this app. Cash on Delivery is available."
+- assertVisible: "Pay with"
+- assertVisible: "Cash on delivery"
+- assertVisible: "Pay cash when your order arrives"
+- assertVisible: "UPI via YouPI \\(test\\)"
+- assertVisible: "Currently unavailable"
+- scrollUntilVisible:
+    element: "No payment now. Pay cash at delivery."
+    direction: DOWN
+    timeout: 10000
+- assertVisible: "No payment now. Pay cash at delivery."
+- scrollUntilVisible:
+    element: "Check UPI availability again"
+    direction: DOWN
+    timeout: 10000
+- assertVisible: "Check UPI availability again"
 - takeScreenshot: "payment-online-unavailable"

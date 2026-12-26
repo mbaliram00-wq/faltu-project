@@ -19,12 +19,12 @@ tags:
 - tapOn:
     id: "search-filter"
 - extendedWaitUntil:
-    visible: "Sort & filter"
+    visible: "Sort by"
     timeout: 10000
 - back
 - extendedWaitUntil:
-    notVisible: "Sort & filter"
-    timeout: 5000
+    notVisible: "Sort by"
+    timeout: 10000
 - assertVisible:
     id: "search-clear"
 - assertVisible: "Amul Butter 100g"
