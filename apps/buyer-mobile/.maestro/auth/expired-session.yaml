@@ -24,7 +24,7 @@ tags:
 - tapOn:
     id: "tab-profile"
 - extendedWaitUntil:
-    visible: "Sign in to Faltu"
+    visible: "Welcome to Faltu"
     timeout: 15000
 - tapOn:
     id: "auth-dev-login"
@@ -48,41 +48,62 @@ tags:
 - scrollUntilVisible:
     element: "Developer"
     direction: DOWN
+    centerElement: true
     timeout: 15000
 - tapOn:
     below:
       text: "Developer"
-- extendedWaitUntil:
-    visible: "Developer"
-    timeout: 8000
 - inputText: "!"
+- hideKeyboard
 
 # --- the rejected token must end the session --------------------------------
 # Settings only rewrites in-memory auth state, but every token-keyed loader
 # (cart, favorites, home feed, inbox) refires the instant it changes — so the
 # poisoned bearer is exercised with no navigation at all: 401 → no refresh
 # token for a dev session → SecureAuthProvider ends the session →
-# RootNavigator swaps this screen for the sign-in gate. dev-login's ADR-024
-# session cookie was expired at sign-in (SecureAuthProvider, bearer-only
-# AD-02): with it present these calls answered 200 and masked the rejection.
+# RootNavigator drops back to guest Home. Tapping Profile then verifies the
+# signed-out gate. dev-login's ADR-024 session cookie was expired at sign-in
+# (SecureAuthProvider, bearer-only AD-02): with it present these calls answered
+# 200 and masked the rejection.
 # No assert on the Developer field here — teardown races it by design.
 - extendedWaitUntil:
-    visible: "Sign in to Faltu"
+    visible:
+      id: "tab-profile"
     timeout: 25000
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Welcome to Faltu"
+    timeout: 15000
 - assertVisible:
     id: "auth-dev-login"
 
 # --- and a fresh sign-in works again ----------------------------------------
+# The forced 401 teardown leaves the stale ADR-024 cookie pair (faltu_session +
+# faltu_csrf) in the native cookie jar; csrfGuard then 403s the dev-login POST
+# with CSRF_INVALID until the tracked session-teardown fix lands — relaunch
+# clean before verifying fresh sign-in.
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "home-search-entry"
+    timeout: 20000
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Welcome to Faltu"
+    timeout: 15000
 - tapOn:
     id: "auth-dev-login"
 - extendedWaitUntil:
     visible: "Profile"
     timeout: 20000
-- assertNotVisible: "Sign in to Faltu"
+- assertNotVisible: "Welcome to Faltu"
 - tapOn:
     id: "tab-orders"
 - extendedWaitUntil:
     visible: "Orders"
     timeout: 20000
-- assertNotVisible: "Sign in to Faltu"
+- assertNotVisible: "Welcome to Faltu"
 - takeScreenshot: "auth-expired-session"

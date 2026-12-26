@@ -1,7 +1,7 @@
 # CI/CD Architecture
 
-**Last Updated:** 2026-11-15
-**Status: Partial** — documents current workflows and a verified runner-allocation incident; merge enforcement and deployment automation are not currently operational.
+**Last Updated:** 2026-12-25
+**Status:** Partial — workflow configuration and a dated runner incident. Check the current run and repository settings for enforcement.
 
 > **Related:** [RELEASE_PROCESS.md](./RELEASE_PROCESS.md) · [TESTING_STRATEGY.md](./TESTING_STRATEGY.md) · [SECURITY.md](./SECURITY.md) · [MONOREPO.md](./MONOREPO.md)
 
@@ -18,23 +18,28 @@ flowchart TB
   I --> R
   D --> R
   R -->|Verified pass + review| M[Manual merge to master]
-  M --> O[Operator-managed build / deploy]
+  M -->|Manual approval| P[Publish images to GHCR]
+  P -->|Separate approval| O[Operator deployment]
   O --> H[Runtime smoke checks]
 ```
 
 | Workflow | File | Trigger |
 | --- | --- | --- |
 | CI | `.github/workflows/ci.yml` | Push to `master` or `rebuild`; PRs targeting `master` and two explicitly listed legacy fix branches |
-| Mobile CI | `.github/workflows/mobile-ci.yml` | Path-aware PRs for mobile/package changes; push to `main` or `master` |
-| E2E Buyer Smoke | `.github/workflows/e2e-mobile.yml` | Manual `workflow_dispatch` only |
-| Deploy | Not present | No automated deploy or GHCR publish workflow exists |
+| Mobile CI | [mobile-ci.yml](../.github/workflows/mobile-ci.yml) | Matching paths on PRs to any base and on pushes to `main` or `master` |
+| Android debug APKs | [android-apk-build.yml](../.github/workflows/android-apk-build.yml) | Manual dispatch or matching paths on pushes to `master` |
+| Docker | [docker.yml](../.github/workflows/docker.yml) | Manual dispatch or matching paths on PRs to `master` and pushes to `master` or `rebuild` |
+| Security | [security.yml](../.github/workflows/security.yml) | PRs to `master`, pushes to `master` or `security/**`, weekly schedule or manual dispatch |
+| [E2E Buyer (Maestro)](TESTING_STRATEGY.md#e2e-tests) | [`.github/workflows/e2e-mobile.yml`](../.github/workflows/e2e-mobile.yml) | Manual `workflow_dispatch` with `smoke` (default) or `regression` |
+| Publish images to GHCR | [ghcr-publish.yml](../.github/workflows/ghcr-publish.yml) | Manual `workflow_dispatch` with `confirm` set to `publish` |
+| Deploy | Not present | No automated deploy workflow or `deploy.yml` exists |
 
 ## Read-only Actions run diagnosis (runner allocation blocker #54)
 
 Use the source-backed diagnostic when an Actions run fails, rather than assuming TypeScript or tests failed:
 
 ```bash
-# Use a GitHub token with Actions read permission on this private repository.
+# Use a GitHub token with Actions read permission for this repository.
 # Do not commit, paste or print the token.
 GH_TOKEN="$(gh auth token)" node scripts/diagnose-actions-run.mjs <numeric-run-id>
 
@@ -52,7 +57,7 @@ The repository owner must still inspect **Settings → Actions → General**, ho
 
 ## 2. CI — gate job
 
-Runs on `ubuntu-latest`, Node **24**, with pnpm provisioned by `pnpm/action-setup@v4`:
+The gate uses `ubuntu-latest`, Node **24** and pnpm **10.33.0**.
 
 | Step | Command / action | Purpose |
 | --- | --- | --- |
@@ -68,15 +73,26 @@ The integration job runs **in parallel** with the gate and Docker jobs; it does 
 | Service | Image | Port mapping |
 | --- | --- | --- |
 | PostgreSQL 17 | `postgres:17` | 5434→5432 |
-| Redis 7 | `redis:7-alpine` | 6379 |
+| Redis 7 for smoke | `redis:7-alpine` | 6379 |
+| Redis 7 for the guarded integration suite | `redis:7-alpine` | 6380→6379 |
 
-Its current sequence is: frozen-lockfile install → build workspace packages → initialize the disposable CI database from baseline migrations → validate migration chains → apply pending active Prisma migrations → guarded demo seed → start monolith → run `vitest.integration.ts` → generate integration coverage → start ws-gateway → build `@faltu/utils` for smoke imports → `pnpm demo:e2e` → `pnpm ws:smoke`.
+The job builds workspace packages, initializes the CI database from baseline migrations,
+validates the chain, deploys pending migrations, checks schema parity and seeds synthetic data.
+The smoke server and Vitest suite use separate monolith processes, databases and Redis instances.
+After integration coverage, it starts the WebSocket gateway, builds `@faltu/utils` and runs
+`pnpm demo:cod` and `pnpm ws:smoke`. Record the Android suite separately.
 
-The separate `required` job has `needs` on gate, integration, Docker and the optional Expo matrix. It succeeds only when the applicable upstream jobs succeed. This aggregate is the intended merge signal; it is not currently enforced by branch protection.
+The separate `required` job has `needs` on gate, integration, Docker and the optional Expo matrix. It succeeds only when the applicable upstream jobs succeed. Verify current branch protection settings before relying on enforcement of this aggregate.
 
 ## 4. Build and deployment boundary
 
-**No `deploy.yml` exists.** The `docker` job in `.github/workflows/ci.yml` builds the monolith and ws-gateway images but never pushes them to GHCR. Operators must build, tag, publish and run images through an approved deployment environment. Do not describe the current workflow as continuous deployment.
+The `docker` job in [CI](../.github/workflows/ci.yml) builds both images locally on the runner. It does not push them.
+
+The [manual publisher](../.github/workflows/ghcr-publish.yml) uses the `production` environment. Its publish job runs only when `confirm` equals `publish`. It builds and pushes `ghcr.io/<repository>/monolith:<github.sha>` and `ghcr.io/<repository>/ws-gateway:<github.sha>` to GitHub Container Registry (GHCR), using `github.sha` from the selected ref.
+
+A successful publish records registry artifacts. Deployment requires a separate approved operator action and runtime smoke checks. The repository has no `deploy.yml` workflow. Do not describe the current workflow as continuous deployment.
+
+[Security](../.github/workflows/security.yml) builds its own local images, generates runtime SBOMs and scans for critical vulnerabilities. Verify published image digests separately.
 
 ## 5. Local parity commands
 
@@ -90,7 +106,7 @@ pnpm eco dev  # local runtime via project scripts
 
 | Secret | Used for |
 | --- | --- |
-| `GITHUB_TOKEN` / GHCR auth | Image push (configure registry permissions on the repo) |
+| `GITHUB_TOKEN` | The manual GHCR job uses `packages: write` to publish both images. |
 | Runtime `OTP_HMAC_SECRET`, `DATABASE_URL`, `REDIS_URL` | **Not** in CI unit gate; required on deploy host |
 
 Never commit production secrets. See [SECRETS_MANAGEMENT.md](./SECRETS_MANAGEMENT.md) and [ENV.md](./ENV.md).
@@ -141,13 +157,12 @@ This is a documented human process only. It does not technically prevent direct 
 | contract check | Update `openapi.yml` + matrix + handlers together |
 | docs check | Fix broken links / required headers |
 | integration | Check Postgres/Redis service health in Actions log |
-| deploy push denied | GHCR package permissions / login |
+| GHCR push denied | Check the publish job’s registry login and package permissions. |
 
 ## 10. Roadmap (Planned)
 
-- Image tags per git SHA
 - Staging environment + promote to prod
-- SBOM + image vulnerability scan
+- Additional image tags beyond git SHA (semver/latest)
 - OIDC to cloud without long-lived keys
 - Canary / blue-green
 
@@ -160,7 +175,7 @@ This is a documented human process only. It does not technically prevent direct 
 
 ## 12. Runner allocation incident — 2026-11-15
 
-The current failure mode is scheduler/runner allocation, not an observed repository test failure.
+The November incident affected runner allocation. Diagnose subsequent failures from their own job steps.
 
 - CI run [43689716832](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43689716832) for PR #237: gate, integration and Docker jobs report `runner_id=0`, empty runner names and zero steps; required result also has zero steps.
 - Mobile CI run [43690310548](https://github.com/mbaliram00-wq/faltu-project/actions/runs/43690310548) for PR #236: all 18 applicable matrix jobs report `runner_id=0`, empty runner names and zero steps.

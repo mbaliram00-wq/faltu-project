@@ -17,7 +17,14 @@ export function orderBoardEmptyState(
   return filtered ? 'filtered' : 'empty';
 }
 
-/** Explicit board lanes. `picked` covers ASSIGNED → IN_TRANSIT (rider stage). */
+/** Display SLA only when the order, selection and loaded store all agree. */
+export function orderSlaMinutes(orderStoreId: string | null | undefined, selectedStoreId: string, store: { id: string; slaMinutes?: number | null } | null): number {
+  if (!selectedStoreId || orderStoreId !== selectedStoreId || store?.id !== selectedStoreId) return 0;
+  const sla = store.slaMinutes;
+  return typeof sla === 'number' && Number.isFinite(sla) && sla > 0 ? sla : 0;
+}
+
+/** Explicit board lanes. `ready` includes ASSIGNED until physical pickup; `picked` starts at PICKED_UP. */
 export function laneOf(status: string): OrderLane | null {
   switch (bucketOf(status)) {
     case 'NEW':

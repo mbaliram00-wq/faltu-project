@@ -7,7 +7,7 @@ tags:
     file: "setup.yaml"
 
 # --- idle: prompt shown, no status, no skeleton ----------------------------
-- assertVisible: "Search products & brands…"
+- assertVisible: "Search products and brands…"
 - assertNotVisible:
     id: "search-status"
 - assertNotVisible:
@@ -36,7 +36,7 @@ tags:
 # --- backspace to empty tears the query down -------------------------------
 - tapOn:
     id: "search-clear"
-- assertVisible: "Search products & brands…"
+- assertVisible: "Search products and brands…"
 - assertNotVisible:
     id: "search-result-product"
 - assertNotVisible:
@@ -52,7 +52,7 @@ tags:
     visible: "Nothing matched that"
     timeout: 20000
 - hideKeyboard
-- assertVisible: "Try a different spelling or browse categories."
+- assertVisible: "Try another spelling or browse categories."
 - assertVisible: "Browse categories"
 - assertNotVisible:
     id: "search-status"

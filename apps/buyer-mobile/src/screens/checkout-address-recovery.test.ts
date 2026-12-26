@@ -1,9 +1,10 @@
 // Source-grep test only (reads CheckoutScreen.tsx; no DOM needed).
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync(new URL('./CheckoutScreen.tsx', import.meta.url), 'utf8');
+const source = readFileSync(path.join(import.meta.dirname, './CheckoutScreen.tsx'), 'utf8');
 const loadStart = source.indexOf('const loadPins = useCallback(async () => {');
 const loadEnd = source.indexOf('  useFocusEffect(', loadStart);
 const loadSource = source.slice(loadStart, loadEnd);

@@ -129,6 +129,7 @@ export function render() {
 | Unit | \`pnpm test\` (Vitest, with coverage gate: \`pnpm verify\`) |
 | Integration | \`pnpm test:integration\` (needs Postgres/Redis as in CI) |
 | Full verify | \`pnpm verify\` |
+| Buyer Android | [Maestro smoke and regression](./TESTING_STRATEGY.md#e2e-tests) via manual dispatch or local wrappers |
 
 ## 2. Unit tests (workspace)
 
@@ -146,7 +147,6 @@ ${intRows}
 
 - Pact / contract tests beyond \`check:api-contract\`
 - k6 load suites wired to CI
-- Detox / mobile E2E (Maestro suites run locally instead — \`apps/buyer-mobile/.maestro/README.md\`, incl. \`voice/\`)
 - Chaos experiments
 - Full browser E2E
 

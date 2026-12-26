@@ -36,5 +36,5 @@ tags:
     visible:
       id: "checkout-address"
     timeout: 15000
-- assertVisible: "Amul Butter 200g × 1"
+- assertVisible: "Amul Butter 100g × 1"
 - takeScreenshot: "checkout-address-large-font"

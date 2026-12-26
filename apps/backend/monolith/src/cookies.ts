@@ -128,15 +128,19 @@ export function requireCookieAuth(kv: SessionKv) {
  */
 export function csrfGuard(req: Request, res: Response, next: NextFunction): void {
   const authSource = (req as unknown as Record<string, unknown>)['authSource'];
-  if (authSource === 'bearer' || !['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    next();
+    return;
+  }
+  // CSRF only protects live cookie-authenticated sessions. A stale cookie
+  // that doesn't resolve to a session (authSource undefined) must not cause
+  // a false-positive 403 — the route's own auth middleware still 401s if
+  // authentication is required.
+  if (authSource !== 'cookie') {
     next();
     return;
   }
   const cookies = parseCookies(req);
-  if (!cookies[SESSION_COOKIE]) {
-    next();
-    return;
-  }
   if (req.headers['x-csrf-token'] !== cookies[CSRF_COOKIE]) {
     res.status(403).json({ error: { code: 'CSRF_INVALID', message: 'Missing or invalid CSRF token' } });
     return;

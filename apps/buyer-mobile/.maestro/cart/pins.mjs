@@ -31,6 +31,14 @@ async function req(method, path, { token, body } = {}) {
   return { status: res.status, json };
 }
 
+async function clearCart(token) {
+  const r = await req('DELETE', '/cart/', { token });
+  if (r.status >= 400 && r.status !== 404) {
+    throw new Error(`cart clear failed ${r.status}: ${JSON.stringify(r.json)}`);
+  }
+  return r.status;
+}
+
 async function token() {
   const r = await req('POST', '/auth/dev-login', { body: { userId: SEED_BUYER, role: 'buyer' } });
   if (r.status !== 200) throw new Error(`dev-login failed ${r.status}`);
@@ -56,6 +64,14 @@ async function main() {
   } else if (cmd === 'clear') {
     const r = await req('DELETE', '/cart/pins', { token: t });
     if (r.status >= 400) throw new Error(`clear failed ${r.status}: ${JSON.stringify(r.json)}`);
+    console.log(JSON.stringify({ ok: true, cmd }));
+  } else if (cmd === 'seed-cart') {
+    await clearCart(t);
+    const r = await req('POST', '/cart/items', {
+      token: t,
+      body: { storeId: '22222222-2222-4222-8222-222222222222', productId: '33333333-3333-4333-8333-333333333333', quantity: 1 },
+    });
+    if (r.status >= 400) throw new Error(`seed-cart failed ${r.status}: ${JSON.stringify(r.json)}`);
     console.log(JSON.stringify({ ok: true, cmd }));
   } else if (cmd === 'restore') {
     const items = JSON.parse(arg ?? '[]');

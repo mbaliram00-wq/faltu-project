@@ -1,0 +1,51 @@
+appId: app.faltu.buyer
+name: "shared: saved delivery-pin heal"
+---
+# LocationContext is session-local (LocationContext.tsx resets the pin on auth
+# scope and launchApp force-stops by default), so a cold-started flow lands on
+# "Set delivery location" and Home never renders serviceable shelves. Heal the
+# pin from the seeded address book (scripts/e2e-fixtures.mjs seed-home-pin).
+#
+# The guard lives INSIDE this subflow so callers only need
+# `runFlow: { file: "shared/heal-location.yaml" }` (the `when` + inline
+# `commands` form smoke.yaml already proves). The chrome wait makes the guard
+# evaluation deterministic for callers that land on the tab before the header
+# paints; the visible guard keeps the heal idempotent when a pin is present.
+# Contract: without a saved Home pin this FAILS at address-saved-home instead
+# of silently passing.
+# Self-locate first: some callers hand over on another tab (e.g. Profile right
+# after dev-login). Tapping the already-active Home tab is a no-op.
+- tapOn:
+    id: "tab-home"
+- extendedWaitUntil:
+    visible:
+      id: "home-location-bar"
+    timeout: 20000
+- runFlow:
+    when:
+      visible: "Set delivery location"
+    commands:
+      - tapOn:
+          id: "tab-profile"
+      - extendedWaitUntil:
+          visible:
+            id: "profile-stat-addresses"
+          timeout: 15000
+      - tapOn:
+          id: "profile-stat-addresses"
+      - extendedWaitUntil:
+          visible:
+            id: "address-saved-home"
+          timeout: 15000
+      - tapOn:
+          id: "address-saved-home"
+      - extendedWaitUntil:
+          visible:
+            id: "tab-home"
+          timeout: 15000
+      - tapOn:
+          id: "tab-home"
+      - extendedWaitUntil:
+          visible:
+            id: "home-search-entry"
+          timeout: 15000

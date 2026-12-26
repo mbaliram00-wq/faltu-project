@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import { requireAuth, requireRole } from '@faltu/utils/auth';
 import { asyncHandler, badRequest, conflict, forbidden, notFound } from '@faltu/utils/error';
@@ -226,15 +227,19 @@ function parseStaffRole(value: unknown): string {
  * Partner ownership is verified against Store.partnerId; manager authority is
  * verified against an active persisted Staff-to-User mapping.
  */
-async function canManageCatalogStore(user: AuthPayload, storeId: string | null): Promise<boolean> {
+async function canManageCatalogStore(
+  user: AuthPayload,
+  storeId: string | null,
+  client: Pick<Prisma.TransactionClient, 'store' | 'staff'> = prisma,
+): Promise<boolean> {
   if (!storeId) return false;
   if (user.role === 'admin') return true;
   if (user.role === 'partner') {
-    const store = await prisma.store.findUnique({ where: { id: storeId }, select: { partnerId: true } });
+    const store = await client.store.findUnique({ where: { id: storeId }, select: { partnerId: true } });
     return store?.partnerId === user.sub;
   }
   if (user.role === 'manager') {
-    const staff = await prisma.staff.findFirst({
+    const staff = await client.staff.findFirst({
       where: {
         storeId,
         userId: user.sub,
@@ -247,6 +252,39 @@ async function canManageCatalogStore(user: AuthPayload, storeId: string | null):
     return Boolean(staff);
   }
   return false;
+}
+
+function storeSupportKey(value: unknown): string | undefined {
+  if (value === undefined) return;
+  if (typeof value !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(value.trim())) {
+    throw badRequest('idempotencyKey must be 1-128 chars of [A-Za-z0-9._:-]');
+  }
+  return value.trim();
+}
+
+function supportDigest(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+function supportKeyConflict() {
+  return conflict('Idempotency-Key already used with a different request', {
+    code: 'IDEMPOTENCY_CONFLICT',
+  });
+}
+
+// Durable idempotency columns are internal: strip them (and the nested reply
+// copies) before a support case leaves the API.
+function projectSupportCase<T>(value: T): T {
+  if (!value || typeof value !== 'object') return value;
+  const source = value as Record<string, unknown>;
+  const { idempotencyKey: _k, idempotencyHash: _h, ...rest } = source;
+  const messages = Array.isArray(source.messages)
+    ? (source.messages as Record<string, unknown>[]).map((m) => {
+        const { idempotencyKey: _mk, idempotencyHash: _mh, ...mr } = m;
+        return mr;
+      })
+    : source.messages;
+  return { ...rest, messages } as T;
 }
 
 export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typeof Router> {
@@ -1969,32 +2007,68 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
       orderBy: { createdAt: 'desc' },
       include: { messages: true },
     });
-    res.json(cases);
+    res.json(cases.map((c) => projectSupportCase(c)));
   }));
 
   catalogRoutes.post('/stores/:storeId/support-cases', requireAuth, asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
     const storeId = req.params['storeId'] as string;
     if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
-    const allowed = user.role === 'admin' || (await canManageCatalogStore(user, storeId));
-    if (!allowed) throw forbidden('Not allowed to manage this store');
-    const b = req.body as Record<string, unknown>;
+    const b = (req.body ?? {}) as Record<string, unknown>;
     const subject = String(b.subject ?? b.title ?? '').trim().slice(0, 200);
     const message = typeof b.message === 'string' ? b.message.trim().slice(0, 1000) : '';
     if (!subject) throw badRequest('subject must be a non-empty string');
-    const supportCase = await prisma.supportCase.create({
-      data: {
-        storeId,
-        subject,
-        status: 'OPEN',
-        intent: 'other',
-        ...(message
-          ? { messages: { create: { authorId: user.sub, authorRole: user.role, body: message } } }
-          : {}),
-      },
-      include: { messages: true },
+    const rawKey = storeSupportKey(req.headers['idempotency-key'] ?? b.idempotencyKey ?? b.requestKey);
+    // The unique store key must also distinguish two authorized actors. The
+    // separator cannot be supplied by a client, so legacy keys cannot collide.
+    const idempotencyKey = rawKey ? 'create/' + supportDigest([storeId, user.sub, rawKey]) : null;
+    const idempotencyHash = rawKey ? supportDigest({ subject, message }) : null;
+
+    const result = await prisma.$transaction(async (tx) => {
+      if (idempotencyKey) await lockStoreSupportCase(tx, idempotencyKey);
+      if (!(await canManageCatalogStore(user, storeId, tx))) {
+        throw forbidden('Not allowed to manage this store');
+      }
+      if (idempotencyKey && rawKey) {
+        const lookup = (key: string) => tx.supportCase.findFirst({
+          where: { storeId, idempotencyKey: key },
+          include: { messages: true },
+        });
+        let existing = await lookup(idempotencyKey);
+        if (!existing) {
+          // Older cases recorded the unscoped key on the first message.
+          // Without that author, neither returning a case nor creating a
+          // second one is safe: require a fresh explicit operation instead.
+          const legacy = await lookup(rawKey);
+          if (legacy) {
+            const first = legacy.messages.find((m) =>
+              m.idempotencyKey === rawKey && m.idempotencyHash === legacy.idempotencyHash);
+            if (!first) throw supportKeyConflict();
+            if (first.authorId === user.sub) existing = legacy;
+          }
+        }
+        if (existing) {
+          if (existing.idempotencyHash !== idempotencyHash) throw supportKeyConflict();
+          return { status: 200, row: existing };
+        }
+      }
+      const row = await tx.supportCase.create({
+        data: {
+          storeId,
+          subject,
+          status: 'OPEN',
+          intent: 'other',
+          idempotencyKey,
+          idempotencyHash,
+          ...(message
+            ? { messages: { create: { authorId: user.sub, authorRole: user.role, body: message } } }
+            : {}),
+        },
+        include: { messages: true },
+      });
+      return { status: 201, row };
     });
-    res.status(201).json(supportCase);
+    res.status(result.status).json(projectSupportCase(result.row));
   }));
 
   catalogRoutes.get('/stores/:storeId/support-cases/:id', requireAuth, asyncHandler(async (req, res) => {
@@ -2005,30 +2079,55 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
     if (!supportCase) throw notFound('SupportCase');
     const allowed = user.role === 'admin' || user.role === 'support' || (await canManageCatalogStore(user, supportCase.storeId));
     if (!allowed) throw forbidden('Not allowed to view this support case');
-    res.json(supportCase);
+    res.json(projectSupportCase(supportCase));
   }));
 
   // Zomato parity: merchant reply thread on a store case (SupportCaseMessage).
   catalogRoutes.post('/stores/:storeId/support-cases/:id/messages', requireAuth, asyncHandler(async (req, res) => {
     const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
+    const storeId = req.params['storeId'] as string;
     const id = req.params['id'] as string;
+    if (!service.isUuid(storeId)) throw badRequest('storeId must be a UUID');
     if (!service.isUuid(id)) throw badRequest('id must be a UUID');
-    const supportCase = await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } });
-    if (!supportCase) throw notFound('SupportCase');
-    const allowed = user.role === 'admin' || user.role === 'support' || (await canManageCatalogStore(user, supportCase.storeId));
-    if (!allowed) throw forbidden('Not allowed to reply on this support case');
-    const message = typeof (req.body ?? {}).message === 'string'
-      ? String((req.body as Record<string, unknown>).message).trim().slice(0, 1000)
-      : typeof (req.body ?? {}).body === 'string'
-        ? String((req.body as Record<string, unknown>).body).trim().slice(0, 1000)
-        : '';
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const text = typeof b.message === 'string' ? b.message : b.body;
+    const message = typeof text === 'string' ? text.trim().slice(0, 1000) : '';
     if (!message) throw badRequest('message must be a non-empty string');
-    await prisma.supportCaseMessage.create({
-      data: { caseId: id, authorId: user.sub, authorRole: user.role, body: message },
+    const rawKey = storeSupportKey(req.headers['idempotency-key'] ?? b.idempotencyKey);
+    // Match the generic support reply identity for agents using either route.
+    const idempotencyKey = rawKey ? 'reply/' + supportDigest([id, user.sub, rawKey]) : null;
+    const idempotencyHash = rawKey ? supportDigest({ body: message }) : null;
+
+    const result = await prisma.$transaction(async (tx) => {
+      await lockStoreSupportCase(tx, id);
+      const row = await tx.supportCase.findUnique({ where: { id }, include: { messages: true } });
+      if (!row) throw notFound('SupportCase');
+      if (row.storeId !== storeId) throw forbidden('Store mismatch');
+      if (user.role !== 'support' && !(await canManageCatalogStore(user, storeId, tx))) {
+        throw forbidden('Not allowed to reply on this support case');
+      }
+      if (idempotencyKey && rawKey) {
+        const lookup = (key: string) => row.messages.find((m) =>
+          m.authorId === user.sub && m.idempotencyKey === key);
+        const prior = lookup(idempotencyKey) ?? lookup(rawKey);
+        const initial = row.idempotencyKey === rawKey && prior?.idempotencyKey === rawKey &&
+          prior.idempotencyHash === row.idempotencyHash;
+        if (prior && !initial) {
+          if (prior.idempotencyHash !== idempotencyHash &&
+              prior.idempotencyHash !== supportDigest({ message }) &&
+              prior.idempotencyHash !== JSON.stringify({ body: message })) {
+            throw supportKeyConflict();
+          }
+          return { status: 200, row };
+        }
+      }
+      if (row.status === 'CLOSED') throw conflict('Support case is closed');
+      const reply = await tx.supportCaseMessage.create({
+        data: { caseId: id, authorId: user.sub, authorRole: user.role, body: message, idempotencyKey, idempotencyHash },
+      });
+      return { status: 201, row: { ...row, messages: [...row.messages, reply] } };
     });
-    res.status(201).json(
-      await prisma.supportCase.findUnique({ where: { id }, include: { messages: true } }),
-    );
+    res.status(result.status).json(projectSupportCase(result.row));
   }));
 
   catalogRoutes.patch('/stores/:storeId/support-cases/:id', requireAuth, asyncHandler(async (req, res) => {
@@ -2063,7 +2162,7 @@ export function createCatalogRoutes(deps: CatalogRouteDeps = {}): ReturnType<typ
         include: { messages: true },
       });
     });
-    res.json(updated);
+    res.json(projectSupportCase(updated));
   }));
 
   catalogRoutes.delete('/stores/:storeId/support-cases/:id', requireAuth, asyncHandler(async (req, res) => {

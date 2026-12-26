@@ -38,3 +38,15 @@ vulnerabilities:
   - id: CVE-2026-78410
     statement: util-linux 2.41.5-0+deb13u1 has no fixed Debian 13 package as of 2026-12-06
     expired_at: 2027-01-15
+  - id: CVE-2026-91094
+    statement: dpkg 1.22.22 has no fixed Debian 13 package as of 2026-12-21
+    expired_at: 2027-01-15
+  - id: CVE-2026-119586
+    statement: sqlite3 libsqlite3-0 3.46.1-7+deb13u2 has no fixed Debian 13 package as of 2026-12-21
+    expired_at: 2027-01-15
+  - id: CVE-2026-154739
+    statement: sqlite3 libsqlite3-0 3.46.1-7+deb13u2 has no fixed Debian 13 package as of 2026-12-21
+    expired_at: 2027-01-15
+  - id: CVE-2026-154740
+    statement: sqlite3 libsqlite3-0 3.46.1-7+deb13u2 has no fixed Debian 13 package as of 2026-12-21
+    expired_at: 2027-01-15

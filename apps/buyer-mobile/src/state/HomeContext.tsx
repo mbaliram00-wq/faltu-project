@@ -9,13 +9,13 @@ import {
   clearAddItemsRequestKey,
   getOrCreateAddItemsRequestKey,
   isTerminalAddItemsError,
-} from '../domain/addItemsIdempotency.js';
+} from '../domain/addItemsIdempotency';
 import { useTheme } from '../theme/ThemeProvider';
 import { useBuyerApi, errorMessage, normalizeError } from '../hooks/useBuyerApi';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { useCart } from '../state/CartProvider';
 import { useCatalog } from '../state/CatalogContext';
-import { buyerIdFromAccessToken } from '../utils/buyerIdentity';
+import { useBuyerId } from './SecureAuthProvider';
 import { useLocation } from '../state/LocationContext';
 import { runBuy } from '../domain/checkout';
 import type { ServiceMode } from '../components/ServiceSwitcher';
@@ -89,10 +89,8 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   const { colors, isDark } = useTheme();
   const { mode: serviceMode, setMode: setServiceMode } = useService();
   const { token, loading: authLoading } = useSecureAuth();
-  // Match CartProvider's stable buyer subject. If a token cannot be decoded,
-  // scope its local history to that session rather than sharing it globally.
-  const buyerId = buyerIdFromAccessToken(token);
-  const buyerScope = token ? (buyerId ? `buyer:${buyerId}` : `session:${token}`) : null;
+  const buyerId = useBuyerId();
+  const buyerScope = token && buyerId ? `buyer:${buyerId}` : null;
   // Serviceability's city slug: the address picker only writes LocationContext,
   // so without this Home would keep the previous city's store/catalog forever.
   const { citySlug: locCitySlug, serviceable: locServiceable, lat, lng, serviceableStoreIds } = useLocation();

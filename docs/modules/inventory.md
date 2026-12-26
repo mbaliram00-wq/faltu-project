@@ -21,7 +21,7 @@ Restaurant/menu stores (`Store.cuisine` is set) do not use grocery stock slots i
 |---|---|
 | Available / soft / hard / consumed balances | Prisma `StockSlot` |
 | Reserve, release, consume and restock | Conditional quantity updates in Prisma transactions |
-| Physical stock count and adjustment audit | `countLines` + `InventoryAdjustment` |
+| Physical stock count and adjustment audit | `countLines` + `InventoryAdjustment`; each row records the JWT-derived operator (`actorId`, `actorRole`) and the optional request `reason` (≤200 chars). Rows written before attribution existed have null actor fields. A committed keyed retry is never re-attributed: the replay returns the recorded result, so a changed `reason` either conflicts (Redis replay layer hashes the body) or is ignored (durable-journal replay hashes only store and lines). No reviewer sign-off is stored — that remains a manual runbook control |
 | Retry protection | Optional HTTP `Idempotency-Key` / `X-Idempotency-Key` plus durable `StockOperation` journal when a key is supplied |
 | Order-hook replay identity | Stable operation keys supplied by Order through monolith injection |
 | Store reconciliation | Read-only `reconcileStore`; it never changes stock |

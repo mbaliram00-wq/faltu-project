@@ -1,55 +1,215 @@
-# Buyer-app E2E smoke (Maestro on Android emulator).
-# Best-effort / manual: dispatch only. Local truth = scripts/e2e-buyer.sh.
+# Buyer-app Maestro E2E (Android emulator).
+# Manual dispatch only: emulator + Metro + fixture reset are slow and stateful.
+# Local truth = scripts/e2e-up.sh + scripts/e2e-buyer.sh.
 # Requires runner KVM (ubuntu-24.04 provides /dev/kvm).
-name: E2E Buyer Smoke
+name: E2E Buyer (Maestro)
 
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Maestro suite to run
+        required: true
+        default: smoke
+        type: choice
+        options: [smoke, regression]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-mobile-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
+  REDIS_URL: redis://localhost:6379
+  POSTGRES_PASSWORD: werpassword
+  OTP_HMAC_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  PAYMENT_WEBHOOK_SECRET: e2e-ci-only-webhook-secret
+  RATE_LIMIT_MAX: "100000"
+  LOG_LEVEL: error
+  AUTH_DEV_LOGIN: "1"
+  NODE_ENV: development
+  MAESTRO_VERSION: 2.12.1
 
 jobs:
-  smoke:
+  maestro:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # Regression runs every flow in run-all.sh; smoke is one flow.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # pinned
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pinned
         with:
           version: 10.33.0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # pinned
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # pinned
         with:
           node-version: 24
           cache: pnpm
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # pinned
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
+          cache: gradle
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # pinned
+        with:
+          packages: platform-tools
+      - name: Install Android 37 toolchain
+        run: |
+          set -euo pipefail
+          sdkmanager --channel=3 --install "platforms;android-37.0" "build-tools;37.0.0"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?ANDROID_HOME must be set}}"
+          platform_root="$sdk_root/platforms"
+          test -d "$platform_root/android-37.0"
+          if [[ ! -e "$platform_root/android-37" ]]; then
+            ln -s android-37.0 "$platform_root/android-37"
+          fi
+          test -d "$platform_root/android-37"
+      - run: pnpm install --frozen-lockfile
+      - name: Build workspace dependencies
+        # Metro and the monolith import workspace packages through dist/index.js.
+        run: pnpm build:packages
+
+      # ---- Disposable backend (CI database only; never a shared/dev DB) ----
+      - name: Start disposable PostgreSQL and Redis
+        run: |
+          set -euo pipefail
+          docker compose up -d postgres redis-state
+          # TCP only answers once the final server is up; the entrypoint's
+          # temporary init server exposes only a socket and can make pg_isready
+          # report ready, then rejecting connections moments later.
+          ready=0
+          for i in $(seq 1 60); do
+            if docker compose exec -T postgres pg_isready -h 127.0.0.1 -p 5432 -U faltu -d faltudb >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = 1
+      - name: Initialize database from baseline migrations
+        run: |
+          set -euo pipefail
+          node scripts/init-database.mjs
+          pnpm --filter @faltu/db exec prisma migrate deploy
+        env:
+          DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
+          DB_INIT_CONFIRM: yes
+      - name: Seed guarded demo fixtures
+        run: pnpm --filter @faltu/db exec prisma db seed
+        env:
+          DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
+          # seedVerticalKvs only runs when REDIS_URL is exported; without it the
+          # demo-city overlay is missing and the flows hit 409 STORE_CLOSED.
+          REDIS_URL: redis://localhost:6379
+          ALLOW_DEMO_SEED: yes
+      - name: Start disposable monolith container
+        run: |
+          set -euo pipefail
+          # Compose owns the monolith lifecycle because the regression wrappers
+          # (backend-break.sh, run-error-recovery.sh) stop/start the monolith service.
+          docker compose up -d --build monolith
+          ok=0
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:3000/health >/dev/null && ok=1 && break
+            sleep 3
+          done
+          if [ "$ok" != 1 ]; then
+            echo "monolith did not become healthy" >&2
+            docker compose logs --no-color --tail=120 monolith >&2
+            exit 1
+          fi
+      - name: Seed buyer home pin fixture
+        run: node scripts/e2e-fixtures.mjs seed-home-pin
+
+      # ---- App under test: same revision, explicit build + install ----------
+      - name: Assemble buyer debug APK
+        working-directory: apps/buyer-mobile/android
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          # Maven Central rate-limits shared runners; retry the whole build only on
+          # resolution failures, after Gradle's own repo retries are exhausted.
+          log=/tmp/gradle-attempt.log
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --stacktrace                 -Dorg.gradle.internal.repository.max.tentatives=8                 -Dorg.gradle.internal.repository.initial.backoff=1000                 :app:assembleDebug 2>&1 | tee "$log"; then
+              break
+            fi
+            if [ "$attempt" = 3 ] || ! grep -qE 'status code 429|Could not resolve all (dependencies|artifacts)' "$log"; then
+              exit 1
+            fi
+            sleep $((attempt * 60))
+          done
+          test -s app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify APK output
+        run: |
+          set -euo pipefail
+          APK=apps/buyer-mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          sha256sum "$APK" | tee /tmp/e2e-apk.sha256
+      - name: Start Metro and assert readiness
+        working-directory: apps/buyer-mobile
+        run: |
+          set -euo pipefail
+          echo "EXPO_PUBLIC_DEV_LOGIN=1" > .env
+          setsid nohup npx expo start --port 8081 > /tmp/metro.log 2>&1 < /dev/null &
+          ok=0
+          for i in $(seq 1 90); do
+            curl -sf http://localhost:8081/status >/dev/null && ok=1 && break
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then
+            echo "Metro did not become ready" >&2
+            tail -80 /tmp/metro.log >&2
+            exit 1
+          fi
+
+      # ---- Maestro (pinned CLI, JUnit artifacts) ---------------------------
+      - name: Install pinned Maestro
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/maestro.zip \
+            "https://github.com/mobile-dev-inc/maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip"
+          unzip -q -o /tmp/maestro.zip -d "$HOME"
+          test -x "$HOME/maestro/bin/maestro"
+          echo "$HOME/maestro/bin" >> "$GITHUB_PATH"
+          "$HOME/maestro/bin/maestro" --version
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - run: pnpm install --frozen-lockfile
-      - name: Backend (monolith)
+      - name: Prepare emulator suite runner
         run: |
-          # Disposable CI database only; Docker Compose requires an explicit local password.
-          export POSTGRES_PASSWORD=werpassword
-          docker compose up -d postgres redis-state
-          pnpm --filter @faltu/db exec prisma db push --accept-data-loss
-          pnpm --filter @faltu/db exec prisma db seed
-          pnpm --filter @faltu/monolith build
-          AUTH_DEV_LOGIN=1 DATABASE_URL=postgresql://faltu:werpassword@localhost:5434/faltudb REDIS_URL=redis://localhost:6379 OTP_HMAC_SECRET=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa RATE_LIMIT_MAX=100000 LOG_LEVEL=error pnpm --filter @faltu/monolith start &
-          for i in $(seq 1 30); do curl -sf http://localhost:3000/health && break; sleep 1; done
-      - name: Metro
-        run: |
-          cd apps/buyer-mobile
-          echo "EXPO_PUBLIC_DEV_LOGIN=1" > .env
-          setsid nohup npx expo start --port 8081 > /tmp/metro.log 2>&1 < /dev/null &
-          for i in $(seq 1 60); do curl -sf http://localhost:8081/status && break; sleep 2; done
-      - name: Maestro
-        run: |
-          curl -Ls https://get.maestro.mobile.dev | bash
-          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
-      - name: Android emulator
+          # run-large-font.sh is committed 100644, but run-all.sh execs it directly.
+          chmod +x apps/buyer-mobile/.maestro/address/run-large-font.sh
+          cat > /tmp/e2e-emulator-suite.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          SUITE="${1:?suite required}"
+          adb wait-for-device
+          booted=0
+          for i in $(seq 1 60); do
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+              booted=1
+              break
+            fi
+            sleep 2
+          done
+          test "$booted" = 1
+          adb install -r apps/buyer-mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          adb shell pm list packages | grep -q '^package:app.faltu.buyer$'
+          case "$SUITE" in
+            smoke) scripts/e2e-buyer.sh apps/buyer-mobile/.maestro/smoke.yaml ;;
+            regression) apps/buyer-mobile/.maestro/run-all.sh ;;
+            *) echo "unknown suite: $SUITE" >&2; exit 64 ;;
+          esac
+          EOF
+          chmod +x /tmp/e2e-emulator-suite.sh
+          bash -n /tmp/e2e-emulator-suite.sh
+      - name: Android emulator + suite
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # pinned
         with:
           api-level: 34
@@ -57,11 +217,32 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: scripts/e2e-buyer.sh apps/buyer-mobile/.maestro/smoke.yaml
-      - name: Upload E2E artifacts
+          # android-emulator-runner splits this input into lines and runs each with sh;
+          # keep it a single bash invocation of the script prepared above.
+          script: bash /tmp/e2e-emulator-suite.sh "${{ inputs.suite }}"
+
+      - name: Collect monolith logs
+        if: always()
+        run: docker compose logs --no-color --timestamps monolith > /tmp/monolith.log 2>&1 || true
+      - name: Sanitize Maestro artifact paths
+        if: always()
+        run: |
+          set -euo pipefail
+          # Maestro flow directories contain ':' (e.g. "Home: ...") which upload-artifact rejects.
+          if [ -d e2e-artifacts ]; then
+            while IFS= read -r -d '' entry; do
+              mv -T -- "$entry" "${entry//:/-}"
+            done < <(find e2e-artifacts -depth -name '*:*' -print0)
+          fi
+      - name: Upload Maestro artifacts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # pinned
         with:
-          name: e2e-smoke
-          path: e2e-artifacts/
+          name: e2e-${{ inputs.suite }}-${{ github.run_number }}
+          path: |
+            e2e-artifacts/
+            /tmp/monolith.log
+            /tmp/metro.log
+            /tmp/e2e-apk.sha256
           if-no-files-found: ignore
+          retention-days: 14

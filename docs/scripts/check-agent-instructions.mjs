@@ -358,6 +358,7 @@ function main() {
     ['faltu-lead', 'edit', 'packages/modules/catalog/src/index.ts', 'ask'],
     ['faltu-lead', 'edit', 'apps/backend/monolith/src/auth/session.ts', 'ask'],
     ['faltu-lead', 'shell', 'git push origin master/rewrite', 'deny'],
+    ['faltu-lead', 'shell', 'gh pr merge 123 --squash', 'ask'],
 
     ['backend-data-engineer', 'edit', 'packages/api-client/src/index.ts', 'allow'],
     ['backend-data-engineer', 'edit', 'packages/types/src/index.ts', 'allow'],

@@ -161,6 +161,12 @@ jobs:
         run: pnpm --filter @faltu/db exec prisma migrate deploy
         env:
           DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
+      - name: Verify post-migration schema parity
+        # Fail closed if the deployed migration chain and schema.prisma drift
+        # (exit 2 = non-empty diff). Proves the new baseline migration applies.
+        run: pnpm --filter @faltu/db exec prisma migrate diff --from-config-datasource --to-schema=prisma/schema.prisma --exit-code
+        env:
+          DATABASE_URL: postgresql://faltu:werpassword@localhost:5434/faltudb
       - name: Seed guarded demo fixtures in the isolated CI database
         run: pnpm --filter @faltu/db exec prisma db seed
         env:

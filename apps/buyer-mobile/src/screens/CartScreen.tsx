@@ -34,7 +34,7 @@ import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { DialogModal } from '../components/DialogModal';
 import { useSecureAuth } from '../state/SecureAuthProvider';
-import { useNavigation } from '@react-navigation/native';
+import { CommonActions, useNavigation } from '@react-navigation/native';
 import { useCatalog } from '../state/CatalogContext';
 import { maxContentWidth } from '../theme/adaptive';
 import { useBottomChrome } from '../hooks/useBottomChrome';
@@ -366,9 +366,16 @@ export function CartScreen() {
         </Text>
       ) : null}
 
-      {(checkoutState.phase === 'FAILED' || checkoutState.phase === 'UNKNOWN') ? (
+      {checkoutState.phase === 'UNKNOWN' || checkoutState.phase === 'PAYMENT_PENDING' ? (
+        <TouchableOpacity accessibilityRole="button" onPress={() => navigation.dispatch(CommonActions.navigate('orders'))}>
+          <Text accessibilityLiveRegion="polite" style={styles.status}>
+            {checkoutState.phase === 'UNKNOWN' ? t('checkout.orderUnconfirmed') : t('checkout.payment.upiPending')}
+          </Text>
+          <Text style={styles.status}>{t('orders.title')}</Text>
+        </TouchableOpacity>
+      ) : checkoutState.phase === 'FAILED' ? (
         <Text style={styles.status}>{t('cart.paymentFailed')}</Text>
-      ) : checkoutState.phase === 'CHECKING_OUT' || checkoutState.phase === 'PAYMENT_PENDING' || checkoutState.phase === 'CONFIRMING' ? (
+      ) : checkoutState.phase === 'CHECKING_OUT' || checkoutState.phase === 'CONFIRMING' ? (
         <Text style={styles.status}>{t('cart.placingOrder')}</Text>
       ) : null}
       {stockCheckState === 'checking' ? (

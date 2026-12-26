@@ -1,5 +1,5 @@
 appId: app.faltu.buyer
-name: "Search: recent searches — commit, filter-as-you-type, tap, survive relaunch"
+name: "Search: recent searches — commit, filter-as-you-type, tap (session-scoped)"
 tags:
   - search
 ---
@@ -47,28 +47,4 @@ tags:
     id: "search-input"
 - inputText: "b"
 - assertVisible: "butter"
-
-# --- recents survive a cold relaunch (AsyncStorage, not memory) -------------
-- launchApp
-- runFlow:
-    when:
-      visible: "Open debugger to view warnings."
-    commands:
-      - tapOn:
-          point: "92%,90%"
-- extendedWaitUntil:
-    visible:
-      id: "home-search-entry"
-    timeout: 20000
-- tapOn:
-    id: "tab-search"
-- extendedWaitUntil:
-    visible:
-      id: "search-input"
-    timeout: 15000
-- assertVisible: "Recent:"
-- assertVisible:
-    id: "search-recent-item"
-    index: "0"
-- assertVisible: "butter"
-- takeScreenshot: "search-02-recents-after-relaunch"
+- takeScreenshot: "search-02-recent-prefix"

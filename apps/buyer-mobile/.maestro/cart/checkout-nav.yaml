@@ -74,24 +74,30 @@ tags:
 - assertVisible: "Amul Butter 100g × 1"
 - assertVisible: "₹45"
 
+# delivery-instruction presets (one tap writes the note, tap again clears)
+- assertVisible: "Delivery instructions"
+- tapOn: "Leave at the door"
+- assertVisible: "Leave at the door"
+
 # payment section — below the fold, same trap as the bill below
-- assertVisible: "Pay with"
 - scrollUntilVisible:
     element:
       id: "checkout-payment"
     direction: DOWN
     timeout: 10000
-    centerElement: true
 - assertVisible:
     id: "checkout-payment"
-- assertVisible: "UPI"
-- assertVisible: "CARD"
-- assertVisible: "COD"
-
-# delivery-instruction presets (one tap writes the note, tap again clears)
-- assertVisible: "Delivery instructions"
-- tapOn: "Leave at the door"
-- assertVisible: "Leave at the door"
+- assertVisible: "Pay with"
+- assertVisible: "Cash on delivery"
+- assertVisible: "Pay cash when your order arrives"
+- assertVisible: "UPI via YouPI \\(test\\)"
+- assertVisible: "Currently unavailable"
+- scrollUntilVisible:
+    element: "No payment now. Pay cash at delivery."
+    direction: DOWN
+    timeout: 10000
+- assertVisible: "No payment now. Pay cash at delivery."
+- assertVisible: "Check UPI availability again"
 
 # bill + place-order CTA.
 # Trap: saving a delivery pin adds a "Deliver to" card, pushing the bill under
@@ -107,5 +113,5 @@ tags:
 - assertVisible: "₹29"
 - assertVisible:
     id: "checkout-place-order"
-- assertVisible: "Pay ₹74"
+- assertVisible: "Place order · ₹74 due on delivery"
 - takeScreenshot: "cart-checkout-nav"

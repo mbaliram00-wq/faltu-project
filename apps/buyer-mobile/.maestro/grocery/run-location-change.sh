@@ -19,8 +19,8 @@ trap restore EXIT
 [ -n "$SERIAL" ] || { echo "no emulator for location leg" >&2; exit 2; }
 adb -s "$SERIAL" shell settings put secure location_mode 3 >/dev/null 2>&1 || true
 adb -s "$SERIAL" emu geo fix 77.0300 28.4600 >/dev/null 2>&1 || true
-adb -s "$SERIAL" shell pm grant app.faltu.buyer android.permission.ACCESS_FINE_LOCATION >/dev/null 2>&1 || true
 adb -s "$SERIAL" shell pm grant app.faltu.buyer android.permission.ACCESS_COARSE_LOCATION >/dev/null 2>&1 || true
+adb -s "$SERIAL" shell pm grant app.faltu.buyer android.permission.ACCESS_FINE_LOCATION >/dev/null 2>&1 || true
 # One-shot geo fixes are dropped while the GNSS provider is stopped (no
 # client listening yet), so requestLocation() in the flow timed out on
 # last-known=null. Keep pushing a fix for the duration of the run; the

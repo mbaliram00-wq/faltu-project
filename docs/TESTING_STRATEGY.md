@@ -1,14 +1,14 @@
 # Testing Strategy
 
-**Last Updated:** 2026-08-16 (CI gate == verify; e2e/ws smoke now run in CI)
-**Status: Partial**
+**Last Updated:** 2026-12-23
+**Status:** Partial
 
-> **Stage 1 (actual):** Unit tests across `packages/**` + `apps/**` (94 files, counts drift — see
-> TEST_CATALOG.md, auto-synced by `scripts/sync-test-catalog.mjs`), monolith integration tests
-> (2 files), `pnpm demo:e2e` lifecycle smoke + `pnpm ws:smoke` — both run in the CI integration job
-> against a live monolith + ws-gateway. Everything below that
-> mentions PACT, chaos, load testing, Detox, Percy, BrowserStack, Testcontainers, or k6 is **aspirational /**
-> **Planned**. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+[CI](../.github/workflows/ci.yml) runs the repository checks, integration tests, COD lifecycle smoke
+(`pnpm demo:cod`) and WebSocket smoke (`pnpm ws:smoke`). See the [test catalog](TEST_CATALOG.md)
+for the current inventory. [Buyer Android E2E](#e2e-tests) runs separately through Maestro.
+
+The PACT, chaos, load, Testcontainers and visual comparison proposals below remain planned.
+Check the workflow and its run logs before claiming a check ran.
 
 ---
 
@@ -28,7 +28,7 @@ Testing exists to give the team **confidence to deploy**, not to hit a coverage 
 
 ## Release Criteria
 
-A release is go/no-go gated on these checks. All must pass for production deploy:
+Every applicable release gate must pass on the candidate revision. The last column lists future targets.
 
 | Gate | Source | Stage 1 | Stage 2+ Target |
 |------|--------|---------|-----------------|
@@ -39,8 +39,8 @@ A release is go/no-go gated on these checks. All must pass for production deploy
 | Coverage gate | `vitest --coverage` (v8, whole-repo) | ✅ Enforced — floor lines 40% / stmts 38% / funcs 31% / branches 29% (`vitest.config.ts`) + per-app floors (see `check-app-coverage.mjs`), part of `pnpm verify` + CI gate; ratchet up, never down | Required (85/80/90% per file type) |
 | SAST | SonarQube | ❌ Not configured | Required on PR |
 | Contract (PACT) | PACT broker | ❌ Not configured | Required on API change |
-| E2E (hot-path) | Detox | ❌ Not configured | Required on every PR |
-| E2E (full) | Detox | ❌ Not configured | Required on release |
+| Buyer Android smoke | Maestro | Manual on the tested revision | Required on every PR |
+| Buyer Android regression | Maestro | Manual on the tested revision | Required on release |
 | DAST | OWASP ZAP | ❌ Not configured | Weekly |
 | Load | k6 | ❌ Not configured | Weekly drill |
 | Chaos | opossum + nock | ❌ Not configured | Weekly drill |
@@ -52,6 +52,7 @@ A release is go/no-go gated on these checks. All must pass for production deploy
 
 | Date | Change |
 |------|--------|
+| 2026-12-23 | Align Buyer Android acceptance with the existing Maestro workflow, test fixtures and artifact checks. |
 | 2026-08-16 | Coverage gate enforced (v8, floor lines 30%, part of verify); JUnit artifacts + retry:1 for flakes. Ratchet policy below. |
 | 2026-07-25 | Added Testing Philosophy, Release Criteria, Changelog sections. Marked aspirational targets clearly. Actual count corrected to 58 unit + 1 integration. |
 | 2026-07-22 | Added integration test infra (Docker Compose, vitest config, setup script) |
@@ -116,9 +117,9 @@ A release is go/no-go gated on these checks. All must pass for production deploy
 | Unit tests | Shard by service directory | Vitest `--shard` flag in CI per runner |
 | Integration tests | Shard by test file (Testcontainers instances) | Jest `--maxWorkers=4` per CI runner |
 | PACT contracts | Run sequentially per provider | PACT `--pact-verifier` sequential mode |
-| E2E tests | Parallel by journey (isolated data per journey) | Detox `--device-pool` / Playwright workers |
+| Buyer Android E2E | One emulator, serial flows | Use the existing runner lock and suite wrappers |
 
-CI splits tests across N runners (N = 4 for Stage 1), each runner picks a shard via `vitest --shard=N/M`.
+Sharding is a proposal for non-mobile suites. Run buyer flows serially on their dedicated emulator.
 
 ### Coverage Enforcement
 
@@ -213,7 +214,7 @@ describe('createOrderSchema', () => {
 
 ### Scope
 
-- Repository layer with real PostgreSQL (via Testcontainers)
+- Repository layer with PostgreSQL transactions and isolated synthetic fixtures
 - Redis cache behavior with real Redis
 - Kafka/Redpanda event production and consumption
 - Firestore read/write patterns (isolated Firebase emulator)
@@ -221,11 +222,9 @@ describe('createOrderSchema', () => {
 
 ### Coverage (measured 2026-08-17)
 
-The integration suites hit the monolith over HTTP (`:3000`), so the server is a
-child process — vitest's in-process v8 coverage cannot see it. The server is
-started with `NODE_V8_COVERAGE` (locally by `scripts/setup-integration.ts` when
-:3000 is unreachable, in CI on the Start-server step) and raw V8 files are
-merged with `c8` by `scripts/integration-coverage.mjs`:
+The August measurement used a separate monolith process on port 3000 and combined
+V8 output with `scripts/integration-coverage.mjs`.
+For current isolation and port requirements, see the setup below.
 
 ```bash
 NODE_V8_COVERAGE=coverage/integration-v8 pnpm test:integration
@@ -238,43 +237,31 @@ ratchet a floor in CI after 1–2 stable green runs.
 
 ### Infrastructure Setup (Current Implementation)
 
-Integration tests use a separate Vitest config (`vitest.integration.ts`) with longer timeouts
-and Docker Compose services:
+Keep migration checks and isolated integration tests separate.
 
-```typescript
-// vitest.integration.ts
-export default defineConfig({
-  test: {
-    name: 'integration',
-    include: ['apps/**/*.integration.test.ts', 'packages/**/*.integration.test.ts'],
-    testTimeout: 30_000,
-    hookTimeout: 60_000,
-    globalSetup: ['./scripts/setup-integration.ts'],
-  },
-})
-```
+- The CI smoke and hosted buyer E2E jobs each use baseline initialization,
+  migration deployment and guarded fixtures. CI also checks schema parity.
+- The Vitest integration suite uses [its own setup](../scripts/setup-integration.ts).
+  It creates a fresh guarded test database, pushes the schema, seeds synthetic fixtures,
+  starts an isolated monolith and tears down resources it owns. A passing integration
+  suite alone cannot establish that a migration chain applied successfully.
 
-A global setup script (`scripts/setup-integration.ts`) starts PostgreSQL and Redis via Docker
-Compose, runs Prisma migrations, and seeds the database. The application server is started
-separately by CI.
+To run locally, provision disposable PostgreSQL and a fresh, exclusive Redis instance first.
+Configure `TEST_DATABASE_URL` with a new test database name containing `test`, distinct from
+`DATABASE_URL`; never use a development or production database. Configure `TEST_REDIS_URL`
+as `redis://127.0.0.1:<dedicated-port>/0`, using a non-default port distinct from all working
+Redis endpoints. The instance must be empty across all databases. Choose a free
+`INTEGRATION_PORT` (default 3199). Keep credentials in local environment configuration, not
+in committed files or logs.
 
-In CI (`.github/workflows/ci.yml`), the `integration` job:
-1. Spins up Postgres 17 and Redis 7 as GitHub Actions services
-2. Runs `prisma migrate deploy` and `prisma db seed`
-3. Starts the monolith with a health-check wait loop (up to 30s)
-4. Executes `vitest run --config vitest.integration.ts`
-
-To run locally:
 ```bash
-docker compose up -d postgres redis-state
-pnpm --filter @faltu/db exec prisma migrate deploy
-pnpm --filter @faltu/db exec prisma db seed
-pnpm --filter @faltu/monolith start &
 pnpm test:integration
 ```
 
-> **Planned:** Migrate to Testcontainers for per-suite container lifecycle when integration test
-> volume exceeds 50 tests. The Docker Compose approach is simpler for the current 3-test suite.
+Do not pre-create the test database, manually migrate or seed the working database, reuse a
+development monolith, or flush shared Redis. The suite fails closed on invalid configuration
+or an existing test database. See `scripts/test-db-guard.ts` and `scripts/test-redis-guard.ts`
+for the executable checks.
 
 ### Test Data Factory Pattern
 
@@ -434,11 +421,12 @@ describe('Order Service → Inventory Service contract', () => {
 | Web LCP (Largest Contentful Paint) | Lighthouse CI | < 2.5s | PR blocking |
 | Web CLS (Cumulative Layout Shift) | Lighthouse CI | < 0.1 | PR blocking |
 | Web TBT (Total Blocking Time) | Lighthouse CI | < 200ms | PR blocking |
-| Mobile cold start | Detox + custom metric | < 2.0s | Release blocking |
-| Mobile screen transition | Detox + `performance` API | < 300ms | Release blocking |
-| Mobile image load (4G) | Detox network throttle | < 1.0s | Release blocking |
+| Mobile cold start | Timed launch on physical Android | < 2.0s | Release blocking |
+| Mobile screen transition | Timed navigation on physical Android | < 300ms | Release blocking |
+| Mobile image load (4G) | Timed image display on a controlled connection | < 1.0s | Release blocking |
 
-Lighthouse CI runs on every PR with a 72-hour snapshot baseline against staging. Mobile performance metrics are captured during E2E runs via Detox's `device.getPerformance()`.
+Preserve the mobile release budgets. Measure them separately on a named device, network and build.
+Record the sample size and timing method. A Maestro assertion timeout cannot measure a performance percentile.
 
 ---
 
@@ -528,7 +516,8 @@ experiment:
 
 ### Scope
 
-10 critical user journeys that cover the entire order lifecycle:
+These ten journeys are cross-role coverage goals. Check each against implemented features
+and independent test evidence. A buyer run alone cannot certify picking, kitchens or dispatch.
 
 1. **Browse → Add to cart → Checkout → Payment → Order created**
 2. **Order accepted by store → Picker assigned → Items picked → Packed**
@@ -541,69 +530,90 @@ experiment:
 9. **Manager views dashboard → Identifies SLA breach → Takes action**
 10. **Partner updates menu → New item appears in catalog → Customer orders it**
 
-### Tool
+### Buyer Android
 
-| Component         | Tool                                   | Purpose                |
-| ----------------- | -------------------------------------- | ---------------------- |
-| API tests         | `pnpm eco e2e`                         | Backend service chains |
-| Mobile E2E        | Detox (iOS) + Maestro (cross-platform) | Full app flows         |
-| Visual regression | Percy / Chromatic                      | UI snapshot comparison |
+Use the existing [Maestro workflow](../.github/workflows/e2e-mobile.yml). It exercises the Expo
+buyer app against the Express/TypeScript modular monolith. Keep [domain boundaries](adr/015-modular-monolith-first.md)
+and durable PostgreSQL transactions in the test path. Redis supplies temporary state.
+Maintain one mobile runner. A second framework, a language rewrite or a microservice split
+would add maintenance without correcting fixture or selector failures.
 
-### Mobile E2E Guidance
+In GitHub Actions, select **E2E Buyer (Maestro)**, choose the branch and run the appropriate
+`suite`. This is a manual `workflow_dispatch`. Compare the run's checkout SHA to the intended
+revision before using the result. If the branch moved, repeat the applicable checks.
+Use the table to select manual checks. Keep all existing required checks in force.
 
-| Concern | Approach |
-|---|---|
-| Device farm | BrowserStack / Sauce Labs for cross-device coverage (top 5 devices by market share) |
-| iOS vs Android split | 50/50 coverage for critical journeys, Android priority for budget runs |
-| Parallel execution | Detox `--device-pool` with 4 devices in parallel, Maestro cloud workers |
-| Screenshot baselines | Percy per-screen diff with 0.1% pixel threshold, auto-accept on PR merge |
-| Gesture testing | Pinch-zoom, swipe-to-refresh, long-press for multi-select scenarios |
+| Change | Evidence to collect |
+| --- | --- |
+| Documentation only | Check links and commands. Prose alone adds no Android run. |
+| Shared client or contract | Typecheck affected apps and test any changed buyer journey. |
+| Navigation, discovery or state | Run `smoke` for the Food/Grocery switch, search entry, cart and sign-in gate. Exercise the changed path separately if smoke omits it. |
+| Session, cart, checkout or payment | Run hosted `regression` and diagnose failures in the corresponding isolated local suite. Include failure, retry and recovery. Use synthetic payments only. |
+| Native dependency or release candidate | Build the APK, run `regression` and record physical Android results separately. Check release signing independently. |
+
+### What the hosted run exercises
+
+1. Install with `pnpm install --frozen-lockfile` and run `pnpm build:packages`.
+2. Start disposable PostgreSQL and Redis through Docker Compose. Wait for PostgreSQL over TCP.
+   Initialize the baseline with `node scripts/init-database.mjs`, apply active migrations with
+   `pnpm --filter @faltu/db exec prisma migrate deploy` and seed guarded, synthetic fixtures.
+3. Start the Compose monolith, require a healthy response and run the `seed-home-pin` fixture.
+   Outage and recovery tests need the same Compose service. A synthetic pin provides
+   no evidence of serviceability or live capacity within the Bihar 5 km delivery area.
+4. Build the buyer debug APK from the checkout, record its SHA-256 and check Metro readiness.
+   Install the APK on the emulator and verify the package identity.
+5. Use the pinned Maestro CLI (2.12.1 at this revision). The default `smoke` runs
+   [smoke.yaml](../apps/buyer-mobile/.maestro/smoke.yaml). The `regression` option calls
+   [run-all.sh](../apps/buyer-mobile/.maestro/run-all.sh) serially. Inspect the suite list
+   for the affected journeys, especially flows with dedicated wrappers.
+
+### Local diagnosis and evidence
+
+Use a dedicated disposable stack and synthetic accounts. Start Metro, boot the emulator,
+install the matching debug build and seed the home pin. Record the local CLI version and use
+the workflow pin to reproduce hosted runs.
+Confirm `API_URL` and `E2E_API_BASE` both resolve to that same local monolith before
+running a wrapper. Some wrappers change fixtures before the [runner](../scripts/e2e-buyer.sh)
+takes its cart lock. Run one suite at a time and verify fixture restoration after failure.
+
+```bash
+# From the repository root after local setup, run a smoke check or the cart suite
+scripts/e2e-buyer.sh
+apps/buyer-mobile/.maestro/cart/run-all.sh
+```
+
+The [payment wrapper](../apps/buyer-mobile/.maestro/payment/run-all.sh) changes fixture
+hours and checks order counts and cancellation state. A pass cannot establish UPI settlement.
+
+`pnpm eco e2e` delegates to `pnpm test:integration`. That backend suite provisions its own
+guarded PostgreSQL database from `TEST_DATABASE_URL` and requires a fresh dedicated Redis
+instance via `TEST_REDIS_URL`. Its result and the
+[Mobile CI](../.github/workflows/mobile-ci.yml) debug build are separate from Maestro.
+
+Record the checkout SHA, run link, suite, device, CLI version, APK digest from
+`e2e-apk.sha256` and JUnit totals for passed, failed, skipped and errored cases.
+Require a successful job and suite exit as well as complete reports. A wrapper can fail
+a server-side check after a passing UI assertion. Missing, failed or skipped required
+journeys block acceptance.
+
+If setup fails, repair the failed step and rerun. For a failed flow, use the same fixtures,
+correct the cause and repeat the applicable suite. Preserve the first result. A debug
+APK hash identifies the build and provides no release-signing or physical-device evidence.
+
+The hosted workflow requests 14 days of artifact retention. Keep diagnostic logs private
+and redact sensitive fields before sharing. Track elapsed time and retries per suite.
+The configured job timeout is 150 minutes.
 
 ### Visual Regression Strategy
+
+The following comparison targets are planned. Review screenshots manually until automated
+comparisons have their own execution evidence.
 
 | Level | Scope | Tool | Threshold | Review |
 |---|---|---|---|---|
 | Component | Individual UI components | Chromatic | 0% pixel diff (exact match) | Auto-accept on PR merge |
 | Screen | Full-page screenshots | Percy | 0.1% pixel diff | Manual review in PR |
-| Flow | Multi-step journey screenshots | Detox + Percy | 0.5% pixel diff | Manual review on release |
-
-Baselines are captured on every PR. Diff review is part of the code review process.
-
-### E2E Data Isolation
-
-Each E2E test journey seeds its own data via API before running:
-
-| Data | Seed Method | Cleanup |
-|---|---|---|
-| Test store | `POST /v1/admin/stores` with `x-e2e-seed: true` | TTL-based cleanup (24h) or explicit DELETE |
-| Test products | `POST /v1/admin/products` with store ID | Same TTL |
-| Test buyer | Firebase Auth test user creation | Delete via admin API after suite |
-| Test rider | Create rider via Dispatch admin API | Delete after suite |
-| Payment token | Razorpay test mode card token | No cleanup needed (sandbox) |
-
-Parallel E2E journeys use unique prefixes (`e2e-{journey-name}-{run-id}`) to avoid collisions. The CI runner ID is appended to all seeded resource names.
-
-### E2E Test Command
-
-```bash
-# Run all E2E tests
-pnpm eco e2e
-
-# Run with services auto-start
-pnpm eco e2e --auto
-
-# Run specific journey
-pnpm eco e2e --journey order-to-delivery
-
-# Run with test data reset
-pnpm eco e2e --reset
-
-# Run on PR for hot-path journeys (1, 2, 3, 6)
-pnpm eco e2e --pr
-
-# Run with retry on flake (max 2 retries)
-pnpm eco e2e --retry 2
-```
+| Flow | Multi-step journey screenshots | Maestro screenshots | 0.5% pixel diff | Manual review on release |
 
 ---
 
@@ -632,18 +642,16 @@ Before any production data reaches non-production environments:
 
 ### Database Reset
 
-```bash
-# Reset all test databases
-pnpm eco db:reset
-# Resets PostgreSQL (truncate all tables + re-seed)
-# Flushes Redis (FLUSHALL)
-# Resets Firestore emulator (delete all documents)
-# Resets Redpanda (delete and recreate topics)
-```
+Use only disposable resources owned by this run. If a fixture fails to restore,
+isolate that environment and provision a fresh one. Never flush shared Redis or reset
+a development database. Use synthetic data for all buyer and backend acceptance tests.
 
 ---
 
 ## CI/CD Test Gates
+
+The buyer entries describe manual execution. Use [CI](../.github/workflows/ci.yml)
+for current automated commands and timeouts. Unconfigured tools remain proposals.
 
 | Gate             | When                     | Command                     | Blocking     | Timeout |
 | ---------------- | ------------------------ | --------------------------- | ------------ | ------- |
@@ -655,8 +663,8 @@ pnpm eco db:reset
 | Integration      | Every PR                 | `pnpm eco test:integration` | Yes          | 15 min  |
 | Migration test   | Every PR with migration  | `pnpm eco test:migrations`  | Yes          | 10 min  |
 | Contract (PACT)  | Every PR on API change   | `pnpm eco test:pact`        | Yes          | 10 min  |
-| E2E (hot-path)   | Every PR (journeys 1,2,3,6) | `pnpm eco e2e --pr`        | Yes          | 15 min  |
-| E2E (full)       | Every release            | `pnpm eco e2e`              | Yes          | 30 min  |
+| Buyer Android smoke | Manual, see [E2E tests](#e2e-tests) | `suite=smoke` | Yes, when applicable | 150 min job limit |
+| Buyer Android regression | Manual, see [E2E tests](#e2e-tests) | `suite=regression` | Yes, when applicable | 150 min job limit |
 | Load (smoke)     | Every PR (hot path only) | `pnpm eco drill:smoke`      | Yes (blocking) | 5 min   |
 | Load (full)      | Weekly (2 AM Drill)      | `pnpm eco drill:full`       | Warning only | 60 min  |
 | Chaos            | Weekly                   | `pnpm eco drill:chaos`      | Info only    | 30 min  |
@@ -667,6 +675,9 @@ Performance regression enforcement (consistent with LOAD_TESTING.md): `pnpm eco 
 ---
 
 ## Flaky Test Management
+
+The proposals below do not authorize skipping or auto-quarantining buyer flows.
+Investigate failures and retain all attempts.
 
 ### Detection
 
@@ -695,7 +706,7 @@ A test that fails ≥ 3 times in the last 10 CI runs on the same commit is auto-
 | Unit | 0 | — | N/A |
 | Integration | 1 | Infrastructure timeout | Yes (flagged in report) |
 | PACT | 1 | Provider not ready | Yes |
-| E2E | 2 | Any failure | Yes (investigated if > 1 retry needed) |
+| Buyer Android E2E | 2 manual reruns | After diagnosis | Yes, preserve every result |
 | Load | 1 | Resource contention during setup | No (rerun entire scenario) |
 
 ### Triage Workflow
@@ -716,11 +727,11 @@ Flake detected (pass-on-retry or quarantine trigger)
 
 | Artifact | Tool | Retention | Where |
 |---|---|---|---|
-| Test results (JUnit XML) | CI pipeline | 90 days | CI artifact store |
+| Other JUnit XML (planned) | CI pipeline | 90 days | CI artifact store |
 | Coverage report (HTML) | `vitest --coverage` | 90 days | CI artifact store + PR comment |
 | Flake dashboard | CI metadata + BigQuery | Rolling 90 days | Grafana (test health panel) |
 | Suite duration trend | CI metadata | Rolling 90 days | Grafana |
-| Failure screenshots (E2E) | Detox/Playwright | 30 days | CI artifact store |
+| Buyer Android JUnit, logs and APK digest | Maestro workflow | 14 days | GitHub Actions artifacts |
 | PACT contract verification | PACT broker UI | Indefinite | `pact.faltu.internal` |
 
 ## PACT Broker Setup
@@ -740,7 +751,7 @@ Flake detected (pass-on-retry or quarantine trigger)
 | Unit test coverage                   | > 85%                                | `jest --coverage`      |
 | Integration test coverage            | > 70% of services covered            | Custom script          |
 | Contract test coverage               | 100% of cross-service HTTP contracts | PACT broker            |
-| E2E journey coverage                 | 10 critical journeys all green       | Detox/Maestro          |
+| E2E journey coverage | 10 critical journeys all green | Maestro JUnit, wrapper exits and cross-role review |
 | Flaky test rate                      | < 1% (no more than 1 in 100 runs)    | CI flaky test detector |
 | Test suite time (unit + integration) | < 15 min total                       | CI pipeline            |
 | Load test pass rate                  | 100% (all 7 scenarios green)         | 2 AM Drill report      |

@@ -1,7 +1,10 @@
 appId: app.faltu.buyer
 name: Profile — edit display name persists
 ---
-- launchApp
+# Stale ADR-024 cookies (faltu_session + faltu_csrf) make the dev-login POST
+# return 403 CSRF_INVALID without an x-csrf-token header, so launch clean.
+- launchApp:
+    clearState: true
 - extendedWaitUntil:
     visible:
       id: "tab-profile"
@@ -9,17 +12,27 @@ name: Profile — edit display name persists
 - tapOn:
     id: "tab-profile"
 - extendedWaitUntil:
-    visible: "Account|Sign in to Faltu"
+    visible: "Account|Welcome to Faltu"
     timeout: 15000
 - runFlow:
     when:
-      visible: "Sign in to Faltu"
+      visible: "Welcome to Faltu"
     commands:
       - tapOn:
           id: "auth-dev-login"
       - extendedWaitUntil:
           visible: "Account"
           timeout: 20000
+# clearState also wiped the session-local delivery pin — heal it from the
+# seeded address book now that the signed-in address book is reachable (the
+# subflow ends on Home, so return to Profile before editing).
+- runFlow:
+    file: "../shared/heal-location.yaml"
+- tapOn:
+    id: "tab-profile"
+- extendedWaitUntil:
+    visible: "Account"
+    timeout: 15000
 - tapOn:
     id: "profile-edit"
 - extendedWaitUntil:

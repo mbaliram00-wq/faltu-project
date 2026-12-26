@@ -14,8 +14,8 @@ describe('restaurant mobile menu recovery', () => {
   });
 
   it('does not clear the menu sync warning when unrelated refreshes succeed', () => {
-    expect(mobile).toContain("if (!menuReadFailed && (!sid || menuConfirmedRef.current)) setSyncIssue('');");
-    expect(mobile).toContain('setLastLoadedAt(Date.now());');
+    expect(mobile).toContain("if (boardPublished && currentBoard() && !menuReadFailed && (!sid || menuConfirmedRef.current)) setSyncIssue('');");
+    expect(mobile).toContain("publishBoardState('confirmed');\n          setLastLoadedAt(Date.now());");
   });
 
   it('clears cached products when the authenticated account changes', () => {
@@ -36,8 +36,8 @@ describe('menu availability lifecycle wiring', () => {
     expect(mobile).toContain('confirmMenu(false);');
     expect(mobile).toContain('if (current() && menuConfirmedRef.current && message) say(message');
     const batch = mobile.slice(mobile.indexOf('const restockAll ='), mobile.indexOf('const toggleIntake ='));
-    expect(batch).toContain("if (!current()) return '';");
-    expect(batch).toContain('await api.patchProduct(id, { listed: true })');
+    expect(batch).toContain("if (!completed) return '';");
+    expect(batch).toContain('restockMenuBatch(ids, current, (id) => api.patchProduct(id, { listed: true }))');
   });
 });
 
@@ -50,5 +50,36 @@ describe('catalog mutation coordination wiring', () => {
     expect(mobile).toContain("runAvailability('add-dish', async (current) =>");
     expect(mobile).toContain('runAvailability(`edit:${String(p.id)}`, async (current) =>');
     expect(mobile).toContain('runAvailability(`variant-add:${String(p.id)}`, async (current) =>');
+  });
+});
+
+
+describe('menu retirement wiring', () => {
+  it('preserves pending writes on same-scope retirement and fences publication', () => {
+    expect(mobile).toContain('retireStoreWrite(menuFlight, resetScope)');
+    expect(mobile).toContain('isCurrentStoreWrite(menuFlight, owner)');
+    expect(mobile.match(/retireMenu\(true\);/g)).toHaveLength(2);
+    expect(mobile.match(/retireMenu\(\);/g)).toHaveLength(3);
+    expect(mobile).toContain('if (menuFlight.current === owner) {');
+  });
+});
+
+
+describe('offline read recovery wiring', () => {
+  it('does not clear synchronization warnings on transport reconnect', () => {
+    const socket = mobile.slice(mobile.indexOf('const liveRef ='), mobile.indexOf("void AsyncStorage.getItem(ALERTS_KEY)"));
+    expect(socket).toContain('createForegroundReadGate(foreground,');
+    expect(socket).toContain('onEvent: () => gate.signal()');
+    expect(socket).toContain('setInterval(() => gate.signal(), 60_000)');
+    expect(socket).toContain("gate.setActive(s === 'active')");
+    expect(socket).toContain('gate.stop();');
+    expect(socket).not.toContain("setSyncIssue('')");
+  });
+  it('keeps a queued manual refresh pending until the loader drains', () => {
+    const refresh = mobile.slice(mobile.indexOf('const onRefresh ='), mobile.indexOf('const run ='));
+    expect(refresh).toContain('setRefreshing(true)');
+    expect(refresh).not.toContain('.finally(');
+    const loader = mobile.slice(mobile.indexOf('const load = useCallback('), mobile.indexOf('loadRef.current = load;'));
+    expect(loader).toContain("} else if (isCurrentSession()) {\n          setRefreshing(false);");
   });
 });
