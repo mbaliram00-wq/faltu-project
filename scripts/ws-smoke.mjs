@@ -10,6 +10,7 @@
  *   WS_URL=ws://localhost:3001 USER_ID=<uuid> pnpm ws:smoke
  */
 import { createRequire } from 'node:module';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { createSession } from '../packages/utils/dist/auth.js';
@@ -48,10 +49,11 @@ async function main() {
     fail(`cannot reach ${healthUrl}: ${e.message}`);
   }
 
+  const smokeId = randomUUID();
   const payload = {
     channel: CHANNEL,
     event: 'order.status',
-    data: { orderId: 'smoke-order', from: 'IN_TRANSIT', to: 'DELIVERED', smoke: true },
+    data: { orderId: 'smoke-order', from: 'IN_TRANSIT', to: 'DELIVERED', smoke: true, smokeId },
   };
 
   const _redis = new Redis(REDIS_URL, { maxRetriesPerRequest: 1, lazyConnect: true });
@@ -61,54 +63,84 @@ async function main() {
   await _redis.quit();
 
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`timeout ${TIMEOUT_MS}ms waiting for event`)), TIMEOUT_MS);
     const ws = new WebSocket(`${WS_URL}?token=${encodeURIComponent(token)}`);
-    ws.on('error', (err) => {
+    let phase = 'authentication';
+    let settled = false;
+    let publisher;
+    const timer = setTimeout(() => {
+      finish(new Error(`timeout ${TIMEOUT_MS}ms waiting for ${phase}`));
+    }, TIMEOUT_MS);
+
+    function finish(error) {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      reject(err);
+      publisher?.disconnect();
+      if (ws.readyState !== WebSocket.CLOSED) ws.terminate();
+      if (error) reject(error);
+      else resolve(undefined);
+    }
+
+    ws.on('error', finish);
+    ws.on('close', (code) => {
+      finish(new Error(`gateway closed during ${phase} (code ${code})`));
     });
 
-      ws.on('open', () => {
-        console.log('✓ connected', USER_ID.slice(0, 8) + '…');
-        ws.send(JSON.stringify({ type: 'subscribe', channel: CHANNEL }));
-        console.log('✓ subscribed', CHANNEL);
-        // publish after short delay so subscribe is registered
-        setTimeout(() => {
-          const redis = new Redis(REDIS_URL, { maxRetriesPerRequest: 1, lazyConnect: true });
-          void redis
-            .connect()
-            .then(() => redis.publish('ws:broadcast', JSON.stringify(payload)))
-            .then((n) => {
-              console.log('✓ redis publish ws:broadcast receivers≈', n);
-              return redis.quit();
-            })
-            .catch((e) => {
-              clearTimeout(timer);
-              ws.close();
-              reject(e);
-            });
-        }, 150);
-      });
-
-      ws.on('message', (raw) => {
-        let msg;
-        try {
-          msg = JSON.parse(String(raw));
-        } catch {
+    ws.on('message', (raw) => {
+      if (settled) return;
+      let msg;
+      try {
+        msg = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== 'object') return;
+      if (phase === 'authentication' && msg.type === 'connected') {
+        if (msg.userId !== USER_ID) {
+          finish(new Error('gateway authenticated an unexpected user'));
           return;
         }
-        if (msg.type === 'connected') return;
-        if (msg.event === 'order.status' && msg.channel === CHANNEL) {
-          clearTimeout(timer);
-          console.log('✓ received event', msg.event, msg.data);
-          ws.close();
-          resolve(undefined);
-        }
-      });
-    }).catch((e) => {
-      clearTimeout(timer);
-      reject(e);
+        phase = 'subscription acknowledgement';
+        console.log('✓ authenticated', USER_ID.slice(0, 8) + '…');
+        ws.send(JSON.stringify({ type: 'subscribe', channel: CHANNEL }), (error) => {
+          if (error) finish(error);
+        });
+        return;
+      }
+      if (msg.type === 'subscription_denied' && msg.channel === CHANNEL) {
+        finish(new Error('gateway denied the smoke subscription'));
+        return;
+      }
+      if (phase === 'subscription acknowledgement' && msg.type === 'subscribed' && msg.channel === CHANNEL) {
+        phase = 'correlated broadcast';
+        console.log('✓ subscription acknowledged', CHANNEL);
+        // Publish only after the gateway has authenticated and installed our subscription.
+        publisher = new Redis(REDIS_URL, { maxRetriesPerRequest: 1, lazyConnect: true });
+        void publisher.connect()
+          .then(() => {
+            if (settled) return;
+            return publisher.publish('ws:broadcast', JSON.stringify(payload));
+          })
+          .then((count) => {
+            if (settled) return;
+            if (count === 0) {
+              finish(new Error('no Redis broadcast subscribers'));
+              return;
+            }
+            console.log('✓ redis publish ws:broadcast receivers≈', count);
+          })
+          .catch(finish);
+        return;
+      }
+      if (phase === 'correlated broadcast' && msg.event === payload.event &&
+          msg.channel === CHANNEL && msg.data?.smokeId === smokeId &&
+          msg.data?.orderId === payload.data.orderId && msg.data?.from === payload.data.from &&
+          msg.data?.to === payload.data.to && msg.data?.smoke === true) {
+        console.log('✓ received correlated event', msg.event);
+        finish();
+      }
     });
+  });
   console.log('\nWS smoke OK');
 }
 

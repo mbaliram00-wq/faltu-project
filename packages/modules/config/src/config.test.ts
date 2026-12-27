@@ -1294,3 +1294,45 @@ describe('city peakBands (per-city surge windows)', () => {
     expect(() => parseCityPatch({ peakBands: [{ startHour: 12, endHour: 14, multiplier: true }] })).toThrow();
   });
 });
+
+describe('store-scoped serviceability coordinates', () => {
+  // Fixed clock: 17:30 IST, inside the seeded 07:00-23:30 city window.
+  const noon = new Date('2026-07-25T12:00:00.000Z');
+  const base = {
+    id: '22222222-2222-4222-8222-222222222222',
+    radiusKm: 3,
+    isOpen: true,
+    intakeMode: 'OPEN',
+    cuisine: null,
+    approvedAt: null,
+  };
+  const deps = (row: Record<string, unknown>) =>
+    ({ prisma: { store: { findUnique: async () => row } } }) as unknown as ConfigServiceDeps;
+
+  it('fails closed when a city-scoped outlet has no coordinates', async () => {
+    const r = await checkServiceability(
+      { lat: 28.4595, lng: 77.0266, storeId: 's1', now: noon },
+      deps({ ...base, citySlug: 'gurgaon', lat: null, lng: null }),
+    );
+    expect(r.serviceable).toBe(false);
+    expect(r.best).toBeNull();
+    expect(r.hits).toEqual([]);
+  });
+
+  it('serves an address inside the outlet radius', async () => {
+    const r = await checkServiceability(
+      { lat: 28.461, lng: 77.028, storeId: 's1', now: noon },
+      deps({ ...base, citySlug: 'gurgaon', lat: 28.4595, lng: 77.0266 }),
+    );
+    expect(r.serviceable).toBe(true);
+    expect(r.scope).toBe('store');
+  });
+
+  it('refuses an address outside the outlet radius', async () => {
+    const r = await checkServiceability(
+      { lat: 28.5, lng: 77.1, storeId: 's1', now: noon },
+      deps({ ...base, citySlug: 'gurgaon', lat: 28.4595, lng: 77.0266 }),
+    );
+    expect(r.serviceable).toBe(false);
+  });
+});

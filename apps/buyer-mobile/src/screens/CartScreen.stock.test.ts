@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Source-contract regression tests: cart stock truth must be server-confirmed.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';

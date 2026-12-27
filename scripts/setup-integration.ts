@@ -129,6 +129,8 @@ function dropTestDatabase(db: IsolatedTestDb): void {
 }
 
 let serverProc: ChildProcess | undefined;
+/** Set only by our own teardown, so a real crash is never mistaken for shutdown. */
+let serverExiting = false;
 let ownedTestDb: IsolatedTestDb | undefined;
 
 /**
@@ -370,8 +372,14 @@ export async function setup(): Promise<void> {
       `port ${SERVER_PORT} is already in use — set INTEGRATION_PORT to a free port for the integration suite`,
     );
   }
-  serverProc = spawn('pnpm', ['--filter', '@faltu/monolith', 'dev'], {
-    cwd: ROOT,
+  // Spawn the monolith directly. Routing this through `pnpm --filter ... dev`
+  // made pnpm print ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL for our own SIGTERM
+  // teardown on every successful run, and `tsx watch` inserts a supervisor
+  // process the harness cannot own.
+  const monolithDir = resolve(ROOT, 'apps/backend/monolith');
+  const tsxCli = resolve(monolithDir, 'node_modules/tsx/dist/cli.mjs');
+  serverProc = spawn(process.execPath, [tsxCli, 'src/server.ts'], {
+    cwd: monolithDir,
     stdio: 'inherit',
     detached: true,
     env: {
@@ -405,6 +413,15 @@ export async function setup(): Promise<void> {
     throw new Error(`Monolith did not start on :${SERVER_PORT} within 60s`);
   }
 
+  // A monolith that dies mid-suite is a failure, not a teardown.
+  serverProc.once('exit', (code, signal) => {
+    if (serverExiting) return;
+    console.error(
+      `[integration] monolith exited unexpectedly (code=${code}, signal=${signal}) - the suite will fail`,
+    );
+    process.exitCode = 1;
+  });
+
   // Riders on shift + a heartbeat, so the dispatch matcher has candidates.
   await pingRiderPositions();
   // Riders with a delivery history, so the matcher can clear its threshold.
@@ -419,6 +436,7 @@ export async function teardown(): Promise<void> {
     riderPingTimer = undefined;
   }
   if (serverProc?.pid) {
+    serverExiting = true;
     const exited = new Promise<boolean>((r) => serverProc?.once('exit', () => r(true)));
     try {
       process.kill(-serverProc.pid, 'SIGTERM');

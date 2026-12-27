@@ -27,7 +27,9 @@ describe('biometric gate', () => {
   it('requireBiometric returns false when auth fails', async () => {
     const LA = await import('expo-local-authentication');
     (LA.authenticateAsync as any).mockResolvedValueOnce({ success: false });
-    const { requireBiometric } = await import('./biometric');
+    const { initBiometric, requireBiometric } = await import('./biometric');
+    // Each case establishes its own hardware state; the module caches support.
+    expect(await initBiometric()).toBe(true);
     const result = await requireBiometric('Test auth');
     expect(result).toBe(false);
   });

@@ -1,6 +1,6 @@
 # Troubleshooting Guide (Stage 1)
 
-**Last Updated:** 2026-07-25
+**Last Updated:** 2026-12-01
 **Status: Implemented** — covers Stage 1 monolith, ws-gateway, Postgres, Redis, CI.
 
 > **Related:** [ONBOARDING.md](./ONBOARDING.md) · [SETUP.md](./SETUP.md) · [RUNBOOK.md](./RUNBOOK.md) · [API.md](./API.md) · [OBSERVABILITY.md](./OBSERVABILITY.md) · [ENV.md](./ENV.md)
@@ -20,8 +20,8 @@ Collect: `X-Request-Id`, HTTP status, response body `error.code`, recent deploy 
 
 | Symptom | Checks | Fix |
 | --- | --- | --- |
-| `pnpm install` fails | Node ≥24, pnpm 10.33 via Corepack | `corepack enable && corepack prepare pnpm@10.33.0 --activate` |
-| Docker services down | `docker compose ps` | `docker compose up -d` / `make setup` |
+| `pnpm install` fails | Verify Node against `.node-version` / Makefile and pnpm `10.33.0` | Use a user-owned Node installation; `npm install --global pnpm@10.33.0` if needed, or activate the pinned version with already-installed Corepack. Node 26 does not bundle Corepack. |
+| Docker services down | `docker compose ps` | `docker compose up -d`; for first-time guarded setup, follow [SETUP.md](./SETUP.md) |
 | Port in use 3000/3001/5434/6379 | `ss -lptn \| grep -E '3000\|3001\|5434\|6379'` | Stop conflicting process or change env ports |
 | Packages not built | Import errors for `@faltu/*` | `pnpm build` or `pnpm eco dev` |
 
@@ -121,7 +121,8 @@ Search logs for that id across monolith access logs ([OBSERVABILITY.md](./OBSERV
 - Inspect service state: `docker compose ps`
 - View backend logs: `docker compose logs -f monolith ws-gateway`
 - Rebuild images: `docker compose build --no-cache monolith ws-gateway`
-- Reset disposable local state: `docker compose down -v`
+- Routine shutdown: `docker compose down` (preserves named database volumes).
+- Destructive disposable-state cleanup: `docker compose down -v` removes Compose volumes; use only after confirming the local project/context and that the volumes contain no data to retain.
 - Run the GitHub Docker workflow locally by reproducing its commands in order: compose validation, image builds, startup smoke, integration tests.
 - CI image scans fail on `HIGH` or `CRITICAL` findings; update base images or dependencies and rerun.
 - GHCR publishing is manual via `workflow_dispatch` and requires typing `publish`; it uses the repository `GITHUB_TOKEN` with `packages: write` only in that job.
