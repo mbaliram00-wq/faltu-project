@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { prisma } from '@faltu/db';
-import { ensureBuyerHold } from '@faltu/modules/inventory';
+import { ensureBuyerHold, prepareBuyerHoldRelease } from '@faltu/modules/inventory';
 import { assertIsolatedTestDatabase } from '../../../../scripts/test-db-guard.js';
 import { resolveIntegrationRedis } from '../../../../scripts/test-redis-guard.js';
 import { getCartLineStock } from './cart-stock.js';
@@ -92,6 +92,31 @@ describe('cart stock across PostgreSQL and Redis', () => {
       expect(await f.level(f.buyer)).toEqual({ available: 0, held: 3 });
       expect(await f.hold(f.buyer, 4)).toBe(false);
       expect(await f.level(f.buyer)).toEqual({ available: 0, held: 3 });
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it('protects reused units against a delayed decrease, then releases a fresh decrease', async () => {
+    const f = await fixture(2);
+    const { storeId, productId } = f.line;
+    try {
+      const cart = await buyerCart(f.buyer);
+      expect((await cart('POST', '/items', { ...f.line, quantity: 2 })).status).toBe(201);
+      const pending = await prepareBuyerHoldRelease(storeId, [{ productId, quantity: 1 }], f.buyer);
+      // Reproduce the pause between publishing quantity 1 and releasing the old unit.
+      // Full replacement writes the Redis snapshot without running release itself.
+      expect((await cart('PUT', '', { storeId, items: [{ productId, quantity: 1 }] })).status).toBe(200);
+      expect((await cart('PATCH', '/items/' + productId, { quantity: 2 })).status).toBe(200);
+      await pending();
+      expect(await f.level(f.buyer)).toEqual({ available: 0, held: 2 });
+      expect(await f.hold(f.other, 1)).toBe(false);
+
+      expect((await cart('PATCH', '/items/' + productId, { quantity: 1 })).status).toBe(200);
+      expect(await f.level(f.buyer)).toEqual({ available: 1, held: 1 });
+      expect(await f.hold(f.other, 1)).toBe(true);
+      expect(await f.level(f.buyer)).toEqual({ available: 0, held: 1 });
+      expect((await cart('DELETE', '')).status).toBe(200);
     } finally {
       await f.dispose();
     }

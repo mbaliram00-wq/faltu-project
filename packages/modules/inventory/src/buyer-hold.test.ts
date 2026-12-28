@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ensureBuyerHold, SOFT_HOLD_MS } from './service.js';
+import { ensureBuyerHold, prepareBuyerHoldRelease, SOFT_HOLD_MS } from './service.js';
 
 const transaction = vi.hoisted(() => vi.fn());
-vi.mock('@faltu/db', () => ({ prisma: { $transaction: transaction } }));
+const findMany = vi.hoisted(() => vi.fn());
+vi.mock('@faltu/db', () => ({ prisma: { $transaction: transaction, stockSlot: { findMany } } }));
 
 const now = new Date('2026-12-26T12:00:00Z');
 const until = new Date(now.getTime() + SOFT_HOLD_MS);
@@ -10,7 +11,119 @@ const sku = { storeId: 'store', productId: 'sku' };
 const buyerSlot = { ...sku, status: 'SOFT', holderKey: 'buyer' };
 const ensure = (target: number) => ensureBuyerHold(sku.storeId, sku.productId, 'buyer', target);
 
-type Hold = { quantity: number; reservedUntil: Date | null };
+describe('buyer cart release after a successful cart write', () => {
+  const decrease = [{ productId: sku.productId, quantity: 1 }];
+  const prepare = () => prepareBuyerHoldRelease(sku.storeId, decrease, 'buyer');
+  const held = { id: 'slot', productId: sku.productId, version: 4, quantity: 2, reservedUntil: until };
+  let available: number;
+  const updateMany = vi.fn(async ({ where, data }) => {
+    if ((where.id !== undefined && held.id !== where.id) ||
+        (where.version !== undefined && held.version !== where.version) ||
+        (where.reservedUntil && held.reservedUntil <= where.reservedUntil.gt) ||
+        held.quantity < where.quantity.gte) return { count: 0 };
+    held.quantity -= data.quantity.decrement;
+    return { count: 1 };
+  });
+  const upsert = vi.fn(async ({ create, update }) => {
+    if (create.status === 'AVAILABLE') available += update.quantity.increment;
+    else {
+      held.version += update.version?.increment ?? 0;
+      held.reservedUntil = update.reservedUntil ?? held.reservedUntil;
+    }
+    return { ...held };
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    vi.clearAllMocks();
+    available = 0;
+    Object.assign(held, { id: 'slot', version: 4, quantity: 2, reservedUntil: until });
+    findMany.mockImplementation(async () => [{ ...held }]);
+    transaction.mockImplementation(async run => run({ stockSlot: { updateMany, upsert } }));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('protects both units when a later increase reuses the hold before a delayed decrease releases', async () => {
+    const release = await prepare();
+    vi.advanceTimersByTime(1_000);
+    expect(await ensure(2)).toBe(true);
+    expect(await release()).toBe(false);
+    expect(held.quantity).toBe(2);
+    expect(available).toBe(0);
+    expect(held.reservedUntil).toEqual(until);
+  });
+
+  it('returns the requested units only once and keeps the remaining TTL', async () => {
+    const release = await prepare();
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { storeId: sku.storeId, holderKey: 'buyer', status: 'SOFT', productId: { in: ['sku'] },
+        quantity: { gt: 0 }, reservedUntil: { gt: now } },
+    }));
+    expect(await Promise.all([release(), release()])).toEqual([true, true]);
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { ...buyerSlot, id: 'slot', version: 4, quantity: { gte: 1 }, reservedUntil: { gt: now } },
+      data: { quantity: { decrement: 1 } },
+    });
+    expect(held.quantity).toBe(1);
+    expect(held.reservedUntil).toEqual(until);
+    expect(available).toBe(1);
+  });
+
+  it('allows two distinct decreases of the same hold to finish in reverse order', async () => {
+    const first = await prepare();
+    const second = await prepare();
+    expect(await second()).toBe(true);
+    expect(await first()).toBe(true);
+    expect(held.quantity).toBe(0);
+    expect(available).toBe(2);
+  });
+
+  it('skips replaced or expired rows without crediting available stock', async () => {
+    const replaced = await prepare();
+    held.id = 'other';
+    expect(await replaced()).toBe(false);
+    const expired = await prepare();
+    vi.setSystemTime(until);
+    expect(await expired()).toBe(false);
+    expect(held.quantity).toBe(2);
+    expect(available).toBe(0);
+  });
+
+  it('never releases a later reservation when no live hold was captured', async () => {
+    findMany.mockResolvedValueOnce([]);
+    const missing = await prepare();
+    expect(await missing()).toBe(false);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('locks in product order and returns only the unchanged units of a mixed clear', async () => {
+    findMany.mockResolvedValueOnce([{ ...held }, { id: 'old', productId: 'a', version: 2 }]);
+    const release = await prepareBuyerHoldRelease(sku.storeId, [
+      ...decrease, { productId: 'missing', quantity: 1 }, { productId: 'a', quantity: 1 }, ...decrease,
+    ], 'buyer');
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(await release()).toBe(false);
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(updateMany.mock.calls.map(([input]) => input.where.productId)).toEqual(['a', 'sku']);
+    expect(held.quantity).toBe(0);
+    expect(available).toBe(2);
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(upsert.mock.calls[0]?.[0].create).toEqual({ ...sku, status: 'AVAILABLE', holderKey: '', quantity: 2 });
+  });
+
+  it('rejects empty holders and invalid quantities without touching stock', async () => {
+    const unscoped = await prepareBuyerHoldRelease(sku.storeId, decrease, ' ');
+    const negative = await prepareBuyerHoldRelease(sku.storeId, [{ productId: sku.productId, quantity: -1 }], 'buyer');
+    expect(await unscoped()).toBe(false);
+    expect(await negative()).toBe(false);
+    expect(findMany).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
+  });
+});
+
+interface Hold { quantity: number; reservedUntil: Date | null }
 
 // A single buyer/SKU fixture. Its UPSERT holds a row lock until the transaction
 // returns. Only successful transactions publish their two stock changes.
@@ -25,7 +138,7 @@ function fixture(available: number, held: Hold | null = null) {
     const upsert = vi.fn(async ({ where, create, update }) => {
       expect(where).toEqual({ storeId_productId_status_holderKey: buyerSlot });
       expect(create).toMatchObject({ ...buyerSlot, quantity: 0 });
-      expect(update).toEqual({ quantity: { increment: 0 } });
+      expect(update).toEqual({ version: { increment: 1 } });
       const previous = turn;
       turn = new Promise<void>(resolve => { unlock = resolve; });
       await previous;

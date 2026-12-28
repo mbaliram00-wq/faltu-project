@@ -9,3 +9,13 @@ it('inherits the pinned Gitleaks rules without global exclusions', () => {
     .filter(line => line && !line.startsWith('#'));
   expect(active).toEqual(['[extend]', 'useDefault = true']);
 });
+
+it('limits reviewed exceptions to individual historical findings', () => {
+  const ignores = readFileSync(new URL('../.gitleaksignore', import.meta.url), 'utf8');
+  const fingerprints = ignores.split(/\r?\n/).map(line => line.trim())
+    .filter(line => line && !line.startsWith('#'));
+  expect(new Set(fingerprints).size).toBe(fingerprints.length);
+  for (const entry of fingerprints) {
+    expect(entry).toMatch(/^[a-f0-9]{40}:[a-zA-Z0-9_./-]+:[a-z0-9-]+:[1-9]\d*$/);
+  }
+});

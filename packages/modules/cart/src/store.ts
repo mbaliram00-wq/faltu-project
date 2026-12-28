@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { AppError, conflict } from '@faltu/utils/error';
 import type { Cart, CartLine, CartItemCustomization } from './types.js';
 import type { TtlStringKvWithDel } from '@faltu/utils/kv';
@@ -7,7 +8,7 @@ export type CartKv = TtlStringKvWithDel & {
   /** The monolith supplies both atomic writes. Small fixture adapters can omit them. */
   setNx?: (key: string, value: string, ttl: number) => Promise<boolean>;
   compareAndSet?: (key: string, expected: string, value: string, ttl: number) => Promise<boolean>;
-  /** Atomic compare-and-delete for checkout cart snapshots (Redis Lua in production). */
+  /** Fallback for older adapters without compare-and-set. */
   compareAndDelete?: (key: string, expectedValue: string) => Promise<boolean>;
 };
 
@@ -35,6 +36,12 @@ function empty(userId: string): Cart {
 
 function key(userId: string): string {
   return `${PREFIX}${userId}`;
+}
+
+// Redis compares the original bytes. A revision distinguishes identical writes
+// in one millisecond and stays private to storage (parseCart omits it).
+function serialize(cart: Cart): string {
+  return JSON.stringify({ ...cart, revision: randomUUID() });
 }
 
 function parseCart(userId: string, raw: string | null): Cart | null {
@@ -134,7 +141,7 @@ export async function setCart(
     updatedAt: new Date().toISOString(),
   };
   if (kv) {
-    const value = JSON.stringify(cart);
+    const value = serialize(cart);
     if (expected === undefined) {
       // Explicit full replacement (PUT /cart or reorder).
       await kv.set(key(userId), value, TTL_SECONDS).catch(() => { throw cartUnavailable(); });
@@ -192,11 +199,17 @@ function sameCartSnapshot(current: Cart, expected: Cart): boolean {
     JSON.stringify(current.items) === JSON.stringify(expected.items);
 }
 
-/**
- * Clear only the exact cart snapshot used to create the order. Redis uses an
- * atomic compare-and-delete when the adapter supports it, so a concurrent add
- * cannot be erased by a late checkout response.
- */
+async function clearIfCurrent(adapter: CartKv, k: string, raw: string, cleared: Cart): Promise<boolean> {
+  // Keep a versioned empty value. Deleting the key would let an older first
+  // writer succeed with SET NX after another replica created and cleared it.
+  if (adapter.compareAndSet) return adapter.compareAndSet(k, raw, serialize(cleared), TTL_SECONDS);
+  if (adapter.compareAndDelete) return adapter.compareAndDelete(k, raw);
+  if (await adapter.get(k) !== raw) return false;
+  await adapter.del(k);
+  return true;
+}
+
+/** A late checkout must not clear a newer cart. */
 export async function clearCartIfUnchanged(userId: string, expected: Cart): Promise<boolean> {
   if (expected.userId !== userId) return false;
   const cartKey = key(userId);
@@ -206,11 +219,7 @@ export async function clearCartIfUnchanged(userId: string, expected: Cart): Prom
       if (raw === null) return false;
       const current = parseCart(userId, raw);
       if (!current || !sameCartSnapshot(current, expected)) return false;
-      if (kv.compareAndDelete) return await kv.compareAndDelete(cartKey, raw);
-      // Non-Redis test adapters may lack atomic compare-and-delete.
-      if ((await kv.get(cartKey)) !== raw) return false;
-      await kv.del(cartKey);
-      return true;
+      return await clearIfCurrent(kv, cartKey, raw, empty(userId));
     } catch {
       // Do not clear when the authoritative cart cannot be checked.
       return false;
@@ -225,25 +234,20 @@ export async function clearCartIfUnchanged(userId: string, expected: Cart): Prom
 export async function clearCart({ cart, raw }: Snapshot): Promise<Cart> {
   const { userId } = cart;
   if (raw === null) return cart;
+  const cleared = empty(userId);
   if (kv) {
-    const k = key(userId);
-    let deleted: boolean;
+    let saved: boolean;
     try {
-      if (kv.compareAndDelete) {
-        deleted = await kv.compareAndDelete(k, raw);
-      } else {
-        deleted = await kv.get(k) === raw;
-        if (deleted) await kv.del(k);
-      }
+      saved = await clearIfCurrent(kv, key(userId), raw, cleared);
     } catch {
       throw cartUnavailable();
     }
-    if (!deleted) changed();
+    if (!saved) changed();
   } else {
     if (JSON.stringify(memory.get(userId)) !== raw) changed();
     memory.delete(userId);
   }
-  return empty(userId);
+  return cleared;
 }
 
 export function _resetCartsForTests(): void {

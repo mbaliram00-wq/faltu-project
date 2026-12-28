@@ -197,7 +197,9 @@ export interface CartServiceDeps {
   ensureBuyerHold?: (storeId: string, productId: string, buyerId: string, target: number) => Promise<boolean>;
   /** Incremental fallback for adapters that do not support a target quantity. */
   softReserveStock?: (storeId: string, lines: CartLine[], holderKey?: string) => Promise<boolean>;
-  /** Best-effort SOFT → AVAILABLE on cart remove/abandon (own holder only). */
+  /** Capture the buyer's hold versions before a cart write, then release only if still current. */
+  prepareBuyerHoldRelease?: (storeId: string, lines: CartLine[], buyerId: string) => Promise<() => Promise<boolean>>;
+  /** Legacy adapters without target-based hold reuse. */
   releaseSoftStock?: (storeId: string, lines: CartLine[], holderKey?: string) => Promise<boolean>;
 }
 
@@ -250,15 +252,27 @@ async function menuCart(
   return true;
 }
 
-async function releaseCartHold(
+async function prepareCartHoldRelease(
   userId: string,
-  storeId: string,
+  storeId: string | null,
   lines: CartLine[],
   deps: CartServiceDeps,
-): Promise<void> {
-  if (!deps.releaseSoftStock || lines.length === 0) return;
+): Promise<(() => Promise<boolean>) | undefined> {
+  const { prepareBuyerHoldRelease, releaseSoftStock } = deps;
+  if (!storeId || !lines.length || (!prepareBuyerHoldRelease && !releaseSoftStock)) return;
   try {
-    if (!(await menuCart(storeId, deps))) await deps.releaseSoftStock(storeId, lines, userId);
+    if (await menuCart(storeId, deps)) return;
+    if (prepareBuyerHoldRelease) return await prepareBuyerHoldRelease(storeId, lines, userId);
+    if (!deps.ensureBuyerHold && releaseSoftStock) return () => releaseSoftStock(storeId, lines, userId);
+  } catch {
+    // Never fall back to an unguarded release if the version read failed.
+    return;
+  }
+}
+
+async function releaseCartHold(release?: () => Promise<boolean>): Promise<void> {
+  try {
+    await release?.();
   } catch {
     // Best effort after mutation. Expiry recovers any remaining grocery hold.
   }
@@ -349,9 +363,12 @@ export async function removeItem(
 ): Promise<Cart> {
   const snapshot = await store.readSnapshot(userId);
   const before = snapshot.cart;
-  const cart = await store.removeItem(snapshot, productId);
   const qty = before.items.find((item) => item.productId === productId)?.quantity;
-  if (qty && before.storeId) await releaseCartHold(userId, before.storeId, [{ productId, quantity: qty }], deps);
+  const release = qty
+    ? await prepareCartHoldRelease(userId, before.storeId, [{ productId, quantity: qty }], deps)
+    : undefined;
+  const cart = await store.removeItem(snapshot, productId);
+  if (release) await releaseCartHold(release);
   return cart;
 }
 
@@ -377,10 +394,11 @@ export async function setItemQuantity(
   if (!oldQty || !storeId) throw notFound('Cart item');
   const delta = quantity - oldQty;
   await checkLineChange(userId, storeId, productId, oldQty, quantity, deps);
+  const release = delta < 0
+    ? await prepareCartHoldRelease(userId, storeId, [{ productId, quantity: -delta }], deps)
+    : undefined;
   const cart = await store.setItemQuantity(snapshot, productId, quantity);
-  if (delta < 0) {
-    await releaseCartHold(userId, storeId, [{ productId, quantity: -delta }], deps);
-  }
+  if (release) await releaseCartHold(release);
   return cart;
 }
 
@@ -526,8 +544,9 @@ export async function clearCart(
 ): Promise<Cart> {
   const snapshot = await store.readSnapshot(userId);
   const before = snapshot.cart;
+  const release = await prepareCartHoldRelease(userId, before.storeId, before.items, deps);
   const cart = await store.clearCart(snapshot);
-  if (before.storeId) await releaseCartHold(userId, before.storeId, before.items, deps);
+  if (release) await releaseCartHold(release);
   return cart;
 }
 
@@ -1284,12 +1303,9 @@ export async function checkout(
   );
   const appliedDeliveryFeePaisa = order.appliedDeliveryFeePaisa ??
     Math.max(0, order.totalPaisa - subtotalPaisa - tipApplied + discountApplied);
-  if (prepared.cart.storeId) {
-    await releaseCartHold(userId, prepared.cart.storeId, prepared.cart.items, deps);
-  }
-  // Clear only the exact cart snapshot that was ordered. If another add raced
-  // with order creation, leave those newer items intact.
-  await store.clearCartIfUnchanged(userId, prepared.cart);
+  // Only clear the ordered snapshot. A concurrent add may also reuse its hold.
+  const release = await prepareCartHoldRelease(userId, prepared.cart.storeId, prepared.cart.items, deps);
+  if (await store.clearCartIfUnchanged(userId, prepared.cart)) await releaseCartHold(release);
   const cleared = await cartAfterCommit(userId, order.id);
   return {
     order: {

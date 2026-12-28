@@ -23,6 +23,7 @@ export {
   consume,
   consumeLines,
   ensureBuyerHold,
+  prepareBuyerHoldRelease,
   softReserveLines,
   promoteLines,
   releaseSoftLines,

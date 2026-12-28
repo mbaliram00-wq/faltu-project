@@ -125,7 +125,7 @@ import {
   reserveOrderLines,
   swapOrderStockInTransaction,
   ensureBuyerHold,
-  releaseSoftLines,
+  prepareBuyerHoldRelease,
   releaseLines,
   consumeLines,
   restockLines,
@@ -3459,9 +3459,7 @@ const cartDeps = {
   getCartLineStock,
   // The inventory transaction tops up the buyer's existing hold to the target.
   ensureBuyerHold,
-  /** Best-effort SOFT → AVAILABLE on cart remove/abandon (own holder only). */
-  releaseSoftStock: async (storeId: string, lines: { productId: string; quantity: number }[], holderKey?: string) =>
-    releaseSoftLines(storeId, lines, holderKey),
+  prepareBuyerHoldRelease,
   // One server-owned mapping, used when city is missing and for validation
   // when the buyer or saved pin supplied an explicit city.
   resolveStoreCity: (storeId: string) =>

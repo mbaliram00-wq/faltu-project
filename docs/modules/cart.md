@@ -71,12 +71,19 @@ competing request can still leave a surplus until expiry.
 Quote and checkout additionally require a basket
 that can be promoted wholly from live holds or reserved wholly from AVAILABLE.
 A mixed basket that needs both sources must be reviewed and quoted again.
-Explicit removal or clearing attempts to release only the buyer’s holds.
-Expiry remains the recovery mechanism for uncertain writes and cleanup errors.
+Before a decrease, removal or clear, the server snapshots the buyer’s SOFT
+slot IDs and versions. After the cart write succeeds, inventory releases units
+only from matching live slots. An increase changes the version even when it
+reuses the entire hold. A delayed decrease therefore cannot free stock that
+the new cart needs. Reuse alone does not extend the expiry time.
+Expiry recovers surplus units after uncertain writes or skipped cleanup.
 
 Each add, quantity change, removal, trim or clear uses the exact cart read
 before validation. Redis creates missing keys with NX and compares existing
-bytes before a write or delete. On 409 `CART_CHANGED`, reload the basket and
+bytes before a write. Each write includes a private revision. A successful
+clear or checkout stores a versioned empty cart with the existing seven-day
+TTL. This prevents a delayed first add from repopulating a cleared cart. The
+revision stays out of API responses. On 409 `CART_CHANGED`, reload the basket and
 review the new quantity. Bulk updates still apply one line at a time. Explicit
 full replacement and reorder retain their existing replacement semantics.
 

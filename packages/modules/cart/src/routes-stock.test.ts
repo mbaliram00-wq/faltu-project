@@ -82,11 +82,15 @@ describe('cart routes with the real service', () => {
 
   it.each(['/items/' + productId, '/'])('DELETE %s releases the original buyer’s grocery hold', async path => {
     const deps = fixtures();
-    const request = mounted(deps);
+    const release = vi.fn(async () => true);
+    const prepareBuyerHoldRelease = vi.fn(async () => release);
+    const request = mounted({ ...deps, prepareBuyerHoldRelease });
     await request('POST', '/items', line);
     expect(deps.ensureBuyerHold).toHaveBeenCalledWith(storeId, productId, 'alice', 1);
     await request('DELETE', path);
-    expect(deps.releaseSoftStock).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], 'alice');
+    expect(prepareBuyerHoldRelease).toHaveBeenCalledWith(storeId, [{ productId, quantity: 1 }], 'alice');
+    expect(release).toHaveBeenCalledOnce();
+    expect(deps.releaseSoftStock).not.toHaveBeenCalled();
   });
 
   it.each([true, false])('returns the committed order after the final cache read fails, menu=%s', async menu => {
