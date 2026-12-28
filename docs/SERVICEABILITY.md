@@ -1,7 +1,8 @@
 # Faltu Location Service — Buyer Address & Fulfilment Context
 
-**Last updated:** 2026-11-12  
-**Status:** Architecture and current implementation guide. This document records shipped contracts separately from proposed improvements.
+**Last updated:** 2026-12-26
+
+**Status:** Partial. The runtime enforces location and intake checks. Capacity-based delivery promises remain unverified.
 
 ## Product boundary
 
@@ -73,7 +74,11 @@ Localization priority: Hindi and Bhojpuri for location prompts and errors; keep 
 
 ## Geospatial serviceability
 
-The current runtime uses Redis GeoHash buckets as a candidate prefilter (resolution 7 with a coarser fallback) and exact Haversine checks against store coordinates/radius, hours, partner intake and restaurant approval. A GeoHash candidate is never proof of serviceability. The runtime does **not** currently use polygon containment or road-network reachability for the pre-order decision.
+The delivery radius for Food and Grocery is the smallest of **5 km**, the linked city radius and any configured outlet radius. A 3 km city therefore limits an 8 km outlet to 3 km. A legacy outlet using a city anchor retains any tighter outlet limit. Admin settings remain unchanged. The `radiusKm` returned in each serviceability hit is the effective limit.
+
+The server compares the unrounded Haversine distance with that limit, including the boundary. At a 5 km limit, 5,000 m qualifies and 5,000.3 m falls outside the delivery area, even though both display as 5 km. Use the server's `serviceable` result for eligibility. The displayed `distanceKm` is rounded to the nearest metre.
+
+Redis GeoHash buckets narrow the candidates (resolution 7 with a coarser fallback). Each hit still requires exact distance, operating hours, partner intake and restaurant approval where applicable. Pre-order eligibility uses straight-line distance. Road travel time and live rider or kitchen capacity remain outside this check.
 
 **Index freshness safety (implemented):** `STORE_GEO_INDEX_DIRTY_KEY` records whether the coverage index can safely prefilter reads. New deployments with no marker, a dirty marker, or an unreadable marker use the full database scan. Store coordinate/radius changes and city-radius changes mark the index dirty before changing authoritative configuration. The admin full rebuild marks it dirty for the duration of the rebuild and sets it clean only after all current coverages have been written successfully. The clean/dirty marker expires after 23 hours, before the 24-hour coverage-bucket TTL; if it expires or is absent, serviceability returns to the full-scan path. A failed or partial rebuild therefore leaves serviceability on the slower full-scan path rather than silently omitting a moved outlet. Exact eligibility is always recomputed against current store data.
 

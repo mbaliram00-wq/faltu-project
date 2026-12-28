@@ -65,7 +65,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
           out.itemCount = cart.items.reduce((s, i) => s + i.quantity, 0);
         }
         if (includeStock) {
-          out.stock = await service.checkCartStock(user.sub, deps);
+          out.stock = await service.checkCartSnapshot(cart, deps);
         }
         res.json(out);
         return;
@@ -74,7 +74,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
     }),
   );
 
-  /** Stage 25: AVAILABLE stock vs cart lines (before checkout). Stage 101: ?shortOnly= */
+  /** Buyer-specific stock or menu availability, optionally restricted to shortages. */
   cartRoutes.get(
     '/stock-check',
     requireAuth,
@@ -89,7 +89,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
     }),
   );
 
-  /** Stage 26: reduce cart qtys to AVAILABLE (remove zero-stock lines). */
+  /** Trim grocery lines to buyer-specific limits. */
   cartRoutes.post(
     '/trim-stock',
     requireAuth,
@@ -453,7 +453,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
     asyncHandler(async (req, res) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
       const productId = req.params['productId'] as string;
-      res.json(await service.removeItem(user.sub, productId));
+      res.json(await service.removeItem(user.sub, productId, deps));
     }),
   );
 
@@ -462,7 +462,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
     requireAuth,
     asyncHandler(async (req, res) => {
       const user = (req as unknown as Record<string, unknown>).user as AuthPayload;
-      res.json(await service.clearCart(user.sub));
+      res.json(await service.clearCart(user.sub, deps));
     }),
   );
 
@@ -649,7 +649,9 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         if (kv && useKey && ownsQuoteMarker) {
           // Cache is supplemental: publish only when this attempt still owns
           // the marker. Never let a slow request overwrite a newer owner.
-          const owned = await kv.get(useKey);
+          // The order is committed. An unavailable marker cannot authorize a
+          // cache overwrite and must not hide the successful order response.
+          const owned = await kv.get(useKey).catch(() => null);
           if (owned === ownQuoteMarker) {
             kv.set(useKey, `completed:${JSON.stringify({ userId: user.sub, intent, result })}`, 120)
               .catch(() => undefined);

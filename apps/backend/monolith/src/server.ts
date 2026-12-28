@@ -1,7 +1,7 @@
 import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
-import rateLimit, { ipKeyGenerator, MemoryStore, type Store } from 'express-rate-limit';
+import rateLimit, { MemoryStore, type Store } from 'express-rate-limit';
 import helmet from 'helmet';
 import RedisStore from 'rate-limit-redis';
 import { Redis } from 'ioredis';
@@ -20,7 +20,8 @@ import { reserveWithFallback, whenStocked } from './fulfilment.js';
 import { apiVersionMiddleware } from './versioning.js';
 import { requestLogRoute, resolveCorrelationId } from './request-observability.js';
 import { ordersListFork } from './versioned-handlers.js';
-import { assertCheckoutStoreCityMatch, resolveCheckoutStoreCity } from './checkout-store-city.js';
+import { assertCheckoutDestination, assertCheckoutStoreCityMatch, resolveCheckoutStoreCity } from './checkout-store-city.js';
+import { getAvailableForCart, getCartLineStock } from './cart-stock.js';
 import { resolveDirectOrderPricing as resolveLegacyDirectOrderPricing } from './direct-order-pricing.js';
 import { expressAuth, requireAuth, requireRole, requireUnrestricted, createSession, resolveSession, resolveSessionFamily, revokeSession, updateSession, STORE_SCOPED_ROLES, type SessionKv } from '@faltu/utils/auth';
 import { forbidden } from '@faltu/utils/error';
@@ -76,7 +77,6 @@ import {
   quoteOrderPricing,
   getOrder,
   listOrders,
-  transitionOrder,
   reconcileCommittedStockEffects,
   requestReturn,
   completeReturn,
@@ -124,14 +124,13 @@ import {
   reserveCheckoutLines,
   reserveOrderLines,
   swapOrderStockInTransaction,
-  softReserveLines,
+  ensureBuyerHold,
   releaseSoftLines,
   releaseLines,
   consumeLines,
   restockLines,
   listStoreLevels,
   expireSoftReservations,
-  SOFT_HOLD_MS,
 } from '@faltu/modules/inventory';
 import {
   createNotificationRoutes,
@@ -145,6 +144,7 @@ import {
 import type { OrderServiceDeps } from '@faltu/modules/order';
 import { processRefundOrderSideEffects } from './refund-order-outbox-worker.js';
 import { createDispatchRoutes, createOffers, currentSurgeStatus, zoneSurgeStatus, precomputeZoneSurgeCache, getRiderLocation, getAssignment, createHttpWeatherProvider, reofferStuckOrders, reconcileStalledAssignments, sweepOfflineDeliveries, createExotelLeadAssistAllocator, deallocateExotelLeadAssistAllocation, normalizeIndiaE164, isValidMaskedIndiaNumber, isMaskedContactOrderStatus } from '@faltu/modules/dispatch';
+import { dispatchOrderTransitions } from './dispatch-order.js';
 import type { DispatchSignal } from '@faltu/modules/dispatch';
 import { latLngToCell, cellToLatLng } from 'h3-js';
 import { haversineKm } from '@faltu/utils/geo';
@@ -265,7 +265,10 @@ const idempotencyKv = {
 };
 // Lazy store: pick Redis when it is ready, otherwise per-process memory.
 // Built lazily so a slow Redis at boot does not permanently downgrade limits.
-function lazyRateLimitStore() {
+// Every family gets its own key prefix: without one, rate-limit-redis defaults
+// all limiters to the shared `rl:` keyspace and one family's traffic 429s the
+// others (issue #470).
+function lazyRateLimitStore(namespace: RateLimitNamespace) {
   let mem: MemoryStore | undefined;
   let redisStore: RedisStore | undefined;
   let redisStoreReady: Promise<void> | undefined;
@@ -276,6 +279,7 @@ function lazyRateLimitStore() {
     if (redis.status === 'ready') {
       if (!redisStore) {
         redisStore = new RedisStore({
+          prefix: rateLimitPrefix(namespace),
           sendCommand: (command: string, ...args: string[]) => redis.call(command, ...args) as Promise<number | string>,
         });
         redisStoreReady = redisStore.init({ windowMs } as unknown as Parameters<RedisStore['init']>[0]);
@@ -309,7 +313,7 @@ async function bcast(channel: string, event: string, data: unknown): Promise<voi
     await busProducer.publish(BUS_TOPIC, { channel, event, data });
   }
 }
-// ponytail: shared helper — was duplicated as getAvailableByProduct + getAvailableForCart
+// Catalog visibility never includes another buyer's reserved quantities.
 async function storeAvailableMap(storeId: string, productIds: string[]): Promise<Record<string, number>> {
   const levels = await listStoreLevels(storeId);
   const byId = new Map(levels.map((l) => [l.productId, l.available]));
@@ -818,7 +822,7 @@ const limiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: userIdKey,
-  store: lazyRateLimitStore(),
+  store: lazyRateLimitStore('global'),
   validate: false,
 });
 
@@ -829,14 +833,19 @@ app.use(limiter);
 const isTestMode = env.RATE_LIMIT_MAX > 5000;
 const scale = isTestMode ? 1000 : 1;
 
-function makeLimiter(max: number, windowMs = 60_000, keyGenerator?: (req: Request) => string) {
+function makeLimiter(
+  max: number,
+  windowMs: number,
+  keyGenerator: (req: Request) => string,
+  namespace: RateLimitNamespace,
+) {
   return rateLimit({
     windowMs,
     max: max * scale,
     standardHeaders: true,
     legacyHeaders: false,
-    keyGenerator: keyGenerator ?? ((req) => ipKeyGenerator(req.ip ?? 'unknown')),
-    store: lazyRateLimitStore(),
+    keyGenerator,
+    store: lazyRateLimitStore(namespace),
     validate: false,
     handler: (req, res) => {
       const retryAfter = Math.ceil(windowMs / 1000);
@@ -848,21 +857,22 @@ function makeLimiter(max: number, windowMs = 60_000, keyGenerator?: (req: Reques
   });
 }
 
-// Key generators (pure — unit-tested in rate-limit-keys.test.ts)
-import { ipKey, userIdKey, riderIdKey, adminKey } from './rate-limit-keys.js';
+// Key generators and counter namespaces (pure — unit-tested in rate-limit-keys.test.ts)
+import { ipKey, userIdKey, riderIdKey, adminKey, rateLimitPrefix, type RateLimitNamespace } from './rate-limit-keys.js';
 import { metricsAuthMiddleware, readMetricsToken, tokenMatches } from './metrics-auth.js';
 import { operationalFailureCounter } from './failure-counters.js';
 
-// Rate limiters per endpoint group (RATE_LIMITING.md target)
-const authLimiter = makeLimiter(10, 60_000, ipKey);              // 10 req/min per IP
-const ordersPostLimiter = makeLimiter(30, 60_000, userIdKey);     // 30 req/min per user
-const cartLimiter = makeLimiter(100, 60_000, userIdKey);          // 100 req/min per user
-const locationIngestLimiter = makeLimiter(60, 60_000, riderIdKey); // 60 req/min per rider
-const adminLimiter = makeLimiter(30, 60_000, adminKey);           // 30 req/min per admin
-const webhookLimiter = makeLimiter(100, 60_000, () => 'webhook'); // 100 req/min across all webhook providers (static key — the x-webhook-provider header is client-spoofable; audit H2)
-const publicLimiter = makeLimiter(60, 60_000, ipKey);             // 60 req/min per IP
-const catalogLimiter = makeLimiter(200, 60_000, userIdKey);       // 200 req/min per user
-const aiLimiter = makeLimiter(30, 60_000, userIdKey);             // 30 req/min per user (LLM burn)
+// Rate limiters per endpoint group (RATE_LIMITING.md target). One counter
+// namespace per family so a hot family never spends another family's budget.
+const authLimiter = makeLimiter(10, 60_000, ipKey, 'auth');              // 10 req/min per IP
+const ordersPostLimiter = makeLimiter(30, 60_000, userIdKey, 'orders-post');     // 30 req/min per user
+const cartLimiter = makeLimiter(100, 60_000, userIdKey, 'cart');          // 100 req/min per user
+const locationIngestLimiter = makeLimiter(60, 60_000, riderIdKey, 'location-ingest'); // 60 req/min per rider
+const adminLimiter = makeLimiter(30, 60_000, adminKey, 'admin');           // 30 req/min per admin
+const webhookLimiter = makeLimiter(100, 60_000, () => 'webhook', 'webhook'); // 100 req/min across all webhook providers (static key — the x-webhook-provider header is client-spoofable; audit H2)
+const publicLimiter = makeLimiter(60, 60_000, ipKey, 'public');             // 60 req/min per IP
+const catalogLimiter = makeLimiter(200, 60_000, userIdKey, 'catalog');       // 200 req/min per user
+const aiLimiter = makeLimiter(30, 60_000, userIdKey, 'ai');             // 30 req/min per user (LLM burn)
 
 // Single stuck-status source: the /metrics gauge and the ops-dashboard SLA
 // breach list must never disagree about the same order.
@@ -2893,27 +2903,10 @@ const dispatchDeps = {
     // Restore only when real store-scoped rider supply + eligibility are verified.
     isFeatureEnabled: async (key: string) =>
       key === 'auto_dispatch' && env.NODE_ENV === 'production' ? false : isFeatureEnabled(key),
-    transitionOrder: async (orderId: string, status: string, actorId: string) => {
-      if (status === 'ASSIGNED') {
-        incCounter('dispatch_assigns_total', {});
-        // ponytail: no PACKED_at column — updatedAt is the PACKED write time (orders
-        // aren't touched between PACKED and ASSIGNED). Enough to track the 60s p99 target.
-        const before = await prisma.order.findUnique({
-          where: { id: orderId },
-          select: { updatedAt: true },
-        });
-        if (before) {
-          observeDuration(
-            'assignment_delay_seconds',
-            {},
-            (Date.now() - before.updatedAt.getTime()) / 1000,
-          );
-        }
-      }
-      const o = await transitionOrder(orderId, status, actorId, orderStock);
-      if (!o) return null;
-      return { id: o.id, status: o.status };
-    },
+    ...dispatchOrderTransitions(orderStock, (delaySeconds) => {
+      incCounter('dispatch_assigns_total', {});
+      if (delaySeconds !== undefined) observeDuration('assignment_delay_seconds', {}, delaySeconds);
+    }),
   };
 
   app.use('/dispatch', (req, res, next) => {
@@ -3364,7 +3357,7 @@ app.use(
   }),
 );
 
-// Cart + favorites: Redis-backed when REDIS_URL is up; in-process fallback if Redis fails
+// The shared cart is authoritative across replicas, including a missing key.
 const cartRedisKv = redisKv;
 configureCartKv(cartRedisKv);
 configureFavoritesKv(cartRedisKv);
@@ -3461,10 +3454,11 @@ const cartDeps = {
   recoverCheckoutOrder: recoverCheckoutOrder as (b: string, k: string, h: string) => Promise<unknown>,
   lookupCommittedCheckoutOrder,
   isFeatureEnabled,
-  getAvailableForCart: storeAvailableMap,
-  /** SOFT hold on cart add (CONTEXT §4); AVAILABLE → per-holder SOFT w/ TTL. */
-  softReserveStock: async (storeId: string, lines: { productId: string; quantity: number }[], holderKey?: string) =>
-    softReserveLines(storeId, lines, SOFT_HOLD_MS, holderKey),
+  isMenuStore,
+  getAvailableForCart,
+  getCartLineStock,
+  // The inventory transaction tops up the buyer's existing hold to the target.
+  ensureBuyerHold,
   /** Best-effort SOFT → AVAILABLE on cart remove/abandon (own holder only). */
   releaseSoftStock: async (storeId: string, lines: { productId: string; quantity: number }[], holderKey?: string) =>
     releaseSoftLines(storeId, lines, holderKey),
@@ -3539,10 +3533,9 @@ const cartDeps = {
       { lat: pinLat, lng: pinLng, citySlug, storeId },
       { kv: configKv, prisma, geoKv: storeGeoKv },
     );
-    const hit =
-      result.hits.find((candidate) => candidate.storeId === storeId) ??
-      result.hits.find((candidate) => candidate.citySlug === citySlug) ??
-      result.best;
+    const hit = result.hits.find((candidate) =>
+      candidate.storeId === storeId && candidate.citySlug === citySlug,
+    );
     if (!hit) {
       throw conflict('This store is not configured for delivery at the selected address', {
         code: 'NOT_SERVICEABLE',
@@ -3550,23 +3543,7 @@ const cartDeps = {
         storeId,
       });
     }
-    // Explicit pin first — range is independent of hours
-    if (lat != null && lng != null && hit.distanceKm > hit.radiusKm) {
-      throw conflict('Location is outside delivery range', {
-        code: 'NOT_SERVICEABLE',
-        citySlug,
-        distanceKm: hit.distanceKm,
-        radiusKm: hit.radiusKm,
-      });
-    }
-    if (!hit.openNow) {
-      throw conflict('Store is closed for delivery right now', {
-        code: 'STORE_CLOSED',
-        citySlug,
-        openLocal: hit.openLocal,
-        closeLocal: hit.closeLocal,
-      });
-    }
+    assertCheckoutDestination(hit, lat != null && lng != null);
   },
   assertRestaurantSellable: async (storeId: string, productIds: string[]) => {
     await assertRestaurantProductsSellable(storeId, productIds);

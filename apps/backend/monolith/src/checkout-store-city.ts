@@ -1,3 +1,4 @@
+import type { ServiceabilityHit } from '@faltu/modules/config';
 import { conflict } from '@faltu/utils/error';
 
 export interface CheckoutStoreCityDeps {
@@ -50,6 +51,31 @@ export async function assertCheckoutStoreCityMatch(
       code: 'STORE_CITY_MISMATCH',
       citySlug,
       storeCitySlug,
+    });
+  }
+}
+
+/** The server already required a complete pin for a live order. Only
+ * local fixtures may omit it. Never decide range from rounded display data.
+ */
+export function assertCheckoutDestination(
+  hit: Pick<ServiceabilityHit, 'citySlug' | 'serviceable' | 'openNow' | 'openLocal' | 'closeLocal' | 'distanceKm' | 'radiusKm'>,
+  hasPin: boolean,
+): void {
+  if (!hit.openNow) {
+    throw conflict('Store is closed for delivery right now', {
+      code: 'STORE_CLOSED',
+      citySlug: hit.citySlug,
+      openLocal: hit.openLocal,
+      closeLocal: hit.closeLocal,
+    });
+  }
+  if (hasPin && !hit.serviceable) {
+    throw conflict('Location is outside delivery range', {
+      code: 'NOT_SERVICEABLE',
+      citySlug: hit.citySlug,
+      distanceKm: hit.distanceKm,
+      radiusKm: hit.radiusKm,
     });
   }
 }

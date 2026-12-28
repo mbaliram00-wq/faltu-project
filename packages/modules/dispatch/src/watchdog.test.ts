@@ -11,7 +11,8 @@ vi.mock('@faltu/db', () => {
     createManyAndReturn: vi.fn(),
     upsert: vi.fn(),
   };
-  return { prisma: { order, dispatchAssignment, dispatchOffer } };
+  const tx = { order, dispatchAssignment, dispatchOffer, $queryRaw: vi.fn() };
+  return { prisma: { ...tx, $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)) } };
 });
 
 import { prisma } from '@faltu/db';

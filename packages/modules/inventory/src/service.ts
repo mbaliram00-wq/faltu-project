@@ -18,6 +18,36 @@ export async function getLevel(storeId: string, productId: string): Promise<Inve
   return toInventoryLevel(storeId, productId, rows);
 }
 
+/** One cart snapshot. Checkout must still reserve the whole basket from one source. */
+export async function getBuyerStock(
+  storeId: string,
+  productIds: string[],
+  buyerId: string,
+): Promise<Record<string, { available: number; held: number }>> {
+  if (!storeId?.trim() || !buyerId?.trim()) return {};
+  const ids = [...new Set(productIds.filter(id => typeof id === 'string' && id.trim()))];
+  if (ids.length === 0) return {};
+
+  const rows = await prisma.stockSlot.findMany({
+    where: {
+      storeId,
+      productId: { in: ids },
+      OR: [
+        { status: 'AVAILABLE', holderKey: SHARED_HOLDER },
+        { status: 'SOFT', holderKey: buyerId, reservedUntil: { gt: new Date() } },
+      ],
+    },
+    select: { productId: true, status: true, quantity: true },
+  });
+  const stock = Object.fromEntries(ids.map(id => [id, { available: 0, held: 0 }]));
+  for (const row of rows) {
+    const level = stock[row.productId]!;
+    if (row.status === 'AVAILABLE') level.available = row.quantity;
+    if (row.status === 'SOFT') level.held = row.quantity;
+  }
+  return stock;
+}
+
 /** All product levels that have any StockSlot row for the store. */
 export async function listStoreLevels(
   storeId: string,
@@ -807,6 +837,59 @@ export async function expireSoftReservations(
   });
   if (expired.length === 0) return 0;
   return prisma.$transaction(tx => releaseExpiredSoftRows(tx, expired, now));
+}
+
+/**
+ * Top up one cart line to an absolute target. Two writers can observe the same
+ * Redis snapshot, so an additive reservation here would hold the units twice.
+ */
+export async function ensureBuyerHold(
+  storeId: string,
+  productId: string,
+  buyerId: string,
+  target: number,
+): Promise<boolean> {
+  if (!storeId?.trim() || !productId?.trim() || !buyerId?.trim() ||
+      !Number.isSafeInteger(target) || target <= 0 || target > MAX_STOCK_QUANTITY) return false;
+
+  const slot = { storeId, productId, status: 'SOFT' as const, holderKey: buyerId };
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await prisma.$transaction(async tx => {
+        // A nonempty update locks the buyer's unique slot until commit, even
+        // when another transaction created it while this request was waiting.
+        const held = await tx.stockSlot.upsert({
+          where: { storeId_productId_status_holderKey: slot },
+          create: { ...slot, quantity: 0 },
+          update: { quantity: { increment: 0 } },
+          select: { quantity: true, reservedUntil: true },
+        });
+        // Leave stale stock to the expiry worker. Never renew expired units.
+        if (held.quantity < 0 || (held.quantity > 0 && (!held.reservedUntil ||
+            held.reservedUntil.getTime() <= Date.now()))) throw new NoLiveSoftHold();
+        const delta = target - held.quantity;
+        if (delta <= 0) return true;
+
+        const debit = await tx.stockSlot.updateMany({
+          where: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER, quantity: { gte: delta } },
+          data: { quantity: { decrement: delta } },
+        });
+        if (debit.count !== 1) throw new InsufficientAvailableStock();
+        const now = new Date();
+        const credit = await tx.stockSlot.updateMany({
+          where: { ...slot, quantity: held.quantity, ...(held.quantity > 0 ? { reservedUntil: { gt: now } } : {}) },
+          data: { quantity: target, reservedUntil: new Date(now.getTime() + SOFT_HOLD_MS) },
+        });
+        if (credit.count !== 1) throw new NoLiveSoftHold();
+        return true;
+      }, { isolationLevel: 'ReadCommitted' });
+    } catch (error) {
+      if (error instanceof InsufficientAvailableStock || error instanceof NoLiveSoftHold) return false;
+      // A concurrent first insert can win when Prisma emulates UPSERT.
+      if (attempt === 0 && (error as { code?: string })?.code === 'P2002') continue;
+      throw error;
+    }
+  }
 }
 
 export async function softReserveLines(

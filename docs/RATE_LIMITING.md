@@ -1,35 +1,40 @@
 # Rate Limiting Strategy
 
-**Last Updated:** 2026-08-16
+**Last Updated:** 2026-12-26
 **Status: Implemented** — global limiter + per-endpoint limiters live on the monolith (`apps/backend/monolith/src/server.ts`, `makeLimiter`), Redis-backed when `REDIS_URL` is ready, in-memory fallback otherwise.
 
 > Library = `express-rate-limit` + `rate-limit-redis`. Standard rate-limit headers enabled; legacy `X-RateLimit-*` headers disabled. 429 body: `{ error: { code: 'RATE_LIMITED', message: 'Too many requests', details: { retryAfterSec } } }` with `Retry-After` header set.
 
-## Global limiter (applies to every route)
+## Active Redis counters
 
-| Scope | Limit | Window | Keying |
-|---|---|---|---|
-| Entire monolith | `RATE_LIMIT_MAX` (default **200**) | 1 minute | IP (`req.ip`) when no custom key |
+Each policy uses `rl:<family>:<identity>`. Replicas share counters for the
+same family and identity. A public request still spends the global budget.
+It no longer spends the authentication budget just because the same IP
+visits both endpoints. Limits, identities and windows are unchanged.
 
-## Per-endpoint limiters (live)
+| Family | Per-minute maximum | Identity |
+|---|---|---|
+| `global` | `RATE_LIMIT_MAX` (default 200) | User ID or IP |
+| `auth` | 10 | IP |
+| `orders-post` | 30 | User ID or IP on the orders router |
+| `cart` | 100 | User ID or IP |
+| `location-ingest` | 60 | Rider ID or IP |
+| `admin` | 30 | Admin ID with role prefix, otherwise IP |
+| `webhook` | 100 | One shared bucket for matched payment callbacks |
+| `public` | 60 | IP |
+| `catalog` | 200 | User ID or IP on the inventory mount |
+| `ai` | 30 | User ID or IP |
 
-Applied as route-level middleware in `server.ts`. Limits below are for `NODE_ENV != test` (test mode scales by 1000).
+The per-route limits scale by 1,000 only when `RATE_LIMIT_MAX > 5000`.
+Verify login after ordinary browsing at normal limits. Memory fallback is
+process-local. Track initialization and recovery separately under #471.
 
-| Endpoint Group | Limit | Window | Keying |
-|---|---|---|---|
-| Auth endpoints | 10 req/min | 1 min sliding | IP |
-| `POST /orders` | 30 req/min | 1 min sliding | User (`auth.sub`) fallback IP |
-| Catalog / inventory | 200 req/min | 1 min sliding | User fallback IP |
-| Cart | 100 req/min | 1 min sliding | User fallback IP |
-| Location ingest (`/dispatch/location`) | 60 req/min | 1 min sliding | Rider (user) fallback IP |
-| Search | — | — | (Typesense not mounted; catalog limiter covers search path when added) |
-| Admin (`/payouts`, `/config`, `/webhooks`, `/moderation`, …) | 30 req/min | 1 min sliding | `admin:{sub}` when role=admin, else IP |
-| Support | 20 req/min | 1 min sliding | `support:{sub}` when role support/admin, else IP |
-| Webhook endpoints (`/payments/webhook`) | 100 req/min | 1 min sliding | Shared bucket (static key) — providers share the limit |
-| Public endpoints | 60 req/min | 1 min sliding | IP |
-| Device (`X-Device-Id`) | 120 req/min | 1 min sliding | `x-device-id` header — 2× base for cold-start burst |
+Coordinate replica updates. During the change old and new versions count
+independently for up to a window after the last old replica drains. Leave
+previous counters to expire. Avoid clearing Redis or rolling back to the
+shared prefix during a traffic spike.
 
-## Mobile-Specific Rate Limiting
+## Mobile-Specific Rate Limiting (planning targets)
 
 | Concern | Strategy |
 |---|---|

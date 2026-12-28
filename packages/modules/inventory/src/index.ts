@@ -8,6 +8,7 @@ export { sumAvailable, sumReserved, sumConsumed, toInventoryLevel } from './aggr
 export type { StockGroupRow } from './aggregate.js';
 export {
   getLevel,
+  getBuyerStock,
   listStoreLevels,
   storeInventorySummary,
   reserve,
@@ -21,6 +22,7 @@ export {
   restockLines,
   consume,
   consumeLines,
+  ensureBuyerHold,
   softReserveLines,
   promoteLines,
   releaseSoftLines,

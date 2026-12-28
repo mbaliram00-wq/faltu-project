@@ -4,11 +4,11 @@ Sanitized. No secret values, production data or customer data are recorded here.
 
 ## #419 — Historical Gitleaks findings (14)
 
-Classification (no values printed):
-- 12 blobs from a committed local pnpm store at `f76837e0a` (removed in `a99471e41`, now gitignored). Third-party package test fixtures; synthetic values, not live credentials.
-- 2 synthetic supplier idempotency header values at `aec6253c` / `4b419934`.
+Earlier classification pending owner confirmation
+- 12 blobs from a committed local pnpm store at `f76837e0a` (removed in `a99471e41`, now gitignored). Earlier reports attributed these to third-party fixtures. Confirm provenance before closing this item.
+- 2 reported synthetic supplier idempotency header values at `aec6253c` / `4b419934`.
 
-Suppression is narrow: exact fingerprints in `.gitleaksignore` plus a path/regex allowlist in `.gitleaks.toml`, passed explicitly with `--config` in `security.yml`. Default rules and all other findings stay active; the scanner was not disabled.
+The original allowlist-only configuration did not import the default rules. The correction uses only `[extend]` with `useDefault = true`. Keep the existing individual fingerprints under review. Require a synthetic positive and negative control with the pinned scanner and a redacted full-history rescan before closing #419.
 
 Owner actions (required before public visibility):
 1. Confirm none of the flagged values was ever a live account, PSP or cloud key.

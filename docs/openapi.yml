@@ -3298,7 +3298,7 @@ paths:
       summary: Transition order status
       description: 'Owner or admin. Buyers may only transition to CANCELLED when the state machine allows.
 
-        Admins may use any legal edge. CANCELLED releases stock; DELIVERED consumes stock.
+        PACKED → ASSIGNED requires an active rider. Admins may request legal edges. CANCELLED releases stock; DELIVERED consumes stock.
 
         IN_TRANSIT → DELIVERED requires a VERIFIED delivery proof (request the
         OTP, then submit it via POST /orders/{id}/delivery-proof). A direct
@@ -3336,7 +3336,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '409':
           description: 'Legal edge but incomplete precondition — details.code PROOF_REQUIRED
-            when IN_TRANSIT → DELIVERED has no VERIFIED proof.'
+            when IN_TRANSIT → DELIVERED has no VERIFIED proof. ASSIGNMENT_REQUIRED
+            when PACKED → ASSIGNED has no active rider.'
           content:
             application/json:
               schema:
@@ -7556,6 +7557,7 @@ paths:
       tags:
       - Cart
       summary: Get current cart
+      description: A missing key returns an empty cart. An unavailable or malformed shared cart fails closed.
       operationId: getCart
       security:
       - bearerAuth: []
@@ -7573,6 +7575,8 @@ paths:
         schema:
           type: boolean
       responses:
+        '503':
+          description: Shared cart unavailable (UNAVAILABLE with details.code CART_UNAVAILABLE). Refresh before retrying.
         '200':
           description: Cart
           content:
@@ -7637,6 +7641,8 @@ paths:
                               type: integer
                               minimum: 0
       responses:
+        '503':
+          description: Shared cart unavailable (UNAVAILABLE with details.code CART_UNAVAILABLE). Refresh before retrying.
         '200':
           description: Cart
           content:
@@ -7653,6 +7659,10 @@ paths:
       security:
       - bearerAuth: []
       responses:
+        '409':
+          description: CART_CHANGED means another edit won. Reload the cart before retrying.
+        '503':
+          description: Shared cart unavailable (UNAVAILABLE with details.code CART_UNAVAILABLE). Refresh before retrying.
         '200':
           description: Empty cart
           content:
@@ -7703,6 +7713,8 @@ paths:
                         minimum: 0
                         maximum: 99
       responses:
+        '503':
+          description: Shared cart unavailable (UNAVAILABLE with details.code CART_UNAVAILABLE). Refresh before retrying.
         '200':
           description: Updated cart
           content:
@@ -7714,7 +7726,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: Quantity exceeds available stock
+          description: Quantity exceeds available stock. CART_CHANGED means another edit won. Reload the cart before retrying.
         '429':
           $ref: '#/components/responses/RateLimited'
     post:
@@ -7723,7 +7735,7 @@ paths:
       summary: Add item to cart
       description: 'Stage 1 cart add/merge. Stage 44: when `cart_stock_check` is on and inventory
 
-        is wired, rejects if resulting line qty would exceed AVAILABLE
+        is wired, grocery caps include this buyer’s live holds. Restaurant items require valid intake and listing
 
         (`409 CART_INSUFFICIENT_STOCK`).
 
@@ -7776,6 +7788,8 @@ paths:
                         maximum: 100000
                         description: Price adjustment in paisa (optional)
       responses:
+        '503':
+          description: Shared cart unavailable (UNAVAILABLE with details.code CART_UNAVAILABLE). Refresh before retrying.
         '201':
           description: Updated cart
           content:
@@ -7785,7 +7799,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: Resulting quantity exceeds available stock (Stage 44)
+          description: Resulting quantity exceeds available stock (Stage 44). CART_CHANGED means another edit won. Reload the cart before retrying.
   /cart/items/{productId}:
     patch:
       tags:
@@ -7797,7 +7811,7 @@ paths:
 
         Stage 41: when `cart_stock_check` is on and inventory is wired, rejects
 
-        quantity above AVAILABLE with `409 CART_INSUFFICIENT_STOCK`.
+        grocery quantity above shared stock plus live own holds with `409 CART_INSUFFICIENT_STOCK`. Menu increases require a sellable dish.
 
         '
       operationId: setCartItemQuantity
@@ -7825,6 +7839,8 @@ paths:
                   maximum: 99
                   description: Absolute quantity; 0 removes the line
       responses:
+        '503':
+          description: Shared cart unavailable (UNAVAILABLE with details.code CART_UNAVAILABLE). Refresh before retrying.
         '200':
           description: Updated cart
           content:
@@ -7834,7 +7850,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '409':
-          description: Quantity exceeds available stock (Stage 41)
+          description: Quantity exceeds available stock (Stage 41). CART_CHANGED means another edit won. Reload the cart before retrying.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -7856,6 +7872,10 @@ paths:
           type: string
           format: uuid
       responses:
+        '409':
+          description: CART_CHANGED means another edit won. Reload the cart before retrying.
+        '503':
+          description: Shared cart unavailable (UNAVAILABLE with details.code CART_UNAVAILABLE). Refresh before retrying.
         '200':
           description: Updated cart
           content:
@@ -7879,7 +7899,7 @@ paths:
         A selected or saved city that does not own the cart store returns
         409 STORE_CITY_MISMATCH; missing enabled fee config returns
         409 CITY_PRICING_UNAVAILABLE. The buyer must submit quoteId to POST /cart/checkout.
-        Cart, options, stock, promo, fee and catalogue pricing are revalidated before
+        Grocery lines must fit entirely in live own holds or entirely in shared stock. Menu orders skip grocery stock checks. Cart, options, stock, promo, fee and catalogue pricing are revalidated before
         order creation. PREPAID or omitted paymentMethod is rejected with
         ONLINE_PAYMENT_UNAVAILABLE unless an isolated YouPI test provider is enabled.
         COD stays available. The response is private and no-store.'
@@ -7893,6 +7913,8 @@ paths:
             schema:
               $ref: '#/components/schemas/CheckoutQuoteRequest'
       responses:
+        '503':
+          description: Shared cart unavailable (UNAVAILABLE with details.code CART_UNAVAILABLE). Refresh before retrying.
         '200':
           description: Buyer-bound server-priced quote, valid for 120 seconds
           headers:
@@ -7945,13 +7967,11 @@ paths:
 
         Stage 38 lite: optional `deliveryNoteCode` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).
 
-        Stage 25 lite: when `cart_stock_check` is on, rejects if AVAILABLE stock cannot cover lines
-
-        (`CART_INSUFFICIENT_STOCK`).
-
-        Stage 46 lite: optional `trimStock: true` auto-trims short lines then retries stock check
-
-        (`pricing.stockTrimmed` / `stockRemoved` when applied).
+        Restaurant orders check intake and listing. When grocery stock checks are active,
+        the full basket must fit live own holds or shared AVAILABLE stock.
+        Otherwise request a new quote after reviewing CART_INSUFFICIENT_STOCK.
+        Quoted checkout cannot auto-trim. After commit, CHECKOUT_ALREADY_PLACED
+        carries the existing orderId if the cart cannot be read.
 
         Stage 28 lite: if `lat`/`lng` (or city) omitted, uses saved `GET /cart/pin` when present;
 
@@ -8032,6 +8052,8 @@ paths:
                   default: PREPAID
                   description: COD = pay at delivery; order confirms without a PSP capture
       responses:
+        '503':
+          description: Shared cart unavailable (UNAVAILABLE with details.code CART_UNAVAILABLE). Refresh before retrying.
         '201':
           description: Order + empty cart + pricing meta
           content:
@@ -8645,8 +8667,8 @@ paths:
     get:
       tags:
       - Cart
-      summary: Check cart lines against AVAILABLE stock
-      description: 'Stage 25 lite — returns per-line `available` vs requested `quantity`.
+      summary: Check grocery stock for the buyer or validate a restaurant menu
+      description: 'Grocery availability includes shared stock and the authenticated buyer’s live holds for that store. Valid menu items echo their requested quantity.
 
         `ok: false` when any line cannot be filled. Does not modify cart.
 
@@ -8664,6 +8686,8 @@ paths:
         schema:
           type: boolean
       responses:
+        '503':
+          description: Shared cart unavailable (UNAVAILABLE with details.code CART_UNAVAILABLE). Refresh before retrying.
         '200':
           description: Stock check result
           content:
@@ -8678,7 +8702,7 @@ paths:
     post:
       tags:
       - Cart
-      summary: Trim cart quantities to AVAILABLE stock
+      summary: Trim grocery quantities to buyer-specific availability or validate a menu
       description: 'Stage 26 lite — for each line: if available is 0 remove the line;
 
         if available is below qty set qty to available. Returns updated cart + stock check.
@@ -8688,6 +8712,10 @@ paths:
       security:
       - bearerAuth: []
       responses:
+        '409':
+          description: CART_CHANGED means another edit won. Reload the cart before retrying.
+        '503':
+          description: Shared cart unavailable (UNAVAILABLE with details.code CART_UNAVAILABLE). Refresh before retrying.
         '200':
           description: Trimmed cart
           content:
@@ -9737,11 +9765,13 @@ paths:
       summary: Check serviceability for lat/lng
       description: 'Per-outlet coverage when store coordinates are configured. GeoHash
 
-        tiles (resolution 7, fallback 6) narrow candidate stores; exact Haversine
+        tiles narrow candidates. Raw Haversine distance must fit the smallest of
 
-        distance, partner intake and linked city hours are checked per hit. An
+        5 km, the city radius and the outlet radius. Each hit reports the effective
 
-        empty/unavailable index falls back to the database scan. Without outlet
+        radiusKm and rounded distanceKm. Check serviceable for the decision,
+
+        which includes intake and city hours. A missing index triggers a scan. Without outlet
 
         coordinates, the legacy city-anchor response is returned with scope=city.
 
@@ -11939,7 +11969,8 @@ paths:
       tags:
       - Dispatch
       summary: Assign rider to packed order
-      description: 'Upserts DispatchAssignment and transitions order PACKED → ASSIGNED when applicable.
+      description: 'Claims an unassigned PACKED order and commits the rider and ASSIGNED event together.
+        Retrying the same rider returns the existing assignment without another notification.
 
         Default seed rider if riderId omitted (development only).
 
@@ -11968,7 +11999,7 @@ paths:
                   format: uuid
       responses:
         '201':
-          description: Assignment created/updated
+          description: Assignment created or returned for the same rider
           content:
             application/json:
               schema:
@@ -11980,7 +12011,9 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Invalid order status for dispatch
+          description: Invalid order status, ineligible rider, missing coordinates or ASSIGNMENT_EXISTS
+        '503':
+          description: Atomic assignment unavailable (ASSIGNMENT_UNAVAILABLE)
         '429':
           $ref: '#/components/responses/RateLimited'
   /dispatch/auto-assign:
@@ -11988,7 +12021,7 @@ paths:
       tags:
       - Dispatch
       summary: Auto-assign all PACKED orders (load + optional distance)
-      description: 'Stage 2 lite. Assigns every PACKED order in store scope (FIFO).
+      description: 'Stage 2 lite. Claims eligible PACKED orders in store scope (FIFO). Skips lost races.
 
         With body.riderId: all go to that rider. Without: score = load×10 + km
 
@@ -12034,6 +12067,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          description: Atomic assignment unavailable (ASSIGNMENT_UNAVAILABLE)
         '429':
           $ref: '#/components/responses/RateLimited'
   /dispatch/offers:
@@ -12092,7 +12127,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Order not PACKED
+          description: Order no longer PACKED or assignment already exists
         '429':
           $ref: '#/components/responses/RateLimited'
   /dispatch/availability:
@@ -12467,8 +12502,8 @@ paths:
       - Dispatch
       summary: Rider accepts an open offer (first wins, rivals withdrawn)
       description: >-
-        Rider-only. Offer must be OFFERED and unexpired; persists the
-        assignment and transitions order → ASSIGNED. Production rechecks
+        Accepts the current offer for this rider and order. The offer must still be open and unexpired.
+        Acceptance, withdrawal of rivals, rider assignment and the ASSIGNED event commit together. Production rechecks
         current online heartbeat, persisted rider identity and real coordinates
         before claiming the offer; offline/stale accept cannot assign.
       operationId: acceptDispatchOffer
@@ -12493,7 +12528,9 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: Offer not open or expired
+          description: Offer not open, expired, reissued during processing, already taken or rider ineligible
+        '503':
+          description: Atomic assignment unavailable (ASSIGNMENT_UNAVAILABLE)
         '429':
           $ref: '#/components/responses/RateLimited'
   /dispatch/offers/{orderId}/decline:
@@ -12835,8 +12872,8 @@ paths:
     post:
       tags:
       - Dispatch
-      summary: Force-assign an escalated order to a rider (ops)
-      description: 'Body { riderId (required), note? }. Closes the escalation.
+      summary: Claim an escalated packed order (ops)
+      description: 'Body { riderId (required), note? }. Closes the escalation on success. A stale escalation cannot replace a rider.
         Partner/manager/admin/support.
 
         '
@@ -12878,6 +12915,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Existing assignment, stale order, ineligible rider or resolved escalation
+        '503':
+          description: Atomic assignment unavailable (ASSIGNMENT_UNAVAILABLE)
         '429':
           $ref: '#/components/responses/RateLimited'
   /notifications/devices:

@@ -1,32 +1,28 @@
 /**
- * Assignment-consistency fault injection against the disposable PostgreSQL
- * integration DB (Phase 3, real persistence path — no prisma mocks).
- *
- * The wedge proven here: `assignOrder`/`acceptOffer` commit the
- * DispatchAssignment row first and run the order module's PACKED→ASSIGNED CAS
- * second; they cannot share one transaction because the transition lives in
- * @faltu/modules/order behind an injected seam (ADR-013). A crash between the
- * two writes strands PACKED-with-assignment, which `reofferStuckOrders`
- * excludes (`dispatch: { is: null }`) — `reconcileStalledAssignments` is the
- * healing sweep.
- *
- * Lives in the monolith (not the dispatch package): the test exercises the
- * real cross-module seam, and domain packages may not import siblings
- * (ADR-013) — the composition root is where the two modules meet.
+ * Exercise the monolith's injected dispatch transaction on guarded PostgreSQL.
+ * New claims must roll back together. The watchdog still repairs assignments
+ * left by older binaries that wrote the rider before transitioning the order.
  */
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';import { prisma } from '@faltu/db';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { prisma } from '@faltu/db';
 import * as dispatch from '@faltu/modules/dispatch';
 import { transitionOrder } from '@faltu/modules/order';
+import { assertIsolatedTestDatabase } from '../../../../scripts/test-db-guard.js';
+import { dispatchOrderTransitions } from './dispatch-order.js';
 
 type Deps = import('@faltu/modules/dispatch').DispatchServiceDeps;
 
 const ODD_ACTOR = 'integration:dispatch-recovery';
 
-const deps: Deps = {
-  transitionOrder: (id: string, status: string, actorId: string) =>
-    transitionOrder(id, status, actorId),
-};
+beforeAll(() => {
+  assertIsolatedTestDatabase({
+    testUrl: process.env.TEST_DATABASE_URL, devUrl: process.env.DEV_DATABASE_URL, nodeEnv: process.env.NODE_ENV,
+  });
+  if (process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL) {
+    throw new Error('Dispatch integration requires the isolated test worker');
+  }
+});
 
 async function seedFixture() {
   const suffix = randomUUID();
@@ -50,9 +46,11 @@ async function seedFixture() {
     },
   });
 
+  const notifyRiderOnAssign = vi.fn(async (_rider: string, _order: string) => undefined);
+  const record = vi.fn();
   const deps: Deps = {
-    transitionOrder: (id: string, status: string, actorId: string) =>
-      transitionOrder(id, status, actorId),
+    ...dispatchOrderTransitions({}, record),
+    notifyRiderOnAssign,
     riderPool: [riderA, riderB],
     // Dispatch must take the immediate-offer path: the empty-assignment pool
     // otherwise computes fleet utilization 1.0 → batch mode queues []. The
@@ -66,7 +64,7 @@ async function seedFixture() {
     riderB,
     storeId,
     orderId,
-    deps,
+    deps, notifyRiderOnAssign, record,
     async openOffers(riders: string[], createdMsAgo = 0) {
       return prisma.dispatchOffer.createManyAndReturn({
         data: riders.map((riderId) => ({
@@ -98,6 +96,29 @@ async function seedFixture() {
 }
 
 type Fixture = Awaited<ReturnType<typeof seedFixture>>;
+
+async function expectWinner(f: Fixture, rider: string, actor: string) {
+  const order = await prisma.order.findUniqueOrThrow({
+    where: { id: f.orderId }, select: { status: true, version: true },
+  });
+  expect(order).toEqual({ status: 'ASSIGNED', version: 1 });
+  expect(await prisma.dispatchAssignment.findMany({
+    where: { orderId: f.orderId }, select: { riderId: true, status: true },
+  })).toEqual([{ riderId: rider, status: 'ASSIGNED' }]);
+  expect(await prisma.orderEvent.findMany({
+    where: { orderId: f.orderId }, select: { fromStatus: true, toStatus: true, actorId: true },
+  })).toEqual([{ fromStatus: 'PACKED', toStatus: 'ASSIGNED', actorId: actor }]);
+  expect(await prisma.dispatchOffer.count({ where: { orderId: f.orderId, status: 'OFFERED' } })).toBe(0);
+  expect(f.notifyRiderOnAssign).toHaveBeenCalledExactlyOnceWith(rider, f.orderId);
+  expect(f.record).toHaveBeenCalledOnce();
+}
+
+async function expectRecoveryEvent(f: Fixture) {
+  expect(await prisma.orderEvent.findMany({
+    where: { orderId: f.orderId }, select: { fromStatus: true, toStatus: true, actorId: true },
+  })).toEqual([{ fromStatus: 'PACKED', toStatus: 'ASSIGNED', actorId: 'system:dispatch-reconcile' }]);
+  expect(f.notifyRiderOnAssign).not.toHaveBeenCalled();
+}
 
 describe('dispatch assignment fault injection (real PostgreSQL)', () => {
   // Run this case alone with the root integration config to attribute recovery
@@ -136,7 +157,6 @@ describe('dispatch assignment fault injection (real PostgreSQL)', () => {
     }
   }, 90_000);
 
-
   it('heals a crash after assignment creation: assignment-first wedge (accept path)', async () => {
     const f = await seedFixture();
     try {
@@ -146,24 +166,27 @@ describe('dispatch assignment fault injection (real PostgreSQL)', () => {
 
       const result = await dispatch.reconcileStalledAssignments(f.deps);
 
-      expect(result).toEqual({ stalled: 1, reconciled: 1 });
+      expect(result.stalled).toBeGreaterThanOrEqual(1);
+      expect(result.reconciled).toBeGreaterThanOrEqual(1);
+      await expectRecoveryEvent(f);
       const after = await prisma.order.findUnique({ where: { id: f.orderId }, select: { status: true, version: true } });
       expect(after?.status).toBe('ASSIGNED');
       expect((after?.version ?? 0) - (before?.version ?? 0)).toBe(1);
       const assignments = await prisma.dispatchAssignment.findMany({ where: { orderId: f.orderId } });
       expect(assignments).toHaveLength(1);
       expect(assignments[0]?.riderId).toBe(f.riderA);
-      // Healing never invents a second offer for the assigned rider.
-      expect(offer?.riderId).toBe(f.riderA);
+      expect(await prisma.dispatchOffer.findMany({
+        where: { orderId: f.orderId }, select: { id: true, riderId: true },
+      })).toEqual([{ id: offer!.id, riderId: f.riderA }]);
     } finally {
       await f.cleanup();
     }
   });
 
-  it('heals the ops path too: assignOrder without transition deps (bounded crash seam)', async () => {
+  it('heals a legacy manual assignment left before its order transition', async () => {
     const f = await seedFixture();
     try {
-      // Direct assignment commit with NO transition dep = the crash shape.
+      // Recreate a legacy partial commit without invoking a fresh claim.
       const row = await prisma.dispatchAssignment.create({
         data: { orderId: f.orderId, riderId: f.riderB, status: 'ASSIGNED' },
       });
@@ -171,7 +194,9 @@ describe('dispatch assignment fault injection (real PostgreSQL)', () => {
       const result = await dispatch.reconcileStalledAssignments(f.deps);
       // The sweep is global and integration files share one database; assert
       // that this fixture was healed instead of an exact global count.
+      expect(result.stalled).toBeGreaterThanOrEqual(1);
       expect(result.reconciled).toBeGreaterThanOrEqual(1);
+      await expectRecoveryEvent(f);
       const fresh = await prisma.order.findUnique({ where: { id: f.orderId }, select: { status: true } });
       expect(fresh?.status).toBe('ASSIGNED');
     } finally {
@@ -199,6 +224,7 @@ describe('dispatch assignment fault injection (real PostgreSQL)', () => {
         select: { status: true, version: true },
       });
       expect(after).toEqual(healed);
+      await expectRecoveryEvent(f);
       const assignments = await prisma.dispatchAssignment.findMany({ where: { orderId: f.orderId } });
       expect(assignments).toHaveLength(1);
       const fresh = await prisma.order.findUnique({ where: { id: f.orderId }, select: { status: true } });
@@ -240,6 +266,7 @@ describe('dispatch assignment fault injection (real PostgreSQL)', () => {
       expect(assignments).toHaveLength(1);
       const winningRider = (fulfilled[0] as { value: { riderId: string } }).value.riderId;
       expect(assignments[0]?.riderId).toBe(winningRider);
+      await expectWinner(f, winningRider, ODD_ACTOR);
       const offers = await prisma.dispatchOffer.findMany({ where: { orderId: f.orderId } });
       expect(offers.filter((o) => o.status === 'ACCEPTED')).toHaveLength(1);
       for (const o of offers) if (o.riderId !== winningRider) expect(o.status).not.toBe('ACCEPTED');
@@ -319,24 +346,100 @@ describe('dispatch assignment fault injection (real PostgreSQL)', () => {
     }
   });
 
-  it('two riders racing the same order keep a single assignment row (upsert semantics)', async () => {
+  it('allows only one manual winner, including a retry without another push', async () => {
     const f = await seedFixture();
     try {
-      const settled = await Promise.allSettled([
-        dispatch.assignOrder(f.orderId, f.riderA, ODD_ACTOR, f.deps),
-        dispatch.assignOrder(f.orderId, f.riderB, ODD_ACTOR, f.deps),
-      ]);
-      // An overlapping write may transiently hit the version CAS
-      // (READ COMMITTED row lock) — that is an ops-retryable conflict, never
-      // silent corruption. What must hold regardless of interleaving:
-      const rejected = settled.filter((s) => s.status === 'rejected') as {
-        reason: { details?: { code?: string }; code?: string };
-      }[];
-      for (const s of rejected) expect(s.reason.details?.code).toBe('STALE_ORDER_VERSION');
-      const fresh = await prisma.order.findUnique({ where: { id: f.orderId }, select: { status: true } });
-      expect(fresh?.status).toBe('ASSIGNED');
-      const assignments = await prisma.dispatchAssignment.findMany({ where: { orderId: f.orderId } });
-      expect(assignments).toHaveLength(1);
+      await f.openOffers([f.riderA, f.riderB]);
+      const results = await Promise.allSettled([f.riderA, f.riderB].map(rider =>
+        dispatch.assignOrder(f.orderId, rider, ODD_ACTOR, f.deps)));
+      const wins = results.filter(r => r.status === 'fulfilled');
+      expect(wins).toHaveLength(1);
+      expect(results.find(r => r.status === 'rejected')).toMatchObject({
+        reason: { statusCode: 409, details: { code: 'ASSIGNMENT_EXISTS' } },
+      });
+      const winner = wins[0]!.value.riderId!;
+      expect([f.riderA, f.riderB]).toContain(winner);
+      const replay = await dispatch.assignOrder(f.orderId, winner, ODD_ACTOR, f.deps);
+      expect(replay.id).toBe(wins[0]!.value.id);
+      await expectWinner(f, winner, ODD_ACTOR);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it.each(['manual', 'offer'])('rejects the stale %s claim after the other path commits', async (slow) => {
+    const f = await seedFixture();
+    try {
+      await f.openOffers([f.riderA, f.riderB]);
+      const manual = (deps: Deps) => dispatch.assignOrder(f.orderId, f.riderB, ODD_ACTOR, deps);
+      const offer = (deps: Deps) => dispatch.acceptOffer(f.orderId, f.riderA, f.riderA, deps);
+      // Force the losing request to finish its pre-checks before its rival wins.
+      // Neither winner depends on sleeps or a particular DB scheduling order.
+      const stale: Deps = {
+        ...f.deps,
+        commitAssignment: async (id, actor, claim) => {
+          if (slow === 'manual') await offer(f.deps);
+          else await manual(f.deps);
+          return f.deps.commitAssignment!(id, actor, claim);
+        },
+      };
+      await expect(slow === 'manual' ? manual(stale) : offer(stale)).rejects.toMatchObject({ statusCode: 409 });
+      const wonOffer = slow === 'manual';
+      await expectWinner(f, wonOffer ? f.riderA : f.riderB, wonOffer ? f.riderA : ODD_ACTOR);
+      const accepted = await prisma.dispatchOffer.findMany({
+        where: { orderId: f.orderId, status: 'ACCEPTED' }, select: { riderId: true },
+      });
+      expect(accepted).toEqual(wonOffer ? [{ riderId: f.riderA }] : []);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it('leaves a reissued offer open when an earlier acceptance reaches the lock late', async () => {
+    const f = await seedFixture();
+    try {
+      const [old] = await f.openOffers([f.riderA]);
+      const stale: Deps = {
+        ...f.deps,
+        commitAssignment: async (id, actor, claim) => {
+          const refreshed = await dispatch.createOffers(id, [f.riderA], f.deps);
+          expect(refreshed).toHaveLength(1);
+          expect(refreshed[0]!.id).not.toBe(old!.id);
+          return f.deps.commitAssignment!(id, actor, claim);
+        },
+      };
+      await expect(dispatch.acceptOffer(f.orderId, f.riderA, f.riderA, stale))
+        .rejects.toMatchObject({ statusCode: 409, details: { code: 'OFFER_TAKEN' } });
+      expect(await prisma.dispatchAssignment.count({ where: { orderId: f.orderId } })).toBe(0);
+      expect(await prisma.dispatchOffer.count({ where: { orderId: f.orderId, status: 'OFFERED' } })).toBe(1);
+      expect(f.notifyRiderOnAssign).not.toHaveBeenCalled();
+      await dispatch.acceptOffer(f.orderId, f.riderA, f.riderA, f.deps);
+      await expectWinner(f, f.riderA, f.riderA);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it('an intervening cancellation prevents both assignment and notification', async () => {
+    const f = await seedFixture();
+    try {
+      await f.openOffers([f.riderA]);
+      const deps: Deps = {
+        ...f.deps,
+        commitAssignment: async (id, actor, claim) => {
+          expect((await transitionOrder(id, 'CANCELLED', 'cancel'))?.status).toBe('CANCELLED');
+          return f.deps.commitAssignment!(id, actor, claim);
+        },
+      };
+      await expect(dispatch.acceptOffer(f.orderId, f.riderA, f.riderA, deps))
+        .rejects.toMatchObject({ statusCode: 409 });
+      expect(await prisma.dispatchAssignment.count({ where: { orderId: f.orderId } })).toBe(0);
+      expect(await prisma.dispatchOffer.count({ where: { orderId: f.orderId, status: 'ACCEPTED' } })).toBe(0);
+      expect(await prisma.orderEvent.findMany({
+        where: { orderId: f.orderId }, select: { toStatus: true },
+      })).toEqual([{ toStatus: 'CANCELLED' }]);
+      expect(f.notifyRiderOnAssign).not.toHaveBeenCalled();
+      expect(f.record).not.toHaveBeenCalled();
     } finally {
       await f.cleanup();
     }
@@ -360,30 +463,27 @@ describe('dispatch assignment fault injection (real PostgreSQL)', () => {
     }
   });
 
-  it('failed CAS rolls back cleanly and the wedge stays healable (rollback + retry cycle)', async () => {
+  it('rolls back every write on a crash inside the claim and allows one clean retry', async () => {
     const f = await seedFixture();
     try {
-      await f.openOffers([f.riderA]);
-      const before = await prisma.order.findUnique({ where: { id: f.orderId }, select: { version: true } });
-      const crashDeps: Deps = { transitionOrder: () => Promise.reject(new Error('CRASH_AFTER_CREATE')) };
-      await expect(dispatch.acceptOffer(f.orderId, f.riderA, ODD_ACTOR, crashDeps)).rejects.toThrow(
-        'CRASH_AFTER_CREATE',
-      );
-      const mid = await prisma.order.findUnique({ where: { id: f.orderId }, select: { status: true, version: true } });
-      // The aborted CAS left the lifecycle untouched...
-      expect(mid?.status).toBe('PACKED');
-      expect(mid?.version).toBe(before?.version);
-      const assignments = await prisma.dispatchAssignment.findMany({ where: { orderId: f.orderId } });
-      expect(assignments).toHaveLength(1);
-      // ...and the real sweep completes the interrupted transition once.
-      // The sweep is global: another test file may leave a stalled assignment
-      // in the shared integration DB. Assert this wedge healed; the version
-      // delta below proves it transitioned exactly once.
-      const healed = await dispatch.reconcileStalledAssignments(f.deps);
-      expect(healed.reconciled).toBeGreaterThanOrEqual(1);
-      const after = await prisma.order.findUnique({ where: { id: f.orderId }, select: { status: true, version: true } });
-      expect(after?.status).toBe('ASSIGNED');
-      expect((after?.version ?? 0) - (before?.version ?? 0)).toBe(1);
+      await f.openOffers([f.riderA, f.riderB]);
+      const crash: Deps = {
+        ...f.deps,
+        commitAssignment: (id, actor, claim) => f.deps.commitAssignment!(id, actor, async tx => {
+          await claim(tx);
+          throw new Error('CRASH_AFTER_CREATE');
+        }),
+      };
+      await expect(dispatch.acceptOffer(f.orderId, f.riderA, ODD_ACTOR, crash)).rejects.toThrow('CRASH_AFTER_CREATE');
+      expect(await prisma.order.findUnique({ where: { id: f.orderId }, select: { status: true, version: true } }))
+        .toEqual({ status: 'PACKED', version: 0 });
+      expect(await prisma.dispatchAssignment.count({ where: { orderId: f.orderId } })).toBe(0);
+      expect(await prisma.orderEvent.count({ where: { orderId: f.orderId } })).toBe(0);
+      expect(await prisma.dispatchOffer.count({ where: { orderId: f.orderId, status: 'OFFERED' } })).toBe(2);
+      expect(f.notifyRiderOnAssign).not.toHaveBeenCalled();
+      expect(f.record).not.toHaveBeenCalled();
+      await dispatch.acceptOffer(f.orderId, f.riderA, ODD_ACTOR, f.deps);
+      await expectWinner(f, f.riderA, ODD_ACTOR);
     } finally {
       await f.cleanup();
     }
@@ -442,6 +542,7 @@ describe('dispatch assignment fault injection (real PostgreSQL)', () => {
       // cannot commit a second ASSIGNED edge. Exactly one version increment.
       const delta = (fresh?.version ?? 0) - (before?.version ?? 0);
       expect(delta).toBe(1);
+      await expectRecoveryEvent(f);
     } finally {
       await f.cleanup();
     }

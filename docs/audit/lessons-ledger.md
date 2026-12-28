@@ -1,6 +1,6 @@
 # Lessons Ledger
 
-**Last Updated:** 2026-12-17
+**Last Updated:** 2026-12-27
 **Status: Implemented** — failure-response ledger for the implementation loop.
 
 > The self-improving half of the loop. Every fix that taught the codebase something
@@ -35,6 +35,15 @@
 ---
 
 ## Entries
+
+### 2026-12-26 — Buyer stock and checkout recovery
+
+- **Symptom** A cart could reject its own held item, require stock for a menu item or reappear after a remote clear.
+- **Root cause** Public catalog counts were reused for buyers. A process-local copy could override a shared miss. The DELETE routes omitted the release hook.
+- **Fix** Scope reads to the buyer and outlet, branch on server-owned fulfilment mode, release holds on deletion and use the shared cart as the authority.
+- **Prevention rule** Exercise the mounted router with two buyers, final-unit holds, a missing key and failed reads on each side of order creation. Require one known order on recovery.
+- **Concurrent edits** Two adds for the same last unit could reuse one hold and merge twice. Save only against the snapshot used for stock checks. Test missing-key creation and concurrent changes before add, trim, update and removal. Recheck the absolute hold target under the inventory lock so two requests for one unit cannot reserve two units.
+- **Promoted** Cart route and service tests cover these paths with synthetic stores. PostgreSQL and Redis acceptance remains separate.
 
 ### 2026-12-17 — Account changes, interrupted orders and support retries
 
@@ -290,6 +299,13 @@
 - **Promoted:** not yet.
 
 - **2026-08 recurrence:** mobile theme task hit the same 3-segment trap on `@faltu/modules/web-tokens/rn` (TS2307 + node ERR_MODULE_NOT_FOUND — subpath bound at `@faltu/modules`). Per the prevention rule, package renamed to `@faltu/web-tokens` (commit b94ff06); subpath `@faltu/web-tokens/rn` now resolves in all 9 mobile apps. Prefer 2-segment names for any new workspace package; root tsconfig `paths` only masks the issue for TS in the monolith, not for node/Metro consumers.
+
+### 2026-12-27 — Check compiled workspace imports separately from image startup
+
+- **Symptom.** Plain Node rejected the monolith's order module with `ERR_UNSUPPORTED_DIR_IMPORT`. The gateway's optional event-bus import hit the same error.
+- **Cause.** The pnpm workspace lacks the nested export map created during image packaging. A source watcher can resolve TypeScript instead and conceal a missing build.
+- **Fix.** The two `start:local` commands retry only affected imports from compiled backend callers. The production image keeps its own export map.
+- **Prevention.** Run `scripts/backend-local-start.test.mjs` and test both compiled apps, including the optional event-bus import. Check service health independently of import resolution.
 
 ### 2026-08-21 — pnpm verify fails on stale TEST_CATALOG.md after test-file changes
 
@@ -1036,9 +1052,9 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 
 - **Symptom:** `security.yml` Gitleaks step reported 14 findings and failed CI on `master`-bound branches.
 - **Root cause:** A committed local pnpm store under `.pnpm-store/` (historical `f76837e0a`, removed in `a99471e41`) contained third-party package test fixtures that looked like secrets, and two synthetic supplier idempotency header values (`receipt-header-key-0001` family) appeared in the support module.
-- **Fix:** Narrow allowlist in `.gitleaks.toml` (path/regex for `.pnpm-store/` and the synthetic key) plus exact fingerprints in `.gitleaksignore`; workflow passes `--config=/repo/.gitleaks.toml`. Default rules and all other findings remain active; the scanner was not disabled. No history rewrite.
+- **Correction (2026-12-26):** The original allowlist-only configuration did not import the default rules. The correction uses only `[extend]` with `useDefault = true`. Keep the existing individual fingerprints under review. Require a synthetic positive and negative control with the pinned scanner and a redacted full-history rescan before closing #419.
 - **Prevention rule:** Keep `.pnpm-store/` gitignored; mark synthetic test secrets with an unmistakable fixture prefix and fingerprint them in `.gitleaksignore`; never weaken the scanner or disable default rules. Gitleaks CI stays the authority when local history is corrupt (`ecfc48ecd` loose object).
-- **Verification:** `security.yml` Gitleaks ✅ on `1b14d29d0` and later heads. No raw values were printed, committed or shared.
+- **Verification:** The earlier green history job did not establish detector coverage. The configuration regression checks rule inheritance only.
 - **Promoted:** Not yet (scanner config already encodes the rule).
 
 ### 2026-12-06 — Stale `docs/TEST_CATALOG.md` blocks the pre-push hook
@@ -1130,3 +1146,11 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Prevention rule:** After any advisory remediation, run `pnpm audit --audit-level=moderate` and grep the lockfile for old vulnerable versions before declaring clean; update all workspace manifests sharing a vulnerable devDependency, not just the root. Smoke-test major-crossing transitive override consumers (`test-exclude`, `@sentry/bundler-plugins`, `@expo/fingerprint`).
 - **Verification:** Worktree `chore/deps-advisories-20261219` at `d01311b53`: `pnpm verify` exit 0 (root 450 files/4,620 passed, 1 skipped; buyer-mobile 25 files/295 passed), `pnpm check:monorepo` exit 0, `pnpm audit --audit-level=moderate` exit 0 (0 advisories). Logs `/tmp/opencode/verify-deps-409-final.log`, `/tmp/opencode/check-monorepo-deps-409-final.log`, `/tmp/opencode/audit-deps-409-verify.log`. Independent `security-reviewer` and `qa-reliability` static reviews returned APPROVE; no native prebuild or remote CI run.
 - **Promoted:** Not yet.
+
+### 2026-12-27 — Two dispatch requests could notify two different riders
+
+- **Symptom.** Competing manual assignments could both report success for one order.
+- **Root cause.** An upsert could replace the rider independently of the order version check. A later read of ASSIGNED did not identify the winner.
+- **Fix.** The canonical order transaction runs an insert-only rider claim and any offer changes before recording the event. Dispatch notifies after a successful commit. Late escalations cannot transfer an assignment.
+- **Prevention rule.** Race manual claims, offer acceptances, cancellation and retries. Check the stored winner, event count, version, offer states and notification recipient together.
+- **Verification.** Unit cases cover failed claims and stale retries. Run `dispatch-assignment-recovery.integration.test.ts` and `order-cas-race.integration.test.ts` on isolated services to verify real lock and rollback behavior.

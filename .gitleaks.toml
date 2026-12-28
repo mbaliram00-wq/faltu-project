@@ -1,8 +1,3 @@
-[allowlist]
-description = "Allowlisted false positives: third-party pnpm store test fixtures and synthetic idempotency keys in supplier tests"
-paths = [
-  '''\.pnpm-store/''',
-]
-regexes = [
-  '''receipt-header-key-0001''',
-]
+# Keep the built-in rules active. Limit exceptions to reviewed fingerprints.
+[extend]
+useDefault = true

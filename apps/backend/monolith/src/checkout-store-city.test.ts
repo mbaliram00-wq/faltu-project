@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { assertCheckoutStoreCityMatch, resolveCheckoutStoreCity } from './checkout-store-city.js';
+import { assertCheckoutDestination, assertCheckoutStoreCityMatch, resolveCheckoutStoreCity } from './checkout-store-city.js';
 
 const CITIES = [
   { slug: 'patna', defaultStoreId: 'legacy-store' },
@@ -18,6 +18,27 @@ function deps(
     listCities: overrides.listCities ?? vi.fn(async () => CITIES),
   };
 }
+
+describe('checkout destination eligibility', () => {
+  const hit = {
+    storeId: 's1', citySlug: 'patna', openNow: true, openLocal: '07:00', closeLocal: '22:00',
+    distanceKm: 5, radiusKm: 5, serviceable: false,
+  };
+
+  it('refuses an ineligible pin even when its displayed distance equals the radius', () => {
+    expect(() => assertCheckoutDestination(hit, true))
+      .toThrow(expect.objectContaining({ details: expect.objectContaining({ code: 'NOT_SERVICEABLE' }) }));
+    expect(() => assertCheckoutDestination({ ...hit, serviceable: true }, true)).not.toThrow();
+  });
+
+  it('preserves the operating-hours error and only permits optional demo pins on open outlets', () => {
+    for (const pinned of [true, false]) {
+      expect(() => assertCheckoutDestination({ ...hit, openNow: false }, pinned))
+        .toThrow(expect.objectContaining({ details: expect.objectContaining({ code: 'STORE_CLOSED' }) }));
+    }
+    expect(() => assertCheckoutDestination(hit, false)).not.toThrow();
+  });
+});
 
 describe('cart checkout store-city integrity', () => {
   it('returns the persisted explicit store city without using client hint', async () => {

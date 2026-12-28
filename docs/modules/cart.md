@@ -1,7 +1,7 @@
 # Cart Module
 
-**Last Updated:** 2026-11-12
-**Status: Partial** — Redis-backed cart (key `faltu:cart:{userId}`, TTL 7d) with in-process fallback
+**Last Updated:** 2026-12-26
+**Status: Partial** — Redis-backed cart (key `faltu:cart:{userId}`, TTL 7d) with a local map for fixtures without a shared adapter
 
 **Implemented:** cart customizations (`POST /cart/items`, `PUT /cart`) — `CartItemCustomization[]` stored on cart lines and in `OrderItem.customizations` (Prisma `Json?` field). Schema validates `name` (1–64 chars), `value` (1–256 chars), `pricePaisa` (optional, nonnegative). Merge behavior: same `productId` adds quantities; customizations on new lines stored as-is.
 **Package:** `@faltu/modules/cart` · **Mount:** `/cart`
@@ -11,7 +11,7 @@
 | Method | Path | Auth | Behavior |
 | --- | --- | --- | --- |
 | `GET` | `/cart` | opaque session | Current cart |
-| `GET` | `/cart/stock-check` | opaque session | Stage 25 AVAILABLE vs line qty |
+| `GET` | `/cart/stock-check` | opaque session | Grocery stock plus the buyer’s live holds, or menu validation |
 | `POST` | `/cart/trim-stock` | opaque session | Stage 26 reduce qtys / drop zero-stock lines |
 | `GET` | `/cart/pin` | opaque session | Stage 27/49 saved pin + optional `label` |
 | `PUT` | `/cart/pin` | opaque session | Stage 27/49 save lat/lng/citySlug/label |
@@ -34,13 +34,13 @@
 Adding an item from a different store returns **409 `CART_STORE_MISMATCH`** and preserves the existing cart. The buyer must explicitly clear/replace the cart first; UI conflict dialogs perform the clear only after confirmation. Reorder remains a separate explicit cart replacement operation. Checkout uses composition-root `createOrder` (reserve + price).
 Checkout quote flow:
 - Buyer requests `POST /cart/quote` with a real delivery pin, optional city hint, tip, promo and checkout instructions. Production derives an omitted city from the persisted cart store via monolith dependency injection; it never defaults to Gurgaon. A supplied/saved city must match the store's durable mapping or the request fails before fees or stock effects.
-- Server validates current AVAILABLE stock and serviceability, reads catalogue and active add-on prices, resolves delivery fee/surge/promo, and returns integer-paisa line totals + payable total.
+- Server validates buyer-specific grocery stock or restaurant sellability and serviceability, reads catalogue and active add-on prices, resolves delivery fee/surge/promo, and returns integer-paisa line totals + payable total.
 - Quote is bound to the authenticated buyer, store, cart fingerprint and checkout options; it expires after 120 seconds. Response is `Cache-Control: private, no-store`.
 - Quote creation is read-only: it does not create an order or reserve HARD stock.
 - Buyer places the order with the returned `quoteId`. Server recomputes current stock, fees, promo and catalogue/add-on price fingerprint before calling order creation. Order module checks that fingerprint again immediately before stock reservation / DB create.
 - Any cart/options/price/fee/promo drift fails with **409 `CHECKOUT_QUOTE_CHANGED`**; expired/missing/foreign quote fails with **409 `CHECKOUT_QUOTE_EXPIRED`**. Buyer must review a fresh quote and tap Pay again.
 - Quote is deleted after successful order creation. Payment creation still uses the order's persisted `totalPaisa`, not a client amount.
-- Legacy checkout callers may omit `quoteId` during migration; buyer-mobile supplies it.
+- The HTTP checkout requires `quoteId`. Internal fixtures can call the service without it.
 - **Durable demand layer (consolidation):** a quoted checkout first claims `(buyerId, quoteId)` in the `OrderCreationIdempotency` table (payload hash = cart+options fingerprints) before touching the TTL'd Redis quote. Commit after order creation; release on any pre-create failure; a committed claim replays the existing order instead of re-creating a duplicate after a crash between ORDER_COMMIT and the HTTP reply. Lost replies inside the 120s window also replay via the `faltu:checkout-quote-use:{quoteId}` marker (same intent) or fail `CHECKOUT_QUOTE_USED` (different intent / other buyer).
 
 
@@ -52,12 +52,47 @@ Checkout quote flow:
 
 Reorder uses injected `getOrderLinesForReorder` (monolith → order module).
 
+## Stock and recovery
+
+The server identifies the vertical from the outlet. For restaurants, adding or
+increasing a line requires an open, approved kitchen and listed products at the
+same outlet. Menu carts never use grocery stock or place grocery holds. A buyer
+can still remove a withdrawn dish. Stock checks on a valid menu echo requested
+quantities because restaurant availability has no grocery quantity counter.
+
+For groceries, each stock read includes shared AVAILABLE stock and only the
+authenticated buyer’s unexpired SOFT quantity for the exact store and SKU.
+This projection has no effect on the public catalog. On an increase, the
+inventory transaction rechecks the buyer’s hold and reserves only the shortfall
+to the target quantity. Two equal requests do not reserve the same quantity
+twice. A failed cart save can leave a hold for reuse or expiry. A larger
+competing request can still leave a surplus until expiry.
+
+Quote and checkout additionally require a basket
+that can be promoted wholly from live holds or reserved wholly from AVAILABLE.
+A mixed basket that needs both sources must be reviewed and quoted again.
+Explicit removal or clearing attempts to release only the buyer’s holds.
+Expiry remains the recovery mechanism for uncertain writes and cleanup errors.
+
+Each add, quantity change, removal, trim or clear uses the exact cart read
+before validation. Redis creates missing keys with NX and compares existing
+bytes before a write or delete. On 409 `CART_CHANGED`, reload the basket and
+review the new quantity. Bulk updates still apply one line at a time. Explicit
+full replacement and reorder retain their existing replacement semantics.
+
+With a configured adapter, a missing key means the shared cart is empty.
+A storage failure or unreadable cart returns 503 with `details.code` set to
+`CART_UNAVAILABLE`. Refresh before retrying a mutation. If checkout already
+committed and the final cart read fails, use the order ID in
+`CHECKOUT_ALREADY_PLACED`. Failure to read a supplemental replay marker alone
+does not hide a committed success.
+
 ## Storage
 
 | Layer | Role |
 | --- | --- |
 | Redis (`REDIS_URL`) | Primary; configured at monolith via `configureCartKv` / `configureFavoritesKv` |
-| In-process Map | Fallback if Redis errors; always used in unit tests |
+| In-process Map | Used for carts only when no shared adapter is configured |
 
 Cart key: `faltu:cart:{userId}` (7d). Favorites: `faltu:favorites:{userId}` (90d).
 Pin: `faltu:buyer:pin:{userId}` (90d). Not durable across Redis flush / TTL expiry.

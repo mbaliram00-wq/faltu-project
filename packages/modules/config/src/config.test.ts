@@ -727,6 +727,41 @@ describe('serviceability', () => {
     ).rejects.toMatchObject({ statusCode: 400 });
   });
 
+  it.each([
+    // Outlet radius, city radius, metres from outlet, eligible, effective radius.
+    [8, 8, 4_999, true, 5],
+    [8, 8, 5_000, true, 5],
+    [5, 8, 5_000.3, false, 5],
+    [8, 8, 6_000, false, 5],
+    [3, 8, 3_001, false, 3],
+    [8, 3, 3_001, false, 3],
+    [null, 3, 3_000.3, false, 3],
+  ] as const)('checks outlet %s km and city %s km at %s m before rounding', async (
+    outletRadius, cityRadius, metres, allowed, effectiveRadius,
+  ) => {
+    const values = new Map<string, string>();
+    const kv = {
+      async get(key: string) { return values.get(key) ?? null; },
+      async set(key: string, value: string) { values.set(key, value); },
+    };
+    await updateCity('gurgaon', { radiusKm: cityRadius }, { kv });
+    const store = {
+      id: 'outlet', citySlug: 'gurgaon', lat: 0, lng: 0,
+      radiusKm: outletRadius, isOpen: true, intakeMode: 'OPEN', cuisine: null,
+    };
+    const prisma = { store: { findUnique: vi.fn().mockResolvedValue(store) } };
+    const result = await checkServiceability({
+      storeId: store.id, lat: (metres / 1_000) * 180 / (6_371 * Math.PI), lng: 0,
+      now: new Date('2026-07-25T12:00:00.000Z'),
+    }, { kv, prisma: prisma as never });
+    expect(result.serviceable).toBe(allowed);
+    expect(result.hits[0]).toMatchObject({
+      radiusKm: effectiveRadius, distanceKm: Math.round(metres) / 1_000,
+      serviceable: allowed, openNow: true, etaMinutes: allowed ? 10 : null,
+    });
+    expect(result.best?.storeId).toBe(allowed ? store.id : undefined);
+  });
+
   it('checkServiceability uses per-store coords override for storeId', async () => {
     const noonUtc = new Date('2026-07-25T12:00:00.000Z');
     const findUnique = vi.fn().mockResolvedValue({

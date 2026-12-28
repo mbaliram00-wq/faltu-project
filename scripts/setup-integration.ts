@@ -1,5 +1,4 @@
 import { execSync, spawn } from 'node:child_process';
-import { createHmac } from 'node:crypto';
 import { connect } from 'node:net';
 import { resolve } from 'node:path';
 import { Redis } from 'ioredis';
@@ -145,181 +144,88 @@ export function unrefTimer(timer: unknown): void {
 
 let riderPingTimer: ReturnType<typeof setInterval> | undefined;
 
-/**
- * Seeded dispatch pool — both riders stand at the same point on purpose: the
- * matcher normalises every factor across the pool, so identical positions
- * make the distance factors tie instead of cancelling each other out.
- */
-const RIDER_POSITIONS: { id: string; lat: number; lng: number }[] = [
-  { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', lat: 28.4595, lng: 77.0266 },
-  { id: 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2', lat: 28.60, lng: 77.15 },
+// Match packages/db/prisma/seed.ts. Moving these riders on the first heartbeat
+// can make the speed guard reject both positions before a test has started.
+const RIDER_POSITIONS = [
+  { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', lat: 28.461, lng: 77.028 },
+  { id: 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2', lat: 28.44, lng: 77.05 },
 ];
 
-/** Seed ids shared with the journey tests. */
-const FIXTURE = {
-  buyerId: '11111111-1111-4111-8111-111111111111',
-  adminId: '99999999-9999-4999-8999-999999999999',
-  partnerId: '88888888-8888-4888-8888-888888888888',
-  pickerId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-  riderId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-  darkStoreId: '22222222-2222-4222-8222-222222222222',
-  darkProductId: '33333333-3333-4333-8333-333333333333',
-  menuStoreId: '61000000-0000-4000-8000-000000000001',
-  menuProductId: '61000000-0000-4000-8000-000000000101',
-} as const;
+type RiderRequest = (url: string, init: RequestInit) => Promise<Response>;
 
-async function api(
-  method: string,
-  path: string,
-  opts: { token?: string; body?: unknown } = {},
-): Promise<{ status: number; body: any }> {
-  const res = await fetch(`${SERVER_URL}${path}`, {
-    method,
-    headers: {
-      ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}),
-      ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
-    },
-    ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
-  });
-  const body = await res.json().catch(() => null);
-  return { status: res.status, body };
-}
-
-async function devLogin(userId: string, role: string, storeId?: string): Promise<string | null> {
-  const res = await api('POST', '/auth/dev-login', {
-    body: { userId, role, ...(storeId ? { storeId } : {}) },
-  });
-  return res.status === 200 ? ((res.body as { token: string }).token ?? null) : null;
-}
-
-/**
- * Put the pool rider on shift: the dispatch matcher drops positions older
- * than 90s, so a rider app's heartbeat is part of the environment a delivery
- * journey needs. The suite therefore pings the pool riders every 15s (the
- * cadence a real rider app uses) for as long as the suite runs.
- */
-async function pingRiderPositions(): Promise<void> {
+export async function pingRiderPositions(request: RiderRequest = fetch): Promise<void> {
+  // One deadline covers both sequential logins and pings, shorter than the heartbeat.
+  const signal = AbortSignal.timeout(10_000);
   for (const rider of RIDER_POSITIONS) {
-    try {
-      const login = await fetch(`${SERVER_URL}/auth/dev-login`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ userId: rider.id, role: 'rider' }),
-      });
-      if (!login.ok) continue;
-      const { token } = (await login.json()) as { token: string };
-      await fetch(`${SERVER_URL}/dispatch/location`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ lat: rider.lat, lng: rider.lng }),
-      });
-    } catch {
-      /* best effort — the next tick retries */
-    }
+    const login = await request(`${SERVER_URL}/auth/dev-login`, {
+      method: 'POST', redirect: 'error', signal,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: rider.id, role: 'rider' }),
+    });
+    if (!login.ok) throw new Error(`Integration rider login failed (HTTP ${login.status})`);
+    const { token } = await login.json() as { token?: unknown };
+    if (typeof token !== 'string' || !token.trim()) throw new Error('Integration rider login missing token');
+    const ping = await request(`${SERVER_URL}/dispatch/location`, {
+      method: 'POST', redirect: 'error', signal,
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ lat: rider.lat, lng: rider.lng }),
+    });
+    if (!ping.ok) throw new Error(`Integration rider location failed (HTTP ${ping.status})`);
   }
 }
 
 /**
- * Give the pool rider dispatch history.
- *
- * The matcher scores riders on distance, rating, idle time, store familiarity
- * and surge acceptance, then normalises every factor across the pool and only
- * offers when the best score clears the "good match" threshold (0.5). On a
- * pristine database no rider has any history, so all factors tie at 0.5 and
- * every order escalates to ops instead of being offered to a rider — a
- * delivery journey cannot run.
- *
- * This fixture replays delivered orders for the journey test's rider (the
- * pool's other rider keeps none), at both seeded stores, so store familiarity
- * and idle time separate the two riders and the test's rider is the one the
- * matcher offers the order to. All of it is disposable test data inside the
- * isolated database.
+ * Matching reads last assignment time and per-store counts. Insert only
+ * historical observations for a fixture-only buyer, outside current payout
+ * windows. No checkout, inventory mutation, proof, payment or external I/O.
+ * A single PostgreSQL statement rolls back all rows on any postcondition failure.
  */
-async function seedDispatchHistory(): Promise<void> {
-  const buyer = await devLogin(FIXTURE.buyerId, 'buyer');
-  const admin = await devLogin(FIXTURE.adminId, 'admin');
-  const picker = await devLogin(FIXTURE.pickerId, 'picker', FIXTURE.darkStoreId);
-  const partnerMenu = await devLogin(FIXTURE.partnerId, 'partner', FIXTURE.menuStoreId);
-  const rider = await devLogin(FIXTURE.riderId, 'rider');
-  const webhookSecret = readRootEnv('PAYMENT_WEBHOOK_SECRET') ?? 'dev-webhook-secret-change-me';
-  if (!buyer || !admin || !picker || !partnerMenu || !rider) return;
+export async function seedDispatchHistory(
+  db: IsolatedTestDb,
+  execute: (url: string, sql: string) => { ok: boolean } | Promise<{ ok: boolean }>,
+): Promise<void> {
+  const target = assertIsolatedTestDatabase({
+    testUrl: db.url, devUrl: readRootEnv('DATABASE_URL'), nodeEnv: process.env['NODE_ENV'],
+  });
+  if (target.dbName !== db.dbName) throw new Error('Mismatched dispatch history database');
 
-  const stores = [
-    // Dark store: the pick floor (picker) takes it to PACKED.
-    { storeId: FIXTURE.darkStoreId, productId: FIXTURE.darkProductId, steps: ['PICKING', 'PACKED'], actor: picker },
-    // Menu store: the kitchen (partner) takes it to PACKED.
-    {
-      storeId: FIXTURE.menuStoreId,
-      productId: FIXTURE.menuProductId,
-      steps: ['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED'],
-      actor: partnerMenu,
-    },
-    // A second dark-store run so the rider is familiar with that store too.
-    { storeId: FIXTURE.darkStoreId, productId: FIXTURE.darkProductId, steps: ['PICKING', 'PACKED'], actor: picker },
-    // A second menu-store run so the rider is familiar with that store too.
-    {
-      storeId: FIXTURE.menuStoreId,
-      productId: FIXTURE.menuProductId,
-      steps: ['STORE_ACCEPTED', 'PICKING', 'PACKING', 'PACKED'],
-      actor: partnerMenu,
-    },
-  ];
+  const result = await execute(target.url, `
+    DO $fixture$
+    DECLARE
+      buyer CONSTANT text := 'af000000-0000-4000-8000-000000000001';
+      rider CONSTANT text := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+      finished CONSTANT timestamp := CURRENT_TIMESTAMP - INTERVAL '90 days';
+      shop text;
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM "User" WHERE id = rider AND role = 'rider' AND "deletedAt" IS NULL) THEN
+        RAISE EXCEPTION 'Missing dispatch fixture rider';
+      END IF;
+      INSERT INTO "User" (id, role, "createdAt", "updatedAt") VALUES (buyer, 'buyer', finished, finished);
 
-  for (const store of stores) {
-    const created = await api('POST', '/orders', {
-      token: buyer,
-      body: { storeId: store.storeId, items: [{ productId: store.productId, quantity: 1 }] },
-    });
-    if (created.status >= 400) continue;
-    const orderId = (created.body as { id: string }).id;
+      FOREACH shop IN ARRAY ARRAY['22222222-2222-4222-8222-222222222222', '61000000-0000-4000-8000-000000000001']
+      LOOP
+        INSERT INTO "Order" (id, "buyerId", "storeId", status, "paymentMethod", "createdAt", "deliveredAt", "updatedAt")
+          SELECT gen_random_uuid()::text, buyer, shop, 'DELIVERED', 'COD', finished, finished, finished
+          FROM generate_series(1, 2);
 
-    const checkout = await api('POST', '/payments/checkout', { token: buyer, body: { orderId } });
-    if (checkout.status >= 400) continue;
-    const paymentId = (checkout.body as { id: string }).id;
+        INSERT INTO "DispatchAssignment" (id, "orderId", "riderId", status, "createdAt", "updatedAt")
+          SELECT gen_random_uuid()::text, id, rider, 'ASSIGNED', finished, finished
+          FROM "Order" WHERE "buyerId" = buyer AND "storeId" = shop;
 
-    // Confirm the payment the way the PSP webhook would (HMAC over the raw body).
-    const raw = JSON.stringify({ paymentId, gatewayTxId: `fixture_${Date.now()}` });
-    const sig = createHmac('sha256', webhookSecret).update(raw).digest('hex');
-    const paid = await fetch(`${SERVER_URL}/payments/webhook`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-razorpay-signature': sig,
-        'x-webhook-secret': webhookSecret,
-      },
-      body: raw,
-    });
-    if (!paid.ok) continue;
-
-    let packed = false;
-    for (const status of store.steps) {
-      const res = await api('PATCH', `/orders/${orderId}/status`, {
-        token: store.actor,
-        body: { status },
-      });
-      if (res.status >= 400) break;
-      if (status === 'PACKED') packed = true;
-    }
-    if (!packed) {
-      continue;
-    }
-
-    // Assign the pool rider and deliver — the assignment is the history the
-    // matcher reads (idle time + store familiarity).
-    const assigned = await api('POST', '/dispatch/assign', {
-      token: admin,
-      body: { orderId, riderId: FIXTURE.riderId },
-    });
-    if (assigned.status >= 400) {
-      continue;
-    }
-    for (const status of ['PICKED_UP', 'IN_TRANSIT', 'DELIVERED']) {
-      await api('PATCH', `/orders/${orderId}/status`, { token: rider, body: { status } });
-    }
-  }
-  console.log('[integration] fixture: dispatch history seeded');
+        IF (SELECT count(DISTINCT o.id) FROM "Order" o
+              JOIN "DispatchAssignment" a ON a."orderId" = o.id
+              WHERE o."buyerId" = buyer AND o."storeId" = shop
+                AND o.status = 'DELIVERED' AND o."deliveredAt" IS NOT NULL
+                AND a."riderId" = rider AND a.status = 'ASSIGNED') <> 2 THEN
+          RAISE EXCEPTION 'Incomplete dispatch fixture history';
+        END IF;
+      END LOOP;
+    END
+    $fixture$;
+  `);
+  if (!result.ok) throw new Error('Could not seed and verify dispatch history');
+  console.log('[integration] fixture: dispatch history seeded (two assignments per store)');
 }
-
 
 export async function setup(): Promise<void> {
   // Fail closed before anything else happens.
@@ -355,10 +261,21 @@ export async function setup(): Promise<void> {
   }
 
   ownedTestDb = ensureTestDatabase(testDb);
+  try {
+    await startIntegration(ownedTestDb, redisUrl);
+  } catch (error) {
+    // Vitest may not call global teardown when setup rejects.
+    await teardown();
+    throw error;
+  }
+}
+
+async function startIntegration(testDb: IsolatedTestDb, redisUrl: string): Promise<void> {
   // The newly created test database is empty: pushing the schema cannot lose
   // data, so no destructive flag and no agent-detection evasion.
   prisma('db push', testDb.url, redisUrl);
   prisma('db seed', testDb.url, redisUrl);
+  await seedDispatchHistory(testDb, prismaDbExecute);
 
   // The suite's API base URL — exported for the test workers.
   process.env['API_URL'] = SERVER_URL;
@@ -378,6 +295,7 @@ export async function setup(): Promise<void> {
   // process the harness cannot own.
   const monolithDir = resolve(ROOT, 'apps/backend/monolith');
   const tsxCli = resolve(monolithDir, 'node_modules/tsx/dist/cli.mjs');
+  serverExiting = false;
   serverProc = spawn(process.execPath, [tsxCli, 'src/server.ts'], {
     cwd: monolithDir,
     stdio: 'inherit',
@@ -405,11 +323,6 @@ export async function setup(): Promise<void> {
     },
   });
   if (!(await waitForServer(SERVER_PORT, 60_000))) {
-    try {
-      process.kill(-serverProc.pid!, 'SIGTERM');
-    } catch {
-      /* already gone */
-    }
     throw new Error(`Monolith did not start on :${SERVER_PORT} within 60s`);
   }
 
@@ -424,9 +337,9 @@ export async function setup(): Promise<void> {
 
   // Riders on shift + a heartbeat, so the dispatch matcher has candidates.
   await pingRiderPositions();
-  // Riders with a delivery history, so the matcher can clear its threshold.
-  await seedDispatchHistory();
-  riderPingTimer = setInterval(() => void pingRiderPositions(), 15_000);
+  riderPingTimer = setInterval(() => {
+    void pingRiderPositions().catch(() => console.warn('[integration] rider heartbeat failed'));
+  }, 15_000);
   unrefTimer(riderPingTimer);
 }
 
@@ -435,7 +348,7 @@ export async function teardown(): Promise<void> {
     clearInterval(riderPingTimer);
     riderPingTimer = undefined;
   }
-  if (serverProc?.pid) {
+  if (serverProc?.pid && serverProc.exitCode === null && serverProc.signalCode === null) {
     serverExiting = true;
     const exited = new Promise<boolean>((r) => serverProc?.once('exit', () => r(true)));
     try {
@@ -458,6 +371,7 @@ export async function teardown(): Promise<void> {
       }
     }
   }
+  serverProc = undefined;
   const dbToDrop = ownedTestDb;
   ownedTestDb = undefined;
   if (dbToDrop) dropTestDatabase(dbToDrop);

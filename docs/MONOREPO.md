@@ -62,8 +62,27 @@ Rules of thumb:
 
 - Consumers import workspace names only (`workspace:*` protocol).
 - `pnpm eco dev` / `make setup` build `./packages/**` before servers.
-- Production Docker images build then `node dist/server.js`.
-- Typecheck uses root `tsconfig.json` `paths` into `src/` for editor speed; **runtime** uses `dist/`.
+- TypeScript and the development watcher can resolve source through the root `tsconfig.json` paths. To check the compiled backend locally, use the commands below.
+- Packaged backend images run `node dist/server.js` with an export map in the production package. Local builds use the same compiled module entry points through a workspace-only preload.
+
+### Run the compiled backend locally
+
+Use the pinned Node and pnpm versions, an installed workspace and [configured local services](RUNBOOK.md). Build the dependencies and both apps after source changes.
+
+```bash
+pnpm build:packages
+pnpm --filter @faltu/monolith build
+pnpm --filter @faltu/ws-gateway build
+```
+
+Run these commands in separate terminals from the repository root.
+
+```bash
+pnpm --filter @faltu/monolith start:local
+pnpm --filter @faltu/ws-gateway start:local
+```
+
+The local preload handles nested `@faltu/modules/<name>` directory imports from the two compiled apps. A missing build still fails. Use `pnpm eco dev` for source watching.
 
 ---
 

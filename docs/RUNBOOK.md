@@ -349,13 +349,11 @@ docker compose restart typesense
 
 All modules run inside the monolith container. Individual service Dockerfiles added on extraction (Stage 2+).
 
-> **Known issue (2026-08-19):** `docker compose up monolith` does **not** work — the image crashes on boot.
-> Root cause: pnpm-10 isolated `node_modules` + node v24 bare-specifier resolution cannot handle the
-> `@faltu/modules/*` nested-scope package layout (`'@faltu/modules/order'` parses as package
-> `@faltu/modules` + subpath → `ERR_UNSUPPORTED_DIR_IMPORT`; reproduced minimally on host + container).
-> tsx-based local dev (`pnpm eco dev` / `make dev`) is the supported runtime. Docker infra (postgres,
-> redis-state, redpanda, valhalla, temporal) is unaffected. Fix options tracked: rename packages to flat
-> `@faltu/*` names, or run the container through tsx with a symlink-preserving copy (unresolved).
+### Backend startup and module resolution
+
+Use `pnpm eco dev` for source watching or [build and run the compiled backends locally](MONOREPO.md#run-the-compiled-backend-locally). The compiled workspace commands use `start:local`. Plain Node can treat `@faltu/modules/order` as a directory in a pnpm checkout. Check the WebSocket gateway's optional `@faltu/modules/event-bus` import as well when using the Kafka mirror.
+
+The two Dockerfiles create a separate `node_modules/@faltu/modules/package.json` export map in the packaged output. If an image reports `ERR_UNSUPPORTED_DIR_IMPORT`, inspect that map and the corresponding module's `dist/index.js`. Keep the image command `node dist/server.js`. Verify database and Redis readiness and both health endpoints separately.
 
 <!-- AUTO-GENERATED:BEGIN eco-commands -->
 

@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc -b",
-    "start": "node dist/server.js"
+    "start": "node dist/server.js",
+    "start:local": "node --import ../workspace-modules.mjs dist/server.js"
   },
   "dependencies": {
     "@faltu/ai-gateway": "workspace:*",

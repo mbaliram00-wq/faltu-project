@@ -1,11 +1,25 @@
 # Release Process
 
-**Last Updated:** 2026-12-25
+**Last Updated:** 2026-12-26
 **Status:** Partial — verify runner execution and branch protection for each candidate. Multi-environment promotion is planned.
 
 > **Related:** [CI_CD_ARCHITECTURE.md](./CI_CD_ARCHITECTURE.md) · [CHANGELOG.md](./CHANGELOG.md) · [CONTRIBUTING.md](./CONTRIBUTING.md) · [DATA_MIGRATION.md](./DATA_MIGRATION.md) · [API_VERSIONING.md](./API_VERSIONING.md)
 
 ---
+
+## Android release hold (#423)
+
+All five Android projects disable the release variant until an approved signing
+identity is configured. Release APK and bundle tasks are unavailable. A debug
+APK is for development only. Never distribute it as a release.
+
+Expo prebuild can regenerate Gradle files from a template that uses debug
+signing for release. After regeneration, run
+`pnpm test scripts/android-release-signing.test.mjs` and inspect the native diff.
+Retain this hold until the owner verifies signing continuity per application,
+missing credentials prevent release builds, and an independent reviewer verifies
+the final APK or bundle certificate against the approved identity. Re-enable
+the release variant and replace the hold test together in that reviewed change.
 
 ## 1. Philosophy
 

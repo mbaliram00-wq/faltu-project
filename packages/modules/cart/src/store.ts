@@ -1,9 +1,12 @@
-import { conflict } from '@faltu/utils/error';
+import { AppError, conflict } from '@faltu/utils/error';
 import type { Cart, CartLine, CartItemCustomization } from './types.js';
 import type { TtlStringKvWithDel } from '@faltu/utils/kv';
 
 /** Minimal KV so cart does not depend on ioredis. Wired to Redis at composition root. */
 export type CartKv = TtlStringKvWithDel & {
+  /** The monolith supplies both atomic writes. Small fixture adapters can omit them. */
+  setNx?: (key: string, value: string, ttl: number) => Promise<boolean>;
+  compareAndSet?: (key: string, expected: string, value: string, ttl: number) => Promise<boolean>;
   /** Atomic compare-and-delete for checkout cart snapshots (Redis Lua in production). */
   compareAndDelete?: (key: string, expectedValue: string) => Promise<boolean>;
 };
@@ -11,12 +14,13 @@ export type CartKv = TtlStringKvWithDel & {
 const PREFIX = 'faltu:cart:';
 const TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 
-/** Stage 1 process-local fallback (always used when kv is null; also mirrors writes). */
+/** Local fixtures only. A configured shared cart has exactly one source of truth. */
 const memory = new Map<string, Cart>();
 
 let kv: CartKv | null = null;
 
 export function configureCartKv(adapter: CartKv | null): void {
+  if (adapter !== kv) memory.clear();
   kv = adapter;
 }
 
@@ -37,49 +41,87 @@ function parseCart(userId: string, raw: string | null): Cart | null {
   if (!raw) return null;
   try {
     const data = JSON.parse(raw) as Cart;
-    if (!data || typeof data !== 'object') return null;
+    if (!data || !Array.isArray(data.items) || data.userId !== userId ||
+        typeof data.updatedAt !== 'string' ||
+        (data.items.length > 0 && !data.storeId) ||
+        (data.storeId !== null && typeof data.storeId !== 'string') ||
+        data.items.some(line => !line || typeof line.productId !== 'string' ||
+          !line.productId || !Number.isSafeInteger(line.quantity) || line.quantity <= 0)) return null;
     return {
       userId,
-      storeId: data.storeId ?? null,
-      items: Array.isArray(data.items)
-        ? data.items.map((i) => ({
-            productId: String(i.productId),
-            quantity: Number(i.quantity) || 0,
-            customizations: Array.isArray(i.customizations)
-              ? i.customizations.map((c) => ({
-                  name: String(c.name),
-                  value: String(c.value),
-                  pricePaisa: c.pricePaisa != null ? Number(c.pricePaisa) : undefined,
-                }))
-              : undefined,
-          }))
-        : [],
-      updatedAt: data.updatedAt ?? new Date().toISOString(),
+      storeId: data.storeId,
+      items: data.items.map((i) => ({
+        productId: i.productId,
+        quantity: i.quantity,
+        customizations: Array.isArray(i.customizations)
+          ? i.customizations.map((c) => ({
+              name: String(c.name),
+              value: String(c.value),
+              pricePaisa: c.pricePaisa != null ? Number(c.pricePaisa) : undefined,
+            }))
+          : undefined,
+      })),
+      updatedAt: data.updatedAt,
     };
   } catch {
     return null;
   }
 }
 
-export async function getCart(userId: string): Promise<Cart> {
-  if (kv) {
-    try {
-      const fromKv = parseCart(userId, await kv.get(key(userId)));
-      if (fromKv) {
-        memory.set(userId, fromKv);
-        return fromKv;
-      }
-    } catch {
-      // fall through to memory
-    }
+function cartUnavailable(): AppError {
+  return new AppError(503, 'UNAVAILABLE', 'Cart temporarily unavailable. Refresh and try again.', {
+    code: 'CART_UNAVAILABLE',
+  });
+}
+
+// Keep the original bytes private to the store and service. Re-encoding parsed
+// customizations could otherwise turn a valid compare-and-set into a conflict.
+interface Snapshot {
+  cart: Cart;
+  raw: string | null;
+}
+
+export async function readSnapshot(userId: string): Promise<Snapshot> {
+  if (!kv) {
+    const cart = memory.get(userId);
+    return { cart: cart ?? empty(userId), raw: cart ? JSON.stringify(cart) : null };
   }
-  return memory.get(userId) ?? empty(userId);
+  const raw = await kv.get(key(userId)).catch(() => { throw cartUnavailable(); });
+  if (raw === null) return { cart: empty(userId), raw };
+  const cart = parseCart(userId, raw);
+  if (!cart) throw cartUnavailable();
+  return { cart, raw };
+}
+
+export async function getCart(userId: string): Promise<Cart> {
+  return (await readSnapshot(userId)).cart;
+}
+
+function changed(): never {
+  throw conflict('Cart changed. Refresh before retrying.', { code: 'CART_CHANGED' });
+}
+
+async function saveIfCurrent(
+  adapter: CartKv,
+  k: string,
+  value: string,
+  expected: string | null,
+): Promise<boolean> {
+  if (expected === null && adapter.setNx) return adapter.setNx(k, value, TTL_SECONDS);
+  if (expected !== null && adapter.compareAndSet) {
+    return adapter.compareAndSet(k, expected, value, TTL_SECONDS);
+  }
+  // Compatibility for fixtures without the production Redis operations.
+  if (await adapter.get(k) !== expected) return false;
+  await adapter.set(k, value, TTL_SECONDS);
+  return true;
 }
 
 export async function setCart(
   userId: string,
   storeId: string | null,
   items: CartLine[],
+  expected?: string | null,
 ): Promise<Cart> {
   const cart: Cart = {
     userId,
@@ -92,71 +134,55 @@ export async function setCart(
     updatedAt: new Date().toISOString(),
   };
   if (kv) {
-    try {
-      await kv.set(key(userId), JSON.stringify(cart), TTL_SECONDS);
-    } catch {
-      // Fall back to the process-local cart when Redis is unavailable.
+    const value = JSON.stringify(cart);
+    if (expected === undefined) {
+      // Explicit full replacement (PUT /cart or reorder).
+      await kv.set(key(userId), value, TTL_SECONDS).catch(() => { throw cartUnavailable(); });
+    } else if (!await saveIfCurrent(kv, key(userId), value, expected).catch(() => { throw cartUnavailable(); })) {
+      changed();
     }
+  } else {
+    if (expected !== undefined && (JSON.stringify(memory.get(userId)) ?? null) !== expected) changed();
+    memory.set(userId, cart);
   }
-  memory.set(userId, cart);
   return cart;
 }
 
 export async function addItem(
-  userId: string,
+  before: Snapshot,
   storeId: string,
   productId: string,
   quantity: number,
   customizations?: CartItemCustomization[],
 ): Promise<Cart> {
-  const cur = await getCart(userId);
-  if (cur.storeId && cur.storeId !== storeId && cur.items.length > 0) {
-    throw conflict('Cart belongs to another store. Clear it before adding items from this store.', {
-      code: 'CART_STORE_MISMATCH',
-      currentStoreId: cur.storeId,
-      requestedStoreId: storeId,
-      currentItemCount: cur.items.reduce((count, line) => count + line.quantity, 0),
-    });
-  }
-  const base: Cart = { ...cur, items: [...cur.items] };
-  base.storeId = storeId;
-  const idx = base.items.findIndex((i) => i.productId === productId);
+  const { cart, raw } = before;
+  const items = [...cart.items];
+  const idx = items.findIndex((i) => i.productId === productId);
   if (idx >= 0) {
-    const line = base.items[idx]!;
-    line.quantity += quantity;
+    const line = items[idx]!;
+    items[idx] = { ...line, quantity: line.quantity + quantity };
   } else {
-    base.items.push({ productId, quantity, customizations });
+    items.push({ productId, quantity, customizations });
   }
-  return setCart(userId, storeId, base.items);
+  return setCart(cart.userId, storeId, items, raw);
 }
 
-export async function removeItem(userId: string, productId: string): Promise<Cart> {
-  const cur = await getCart(userId);
-  const items = cur.items.filter((i) => i.productId !== productId);
-  return setCart(userId, cur.storeId, items);
+export async function removeItem(before: Snapshot, productId: string): Promise<Cart> {
+  const { cart, raw } = before;
+  const items = cart.items.filter((i) => i.productId !== productId);
+  return setCart(cart.userId, cart.storeId, items, raw);
 }
 
-/**
- * Stage 22: set absolute line quantity. quantity 0 removes the line.
- * Returns null when product is not in cart (caller maps to 404).
- */
 export async function setItemQuantity(
-  userId: string,
+  before: Snapshot,
   productId: string,
   quantity: number,
-): Promise<Cart | null> {
-  if (quantity === 0) {
-    const cur = await getCart(userId);
-    if (!cur.items.some((i) => i.productId === productId)) return null;
-    return removeItem(userId, productId);
-  }
-  const cur = await getCart(userId);
-  const idx = cur.items.findIndex((i) => i.productId === productId);
-  if (idx < 0) return null;
-  const items = cur.items.map((i, n) =>
-    n === idx ? { productId: i.productId, quantity, customizations: i.customizations } : { ...i },
-  );
-  return setCart(userId, cur.storeId, items);
+): Promise<Cart> {
+  if (quantity === 0) return removeItem(before, productId);
+  const { cart, raw } = before;
+  const idx = cart.items.findIndex(i => i.productId === productId);
+  const items = cart.items.map((i, n) => n === idx ? { ...i, quantity } : i);
+  return setCart(cart.userId, cart.storeId, items, raw);
 }
 
 function sameCartSnapshot(current: Cart, expected: Cart): boolean {
@@ -177,44 +203,47 @@ export async function clearCartIfUnchanged(userId: string, expected: Cart): Prom
   if (kv) {
     try {
       const raw = await kv.get(cartKey);
-      if (raw !== null) {
-        const current = parseCart(userId, raw);
-        if (!current || !sameCartSnapshot(current, expected)) return false;
-        if (kv.compareAndDelete) {
-          if (!(await kv.compareAndDelete(cartKey, raw))) return false;
-        } else {
-          // Best-effort compatibility for non-Redis adapters. Production
-          // Redis adapter provides compareAndDelete for atomic protection.
-          if ((await kv.get(cartKey)) !== raw) return false;
-          await kv.del(cartKey);
-        }
-      } else {
-        const current = memory.get(userId) ?? empty(userId);
-        if (!sameCartSnapshot(current, expected)) return false;
-      }
+      if (raw === null) return false;
+      const current = parseCart(userId, raw);
+      if (!current || !sameCartSnapshot(current, expected)) return false;
+      if (kv.compareAndDelete) return await kv.compareAndDelete(cartKey, raw);
+      // Non-Redis test adapters may lack atomic compare-and-delete.
+      if ((await kv.get(cartKey)) !== raw) return false;
+      await kv.del(cartKey);
+      return true;
     } catch {
       // Do not clear when the authoritative cart cannot be checked.
       return false;
     }
-  } else {
-    const current = memory.get(userId) ?? empty(userId);
-    if (!sameCartSnapshot(current, expected)) return false;
   }
-  memory.set(userId, empty(userId));
+  const current = memory.get(userId) ?? empty(userId);
+  if (!sameCartSnapshot(current, expected)) return false;
+  memory.delete(userId);
   return true;
 }
 
-export async function clearCart(userId: string): Promise<Cart> {
-  const cart = empty(userId);
+export async function clearCart({ cart, raw }: Snapshot): Promise<Cart> {
+  const { userId } = cart;
+  if (raw === null) return cart;
   if (kv) {
+    const k = key(userId);
+    let deleted: boolean;
     try {
-      await kv.del(key(userId));
+      if (kv.compareAndDelete) {
+        deleted = await kv.compareAndDelete(k, raw);
+      } else {
+        deleted = await kv.get(k) === raw;
+        if (deleted) await kv.del(k);
+      }
     } catch {
-      // Redis unavailable; clear the local fallback below.
+      throw cartUnavailable();
     }
+    if (!deleted) changed();
+  } else {
+    if (JSON.stringify(memory.get(userId)) !== raw) changed();
+    memory.delete(userId);
   }
-  memory.set(userId, cart);
-  return cart;
+  return empty(userId);
 }
 
 export function _resetCartsForTests(): void {

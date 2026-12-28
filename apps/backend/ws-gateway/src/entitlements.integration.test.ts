@@ -173,8 +173,11 @@ async function connectScopedClient(fixture: Fixture) {
   const client = openClient(fixture.port, fixture.token);
   await client.opened;
   client.ws.send(JSON.stringify({ type: 'subscribe', channel: 'ops:orders' }));
-  const connected = JSON.parse(await client.next()) as { type?: string; userId?: string };
-  expect(connected).toMatchObject({ type: 'connected', userId: fixture.userId });
+  // A subscription queued during authentication can be acknowledged before connected.
+  const frames = await Promise.all([client.nextRaw(), client.nextRaw()]);
+  const handshake: unknown[] = frames.map((frame) => JSON.parse(frame));
+  expect(handshake).toContainEqual(expect.objectContaining({ type: 'connected', userId: fixture.userId }));
+  expect(handshake).toContainEqual(expect.objectContaining({ type: 'subscribed', channel: 'ops:orders' }));
   fixture.gateway.broadcast({
     channel: 'ops:orders',
     event: 'order.status',

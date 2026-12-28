@@ -422,7 +422,7 @@ All application errors use:
 
 ### Order status transition failures
 
-`PATCH /orders/:id/status` calls the state machine. Buyers may only request **CANCELLED**; admins any legal edge. Illegal machine edge → **404**; role forbidden → **403**. CANCELLED releases stock; DELIVERED consumes. Payment confirm advances status without this PATCH.
+`PATCH /orders/:id/status` calls the state machine. Buyers may only request **CANCELLED**; admins any legal edge. Illegal machine edge → **404**; role forbidden → **403**. CANCELLED releases stock; DELIVERED consumes. Payment confirm advances status without this PATCH. PACKED → ASSIGNED requires an active rider in the same transaction. Missing rider returns 409 `ASSIGNMENT_REQUIRED`.
 
 ---
 
@@ -612,9 +612,9 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/stores/:storeId/dish-ratings` | partner/manager (own store), admin/support | Per-dish average stars (feedback drill) — dishes ranked by rated units, `{ storeId, dishes: [{ productId, name?, avg, orders }] }`; a dish inherits the stars of recent rated orders it shipped in (unit-weighted); `?limit=` 1–25, default 10 |
 | `GET` | `/catalog/search` | Yes | Search; filters · Stage 140 namePrefix · Stage 160 hasCategory · `brand` |
 | `GET` | `/catalog/search/global` | Yes | Cross-store search: `mode=food\|grocery` store pool, products + matched stores + facets + exact `total`; `sort=relevance\|name\|price_asc\|price_desc` |
-| `GET` | `/cart` | Yes | Cart; Stage 102 includeMeta · Stage 125 includeStock |
-| `GET` | `/cart/stock-check` | Yes | Stage 25 stock; Stage 101 `?shortOnly=` |
-| `POST` | `/cart/trim-stock` | Yes | Stage 26: reduce qtys / remove zero-stock lines |
+| `GET` | `/cart` | Yes | Shared cart with optional `includeMeta` and `includeStock`. A missing key is empty. Storage failures return 503 with `details.code=CART_UNAVAILABLE`. |
+| `GET` | `/cart/stock-check` | Yes | Grocery AVAILABLE plus this buyer’s live store-specific SOFT holds. Menu lines use listing and intake checks. `?shortOnly=true` returns shortages. |
+| `POST` | `/cart/trim-stock` | Yes | Trim grocery quantities to buyer-specific stock. Validate menu carts without trimming. On 409 `CART_CHANGED`, reload the cart before retrying. |
 | `GET` | `/cart/pin` | Yes | Stage 27/49: saved pin + optional `label` (`404` if none) |
 | `PUT` | `/cart/pin` | Yes | Stage 27/49: save `{ lat, lng, citySlug?, label? }` (label ≤240 characters) |
 | `DELETE` | `/cart/pin` | Yes | Stage 27: clear saved pin |
@@ -625,12 +625,12 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `PATCH` | `/cart/pins/:addressId` | Yes | Stage 57: edit address fields (label ≤240 characters) |
 | `POST` | `/cart/pins/:addressId/use` | Yes | Stage 54: copy to primary pin |
 | `PUT` | `/cart` | Yes | Replace cart `{ storeId, items }` — items support `customizations[]` |
-| `POST` | `/cart/items` | Yes | Add/merge line; optional `customizations[]` (`{ name, value, pricePaisa? }`; empty `value` = priced add-on line, folded into the line unit price at order creation); Stage 44 stock cap 409 |
-| `PATCH` | `/cart/items` | Yes | Stage 50: bulk set quantities |
-| `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409) |
-| `DELETE` | `/cart/items/:productId` | Yes | Remove line |
-| `DELETE` | `/cart` | Yes | Clear cart |
-| `POST` | `/cart/checkout` | Yes | Requires a current `quoteId` from `POST /cart/quote`; rejects PREPAID and omitted tender when online gateway unavailable, before order creation/stock; COD remains available; revalidates cart, server prices and live pin; omitted city is derived from persisted store (never Gurgaon in production), while client/saved city is verified against that store before fees or HARD stock |
+| `POST` | `/cart/items` | Yes | Add/merge line; optional `customizations[]` (`{ name, value, pricePaisa? }`; empty `value` = priced add-on line, folded into the line unit price at order creation); grocery stock cap or restaurant listing and intake validation. On 409 `CART_CHANGED`, reload the cart before retrying. |
+| `PATCH` | `/cart/items` | Yes | Stage 50: bulk set quantities. On 409 `CART_CHANGED`, reload the cart before retrying. |
+| `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409). On 409 `CART_CHANGED`, reload the cart before retrying. |
+| `DELETE` | `/cart/items/:productId` | Yes | Remove line. On 409 `CART_CHANGED`, reload the cart before retrying. |
+| `DELETE` | `/cart` | Yes | Clear cart. On 409 `CART_CHANGED`, reload the cart before retrying. |
+| `POST` | `/cart/checkout` | Yes | Requires a current `quoteId` from `POST /cart/quote`; rejects PREPAID and omitted tender when online gateway unavailable, before order creation/stock; COD remains available; revalidates cart, server prices and live pin. A grocery basket must fit one reservation source. After commit, recover a known order via `CHECKOUT_ALREADY_PLACED` and `orderId`. If the city is omitted, the store determines it. The server checks any supplied city against that store before fees or HARD stock. |
 | `GET` | `/config/promos` | Yes | Promos; filters · Stage 164 percent · Stage 175 codePrefix |
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |
@@ -641,7 +641,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/config/city-launch-drafts/:slug` | admin | Read an inactive city proposal and a read-only readiness assessment (`configComplete`, missing fields, validation issues, blockers, `publishAllowed:false`); never publishes or enables orders; absent slug returns 404 |
 | `GET` | `/config/cities` | Yes | Cities; filters · Stage 165/176 fee bounds · Stage 155 hasDefaultStore |
 | `GET` | `/config/cities/:slug` | Yes | One city (`gurgaon`, `bangalore`) |
-| `GET` | `/config/serviceability` | Yes | `?lat=&lng=` returns eligible outlet hits (`scope=store`) using GeoHash candidates + exact distance/intake checks; city-anchor fallback is labelled `scope=city`; optional `storeId` probes any outlet, not only the city default |
+| `GET` | `/config/serviceability` | Yes | `?lat=&lng=` returns eligible outlet hits (`scope=store`) using GeoHash candidates and intake checks. Raw distance must fit the smallest of 5 km, the city and outlet limits. `radiusKm` is that effective limit. `distanceKm` is rounded for display only. City-anchor fallback uses `scope=city`. Supply `storeId` to probe one outlet. |
 | `POST` | `/config/serviceability/reload` | admin | Rebuild GeoHash coverage index (city anchors + per-store coords) |
 | `PATCH` | `/config/stores/:storeId/geo` | admin | Set outlet coordinates/radius and optional configured `citySlug`: `{ lat, lng, radiusKm?, citySlug? }`; city association drives outlet-specific hours/SLA; explicit city mappings require real outlet coordinates; legacy null mappings use `defaultStoreId` fallback |
 | `POST` | `/orders/:id/substitute` | assigned picker (same store) | PICKING only; same category, ≤1.3× price; order total unchanged (price delta reported on fresh success). Grocery stock swap, order-item write and substitution event share a transaction; restaurant menu stock is bypassed. A recorded replacement yields `409 CONFLICT` with `details.code=ALREADY_SUBSTITUTED`, `refreshRequired=true`, and `sameTarget=true/false`; refresh the order rather than replay stock. An unknown outcome without authorized readback preserves the original error. Historical partial effects require reconciliation. |
@@ -672,7 +672,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/dispatch/locations` | ops / rider (self) | Pool locations; Stage 157 offset · Stage 178 sort |
 | `POST` | `/dispatch/location/batch` | rider | Up to 20 pings/call, per-ping staleness guard, 10s throttle |
 | `GET` | `/dispatch/assignments/:orderId` | Yes (ops) | Assignment for order |
-| `POST` | `/dispatch/assign` | partner/manager/admin/support | Body `{ orderId, riderId? }`. **Production:** riderId mandatory; persisted rider-role identity, fresh online heartbeat and real pickup/drop-off coordinates required; 409 `RIDER_NOT_ELIGIBLE`, `RIDER_NOT_AVAILABLE` or `DELIVERY_COORDINATES_MISSING` on refusal. No demo fallback. |
+| `POST` | `/dispatch/assign` | partner/manager/admin/support | Body `{ orderId, riderId? }`. First claim commits with the order event. A retry for that rider returns 201 without another push. A rival gets 409 `ASSIGNMENT_EXISTS`. Production requires an explicit riderId, a persisted rider role, a fresh online heartbeat and real pickup and drop-off coordinates. Failed checks return 409 `RIDER_NOT_ELIGIBLE`, `RIDER_NOT_AVAILABLE` or `DELIVERY_COORDINATES_MISSING`. A missing transaction adapter returns 503 `ASSIGNMENT_UNAVAILABLE`. |
 | `POST` | `/dispatch/auto-assign` | partner/manager/admin/support | Development/demo only until verified store-scoped rider supply is deployed. **Production disabled** (`FEATURE_DISABLED`) even when the legacy feature flag is on; do not auto-assign against seeded pool. |
 | `POST` | `/dispatch/offers` | partner/manager/admin/support | Body `{ orderId, riderId? }`. Production filters on persisted rider-role identity and online heartbeat, including forced riders; missing live pickup/drop-off yields no offers and Ops escalation. No demo candidates. |
 | `GET` | `/dispatch/my-offers` | rider | Open offers for the authenticated rider; stale offers auto-expire on read |
@@ -680,7 +680,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `POST` | `/dispatch/availability` | rider | Set availability `{ online, intent?, heartbeat? }`; `heartbeat` renews only, never creates/revives; legacy online while offline → 409 `CLIENT_UPGRADE_REQUIRED`; offline riders excluded from offers |
 | `GET` | `/dispatch/contact-capability` | rider | Returns whether the approved masked-call provider is configured; private, no-store |
 | `POST` | `/dispatch/orders/:orderId/contact-session` | currently assigned rider | Creates/reuses a short-lived one-way Exotel virtual number for the rider → customer call; returns only `maskedNumber` and `expiresAt`, never real phone numbers; 404 if assignment is not active, 409 if allocation is in progress, 429 after 3 new allocations/minute/rider, 503 if provider is off/unavailable; provider allocation is revoked on reassignment/end where possible and auto-expires as fallback |
-| `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept open offer → rivals WITHDRAWN, order→ASSIGNED; **production rechecks** rider identity, current online heartbeat, and pickup/drop-off coordinates before claiming the offer (409 on refusal). |
+| `POST` | `/dispatch/offers/:orderId/accept` | rider | Accept the current unexpired offer, withdraw rivals and assign the order in one transaction. A lost claim returns 409. **Production rechecks** rider identity, current online heartbeat, and pickup/drop-off coordinates before claiming the offer (409 on refusal). |
 | `POST` | `/dispatch/offers/:orderId/decline` | rider | Decline own offer → DECLINED, rivals stay open, order stays PACKED |
 | `GET` | `/dispatch/surge` | partner/manager/admin/support | Current surge multiplier (≤ 3.0) + demand/supply breakdown |
 | `GET` | `/dispatch/surge/zones` | any authenticated session | H3 res-7 surge zones + per-zone multiplier (5-min cache) |
@@ -688,7 +688,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/dispatch/reposition-suggestions` | partner/manager/admin/support | Advisory pre-positioning suggestions; `?minDemandMultiplier=` (≥1) `?limit=` (1–100) |
 | `GET` | `/dispatch/escalations` | partner/manager/admin/support | Capped newest-first log; partner/manager see only events for orders in their DB-authorized store scope; admin/support global |
 | `POST` | `/dispatch/escalations/:id/resolve` | partner/manager/admin/support | Mark escalation handled; `{ note? }` (≤500) — idempotent; partner/manager must own/manage the event's target order store |
-| `POST` | `/dispatch/escalations/:id/reassign` | partner/manager/admin/support | Force-assign escalated order to `{ riderId, note? }`; closes escalation → 201; partner/manager must own/manage the event's target order store |
+| `POST` | `/dispatch/escalations/:id/reassign` | partner/manager/admin/support | Claim an escalated PACKED order with `{ riderId, note? }`. Success closes the escalation and returns 201. A stale escalation cannot replace the winner (409). Partners and managers must own or manage the order’s store. |
 | `GET` | `/dispatch/batch/status` | admin | Batch collector status: `{ peak, pending, windowMs, lastFlushAt, lastFlushCount }` |
 | `POST` | `/dispatch/batch/flush` | admin | Force-flush queued batch jobs via Hungarian solver (no 500ms wait) |
 | `PATCH` | `/dispatch/batch/peak` | admin | Body `{ peak: boolean }` — ops override of peak batching gate |
