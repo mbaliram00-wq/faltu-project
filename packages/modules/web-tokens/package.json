@@ -21,7 +21,7 @@
     "react-native": ">=0.76"
   },
   "devDependencies": {
-    "@types/react": "~19.3.3",
+    "@types/react": "~19.3.4",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12"
   },
