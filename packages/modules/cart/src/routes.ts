@@ -328,7 +328,7 @@ export function createCartRoutes(deps: CartRouteDeps = {}): ReturnType<typeof Ro
         storeId: string;
         items: { productId: string; quantity: number; customizations?: { name: string; value: string; pricePaisa?: number }[] }[];
       };
-      res.json(await service.replaceCart(user.sub, storeId, items));
+      res.json(await service.replaceCart(user.sub, storeId, items, deps));
     }),
   );
 

@@ -1,7 +1,8 @@
 # Buyer Mobile — Product Details (grocery PDP)
 
 **Status:** Implemented
-**Last verified:** 2026-10-03
+**Last updated:** 2026-12-29
+**Historical verification:** 2026-10-03
 **Scope:** `apps/buyer-mobile` only; catalog backing via Prisma Product fields
 (migration `20261003090000_product_catalog_fields`). Cart/order/inventory
 payloads unchanged (`{storeId, productId, quantity}`, ADR-005 paisa).
@@ -32,8 +33,9 @@ its own SKU (`productId`), price, stock slot. `variantLabel` renders the chip
    `mrpPaisa > pricePaisa` (equal ⇒ no discount, never a fake strike);
    per-unit line via `perUnitPrice` (`₹450/kg` from `unit` + `packSize`).
 5. Stock — `product-detail-stock` badge from server `available`.
-6. Delivery line — `useLocation()` serviceability + `delivery.etaMinutes`
-   (honest fallback copy when no pin).
+6. Delivery line — [ProductDetailScreen](../../../apps/buyer-mobile/src/screens/ProductDetailScreen.tsx)
+   checks the product's store and selected pin. An available outlet may show
+   the city estimate. Unknown delivery eligibility cannot establish an ETA.
 7. Variant chips — `product-variant-<productId>`; tap →
    `navigation.setParams({productId, product})` → full refetch.
 8. Description, related rail — `GET /stores/:id/recommendations?productId=`
@@ -46,8 +48,10 @@ its own SKU (`productId`), price, stock slot. `variantLabel` renders the chip
 
 `utils/pdpState.ts` → `pdpCtaState()` (pure, 24 unit tests), priority:
 boot `loading` → environment (`offline`, `unserviceable`) → product truth
-(`price_unknown`, `oos`) → cart (`stepper`/`add`). Stale product stays usable
-when refetch fails but seed data exists (error only with no data).
+(`price_unknown`, `oos`) → cart (`stepper`/`add`). Add and increment also
+require a positive outlet check. While the result is unknown, the buyer can
+still decrease an existing quantity. A displayed pack or a temporary hold
+does not guarantee [successful checkout](../../ECOSYSTEM_SERVICES.md#local-checkout-findings).
 
 ## Revalidation (single source of truth)
 

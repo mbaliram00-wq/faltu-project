@@ -543,6 +543,18 @@ export interface AuthUser {
   [key: string]: unknown;
 }
 
+export interface CartStockCheck {
+  ok: boolean;
+  storeId: string | null;
+  lines: {
+    productId: string;
+    quantity: number;
+    /** Listed dishes have no numeric stock limit. Zero means unavailable. */
+    available: number | null;
+    ok: boolean;
+  }[];
+}
+
 export interface Cart {
   userId: string;
   storeId: string | null;
@@ -1465,36 +1477,17 @@ export interface FaltuApiClient {
       updatedAt: string;
     };
   }>;
-  /** Stage 25: AVAILABLE stock vs cart lines. */
-  checkCartStock: (opts?: { shortOnly?: boolean }) => Promise<{
-    ok: boolean;
-    storeId: string | null;
-    lines: {
-      productId: string;
-      quantity: number;
-      available: number;
-      ok: boolean;
-    }[];
-  }>;
+  checkCartStock: (opts?: { shortOnly?: boolean }) => Promise<CartStockCheck>;
   /** Stage 50: bulk set cart line quantities. */
   setCartItemQuantities: (
     items: { productId: string; quantity: number }[],
   ) => Promise<Cart>;
-  /** Stage 26: reduce cart qtys to AVAILABLE stock. */
+  /** Remove unavailable dishes and trim grocery quantities to buyer availability. */
   trimCartStock: () => Promise<{
     cart: Cart;
     trimmed: number;
     removed: number;
-    stock: {
-      ok: boolean;
-      storeId: string | null;
-      lines: {
-        productId: string;
-        quantity: number;
-        available: number;
-        ok: boolean;
-      }[];
-    };
+    stock: CartStockCheck;
   }>;
   replaceCart: (
     storeId: string,
@@ -3820,32 +3813,14 @@ export function createApiClient(options: ApiClientOptions): FaltuApiClient {
       const params = new URLSearchParams();
       if (opts?.shortOnly) params.set('shortOnly', 'true');
       const q = params.toString() ? `?${params.toString()}` : '';
-      return request<{
-        ok: boolean;
-        storeId: string | null;
-        lines: {
-          productId: string;
-          quantity: number;
-          available: number;
-          ok: boolean;
-        }[];
-      }>('GET', `/cart/stock-check${q}`);
+      return request<CartStockCheck>('GET', `/cart/stock-check${q}`);
     },
     trimCartStock: () =>
       request<{
         cart: Cart;
         trimmed: number;
         removed: number;
-        stock: {
-          ok: boolean;
-          storeId: string | null;
-          lines: {
-            productId: string;
-            quantity: number;
-            available: number;
-            ok: boolean;
-          }[];
-        };
+        stock: CartStockCheck;
       }>('POST', '/cart/trim-stock'),
     replaceCart: (storeId, items) => request<Cart>('PUT', '/cart', { storeId, items }),
     addCartItem: (storeId: string, productId: string, quantity = 1, customizations?: { name: string; value: string; pricePaisa?: number }[], idempotencyKey?: string) =>

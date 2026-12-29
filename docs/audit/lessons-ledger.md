@@ -1,7 +1,7 @@
 # Lessons Ledger
 
-**Last Updated:** 2026-12-27
-**Status: Implemented** — failure-response ledger for the implementation loop.
+**Last Updated:** 2026-12-30
+**Status:** Implemented — failure-response ledger for the implementation loop.
 
 > The self-improving half of the loop. Every fix that taught the codebase something
 > new gets an entry here. Entries that state a **Prevention rule** worth enforcing
@@ -35,6 +35,13 @@
 ---
 
 ## Entries
+
+### 2026-12-30 — Food and Grocery checkout
+
+- **Failure.** Echoing a dish quantity as stock disabled a second serving. A basket needing both a buyer hold and shared units could fail despite sufficient stock. Overnight test runs also reached the seeded city's closing time.
+- **Correction.** Use a nullable count for listed dishes, recheck listing at insertion and reserve held and shared grocery units in one transaction. Preserve the existing cart revision and hold version checks. Use a separate test city with known opening hours and exercise a closed kitchen as well.
+- **Verification.** The [cart checkout cases](../../apps/backend/monolith/src/cart-availability.integration.test.ts) and [hold races](../../apps/backend/monolith/src/cart-hold-race.integration.test.ts) passed with guarded disposable services. The buyer web regression uses the localized quantity label. Source-reading tests must resolve module paths with Node's file URL helpers when jsdom supplies the global URL constructor.
+- **Prevention rule.** Exercise a dish without stock, a last pack, a mixed basket, a withdrawal during checkout and an interrupted insert. Keep operational opening hours enabled throughout.
 
 ### 2026-12-26 — Buyer stock and checkout recovery
 

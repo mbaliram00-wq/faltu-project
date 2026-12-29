@@ -1,7 +1,7 @@
 # Order Module
 
-**Last Updated:** 2026-10-15
-**Status: Implemented**
+**Last Updated:** 2026-12-30
+**Status:** Implemented
 **Package:** `@faltu/modules/order` · **Path:** `packages/modules/order`
 **Mount:** `/orders` on `@faltu/monolith`
 **HTTP SSOT:** [../API.md](../API.md) · **State graph:** [../ORDER_STATE_MACHINE.md](../ORDER_STATE_MACHINE.md)
@@ -74,10 +74,12 @@ Full bodies and examples: [API.md § orders](../API.md). Seed UUIDs: [ONBOARDING
 
 ## Domain rules
 
+Order pricing requires `Product.listed` at the submitted store. For restaurant orders, the insert transaction checks the distinct dish IDs under shared row locks in product ID order. A withdrawal between pricing and insertion rejects the order. Grocery checkout uses the [inventory reservation journal](inventory.md) before insertion. A committed reservation can survive an interrupted insert, so recover with the original intent while its quote is valid.
+
 1. **Paisa only** — `totalPaisa`, `unitPricePaisa` are integers.
 2. **Create:** ≥1 line item; UUIDs for storeId/productId; prices looked up server-side.
-2b. **Stock (when wired):** after pricing, `reserveLines(storeId, items)` — fail → **409** `INSUFFICIENT_STOCK`.
-2b′. **Create failure after reserve:** if `repo.createOrder` throws after a successful reserve, service best-effort `releaseLines` so HARD stock does not leak.
+2b. **Stock.** Keyed grocery checkout calls `reserveCheckoutLines`. The unkeyed path uses `reserveLines`. Insufficient stock returns **409** `INSUFFICIENT_STOCK`. A dish withdrawn during insertion returns **409** `PRODUCT_NOT_AVAILABLE`.
+2b′. **Create failure after reserve.** Keyed creation retains the logged reservation for a retry through the same claim. Unkeyed failures attempt to release reserved stock. Investigate unlinked HARD units through [inventory reconciliation](inventory.md).
 2b″. **Picker substitution:** `POST /:id/substitute` names a source product ID, not an individual order-line ID. The repository mutation updates every commercial `OrderItem` line for that source SKU, so replacement reservation, original release, rollback and reported price delta aggregate all matching line quantities. The stock effect uses one source-SKU operation identity; multiple replacement targets for one source SKU are ambiguous and fail closed during recovery.
 2b‴. **Post-checkout add-items saga:** `POST /:id/items` requires an 8–128 character `Idempotency-Key`. The durable mutation record is scoped to buyer + order + key and stores the canonical payload hash, server-priced lines, stock operation base key, target total and saga state. A per-order PostgreSQL lease serializes distinct requests. The order is re-read after lease acquisition so a mutation is never prepared from a stale pre-lease order snapshot; a pre-stock mismatch conditionally fails only a still-`PREPARED` intent. Reusing a key with a different payload returns `409 IDEMPOTENCY_KEY_CONFLICT`; same-key retries resume PREPARED → STOCK_RESERVED → PAYMENT_UPDATED → COMPLETED, while a distinct key permits an intentional second add with identical lines. Product and active add-on prices are resolved from server catalog records; client-supplied customization `pricePaisa` is ignored. Reserve and rollback use deterministic StockOperation keys. Transient or ambiguous inventory reserve failures leave the add-items intent `PREPARED` for same-key replay; only a deterministic out-of-stock result makes the reservation phase terminal (later payment rejection can also terminalize the intent after safe compensation). Ambiguous payment outcomes keep the saga recoverable and block order status transitions; the real-PSP capture-increase rejection or a confirmed-payment decrease rejection instead triggers idempotent stock compensation. Payment amounts never decrease via add-items sync; mock-only increases use a conditional database update that cannot overwrite a refunded payment or a newer amount. For COD, `codDuePaisa` increases atomically with `totalPaisa`, `codCollectedPaisa` is preserved, and collection status is recalculated unless already flagged for reconciliation. The same order-row lock and `version` increment fence concurrent COD collection CAS updates. The intent, final order total and COD due are bounded to PostgreSQL Int32 (≤2,147,483,647 paisa); an unrepresentable add returns `409 ADD_ITEMS_TOTAL_OUT_OF_RANGE` before stock or payment side effects or creation of the durable add-items intent. Keep `add_items_after_checkout` disabled until the focused unit, fault-injection and real PostgreSQL/Redis verification gates pass.
 2c. **Cancel (when wired):** `CANCELLED` → `releaseLines` HARD→AVAILABLE; fail → **409** `STOCK_RELEASE_FAILED`.

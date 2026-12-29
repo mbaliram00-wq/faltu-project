@@ -1,7 +1,9 @@
 # Documentation Index
 
-**Last Updated:** 2026-11-23
-**Status: Implemented** — navigation index only; this page does not certify implementation status.
+**Last Updated:** 2026-12-29
+**Status:** Implemented
+
+This status applies to the index. See [implementation status](IMPLEMENTATION_STATUS.md) for individual features.
 
 > **For project overview and quick start, start with [`../README.md`](../README.md).**
 > **Product boundary:** restaurant food delivery and grocery / quick commerce only. Research and proposals for other verticals are not Faltu product scope.
@@ -33,6 +35,7 @@ If two documents disagree about **live** behavior, inspect current code and runt
 
 | Bucket | Start here |
 | --- | --- |
+| **Food and Grocery** | [Compare the two services](ECOSYSTEM_SERVICES.md) · [Buyer journeys](PRD.md#4-buyer-journeys) · [Order diagram](ARCHITECTURE.md#81-order-lifecycle) · [Checkout test results](ECOSYSTEM_SERVICES.md#local-checkout-findings) |
 | **Stage 1 Live** | [STAGE1_READING_LIST](STAGE1_READING_LIST.md) · [STAGE1_CHECKLIST](STAGE1_CHECKLIST.md) · [STAGE2_CHECKLIST](STAGE2_CHECKLIST.md) · [PROTOTYPES](PROTOTYPES.md) · [ONBOARDING](ONBOARDING.md) · [API](API.md) · [BACKEND_CANONICAL](BACKEND_CANONICAL.md) · [MONOREPO](MONOREPO.md) · [TEST_CATALOG](TEST_CATALOG.md) |
 | **Operate** | [ON_CALL](ON_CALL.md) · [RUNBOOK](RUNBOOK.md) · [OBSERVABILITY](OBSERVABILITY.md) · [TROUBLESHOOTING](TROUBLESHOOTING.md) · [BACKUP_RESTORE](BACKUP_RESTORE.md) · [RELEASE_PROCESS](RELEASE_PROCESS.md) · [CI_CD_ARCHITECTURE](CI_CD_ARCHITECTURE.md) |
 | **Secure** | [AUTHENTICATION](AUTHENTICATION.md) · [AUTHORIZATION](AUTHORIZATION.md) · [SECURITY](SECURITY.md) · [PRIVACY](PRIVACY.md) · [COMPLIANCE_MATRIX](COMPLIANCE_MATRIX.md) · [SECRETS_MANAGEMENT](SECRETS_MANAGEMENT.md) |
@@ -46,7 +49,7 @@ If two documents disagree about **live** behavior, inspect current code and runt
 | Role | Start Here |
 | --- | --- |
 | **New engineer** | [`STAGE1_READING_LIST.md`](STAGE1_READING_LIST.md) → [`ONBOARDING.md`](ONBOARDING.md) → [`API.md`](API.md) → [`CONTRIBUTING.md`](CONTRIBUTING.md) |
-| **Product manager** | [`PRD.md`](PRD.md) → [`ROADMAP.md`](ROADMAP.md) → [`research/`](research/) |
+| **Product manager** | [Food and Grocery](ECOSYSTEM_SERVICES.md) → [`PRD.md`](PRD.md) → [`ROADMAP.md`](ROADMAP.md) → [`research/`](research/) |
 | **Architect** | [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) → [`ARCHITECTURE.md`](ARCHITECTURE.md) → [`DECISIONS.md`](DECISIONS.md) → [`adr/`](adr/) → [`CONTEXT.md`](CONTEXT.md) |
 | **Operator / SRE** | [`ON_CALL.md`](ON_CALL.md) → [`OBSERVABILITY.md`](OBSERVABILITY.md) → [`RUNBOOK.md`](RUNBOOK.md) → [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) → [`INCIDENT_MANAGEMENT.md`](INCIDENT_MANAGEMENT.md) → [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md) |
 | **Security** | [`AUTHENTICATION.md`](AUTHENTICATION.md) → [`AUTHORIZATION.md`](AUTHORIZATION.md) → [`SECURITY.md`](SECURITY.md) → [`COMPLIANCE_MATRIX.md`](COMPLIANCE_MATRIX.md) |
@@ -119,7 +122,7 @@ If two documents disagree about **live** behavior, inspect current code and runt
 | [`PRD.md`](PRD.md) | Product requirements, actor definitions, user flows |
 | [`ROADMAP.md`](ROADMAP.md) | Technical roadmap, phase breakdown, timeline Gantt |
 | [`CHANGELOG.md`](CHANGELOG.md) | Unified history of breaking changes and feature releases |
-| [`ECOSYSTEM_SERVICES.md`](ECOSYSTEM_SERVICES.md) | Cross-service dependency map and ownership |
+| [`ECOSYSTEM_SERVICES.md`](ECOSYSTEM_SERVICES.md) | Food delivery and Grocery from address to support, with Swiggy public sources, Faltu code and checkout findings |
 | [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) | Per-service implementation tracking |
 
 ### Setup & Development
@@ -218,9 +221,9 @@ If two documents disagree about **live** behavior, inspect current code and runt
 | [`DISPATCH_ENGINE.md`](DISPATCH_ENGINE.md) | Fleet telemetry, Eagle Eye monitoring, demand clustering |
 | [`DISPATCH_SCORING_V2.md`](DISPATCH_SCORING_V2.md) | Multi-factor rider scoring algorithm |
 | [`DELIVERY_MATCHING.md`](DELIVERY_MATCHING.md) | Rider assignment, offer lifecycle, H3 geospatial indexing |
-| [`INVENTORY_SYSTEM.md`](INVENTORY_SYSTEM.md) | Redis DECR hot path, soft reservations, FEFO picking |
+| [`INVENTORY_SYSTEM.md`](INVENTORY_SYSTEM.md) | Inventory design proposals. See [current Grocery reservations](ECOSYSTEM_SERVICES.md#grocery) for PostgreSQL stock handling. |
 | [`SEARCH_ARCHITECTURE.md`](SEARCH_ARCHITECTURE.md) | Typesense + Qwen2 semantic search, hybrid BM25/vector RRF |
-| [`SERVICEABILITY.md`](SERVICEABILITY.md) | H3/GeoHash O(1) serviceability checks |
+| [`SERVICEABILITY.md`](SERVICEABILITY.md) | Buyer destination, outlet coverage, operating hours and checkout checks |
 | [`GEO_INDEXING.md`](GEO_INDEXING.md) | Geospatial indexing strategy for rider discovery |
 | [`DARK_STORE_OPS.md`](DARK_STORE_OPS.md) | Dark store operations, picker workflows, slot contention |
 | [`DARK_STORE_SITE_SELECTION.md`](DARK_STORE_SITE_SELECTION.md) | Site selection algorithm for new dark store locations |
@@ -280,7 +283,7 @@ If two documents disagree about **live** behavior, inspect current code and runt
 | [`research/VOICE_SHOPPING_EXPLORATION_2026-07-19.md`](research/VOICE_SHOPPING_EXPLORATION_2026-07-19.md) | Voice commerce exploration for AI Shopping Assistant |
 | [`research/swiggy-ecosystem/README.md`](research/swiggy-ecosystem/README.md) | **Swiggy ecosystem research & Faltu audit** — actor journeys, dated REA evidence, public sources and gap analysis |
 | [`research/swiggy-ecosystem/EVIDENCE_LEDGER.md`](research/swiggy-ecosystem/EVIDENCE_LEDGER.md) | Evidence ledger with source, confidence and unknowns |
-| [`research/swiggy-ecosystem/FALTU_GAP_MATRIX.md`](research/swiggy-ecosystem/FALTU_GAP_MATRIX.md) | Current qualified capability comparison and prioritized decisions |
+| [`research/swiggy-ecosystem/FALTU_GAP_MATRIX.md`](research/swiggy-ecosystem/FALTU_GAP_MATRIX.md) | Dated capability comparison and priorities. See [Food and Instamart evidence](ECOSYSTEM_SERVICES.md#what-swiggy-publishes) for the service review. |
 | [`standards/SWIGGY_ARCHITECTURE_PATTERNS.md`](standards/SWIGGY_ARCHITECTURE_PATTERNS.md) | Public architecture patterns and Faltu adaptations |
 | [`standards/SWIGGY_BACKEND_PATTERNS.md`](standards/SWIGGY_BACKEND_PATTERNS.md) | Backend, fulfilment, reliability and search patterns |
 | [`standards/SWIGGY_UI_UX_PATTERNS.md`](standards/SWIGGY_UI_UX_PATTERNS.md) | Design-system, buyer and role-app UX evidence |

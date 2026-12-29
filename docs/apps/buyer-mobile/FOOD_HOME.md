@@ -1,18 +1,19 @@
 # Buyer Mobile — Food Home discovery
 
-**Status:** Implemented slice — verification pending
-**Last updated:** 2026-11-19
+**Status:** Partial
+**Last updated:** 2026-12-29
 **Scope:** Buyer Home/LocationContext/RestaurantDetail, config serviceability,
 and the cart quote/checkout gate, plus RestaurantCard and CartScreen line merge.
 Home filters outlet IDs only when the backend response is `scope=store`; the
-global `/stores` API itself remains an unfiltered directory. RestaurantDetail
-performs one store-specific check for the selected pin before enabling ADD.
+global `/stores` API itself remains an unfiltered directory. [Restaurant Detail](RESTAURANT_DETAILS.md)
+checks the selected outlet and pin. See [Food delivery](../../ECOSYSTEM_SERVICES.md#food-delivery)
+for the subsequent kitchen and rider handoff.
 
 ---
 
 ## Information architecture (food mode, top → bottom)
 
-1. `LocationBar` — picked address; subtitle carries the city promise (`~N min` open / `Opens HH:MM` closed) once a pin is serviceable.
+1. `LocationBar` shows the picked address and an estimate or opening time when available. The estimate covers the city and cannot establish a restaurant's preparation time.
 2. `ServiceSwitcher` — Food/Grocery pills (`home-service-food`); compact twin
    (`home-compact-switch`) takes over after 120dp of scroll.
 3. Search entry (`home-search-entry`) → Discover screen.
@@ -44,7 +45,7 @@ kind=serviceable`; no restaurants → `kind=search`; offline → `kind=offline`.
 - Only `DELIVERED`, `SETTLEMENT_PENDING` and `SETTLED` orders with at least one line are eligible. The server's existing history order is preserved and the Home shelf is capped at five cards.
 - When outlet-level serviceability is known (`scope=store`), orders from outlets not in the current address's serviceable ID set are omitted. A city-only/unknown coverage response does not falsely mark an outlet unavailable; quote/checkout remains the final gate.
 - Reorder targets the exact order selected. If the current cart is non-empty, the buyer must explicitly confirm replacement; CartProvider handles offline queue/account guards and keeps client cart state synchronized.
-- Reorder does not promise that the old items remain available. Current catalog, stock, price, outlet serviceability and quote expiry are revalidated by the existing cart quote/checkout flow.
+- Reorder copies product IDs and quantities from history. The server checks that the restaurant still lists the requested dishes before replacing the basket. Review current prices, extras and the outlet before checkout. See [checkout test results](../../ECOSYSTEM_SERVICES.md#local-checkout-findings).
 - Orders for stores no longer present in the current store directory remain available from Orders history, but are not guessed into the Food Home shelf.
 
 ## Data provenance
@@ -83,13 +84,14 @@ rating, products; `pnpm --filter @faltu/db seed`.
 - **Per-outlet opening hours are not modeled yet:** a non-city-linked restaurant uses its partner intake switch; city opening hours apply when the outlet is linked to a city anchor. Do not invent outlet-specific `Opens at` times.
 - **Closed hours reuse the `serviceable` empty state** — no per-store
   "Opens at HH:MM" delivery line (needs per-store hours API).
-- **Cart lines are thin** (`GET /cart` = id + qty): `CartScreen` merges the
-  grocery home feed, then fetches the cart's store menu once
-  (`searchCatalog(storeId, {})`) when a line (restaurant dish) isn't in the
-  feed. Checkout screen re-renders lines from the same cart state.
-- Feed default ETA (10 min) when the feed omits one.
+- **Cart details.** `GET /cart` lines include the product ID, quantity and
+  optional customizations. [CartScreen](../../../apps/buyer-mobile/src/screens/CartScreen.tsx)
+  uses [useCartMenu](../../../apps/buyer-mobile/src/hooks/useCartMenu.ts) to
+  fetch the outlet's catalogue when the Home feed lacks a dish.
+- **Delivery estimate.** Home omits the location bar estimate when the city
+  is closed or the estimate is missing. An outlet card may show a city default.
 
-## Verification
+## Historical verification
 
 - Unit: `pnpm test` — buyer-mobile 192/192, catalog 26/26 (honesty mapping).
 - Contract: `pnpm check:api-contract` (openapi + API.md + matrix).

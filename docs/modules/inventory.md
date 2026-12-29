@@ -1,7 +1,7 @@
 # Inventory Module
 
-**Last Updated:** 2026-11-19
-**Status: Partial** — PostgreSQL-backed inventory operations, route-level authorization/idempotency, and read-only reconciliation are present. Exact-head runtime verification remains pending.
+**Last Updated:** 2026-12-30
+**Status:** Partial — Local [integration tests](../../packages/modules/inventory/src/inventory.integration.test.ts) exercised stock reservations and rollback. Production reconciliation remains unverified.
 **Package:** `@faltu/modules/inventory` · **Path:** `packages/modules/inventory`
 **Mount:** `/inventory` on `@faltu/monolith`
 **HTTP contract:** [API.md](../API.md) · [API contract matrix](../API_CONTRACT_MATRIX.md)
@@ -14,6 +14,8 @@
 Inventory owns durable store stock balances and stock movement operations for grocery / quick-commerce stores. The PostgreSQL `StockSlot` table is the source of truth. The module does not own commercial order status; Order owns its canonical state machine and injects inventory effects through the monolith composition root.
 
 Restaurant/menu stores (`Store.cuisine` is set) do not use grocery stock slots in the order-hook reconciliation path. Do not infer food-menu availability from `StockSlot`.
+
+For a [grocery basket](cart.md#availability-at-checkout), `getBuyerStock` reads shared stock and that buyer's live holds in one query. Catalogue stock remains public availability only. Keyed checkout consumes each product's held portion and any required shared balance in one transaction. It writes one `HARD` increment per product and one journal for the basket. Fully held baskets retain the `promote` journal kind. Mixed and fresh reservations use `reserve`. A failed line rolls back the whole transaction. A retry must pass the buyer, claim, store and journal checks before reusing that effect.
 
 ## Current implementation
 

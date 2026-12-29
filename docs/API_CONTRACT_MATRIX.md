@@ -1,7 +1,7 @@
 # API Contract Matrix — Faltu Monolith
 
-**Last Updated:** 2026-12-04
-**Status: Partial** — evolving route inventory; verify against mounted handlers and OpenAPI.
+**Last Updated:** 2026-12-30
+**Status:** Partial — evolving route inventory; verify against mounted handlers and OpenAPI.
 **Human reference:** [API.md](./API.md)
 **Machine contract:** [openapi.yml](./openapi.yml)
 **Standard:** [standards/api-documentation.md](./standards/api-documentation.md)
@@ -199,7 +199,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | ID | Method | Route | Source | Auth | OpenAPI | Behaviors |
 | --- | --- | --- | --- | --- | --- | --- |
 | `cart-get` | GET | `/cart` | `packages/modules/cart/src/routes.ts` | JWT | `getCart` | Shared cart. A missing key means empty. Unavailable store returns 503 CART_UNAVAILABLE |
-| `cart-stock-check` | GET | `/cart/stock-check` | `packages/modules/cart/src/routes.ts` | JWT | `checkCartStock` | Grocery AVAILABLE plus unexpired own holds, or restaurant sellability |
+| `cart-stock-check` | GET | `/cart/stock-check` | `packages/modules/cart/src/routes.ts` | JWT | `checkCartStock` | Grocery AVAILABLE plus unexpired own holds. Listed menu lines return `available: null`. Unavailable dishes or outlets return 409. |
 | `cart-trim-stock` | POST | `/cart/trim-stock` | `packages/modules/cart/src/routes.ts` | JWT | `trimCartStock` | Stage 26 trim to available. On 409 `CART_CHANGED`, reload the cart before retrying. |
 | `cart-pin-get` | GET | `/cart/pin` | `packages/modules/cart/src/routes.ts` | JWT | `getDeliveryPin` | Stage 27/49 pin + label |
 | `cart-pin-set` | PUT | `/cart/pin` | `packages/modules/cart/src/routes.ts` | JWT | `setDeliveryPin` | Stage 27/49 save pin + label |
@@ -210,7 +210,7 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `cart-pins-remove` | DELETE | `/cart/pins/:addressId` | `packages/modules/cart/src/routes.ts` | JWT | `removeDeliveryPin` | Stage 54 remove |
 | `cart-pins-update` | PATCH | `/cart/pins/:addressId` | `packages/modules/cart/src/routes.ts` | JWT | `updateDeliveryPin` | Stage 57 edit fields |
 | `cart-pins-use` | POST | `/cart/pins/:addressId/use` | `packages/modules/cart/src/routes.ts` | JWT | `useDeliveryPin` | Stage 54 → primary pin |
-| `cart-replace` | PUT | `/cart` | `packages/modules/cart/src/routes.ts` | JWT | `replaceCart` | Replace lines |
+| `cart-replace` | PUT | `/cart` | `packages/modules/cart/src/routes.ts` | JWT | `replaceCart` | Validate the restaurant menu before replacing lines. Preserve the basket on 409. |
 | `cart-clear` | DELETE | `/cart` | `packages/modules/cart/src/routes.ts` | JWT | `clearCart` | Empty. On 409 `CART_CHANGED`, reload the cart before retrying. |
 | `cart-add` | POST | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `addCartItem` | Merge qty; rejects cross-store add with 409 `CART_STORE_MISMATCH`; customizations supported. On 409 `CART_CHANGED`, reload the cart before retrying. |
 | `cart-add-stock` | POST | `/cart/items` | `packages/modules/cart/src/routes.ts` | JWT | `addCartItem` | Stage 44 stock cap; store mismatch rejected before stock reservation |
@@ -218,13 +218,13 @@ Internal `reserve` / `release` / `consume` are used by order composition, not as
 | `cart-set-qty` | PATCH | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `setCartItemQuantity` | Stage 22/41 qty + stock cap. On 409 `CART_CHANGED`, reload the cart before retrying. |
 | `cart-remove` | DELETE | `/cart/items/:productId` | `packages/modules/cart/src/routes.ts` | JWT | `removeCartItem` | Drop line. On 409 `CART_CHANGED`, reload the cart before retrying. |
 | `cart-checkout-quote` | POST | `/cart/quote` | `packages/modules/cart/src/routes.ts` | JWT | `quoteCheckout` | Read-only server price/fee/promo quote; production derives absent city from persisted cart store through injected `resolveStoreCity` (never default Gurgaon); client/saved city validated by `assertStoreCityMatches`; missing mapping fails closed before fees/HARD stock; PREPAID and omitted tender refused when sandbox PSP disabled; 120s expiry; no-store |
-| `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | Requires valid buyer/cart/options-bound quoteId; rejects unavailable PREPAID (including omitted tender) before order/stock changes; COD remains usable; revalidates one-source grocery reservation or menu sellability, prices, production pin, store-derived city when omitted, explicit city/store match and city fee before HARD inventory mutation; monolith injects both `resolveStoreCity` and `assertStoreCityMatches` via `checkout-store-city` |
+| `cart-checkout` | POST | `/cart/checkout` | `packages/modules/cart/src/routes.ts` | JWT | `checkoutCart` | Requires valid buyer/cart/options-bound quoteId; rejects unavailable PREPAID (including omitted tender) before order/stock changes; COD remains usable; revalidates combined grocery availability or menu sellability, prices, production pin, store-derived city when omitted, explicit city/store match and city fee before HARD inventory mutation; monolith injects both `resolveStoreCity` and `assertStoreCityMatches` via `checkout-store-city` |
 | `cart-apply-promo` | POST | `/cart/apply-promo` | `packages/modules/cart/src/routes.ts` | JWT | `applyPromo` | Stage 15 preview promo discount |
 | `config-promos` | GET | `/config/promos` | `packages/modules/config/src/routes.ts` | JWT | `listPromos` | Stage 15–16 promo list |
 | `config-promo` | GET | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | JWT | `getPromo` | One promo |
 | `config-promo-update` | PATCH | `/config/promos/:code` | `packages/modules/config/src/routes.ts` | admin | `updatePromo` | Stage 16 Redis overlay |
-| `cart-reorder` | POST | `/cart/reorder` | `packages/modules/cart/src/routes.ts` | JWT | `reorderCart` | Past order lines → cart |
-| `cart-reorder-ai` | POST | `/cart/reorder-ai` | `packages/modules/cart/src/routes.ts` | JWT | `reorderAi` | Roadmap 2.5 AI pick of best recent order (LLM seam, deterministic fallback); 409 `FEATURE_DISABLED`/`REORDER_NOT_CONFIGURED` |
+| `cart-reorder` | POST | `/cart/reorder` | `packages/modules/cart/src/routes.ts` | JWT | `reorderCart` | Recheck restaurant dishes before copying past order lines. |
+| `cart-reorder-ai` | POST | `/cart/reorder-ai` | `packages/modules/cart/src/routes.ts` | JWT | `reorderAi` | Recheck restaurant dishes before replacing the cart. Roadmap 2.5 AI pick of best recent order (LLM seam, deterministic fallback); 409 `FEATURE_DISABLED`/`REORDER_NOT_CONFIGURED` |
 
 ---
 

@@ -122,6 +122,7 @@ import {
   reserveLines,
   promoteLines,
   reserveCheckoutLines,
+  hasCheckoutReservation,
   reserveOrderLines,
   swapOrderStockInTransaction,
   ensureBuyerHold,
@@ -3456,6 +3457,7 @@ const cartDeps = {
   isFeatureEnabled,
   isMenuStore,
   getAvailableForCart,
+  hasCheckoutReservation,
   getCartLineStock,
   // The inventory transaction tops up the buyer's existing hold to the target.
   ensureBuyerHold,

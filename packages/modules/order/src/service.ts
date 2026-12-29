@@ -488,6 +488,7 @@ export interface OrderPricingQuote {
   totalPaisa: number;
   pricingFingerprint: string;
   resumeScheduledStore: boolean;
+  menuStore: boolean;
 }
 
 /**
@@ -601,6 +602,7 @@ export async function quoteOrderPricing(input: CreateOrderInput): Promise<OrderP
     totalPaisa,
     pricingFingerprint,
     resumeScheduledStore,
+    menuStore: Boolean(storeIntake.cuisine),
   };
 }
 
@@ -677,6 +679,7 @@ export async function createOrder(
       totalPaisa,
       appliedDeliveryFeePaisa,
       creationIdempotency,
+      pricing.menuStore,
     );
     orderPersisted = true;
     if (deps.recordFraudScore) {

@@ -136,7 +136,7 @@ export function CartPage() {
               <li key={item.productId}>
                 <div>
                   <span>{displayName}</span>
-                  {stock && (
+                  {stock?.available != null && (
                     stock.ok
                       ? <span className="muted"> · {t('cart.availableCount').replace('{count}', String(stock.available))}</span>
                       : <Badge variant="warning">{oos ? t('cart.outOfStock') : t('cart.needHave').replace('{need}', String(stock.quantity)).replace('{have}', String(stock.available))}</Badge>
@@ -151,6 +151,7 @@ export function CartPage() {
                     }}
                     min={0}
                     max={99}
+                    canInc={stock?.available == null || item.quantity < stock.available}
                     disabled={stockTrimBusy}
                   />
                   <Button variant="subtle" disabled={stockTrimBusy} onClick={() => {

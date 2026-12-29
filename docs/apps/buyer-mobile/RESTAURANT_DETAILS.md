@@ -1,10 +1,8 @@
 # Buyer Mobile — Restaurant Details
 
 **Status:** Implemented
-**Last updated:** 2026-11-12
-**Scope:** `apps/buyer-mobile` only (RestaurantDetailScreen + shared ProductCard /
-DialogModal / useCartConflict fixes). **No backend or API-contract change** — status,
-fee and hours are composed client-side from data checkout already enforces.
+**Last updated:** 2026-12-29
+**Scope:** [RestaurantDetailScreen](../../../apps/buyer-mobile/src/screens/RestaurantDetailScreen.tsx) in the Food journey. See [Food Home](FOOD_HOME.md) for discovery and [checkout findings](../../ECOSYSTEM_SERVICES.md#local-checkout-findings) for menu availability limits.
 
 ---
 
@@ -15,8 +13,7 @@ fee and hours are composed client-side from data checkout already enforces.
 2. Name, cuisine, rating, ETA (`restaurant-eta`), fee (`restaurant-fee`),
    free-delivery hint (`restaurant-free-above`).
 3. Status pill (`restaurant-status`) — `Open now` / `Closed · Opens HH:MM` /
-   `Availability not confirmed`. Only confirmed closed blocks ADD; unknown
-   remains browsable and does not claim the store is open.
+   `Availability not confirmed`. Restaurant intake, address eligibility and menu freshness each affect Add.
 4. Menu search (`restaurant-menu-search` / `restaurant-menu-clear`) — instant
    **local** filter; server `q` only when the menu hit the 200-item cap.
 5. Category rail — appears after 140px of scroll (`railVisible`), chips
@@ -32,17 +29,19 @@ fee and hours are composed client-side from data checkout already enforces.
 8. `StickyCartBar` uses `cartSubtotalPaisa` from `CartProvider` (was a local
    recompute that missed cart-level adjustments).
 
-Not serviceable ⇒ `EmptyStateView kind=serviceable` (CTA → address picker).
-Menu error ⇒ `kind=offline`; empty result ⇒ `kind=search`.
+An overall unserviceable destination opens the address-picker prompt. When only
+this restaurant is unavailable, the menu stays browsable. A failed menu refresh
+leaves existing items visible with ordering disabled. With no items, a load
+failure offers retry, an empty search offers reset and an empty menu has its own message.
 
 ## Data provenance
 
 | Field | Source | Rule |
 |---|---|---|
-| Open/closed, opens/closes | `GET /stores/:storeId` | `store.openNow` and `openLocal/closeLocal` are the store's server-clock city-anchor hours; the merchant's manual intake switch overrides the city schedule. Missing values render `Availability not confirmed`. Only positively confirmed closed blocks ADD. |
+| Open/closed, opens/closes | `GET /stores/:storeId` | The outlet's intake switch and city schedule inform `openNow`. A confirmed closure blocks Add. Missing availability renders `Availability not confirmed`. |
 | ETA | `LocationContext.delivery` | Nearest serviceability hit/city-level estimate; it is not a per-restaurant travel-time promise. |
-| Address-specific delivery fit | — | Food Restaurant Detail does not yet run a store-scoped serviceability check. Do not describe the global location result as proof that this restaurant serves the selected pin. |
-| Delivery fee, free-above | `useCityDelivery()` (← `/config/cities/:slug`) | Same figure checkout charges. `null` ⇒ line hidden, never "free". |
+| Address-specific delivery fit | `GET /config/serviceability` with `lat`, `lng` and `storeId` | A pending or negative result blocks Add. A failed check shows an unverified message and leaves the final check to checkout. The [product page](PRODUCT_DETAILS.md) requires a positive result to add or increase quantity. |
+| Delivery fee, free-above | `useCityDelivery()` | The city fee is a preview. Hide missing values. The checkout quote determines the payable amount. |
 | Min order | — | Always 0; backend has no per-store minimum. |
 | Menu sections | `searchCatalog(storeId)` (≤200) + facet `categories` | Client-side only; chip taps never refetch. |
 | Share URL | hard-coded `faltu.com/restaurant/<id>` | Deep-link route is a documented ceiling (no universal-links config yet). |
@@ -62,8 +61,8 @@ Helpers: `src/utils/restaurantStatus.ts`, `src/utils/menuSections.ts`
 - `RestaurantDetailScreen` load race — `storeError` / `menuError` split
   (one shared `setError` + `Promise.all` let the slower request clobber the
   other's result).
-- `ProductDetailScreen` now adds through `useCartConflict` (direct
-  `addToCart` from another store silently wiped the cart server-side).
+- `ProductDetailScreen` adds through `useCartConflict`. The server rejects
+  a cross-store add to a non-empty cart with `CART_STORE_MISMATCH`.
 - `CategoryGridScreen` renders the conflict `dialog` it was discarding.
 - `useCartConflict` "Clear & add": `try/catch` + busy spinner + toast;
   `DialogModal` actions may return a promise and keep the dialog open until
@@ -73,7 +72,7 @@ Helpers: `src/utils/restaurantStatus.ts`, `src/utils/menuSections.ts`
 ## Deliberate ceilings (documented, not bugs)
 
 - **No grouped modifier system** — per-dish optional extras exist, but required groups, min/max choices and grouped modifiers are not part of the current API contract.
-- **No per-store address-fit promise on this screen** — store hours and manual intake come from the store payload, but ETA remains city-level and Restaurant Detail does not yet call `GET /config/serviceability?storeId=` for the selected pin. Min order still has no backend field; fee is currently shown from city config.
+- **Customized quantities** — the [cart store](../../../packages/modules/cart/src/store.ts) merges additions by `productId`. Adding the same dish with different extras can increase the original line's quantity while keeping its first customization. Separate customized servings remain a [product requirement](../../PRD.md#42-restaurant-food-delivery).
 - **No store-level favorite, reviews list, stock/price push, or
   notification→restaurant link** — see `docs/apps/buyer-mobile/FOOD_HOME.md`.
 - **Chip rail sync ≠ filter** — chips jump + highlight; search is the filter.

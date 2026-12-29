@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { evaluateCartStock } from '@faltu/modules/cart';
 import { getBuyerStock } from '@faltu/modules/inventory';
 import { getAvailableForCart } from './cart-stock.js';
 
@@ -20,15 +21,21 @@ describe('buyer-specific grocery limits', () => {
     await expect(getAvailableForCart('shop', ['a', 'b'], 'alice', lines)).resolves.toEqual({ a: 1, b: 1 });
   });
 
-  it('rejects a mixed-source quote when the reservation cannot commit one whole basket', async () => {
+  it('credits a mixed basket only up to what the atomic reservation can cover', async () => {
     vi.mocked(getBuyerStock).mockResolvedValue({ a: { held: 1, available: 0 }, b: { held: 0, available: 1 } });
-    await expect(getAvailableForCart('shop', ['a', 'b'], 'alice', lines))
-      .rejects.toMatchObject({ statusCode: 409, details: { code: 'CART_INSUFFICIENT_STOCK' } });
+    const limits = await getAvailableForCart('shop', ['a', 'b'], 'alice', lines);
+    expect(limits).toEqual({ a: 1, b: 1 });
+    expect(evaluateCartStock(lines, limits).ok).toBe(true);
+    expect(evaluateCartStock([...lines, { productId: 'b', quantity: 1 }], limits).ok).toBe(false);
   });
 
-  it('aggregates duplicate SKUs before checking a partial hold', async () => {
+  it('rejects duplicate lines that exceed the combined quantity of a partial hold', async () => {
     vi.mocked(getBuyerStock).mockResolvedValue({ a: { held: 1, available: 1 } });
-    await expect(getAvailableForCart('shop', ['a'], 'alice', [lines[0]!, lines[0]!]))
-      .rejects.toMatchObject({ statusCode: 409, details: { code: 'CART_INSUFFICIENT_STOCK' } });
+    const basket = [lines[0]!, lines[0]!];
+    const limits = await getAvailableForCart('shop', ['a'], 'alice', basket);
+    expect(evaluateCartStock(basket, limits).ok).toBe(true);
+    expect(evaluateCartStock([...basket, lines[0]!], limits)).toMatchObject({
+      ok: false, lines: [{ available: 2 }, { available: 1 }, { available: 0, ok: false }],
+    });
   });
 });

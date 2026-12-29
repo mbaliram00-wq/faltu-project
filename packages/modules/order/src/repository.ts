@@ -6,9 +6,11 @@ import { canTransition } from './state-machine.js';
 import { requiredProofType } from './proof-policy.js';
 
 /** true = open, false = closed, null = unknown store. */
-export async function getStoreIntake(storeId: string): Promise<{ isOpen: boolean; intakeMode: string; intakeResumeAt?: Date | null } | null> {
-  const store = await prisma.store.findUnique({ where: { id: storeId }, select: { isOpen: true, intakeMode: true, intakeResumeAt: true } });
-  return store;
+export async function getStoreIntake(storeId: string) {
+  return prisma.store.findUnique({
+    where: { id: storeId },
+    select: { isOpen: true, intakeMode: true, intakeResumeAt: true, cuisine: true },
+  });
 }
 
 export async function setStoreIntake(storeId: string, mode: string, resumeAt?: string | null): Promise<boolean> {
@@ -162,7 +164,7 @@ function toOrder(row: {
 /** Price for product in store, or null if missing / wrong store. */
 export async function lookupProductPrice(productId: string, storeId: string): Promise<number | null> {
   const product = await prisma.product.findFirst({
-    where: { id: productId, storeId },
+    where: { id: productId, storeId, listed: true },
     select: { pricePaisa: true },
   });
   return product ? product.pricePaisa : null;
@@ -723,6 +725,7 @@ export async function createOrder(
   totalPaisa: number,
   appliedDeliveryFeePaisa: number,
   idempotency?: { key: string; payloadHash: string; claimId: string },
+  menuStore = false,
 ): Promise<Order> {
   const method = input.paymentMethod === 'COD' ? 'COD' : 'PREPAID';
   const data = {
@@ -749,9 +752,25 @@ export async function createOrder(
 
   // Order and request-key pointer must commit together. A crash between two
   // independent writes otherwise permits a second order on stale-key replay.
-  const row = idempotency
+  const row = idempotency || menuStore
     ? await prisma.$transaction(async (tx) => {
+        if (menuStore) {
+          // A kitchen can withdraw a dish between pricing and insertion. Lock
+          // only the requested dishes until the order and claim commit.
+          const ids = [...new Set(items.map(item => item.productId))];
+          const listed = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Product"
+            WHERE "storeId" = ${input.storeId} AND "id" = ANY(${ids}::text[]) AND "listed"
+            ORDER BY "id" FOR SHARE`;
+          if (listed.length !== ids.length) {
+            const current = new Set(listed.map(row => row.id));
+            throw conflict('A dish is no longer available', {
+              code: 'PRODUCT_NOT_AVAILABLE', storeId: input.storeId,
+              productId: ids.find(id => !current.has(id)),
+            });
+          }
+        }
         const created = await tx.order.create({ data, include: ORDER_INCLUDE });
+        if (!idempotency) return created;
         const linked = await tx.orderCreationIdempotency.updateMany({
           where: {
             buyerId: input.buyerId,

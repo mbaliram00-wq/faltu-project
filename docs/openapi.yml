@@ -1217,8 +1217,9 @@ paths:
         catalog add-on prices return 409 ADDON_CONFIGURATION_INVALID; use
         cookingInstructions for free text.
 
-        Unit prices from Product.pricePaisa (missing/wrong store → 400). HARD-reserves stock before insert (insufficient →
-        409). PREPAID and omitted paymentMethod are rejected with ONLINE_PAYMENT_UNAVAILABLE
+        Pricing requires a listed product at this store (otherwise 400).
+        Restaurant insertion rechecks listing under shared locks (withdrawal → 409).
+        Grocery orders reserve HARD stock before insertion (insufficient → 409). PREPAID and omitted paymentMethod are rejected with ONLINE_PAYMENT_UNAVAILABLE
         unless the isolated YouPI test provider is configured. COD is permitted.
 
         '
@@ -1264,7 +1265,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: Insufficient stock or missing/unavailable store-city pricing
+          description: Insufficient stock, dish withdrawn after pricing or missing/unavailable store-city pricing
           content:
             application/json:
               schema:
@@ -7575,6 +7576,8 @@ paths:
         schema:
           type: boolean
       responses:
+        '409':
+          description: PRODUCT_NOT_AVAILABLE or STORE_NOT_ACCEPTING when checking a restaurant basket.
         '503':
           description: Shared cart unavailable (UNAVAILABLE with details.code CART_UNAVAILABLE). Refresh before retrying.
         '200':
@@ -7589,6 +7592,7 @@ paths:
       tags:
       - Cart
       summary: Replace cart
+      description: Check the restaurant and its current dishes before replacing the basket. A failed check preserves the previous cart.
       operationId: replaceCart
       security:
       - bearerAuth: []
@@ -7641,6 +7645,8 @@ paths:
                               type: integer
                               minimum: 0
       responses:
+        '409':
+          description: PRODUCT_NOT_AVAILABLE or STORE_NOT_ACCEPTING when checking a restaurant basket.
         '503':
           description: Shared cart unavailable (UNAVAILABLE with details.code CART_UNAVAILABLE). Refresh before retrying.
         '200':
@@ -7899,7 +7905,7 @@ paths:
         A selected or saved city that does not own the cart store returns
         409 STORE_CITY_MISMATCH; missing enabled fee config returns
         409 CITY_PRICING_UNAVAILABLE. The buyer must submit quoteId to POST /cart/checkout.
-        Grocery lines must fit entirely in live own holds or entirely in shared stock. Menu orders skip grocery stock checks. Cart, options, stock, promo, fee and catalogue pricing are revalidated before
+        Grocery quantities include shared stock plus the authenticated buyer’s live holds. Menu orders skip grocery stock checks. Cart, options, stock, promo, fee and catalogue pricing are revalidated before
         order creation. PREPAID or omitted paymentMethod is rejected with
         ONLINE_PAYMENT_UNAVAILABLE unless an isolated YouPI test provider is enabled.
         COD stays available. The response is private and no-store.'
@@ -7929,7 +7935,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: Empty cart, store-city mismatch, missing city pricing, store closed, pin not serviceable, invalid promo, or insufficient stock
+          description: PRODUCT_NOT_AVAILABLE or STORE_NOT_ACCEPTING. Empty cart, store-city mismatch, missing city pricing, store closed, pin not serviceable, invalid promo, or insufficient stock
   /cart/checkout:
     post:
       tags:
@@ -7967,9 +7973,9 @@ paths:
 
         Stage 38 lite: optional `deliveryNoteCode` (LEAVE_AT_DOOR | CALL_ON_ARRIVAL | DO_NOT_RING | OTHER).
 
-        Restaurant orders check intake and listing. When grocery stock checks are active,
-        the full basket must fit live own holds or shared AVAILABLE stock.
-        Otherwise request a new quote after reviewing CART_INSUFFICIENT_STOCK.
+        Restaurant orders check intake and listing. Insertion rechecks listed dishes.
+        Grocery placement reserves the buyer’s live holds plus any needed AVAILABLE units in one transaction.
+        Recover an interrupted reservation only with the same intent and a valid quote.
         Quoted checkout cannot auto-trim. After commit, CHECKOUT_ALREADY_PLACED
         carries the existing orderId if the cart cannot be read.
 
@@ -8145,7 +8151,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: 'Empty cart, store closed, pin not serviceable, invalid promo,
+          description: 'PRODUCT_NOT_AVAILABLE or STORE_NOT_ACCEPTING. Empty cart, store closed, pin not serviceable, invalid promo,
             CART_INSUFFICIENT_STOCK, CHECKOUT_QUOTE_USED,
             CHECKOUT_IDEMPOTENCY_UNAVAILABLE, or CHECKOUT_ALREADY_PLACED
             (existing buyer-owned orderId in the error details).
@@ -8668,7 +8674,7 @@ paths:
       tags:
       - Cart
       summary: Check grocery stock for the buyer or validate a restaurant menu
-      description: 'Grocery availability includes shared stock and the authenticated buyer’s live holds for that store. Valid menu items echo their requested quantity.
+      description: 'Grocery availability includes shared stock and the authenticated buyer’s live holds for that store. Listed dishes have ok=true and available=null. Repeated grocery lines draw from one balance in basket order.
 
         `ok: false` when any line cannot be filled. Does not modify cart.
 
@@ -8686,6 +8692,8 @@ paths:
         schema:
           type: boolean
       responses:
+        '409':
+          description: PRODUCT_NOT_AVAILABLE or STORE_NOT_ACCEPTING when checking a restaurant basket.
         '503':
           description: Shared cart unavailable (UNAVAILABLE with details.code CART_UNAVAILABLE). Refresh before retrying.
         '200':
@@ -8703,9 +8711,9 @@ paths:
       tags:
       - Cart
       summary: Trim grocery quantities to buyer-specific availability or validate a menu
-      description: 'Stage 26 lite — for each line: if available is 0 remove the line;
+      description: 'Validate restaurant dishes without changing quantities. For groceries, remove short lines with no units left,
 
-        if available is below qty set qty to available. Returns updated cart + stock check.
+        reduce remaining short lines to the available quantity and retain options. Return the cart and stock check.
 
         '
       operationId: trimCartStock
@@ -8713,7 +8721,7 @@ paths:
       - bearerAuth: []
       responses:
         '409':
-          description: CART_CHANGED means another edit won. Reload the cart before retrying.
+          description: PRODUCT_NOT_AVAILABLE or STORE_NOT_ACCEPTING. CART_CHANGED means another edit won. Reload the cart before retrying.
         '503':
           description: Shared cart unavailable (UNAVAILABLE with details.code CART_UNAVAILABLE). Refresh before retrying.
         '200':
@@ -8788,7 +8796,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Empty order or reorder not configured
+          description: PRODUCT_NOT_AVAILABLE or STORE_NOT_ACCEPTING. Empty order or reorder not configured
         '429':
           $ref: '#/components/responses/RateLimited'
   /cart/reorder-ai:
@@ -8826,7 +8834,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: FEATURE_DISABLED or REORDER_NOT_CONFIGURED
+          description: PRODUCT_NOT_AVAILABLE or STORE_NOT_ACCEPTING. FEATURE_DISABLED or REORDER_NOT_CONFIGURED
         '429':
           $ref: '#/components/responses/RateLimited'
   /favorites:
@@ -17709,7 +17717,7 @@ components:
       - ok
       - storeId
       - lines
-      description: Stage 25–26 cart line stock evaluation
+      description: Grocery stock for this buyer or validated menu availability
       properties:
         ok:
           type: boolean
@@ -17733,8 +17741,9 @@ components:
               quantity:
                 type: integer
               available:
-                type: integer
+                type: [integer, 'null']
                 minimum: 0
+                description: Null for a listed dish. A grocery count includes the buyer’s live holds.
               ok:
                 type: boolean
     DeliveryPin:

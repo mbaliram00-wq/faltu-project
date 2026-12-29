@@ -183,6 +183,53 @@ describe('cart store', () => {
     expect(createOrder).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps menu listing mandatory with the grocery flag off and allows removal', async () => {
+    const unavailable = { statusCode: 409, details: { code: 'PRODUCT_NOT_AVAILABLE' } };
+    const menu = new Set(['dish']);
+    const deps = {
+      isMenuStore: async () => true,
+      assertRestaurantSellable: async (_store: string, ids: string[]) => {
+        if (ids.some(id => !menu.has(id))) throw unavailable;
+      },
+      getAvailableForCart: vi.fn(),
+      isFeatureEnabled: async (key: string) => key === 'reorder',
+      getOrderLinesForReorder: async () => ({
+        storeId: 'kitchen', orderId: 'order', items: [{ productId: 'dish', quantity: 1 }],
+      }),
+    };
+    const original = await addItem('buyer', 'kitchen', 'dish', 1, deps);
+    menu.clear();
+    await expect(addItem('buyer', 'kitchen', 'dish', 1, deps)).rejects.toMatchObject(unavailable);
+    await expect(setItemQuantity('buyer', 'dish', 2, deps)).rejects.toMatchObject(unavailable);
+    await expect(reorderFromOrder('buyer', 'order', deps)).rejects.toMatchObject(unavailable);
+    await expect(replaceCart('buyer', 'kitchen', original.items, deps)).rejects.toMatchObject(unavailable);
+    expect(await getCart('buyer')).toEqual(original);
+    expect((await setItemQuantity('buyer', 'dish', 0, deps)).items).toEqual([]);
+    expect(deps.getAvailableForCart).not.toHaveBeenCalled();
+  });
+
+  it('allocates the buyer stock once across duplicate lines and preserves options on trim', async () => {
+    const getAvailableForCart = vi.fn().mockResolvedValue({ pack: 1 });
+    const line = { productId: 'pack', quantity: 1, customizations: [{ name: 'option', value: 'a' }] };
+    await replaceCart('buyer', 'store', [line, { productId: 'pack', quantity: 1 }]);
+    const deps = { getAvailableForCart };
+    const check = await checkCartStock('buyer', deps, { shortOnly: true });
+    expect(check.lines).toEqual([{ productId: 'pack', quantity: 1, available: 0, ok: false }]);
+    expect(getAvailableForCart).toHaveBeenCalledWith('store', ['pack', 'pack'], 'buyer');
+    expect((await trimCartToStock('buyer', deps)).cart.items).toEqual([line]);
+  });
+
+  it('keeps the cart intact when menu eligibility cannot be read', async () => {
+    const original = await addItem('buyer', 'kitchen', 'dish', 1);
+    const softReserveStock = vi.fn();
+    await expect(addItem('buyer', 'kitchen', 'dish', 1, {
+      isMenuStore: async () => { throw new Error('catalogue unavailable'); },
+      softReserveStock,
+    })).rejects.toThrow('catalogue unavailable');
+    expect(softReserveStock).not.toHaveBeenCalled();
+    expect(await getCart('buyer')).toEqual(original);
+  });
+
   it('validates menu intake and listing without grocery checks, holds or releases', async () => {
     const deps = {
       isMenuStore: async () => true,
@@ -198,6 +245,7 @@ describe('cart store', () => {
     await addItem('a', 'food', 'meal', 1, deps);
     expect(deps.assertRestaurantSellable).toHaveBeenCalledWith('food', ['meal']);
     await setItemQuantity('a', 'meal', 2, deps);
+    expect((await checkCartStock('a', deps)).lines).toEqual([{ productId: 'meal', quantity: 2, available: null, ok: true }]);
     expect((await checkCartStock('a', deps, { shortOnly: true })).lines).toEqual([]);
     expect((await trimCartToStock('a', deps)).trimmed).toBe(0);
     await quoteCheckout('a', deps);

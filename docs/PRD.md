@@ -1,13 +1,15 @@
 # Product Requirements Document
 
-**Last Updated:** 2026-11-17
-**Status: Planned** — product intent and acceptance direction; not a runtime contract.
+**Last Updated:** 2026-12-29
+**Status:** Planned
 
 > **Product boundary:** Faltu serves two commerce verticals only: grocery / quick commerce and restaurant food delivery. Dine-in, table booking, pharmacy, travel, rides, events and unrelated service verticals are out of scope.
 >
 > **Implementation authority:** Current behavior is defined by source code and [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md). This PRD does not certify any feature as implemented.
 >
-> **Related references:** [Architecture](./ARCHITECTURE.md) · [API contract](./API.md) · [Roadmap](./ROADMAP.md) · [Documentation index](./README.md).
+> Read the [Food and Grocery guide](ECOSYSTEM_SERVICES.md) for Swiggy's public examples, Faltu's implementation and checkout test results. The journeys below define product requirements.
+>
+> [Architecture](./ARCHITECTURE.md) · [API contract](./API.md) · [Roadmap](./ROADMAP.md) · [Documentation index](./README.md).
 
 ## 1. Product direction
 
@@ -45,27 +47,26 @@ Role names describe product responsibilities, not a guarantee that a dedicated a
 
 ### 4.1 Grocery / quick commerce
 
-1. Buyer selects or confirms a delivery location.
-2. The application resolves serviceability and eligible store/catalog context.
-3. Buyer browses or searches available grocery items and sees price and availability.
-4. Buyer adds items to a cart and reviews quantities, fees, discounts and total.
-5. Server validates current availability, pricing, serviceability and order eligibility at checkout.
-6. Buyer completes the supported payment flow and receives an authoritative order result.
-7. Buyer follows fulfilment and delivery updates, then reports missing, damaged or incorrect items through supported support flows.
+1. Confirm the delivery address and identify an eligible store. Show categories, product search and repeat purchases from that store's current catalogue.
+2. Let the buyer compare the brand, pack size, unit price when available and selling price. Keep two 500 ml packs distinct from one 1 L pack, even when the total volume matches.
+3. Check the requested quantity against available units and the buyer's own valid hold. If stock changes, identify the short line, offer a quantity edit or removal and show the revised total before confirmation.
+4. After order confirmation, show picking, packing, pickup and delivery progress. If a picker reports a shortage, explain the affected quantity and any proposed replacement. A different brand or pack requires the buyer's agreement. If agreement is unavailable, keep the exception visible for resolution.
+5. Let the buyer report a missing, damaged, expired or incorrect pack against the affected line. Show the recorded outcome and any confirmed financial adjustment separately.
 
 ### 4.2 Restaurant food delivery
 
-1. Buyer selects or confirms a delivery location.
-2. The application shows serviceable restaurants and their current operating/ordering availability.
-3. Buyer reviews a restaurant menu, item options and prices.
-4. Buyer adds food items to a cart and reviews the complete payable amount.
-5. Server validates restaurant availability, item availability, pricing and order eligibility at checkout.
-6. Restaurant / kitchen fulfils the order; delivery operations coordinate rider handoff.
-7. Buyer follows order and delivery updates and can report an issue through supported support flows.
+1. Confirm the address. Let the buyer search by restaurant, cuisine or dish and see which outlet serves it. Distinguish a closed or paused kitchen from a failed availability check.
+2. Show the current menu, portion information where supplied, applicable add-ons and the price of each selection. Keep differently customized servings distinguishable when quantities change.
+3. Recheck the outlet's intake, dish visibility and active add-ons at quote and placement. If the kitchen withdraws a dish, explain which line changed and let the buyer edit the basket. A sellable dish must work without a grocery stock row.
+4. Distinguish order placement, restaurant acceptance, preparation, food ready, rider pickup and delivery. For a refusal or timeout, show the actual order result and recovery options. While a cancellation awaits the kitchen's answer, keep showing the active order.
+5. Let the buyer report missing dishes, wrong extras, food quality or delivery problems against the order. Keep the restaurant's decision separate from any payment resolution.
 
 ### 4.3 Shared buyer expectations
 
-- Never silently change item price, quantity or order total.
+- Keep the selected destination when browsing the other service. Recheck eligibility and invalidate an old quote after an address change. A city-level listing alone cannot establish delivery to that address.
+- Keep one outlet per basket. Before replacing a basket, explain what will be removed and let the buyer decline without losing items. If adding to the new basket fails, show the actual cart and a recovery action.
+- Show quantities, item and add-on prices, delivery fees, discounts, tip, payment method and final total from a fresh quote. On expiry or a change, require review again. Apply the same checks to repeat purchases.
+- For cash on delivery, distinguish an accepted order from collected cash. On a lost checkout response, recover the original order before offering another purchase.
 - Explain when a store or restaurant is unavailable or outside the delivery area.
 - Prevent duplicate payment/order effects through server-side idempotency appropriate to the operation.
 - Preserve a clear distinction between pending, confirmed, failed and cancelled outcomes using the canonical order/payment contracts.
@@ -119,7 +120,11 @@ The following are measurement requirements, not claims that targets are already 
 | Delivery duration | Confirmed order timestamp to delivery completion, segmented by vertical and service area | Report p50/p90/p95; approve a realistic service promise |
 | Cancellation | Cancelled orders / eligible created orders, with reason breakdown | Establish baseline and owner-approved threshold |
 | Payment reliability | Successful verified payment outcomes / valid payment attempts | Include pending, timeout, duplicate and webhook reconciliation |
-| Inventory accuracy | Correct fulfilled quantities / requested quantities | Segment store, SKU and shortage reason |
+| Food acceptance | Accepted orders / orders offered to restaurants | Break out refusals and timeouts by outlet and meal period |
+| Food preparation | Time from restaurant acceptance to food ready | Report p50/p90 by outlet and meal period, with cancellations reported separately |
+| Grocery fill rate | Original units picked divided by units requested, capping each line at its requested quantity | Report shortages and substitutions separately by store and pack |
+| Grocery inventory accuracy | Share of audited packs whose physical count matches the recorded quantity at the time of the count | Report discrepancies by store and pack |
+| Grocery picking and packing | Time from automatic store acceptance to packed | Report p50/p90 by store and basket size, with unresolved shortages counted separately |
 | Dispatch reliability | Eligible orders assigned within the approved operating window | Segment by area, time and rider supply |
 | Refund and settlement accuracy | Reconciled financial entries with no duplicate or unexplained movement | Zero unexplained ledger imbalance; prove with reconciliation |
 | App performance | Cold start, screen responsiveness and crash-free sessions on representative Android devices | Set device-specific budgets and measure |

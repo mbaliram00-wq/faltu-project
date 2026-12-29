@@ -1,10 +1,10 @@
 # Buyer Mobile — Grocery Home
 
 **Status:** Implemented
-**Last updated:** 2026-11-19
+**Last updated:** 2026-12-29
 **Scope:** `apps/buyer-mobile` only. Grocery is not a route — it is the grocery
 branch of `HomeScreen` (`serviceMode === 'grocery'` from `ServiceContext`).
-Backend data unchanged: catalog facets + `/feed/home` city-level delivery.
+See [pack selection](PRODUCT_DETAILS.md) and the [Grocery fulfilment guide](../../ECOSYSTEM_SERVICES.md#grocery) for stock, picking and substitutions.
 
 ---
 
@@ -36,9 +36,9 @@ Backend data unchanged: catalog facets + `/feed/home` city-level delivery.
 12. Grocery stores on Faltu — the initial directory shows up to eight compact
      media-left rows. **See all N grocery stores** expands the remaining entries;
      **Show fewer stores** collapses back to the first eight. The count reflects
-     all returned store records. The source is the global `/stores` directory
-     (not geo-filtered); opening a card enters StoreDetail, which checks
-     serviceability for that specific store and the selected pin.
+     grocery stores remaining after Home applies the outlet eligibility filter.
+     Opening a card enters [Store Details](STORE_DETAILS.md), which checks that
+     specific store against the selected pin.
 13. Hero (`home-hero-promo-*`) — rendered **below the shelves it used to bury**
      (D2). Two slides in grocery: the store/promo slide and `promo-savings`,
      whose title/subtitle quote the first enabled record from
@@ -78,7 +78,7 @@ of one generic block set for both (P1).
 | Field | Source | Rule |
 |---|---|---|
 | Categories | `searchCatalog` facets | Static, alphabetical; `getCategoryCounts` mirrors it. |
-| Grocery store directory | `GET /stores` | Global directory, not filtered by buyer coordinates or store radius. The list says “Grocery stores on Faltu”; `StoreDetailScreen` performs the store-scoped serviceability check before showing the catalog. |
+| Grocery store directory | `GET /stores` and `GET /config/serviceability` | [Home](../../../apps/buyer-mobile/src/screens/HomeScreen.tsx) selects stores without a cuisine. For `scope=store` it intersects those stores with `serviceableStoreIds`. City-only coverage leaves a directory without an outlet-level guarantee. |
 | ETA / city | `LocationContext` delivery | City-level, mode-agnostic (D1). |
 | Buy Again | `GET /orders` ∩ catalog | Newest-first, deduped, OOS filtered (P2). |
 | Popular rail | `GET /stores/:id/recommendations` | Units-sold ranking server-side; client only projects ids onto the loaded catalog. Failure → `[]` → rail hidden, nothing else affected. |

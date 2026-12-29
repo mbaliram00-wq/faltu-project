@@ -1045,6 +1045,41 @@ describe('StockOperation journal (real PG)', () => {
     })).toMatchObject({ orderId: null });
   });
 
+  it('counts only live buyer holds and atomically reserves a mixed basket once', async () => {
+    const { prisma, svc } = await load();
+    const { storeId, productId } = await seedStoreProduct();
+    const { id: buyerId } = await prisma.user.create({ data: { role: 'buyer' } });
+    const { id: claimId, key, payloadHash } = await prisma.orderCreationIdempotency.create({
+      data: { buyerId, key: randomUUID(), payloadHash: 'mixed-cart' },
+    });
+    const claim = { buyerId, key, payloadHash, claimId };
+    // The later SKU is deliberately short on the first attempt.
+    const second = 'z-' + randomUUID();
+    const lines = [{ productId, quantity: 2 }, { productId: second, quantity: 1 }];
+    await svc.restock(productId, storeId, 3);
+    const unit = [{ productId, quantity: 1 }];
+    const other = randomUUID();
+    expect(await svc.softReserveLines(storeId, unit, 60_000, buyerId)).toBe(true);
+    expect(await svc.softReserveLines(storeId, unit, 60_000, other)).toBe(true);
+    await prisma.stockSlot.create({
+      data: { storeId, productId: second, quantity: 1, status: 'SOFT', holderKey: buyerId, reservedUntil: new Date(0) },
+    });
+    const available = (id: string) => svc.getBuyerStock(storeId, [productId, second], id);
+    expect(await available(buyerId)).toEqual({ [productId]: { available: 1, held: 1 }, [second]: { available: 0, held: 0 } });
+    expect(await available(randomUUID())).toEqual({ [productId]: { available: 1, held: 0 }, [second]: { available: 0, held: 0 } });
+    expect(await svc.reserveCheckoutLines(storeId, lines, claim)).toBe(false);
+    expect(await available(buyerId)).toEqual({ [productId]: { available: 1, held: 1 }, [second]: { available: 0, held: 0 } });
+    expect(await prisma.stockOperation.count({ where: { storeId } })).toBe(0);
+
+    await svc.restock(second, storeId, 1);
+    const reserve = () => svc.reserveCheckoutLines(storeId, lines, claim);
+    expect(await Promise.all([reserve(), reserve()])).toEqual([true, true]);
+    expect(await prisma.stockOperation.findMany({ where: { storeId } })).toMatchObject([{ kind: 'reserve' }]);
+    expect(await prisma.stockSlot.findMany({ where: { storeId, status: 'HARD' }, orderBy: { productId: 'asc' } }))
+      .toMatchObject(lines);
+    expect((await available(other))[productId]).toEqual({ held: 1, available: 0 });
+  });
+
   it('serializes keyed checkout reservations and rejects an invalidated owner', async () => {
     const { prisma, svc } = await load();
     const { storeId, productId } = await seedStoreProduct();

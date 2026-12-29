@@ -135,7 +135,10 @@ export function CartScreen() {
         if (cancelled) return;
         const next: Record<string, number | null> = {};
         for (const line of res.lines ?? []) {
-          next[String(line.productId)] = typeof line.available === 'number' ? line.available : null;
+          // A confirmed menu item has no numeric stock cap. Missing lines stay unknown.
+          if (typeof line.available === 'number' || (line.ok && line.available === null)) {
+            next[String(line.productId)] = line.available;
+          }
         }
         setStockResult({ key: stockKey, state: 'verified', available: next });
       })
@@ -300,7 +303,7 @@ export function CartScreen() {
   const needMorePaisa = Math.max(minOrderGapPaisa, promo.missingPaisa);
 
   // Lines the server will refuse at checkout: out of stock, or more in the
-  // cart than stock allows. `available == null` means unknown → no block.
+  // cart than stock allows. Listed dishes have no stock cap.
   const blockers = cartLines.filter((i: any) => {
     const avail = i.available;
     if (avail == null) return false;
@@ -383,7 +386,7 @@ export function CartScreen() {
           {t('cart.stockChecking')}
         </Text>
       ) : null}
-      {stockCheckState === 'error' || (stockCheckState === 'verified' && cartLines.some((line: any) => line.available == null)) ? (
+      {stockCheckState === 'error' || (stockCheckState === 'verified' && cartLines.some((line: any) => stockAvailability[String(line.productId)] === undefined)) ? (
         <View style={styles.priceAlert} testID="cart-stock-unknown" accessibilityLiveRegion="polite">
           <Feather name="alert-circle" size={14} color={colors.statusWarning} />
           <Text style={[type.caption, { color: colors.statusWarning, flex: 1 }]}>{t('cart.stockUnknown')}</Text>

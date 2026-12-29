@@ -264,7 +264,7 @@ function hydrateCart(): void {
 /** Stage 25: last stock-check for cart lines */
 let cartStock: {
   ok: boolean;
-  lines: { productId: string; quantity: number; available: number; ok: boolean }[];
+  lines: { productId: string; quantity: number; available: number | null; ok: boolean }[];
 } | null = null;
 let favorites: FavoritesList | null = null;
 let statusMsg = '';
@@ -3233,7 +3233,7 @@ function render() {
                     const st = cartStock?.lines?.find((l) => l.productId === i.productId);
                     const isOOS = st && !st.ok && st.available === 0;
                     const stockNote =
-                      st == null
+                      st?.available == null
                         ? ''
                         : st.ok
                           ? ` · <span class="muted">${st.available} avail</span>`
