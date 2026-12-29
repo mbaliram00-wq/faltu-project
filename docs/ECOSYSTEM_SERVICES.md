@@ -76,6 +76,6 @@ The original investigation on 2026-12-29 used synthetic fixtures and disposable 
 
 The [cart integration suite](../apps/backend/monolith/src/cart-availability.integration.test.ts) exercises the HTTP routes and injects failures at the stock and order boundaries. It uses synthetic outlets in a 24-hour test city and checks that a closed kitchen still refuses a cart addition. The [inventory suite](../packages/modules/inventory/src/inventory.integration.test.ts) covers mixed reservations and rollback.
 
-[Journeys J1 and J2](../apps/backend/monolith/src/journeys.integration.test.ts) start at direct order creation and cover delivery. They use a different seeded city with limited hours. An overnight run needs an open schedule in the disposable test fixture. See the [test catalogue](TEST_CATALOG.md) and [published API](API.md).
+[Journeys J1 and J2](../apps/backend/monolith/src/journeys.integration.test.ts) start at direct order creation and cover delivery. The [disposable demo seed](../packages/db/prisma/seed.ts) sets 24-hour coverage for the test city so these tests can also run overnight. Real stores retain their configured hours. See the [test catalogue](TEST_CATALOG.md) and [published API](API.md).
 
 The [July 2026 proposal](archive/ecosystem-services-2026-07-24.md) is retained for historical references to service ports. Both buyer services run through the same Express modular monolith.

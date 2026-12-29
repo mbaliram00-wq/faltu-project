@@ -1,5 +1,4 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Redis } from 'ioredis';
 import { prisma } from '@faltu/db';
 import { stepperState } from '@faltu/buyer-app';
 import { addItem, checkout, quoteCheckout, replaceCart, type CartServiceDeps } from '@faltu/modules/cart';
@@ -12,9 +11,10 @@ import { getAvailableForCart, getCartLineStock } from './cart-stock.js';
 import { resolveIntegrationRedis } from '../../../../scripts/test-redis-guard.js';
 
 // Run through the real cart and order wiring in the guarded disposable suite.
-const pin = { lat: 12.9716, lng: 77.5946 };
+// The disposable seed keeps this city open overnight. Outlet intake still applies.
+const pin = { lat: 28.4595, lng: 77.0266 };
 const options = { paymentMethod: 'COD', ...pin } as const;
-const outlet = { citySlug: 'bangalore', ...pin, approvedAt: new Date() };
+const outlet = { citySlug: 'gurgaon', ...pin, approvedAt: new Date() };
 let restaurant: { id: string };
 let grocery: { id: string };
 const base = process.env['API_URL'];
@@ -29,18 +29,8 @@ beforeAll(async () => {
       base !== process.env['MONOLITH_BASE_URL'] || new URL(base).port === '3000') {
     throw new Error('Expected the integration database and local monolith');
   }
-  // Use the second city so the seeded journeys retain their own hours. Only
-  // install the 24-hour schedule in fresh test Redis, never overwrite a key.
   const url = resolveIntegrationRedis(process.env['TEST_REDIS_URL']);
   if (url !== process.env['REDIS_URL']) throw new Error('Expected the integration Redis');
-  const redis = new Redis(url);
-  try {
-    const set = await redis.set('faltu:city:' + outlet.citySlug,
-      JSON.stringify({ openLocal: '00:00', closeLocal: '00:00' }), 'EX', 600, 'NX');
-    if (!set) throw new Error('Expected a fresh city fixture in disposable Redis');
-  } finally {
-    redis.disconnect();
-  }
   restaurant = await prisma.store.create({ data: { ...outlet, name: 'Test kitchen', cuisine: 'Bihari' } });
   grocery = await prisma.store.create({ data: { ...outlet, name: 'Test grocery' } });
 });
