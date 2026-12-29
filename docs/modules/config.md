@@ -27,7 +27,7 @@
 
 ## Serviceability (Stage 7 lite)
 
-Haversine distance from pin to city anchor ≤ `radiusKm` **and** open hours (`openLocal`–`closeLocal` in city timezone).
+Compare the raw Haversine distance from the pin to outlet coordinates (or a legacy city anchor) with the smallest of 5 km, city and outlet limits. Return this effective `radiusKm` and round `distanceKm` only for display. City hours and partner intake must also allow service.
 Response: `{ lat, lng, serviceable, best, hits[] }` with `distanceKm`, `etaMinutes` (SLA when serviceable), `openNow`.
 
 ## Flag fields (lite)

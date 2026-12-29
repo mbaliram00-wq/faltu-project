@@ -16,3 +16,18 @@ f76837e0aa4de3841be8027dd17f8a015d9d1a4c:.pnpm-store/v10/files/48/7b6b177ad0a26c
 f76837e0aa4de3841be8027dd17f8a015d9d1a4c:.pnpm-store/v10/files/4e/eb1f0274503ab0018a2ab6d24126b247ba5856d00249b760b3f9e2b3cc23c47d22ea7a7625d754e1dfe20655baf599f5e043ae5f045dd413cfc2c559f5c367:private-key:1
 aec6253c77df116cbca7388f845461927cef3906:packages/modules/supplier/src/routes.receipt-idempotency.test.ts:generic-api-key:116
 4b4199340eba30e6d00769d0a2630af588826e31:packages/modules/supplier/src/routes.receipt-idempotency.test.ts:generic-api-key:116
+
+# #419 · Owner-confirmed synthetic test fixtures and a localhost example.
+# Keep each exception specific to the original commit, file, rule and line.
+1cb0feb5d74d30167dece841c27beca8d7f09daf:README.md:curl-auth-header:888
+245378b36c84a7e2fad57f62e77abc27d1080c1a:apps/buyer-mobile/src/state/HomeContext.test.tsx:generic-api-key:85
+245378b36c84a7e2fad57f62e77abc27d1080c1a:apps/buyer-mobile/src/state/HomeContext.test.tsx:generic-api-key:86
+4e162863e51416582fa44ef7aa4d60f5ad68d23d:packages/modules/payment/src/checkout.test.ts:generic-api-key:168
+6e2e78d3a8ebb9ca991222e0f105d9eeb095b723:packages/modules/payment/src/checkout.test.ts:generic-api-key:993
+6fb22b50667ae9535d70a49dc103c21be31f8232:packages/modules/webhooks/webhooks.delivery.integration.test.ts:generic-api-key:50
+7551acb00b0f164b5df6f5ca29e7dda2d5e87281:packages/modules/payment/src/checkout.test.ts:generic-api-key:612
+7eb81cdead8dd70636a8904ba47801dad1263c2a:packages/modules/supplier/src/routes.receipt-idempotency.test.ts:generic-api-key:116
+b3ed5055e21cee9059e5aaa435263b5bf6f46a29:packages/modules/payment/src/checkout.test.ts:generic-api-key:751
+b3ed5055e21cee9059e5aaa435263b5bf6f46a29:packages/modules/payment/src/checkout.test.ts:generic-api-key:769
+b3ed5055e21cee9059e5aaa435263b5bf6f46a29:packages/modules/payment/src/checkout.test.ts:generic-api-key:806
+fbb977356b70358656c62ff6a08027c57dd31e7a:packages/utils/src/env.test.ts:generic-api-key:165

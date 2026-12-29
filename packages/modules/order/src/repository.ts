@@ -775,11 +775,23 @@ export async function createOrder(
 
 export const HIGH_VALUE_THRESHOLD_PAISA = 50_000;
 
+export type AssignmentClaim = (
+  tx: Pick<Prisma.TransactionClient, 'dispatchAssignment' | 'dispatchOffer'>,
+) => Promise<void>;
+
 export async function updateOrderStatus(
   id: string,
   status: string,
   actorId: string,
-  opts: { note?: string; claimPicker?: boolean; prepMinutes?: number; handoverCode?: string; requirePickupHandover?: boolean; expectedStatus?: string } = {},
+  opts: {
+    note?: string;
+    claimPicker?: boolean;
+    prepMinutes?: number;
+    handoverCode?: string;
+    requirePickupHandover?: boolean;
+    expectedStatus?: string;
+    claimAssignment?: AssignmentClaim;
+  } = {},
 ): Promise<Order | null> {
   const [row] = await prisma.$transaction(async (tx) => {
     // Serialize lifecycle writes with pending post-checkout mutations. The
@@ -796,7 +808,8 @@ export async function updateOrderStatus(
         actualStatus: current.status,
       });
     }
-    if (!canTransition(current.status, status)) {
+    const assigning = current.status === 'PACKED' && status === 'ASSIGNED';
+    if (!canTransition(current.status, status) || (opts.claimAssignment && !assigning)) {
       throw conflict('Invalid order transition', {
         code: 'INVALID_ORDER_TRANSITION',
         fromStatus: current.status,
@@ -900,6 +913,21 @@ export async function updateOrderStatus(
     });
     if (cas.count === 0) {
       throw conflict('Stale order version', { code: 'STALE_ORDER_VERSION', orderId: id });
+    }
+    if (assigning) {
+      // New dispatch writes join this transaction. Recovery may already have
+      // a persisted assignment, but every caller must have an active rider.
+      await opts.claimAssignment?.({
+        dispatchAssignment: tx.dispatchAssignment,
+        dispatchOffer: tx.dispatchOffer,
+      });
+      const assignment = await tx.dispatchAssignment.findUnique({
+        where: { orderId: id },
+        select: { status: true, riderId: true },
+      });
+      if (assignment?.status !== 'ASSIGNED' || !assignment.riderId?.trim()) {
+        throw conflict('Active rider assignment required', { code: 'ASSIGNMENT_REQUIRED' });
+      }
     }
     await tx.orderEvent.create({
       data: { orderId: id, fromStatus: current.status, toStatus: status, actorId, note: opts.note },

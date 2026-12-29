@@ -1,4 +1,4 @@
-import { prisma } from '@faltu/db';
+import { prisma, type Prisma } from '@faltu/db';
 import type { AuthPayload } from '@faltu/utils/auth';
 import { AppError, badRequest, conflict, notFound } from '@faltu/utils/error';
 import { haversineKm } from '@faltu/utils/geo';
@@ -119,7 +119,7 @@ function mapAssignment(row: {
   };
 }
 
-/** Injected at composition root — advances order PACKED → ASSIGNED without order package import. */
+/** Historical PACKED-with-assignment recovery only. */
 export type TransitionOrder = (
   orderId: string,
   status: string,
@@ -128,6 +128,12 @@ export type TransitionOrder = (
 
 export interface DispatchServiceDeps {
   transitionOrder?: TransitionOrder;
+  /** Order owns the PACKED → ASSIGNED CAS and event. Run claim in that transaction. */
+  commitAssignment?: (
+    orderId: string,
+    actorId: string,
+    claim: (tx: Pick<Prisma.TransactionClient, 'dispatchAssignment' | 'dispatchOffer'>) => Promise<void>,
+  ) => Promise<{ id: string; status: string } | null>;
   /** Default rider when body omits riderId and pool is empty (demo seed). */
   defaultRiderId?: string;
   /** When true, no synthetic rider, offline rider, or unknown identity may be assigned. */
@@ -757,16 +763,84 @@ async function assertLiveAssignmentCandidate(
   }
 }
 
-/**
- * Upsert DispatchAssignment and transition order to ASSIGNED when still PACKED.
- * Stage 1: no batching / scoring — partner picks rider (or seed default).
- */
+function dispatchErrorCode(error: unknown): string | undefined {
+  return error instanceof AppError ? (error.details as { code?: string } | undefined)?.code : undefined;
+}
+
+function assignmentExists() {
+  return conflict('Assignment already exists for this order', { code: 'ASSIGNMENT_EXISTS' });
+}
+
+/** All new assignments are insert-only, including orders claimed from the peak queue. */
+async function commitPackedAssignment(
+  orderId: string,
+  riderId: string,
+  actorId: string,
+  deps: DispatchServiceDeps,
+  offer?: Pick<OfferRow, 'id' | 'createdAt' | 'expiresAt'>,
+): Promise<DispatchAssignment> {
+  if (!deps.commitAssignment) {
+    throw new AppError(503, 'UNAVAILABLE', 'Atomic assignment is unavailable', { code: 'ASSIGNMENT_UNAVAILABLE' });
+  }
+  const occupied = assignmentExists();
+  const lost = offer ? conflict('Offer already taken', { code: 'OFFER_TAKEN' }) : occupied;
+  let saved: DispatchAssignment | undefined;
+  let updated: { id: string; status: string } | null;
+  try {
+    updated = await deps.commitAssignment(orderId, actorId, async (tx) => {
+      const row = await tx.dispatchAssignment.create({
+        data: { orderId, riderId, status: 'ASSIGNED' },
+      }).catch((error: unknown) => {
+        if ((error as { code?: string })?.code === 'P2002') throw occupied;
+        throw error;
+      });
+      if (offer) {
+        const claim = await tx.dispatchOffer.updateMany({
+          where: {
+            id: offer.id, status: 'OFFERED', createdAt: offer.createdAt,
+            expiresAt: { equals: offer.expiresAt, gt: new Date() },
+          },
+          data: { status: 'ACCEPTED' },
+        });
+        if (claim.count !== 1) throw lost;
+      }
+      await tx.dispatchOffer.updateMany({
+        where: { orderId, status: 'OFFERED', ...(offer ? { riderId: { not: riderId } } : {}) },
+        data: { status: 'WITHDRAWN' },
+      });
+      saved = mapAssignment(row);
+    });
+  } catch (error) {
+    if (dispatchErrorCode(error) === 'STALE_ORDER_VERSION') throw lost;
+    if (error !== occupied || !offer) throw error;
+    // A legacy assignment can already occupy the unique slot. After rollback,
+    // close only the losing generation, never a reissue or a committed accept.
+    await prisma.dispatchOffer.updateMany({
+      where: { id: offer.id, status: 'OFFERED', createdAt: offer.createdAt, expiresAt: offer.expiresAt },
+      data: { status: 'WITHDRAWN' },
+    });
+    throw lost;
+  }
+  if (!updated || updated.id !== orderId || updated.status !== 'ASSIGNED' || !saved) throw lost;
+  return saved;
+}
+
+/** A direct retry can read its own assignment, never replace a winner. */
 export async function assignOrder(
   orderId: string,
   riderId: string | undefined,
   actorId: string,
   deps: DispatchServiceDeps = {},
 ): Promise<DispatchAssignment> {
+  return (await assignDirect(orderId, riderId, actorId, deps)).assignment;
+}
+
+async function assignDirect(
+  orderId: string,
+  riderId: string | undefined,
+  actorId: string,
+  deps: DispatchServiceDeps,
+): Promise<{ assignment: DispatchAssignment; created: boolean }> {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     include: { dispatch: true },
@@ -787,45 +861,14 @@ export async function assignOrder(
   if (!resolvedRider) throw badRequest('riderId required');
   await assertLiveAssignmentCandidate(resolvedRider, order, deps);
 
-  const row = await prisma.dispatchAssignment.upsert({
-    where: { orderId },
-    create: {
-      orderId,
-      riderId: resolvedRider,
-      status: 'ASSIGNED',
-    },
-    update: {
-      riderId: resolvedRider,
-      status: 'ASSIGNED',
-    },
-  });
-
-  if (order.status === 'PACKED' && deps.transitionOrder) {
-    const updated = await deps.transitionOrder(orderId, 'ASSIGNED', actorId);
-    if (!updated) {
-      // A concurrent assignOrder (sweeper / offer-accept / manual) may have
-      // already advanced the order to ASSIGNED between our read and this CAS.
-      // That is success, not a failure — treat it as already assigned.
-      const fresh = await prisma.order.findUnique({ where: { id: orderId }, select: { status: true } });
-      if (fresh?.status !== 'ASSIGNED') {
-        throw conflict('Assignment saved but order transition to ASSIGNED failed', {
-          code: 'ORDER_TRANSITION_FAILED',
-          orderId,
-        });
-      }
-    }
+  if (order.status === 'ASSIGNED' && order.dispatch?.status === 'ASSIGNED' && order.dispatch.riderId === resolvedRider) {
+    return { assignment: mapAssignment(order.dispatch), created: false };
   }
+  if (order.status === 'ASSIGNED' || order.dispatch) throw assignmentExists();
 
-  // Fresh assignment only (PACKED → ASSIGNED): the rider needs the heads-up;
-  // re-assigning an already-ASSIGNED order would double-push. Fires for
-  // manual, offer-accept and batch/system assignments alike. A rejecting seam
-  // propagates — the assignment is already committed; callers (monolith) wrap
-  // this in best-effort handling.
-  if (order.status === 'PACKED' && deps.notifyRiderOnAssign) {
-    await deps.notifyRiderOnAssign(resolvedRider, orderId);
-  }
-
-  return mapAssignment(row);
+  const assignment = await commitPackedAssignment(orderId, resolvedRider, actorId, deps);
+  await deps.notifyRiderOnAssign?.(resolvedRider, orderId);
+  return { assignment, created: true };
 }
 
 async function loadCounts(pool: string[], storeId?: string): Promise<Record<string, number>> {
@@ -1167,8 +1210,15 @@ export async function autoAssignPacked(
 
   for (const o of packed) {
     const chosen = pickBestRider(pool, loads, distances);
-    out.push(await assignOrder(o.id, chosen, actorId, deps));
-    loads[chosen] = (loads[chosen] ?? 0) + 1;
+    try {
+      const result = await assignDirect(o.id, chosen, actorId, deps);
+      if (result.created) {
+        out.push(result.assignment);
+        loads[chosen] = (loads[chosen] ?? 0) + 1;
+      }
+    } catch (error) {
+      if (!isStaleDispatchJob(error)) throw error;
+    }
   }
   return out;
 }
@@ -1201,6 +1251,11 @@ function isPeakForBatch(deps: DispatchServiceDeps): Promise<boolean> {
     .catch(() => false);
 }
 
+function isStaleDispatchJob(error: unknown): boolean {
+  const code = dispatchErrorCode(error);
+  return code === 'INVALID_DISPATCH_STATUS' || code === 'ASSIGNMENT_EXISTS';
+}
+
 const batchCollectors = new WeakMap<DispatchServiceDeps, BatchCollector>();
 
 /**
@@ -1220,15 +1275,8 @@ export function batchCollectorFor(deps: DispatchServiceDeps): BatchCollector {
           try {
             await assignOrder(jobs[i]!.orderId, rider?.riderId, 'system-batch', deps);
           } catch (error) {
-            // A queued order can be packed when enqueued and progress through
-            // delivery before the peak-window flush runs. That is a normal
-            // stale-job race, not a reason to reject the entire batch.
-            if (
-              error instanceof AppError &&
-              (error.details as { code?: string } | undefined)?.code === 'INVALID_DISPATCH_STATUS'
-            ) {
-              continue;
-            }
+            // An order may have another winner by the time the batch runs.
+            if (isStaleDispatchJob(error)) continue;
             throw error;
           }
         }
@@ -1489,10 +1537,9 @@ export async function resolveEscalation(
 }
 
 /**
- * Ops: force-assign the escalated order to a chosen rider and close the
- * escalation in one step. Already-resolved → conflict (use POST /dispatch/
- * assign directly for re-assigns). Assignment runs first — a failed assign
- * leaves the escalation open.
+ * Current escalation producers observe unassigned PACKED orders or orders
+ * already on the road. Neither authorizes replacing a committed rider.
+ * A failed assignment leaves the escalation open.
  */
 export async function reassignEscalation(
   deps: DispatchServiceDeps,
@@ -1506,18 +1553,12 @@ export async function reassignEscalation(
   const ev = list.find((e) => e.id === id);
   if (!ev) throw notFound('Escalation');
   if (ev.resolvedAt) {
-    throw conflict('Escalation already resolved — use POST /dispatch/assign to re-assign', {
+    throw conflict('Escalation already resolved', {
       code: 'ESCALATION_RESOLVED',
       escalationId: id,
     });
   }
-  // The rider who held the order before this call (for the telemetry signal).
-  const before = await prisma.dispatchAssignment.findUnique({
-    where: { orderId: ev.orderId },
-    select: { riderId: true },
-  });
-  const previousRiderId = before?.riderId ?? null;
-  const assignment = await assignOrder(ev.orderId, riderId, actorId, deps);
+  const { assignment, created } = await assignDirect(ev.orderId, riderId, actorId, deps);
   ev.resolvedAt = new Date().toISOString();
   ev.resolvedBy = actorId;
   ev.note = note ?? `reassigned to ${riderId}`;
@@ -1526,13 +1567,12 @@ export async function reassignEscalation(
   } catch {
     // best effort — log must never break ops
   }
-  // Telemetry: the rider who lost the order and the one who got it.
-  if (deps.onDispatchSignal) {
+  if (created && deps.onDispatchSignal) {
     try {
       await deps.onDispatchSignal({
         kind: 'REASSIGNED',
         orderId: ev.orderId,
-        previousRiderId,
+        previousRiderId: null,
         riderId,
       });
     } catch {
@@ -1547,8 +1587,8 @@ export async function reassignEscalation(
  * off the network mid-delivery leaves the order in PICKED_UP / IN_TRANSIT with
  * nobody moving it — the assignment row says "assigned", the rider says
  * nothing. The order state is left alone (the rider may come back and the
- * state must converge, not be rewritten), but ops gets an escalation so a
- * human can reassign.
+ * state must converge without rewriting it). Ops can follow up with the
+ * rider. The escalation does not authorize transferring a delivery in transit.
  *
  * "Offline" = no fresh GPS ping: the location key expired (TTL 60s) or the
  * last fix is older than the threshold. An order is escalated at most once per
@@ -1615,6 +1655,27 @@ export async function sweepOfflineDeliveries(
   return escalated;
 }
 
+// Serialize with the order owner's status change before touching assignment or offer rows.
+async function lockDispatchOrder(tx: Prisma.TransactionClient, orderId: string) {
+  await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
+  const order = await tx.order.findUnique({
+    where: { id: orderId },
+    select: { status: true, dispatch: { select: { id: true } } },
+  });
+  if (!order) throw notFound('Order');
+  return order;
+}
+
+function assertOfferable(order: { status: string; dispatch: { id: string } | null }) {
+  if (order.status !== 'PACKED') {
+    throw conflict(`Order must be PACKED to offer (got ${order.status})`, {
+      code: 'INVALID_DISPATCH_STATUS',
+      status: order.status,
+    });
+  }
+  if (order.dispatch) throw assignmentExists();
+}
+
 /**
  * Open an offer for one order to the best-matched pool riders.
  * Delivery Matching (docs/DELIVERY_MATCHING.md): weighted RiderScore ranking,
@@ -1654,24 +1715,7 @@ export async function createOffers(
     },
   });
   if (!order) throw notFound('Order');
-  if (order.status !== 'PACKED') {
-    throw conflict(`Order must be PACKED to offer (got ${order.status})`, {
-      code: 'INVALID_DISPATCH_STATUS',
-      status: order.status,
-    });
-  }
-  // Assignment-first safety (Phase 3): an order with a committed
-  // DispatchAssignment must never re-enter the offer pool — the assignment
-  // create inside acceptOffer would reject every accept onto the unique
-  // DispatchAssignment.orderId, leaving riders holding phantom offers. Ops
-  // re-assign goes through assignOrder's riderId upsert instead. (Unit tests
-  // that mock the order find return no `dispatch` key → guard stays open.)
-  if (order.dispatch) {
-    throw conflict('Assignment already exists for this order', {
-      code: 'ASSIGNMENT_EXISTS',
-      status: order.status,
-    });
-  }
+  assertOfferable(order);
   if (pool.length === 0) {
     if (deps.escalateToOps) {
       await recordEscalation(deps, { orderId, reason: 'NO_AVAILABLE_RIDER', bestScore: 0 });
@@ -1741,42 +1785,40 @@ export async function createOffers(
     await batchCollectorFor(deps).enqueue({ orderId, candidates: chosen });
     return [];
   }
-  const expiresAt = new Date(Date.now() + OFFER_TTL_MS);
   await expireStaleOffers(deps);
-  await prisma.dispatchOffer.updateMany({
-    where: { orderId, status: 'OFFERED' },
-    data: { status: 'WITHDRAWN' },
-  });
-  const rows = chosen.map((r) => ({
-    orderId,
-    riderId: r.riderId,
-    expiresAt,
-    score: Math.round(r.score * 10_000) / 10_000,
-    factors: r.factors,
-  }));
-  try {
-    return (await prisma.dispatchOffer.createManyAndReturn({ data: rows })).map(mapOfferRow);
-  } catch (e) {
-    // @@unique([orderId, riderId]): a spent row (EXPIRED/DECLINED/…) for the same
-    // pair blocks the insert — ops re-offer must revive it, not add a second.
-    if ((e as { code?: string }).code !== 'P2002') throw e;
-  }
-  const revived: DispatchOffer[] = [];
-  for (const row of rows) {
-    const saved = await prisma.dispatchOffer.upsert({
-      where: { orderId_riderId: { orderId, riderId: row.riderId } },
-      create: row,
-      update: {
-        status: 'OFFERED',
-        score: row.score,
-        factors: row.factors,
-        expiresAt,
-        createdAt: new Date(),
-      },
+  // The order may have changed during scoring. Recheck after acquiring the
+  // order lock so publishing cannot reopen offers after a winner commits.
+  return prisma.$transaction(async (tx) => {
+    assertOfferable(await lockDispatchOrder(tx, orderId));
+    const expiresAt = new Date(Date.now() + OFFER_TTL_MS);
+    await tx.dispatchOffer.updateMany({
+      where: { orderId, status: 'OFFERED' },
+      data: { status: 'WITHDRAWN' },
     });
-    revived.push(mapOfferRow(saved));
-  }
-  return revived;
+    const rows = chosen.map((r) => ({
+      orderId,
+      riderId: r.riderId,
+      expiresAt,
+      score: Math.round(r.score * 10_000) / 10_000,
+      factors: r.factors,
+    }));
+    // A unique violation would abort this PostgreSQL transaction. Revive only
+    // skipped pairs, with a distinct generation even on a same-millisecond retry.
+    const inserted = await tx.dispatchOffer.createManyAndReturn({ data: rows, skipDuplicates: true });
+    const fresh = new Map(inserted.map((offer) => [offer.riderId, offer]));
+    const offers: DispatchOffer[] = [];
+    for (const row of rows) {
+      const saved = fresh.get(row.riderId) ?? await tx.dispatchOffer.update({
+        where: { orderId_riderId: { orderId, riderId: row.riderId } },
+        data: {
+          id: randomUUID(), status: 'OFFERED', score: row.score, factors: row.factors,
+          expiresAt, createdAt: new Date(),
+        },
+      });
+      offers.push(mapOfferRow(saved));
+    }
+    return offers;
+  });
 }
 
 /** Rider accepts an offer → order becomes ASSIGNED (first acceptance wins). */
@@ -1794,7 +1836,7 @@ export async function acceptOffer(
   if (!offer || offer.status !== 'OFFERED') {
     throw conflict('Offer not found or not open', { code: 'OFFER_NOT_OPEN' });
   }
-  if (offer.expiresAt < new Date()) {
+  if (offer.expiresAt <= new Date()) {
     await prisma.dispatchOffer.updateMany({
       where: { id: offer.id, status: 'OFFERED', createdAt: offer.createdAt, expiresAt: offer.expiresAt },
       data: { status: 'EXPIRED' },
@@ -1808,41 +1850,10 @@ export async function acceptOffer(
     // Check presence/identity again at accept time, BEFORE claiming the offer.
     await assertLiveAssignmentCandidate(riderId, offer.order, deps);
   }
-  // Acquire the unique assignment slot first, then claim the offer in the
-  // same transaction. Competing riders serialize on the assignment key rather
-  // than each locking their own offer before attempting to withdraw rivals.
-  try {
-    await prisma.$transaction(async (tx) => {
-      await tx.dispatchAssignment.create({
-        data: { orderId, riderId, status: 'ASSIGNED' },
-      });
-      const claim = await tx.dispatchOffer.updateMany({
-        where: {
-          id: offer.id, status: 'OFFERED', createdAt: offer.createdAt,
-          expiresAt: { equals: offer.expiresAt, gte: new Date() },
-        },
-        data: { status: 'ACCEPTED' },
-      });
-      if (claim.count !== 1) {
-        throw conflict('Offer already taken', { code: 'OFFER_TAKEN' });
-      }
-      await tx.dispatchOffer.updateMany({
-        where: { orderId, status: 'OFFERED', riderId: { not: riderId } },
-        data: { status: 'WITHDRAWN' },
-      });
-    });
-  } catch (e) {
-    if ((e as { code?: string }).code === 'P2002') {
-      // Preserve losing-offer semantics, but never overwrite an accepted or
-      // freshly reissued offer after an uncertain transaction outcome.
-      await prisma.dispatchOffer.updateMany({
-        where: { id: offer.id, status: 'OFFERED', createdAt: offer.createdAt, expiresAt: offer.expiresAt },
-        data: { status: 'WITHDRAWN' },
-      });
-      throw conflict('Offer already taken by another rider', { code: 'OFFER_TAKEN' });
-    }
-    throw e;
+  if (offer.order?.status !== 'PACKED') {
+    throw conflict('Offer already taken', { code: 'OFFER_TAKEN' });
   }
+  await commitPackedAssignment(orderId, riderId, actorId, deps, offer);
   // Record acceptance for surge acceptance rate (rolling window of last 20 offers).
   if (deps.surgeAcceptanceKv) {
     const key = `surge:acceptance:${riderId}`;
@@ -1856,20 +1867,7 @@ export async function acceptOffer(
       /* best effort */
     }
   }
-  if (deps.transitionOrder) {
-    const updated = await deps.transitionOrder(orderId, 'ASSIGNED', actorId);
-    if (!updated) {
-      throw conflict('Assignment saved but order transition to ASSIGNED failed', {
-        code: 'ORDER_TRANSITION_FAILED',
-        orderId,
-      });
-    }
-  }
-  // A4.4: fresh acceptance (order was PACKED, not already assigned) → push;
-  // mirrors the assignOrder guard so a stale-offer accept cannot double-push.
-  if (offer.order?.status === 'PACKED' && deps.notifyRiderOnAssign) {
-    await deps.notifyRiderOnAssign(riderId, orderId);
-  }
+  await deps.notifyRiderOnAssign?.(riderId, orderId);
   return {
     id: offer.id,
     orderId,
@@ -1952,14 +1950,8 @@ export async function reofferStuckOrders(
 }
 
 /**
- * Assignment reconciliation (Phase 3 crash recovery). `assignOrder` and
- * `acceptOffer` commit the DispatchAssignment row first and run the
- * PACKED→ASSIGNED CAS second — they cannot share one transaction because the
- * CAS lives in @faltu/modules/order, which this module may not import past
- * its injected seam (ADR-013). A hard crash between the two writes strands an
- * order as PACKED-with-assignment: `reofferStuckOrders` skips it
- * (`dispatch: { is: null }`) so the wedge persists until this sweep completes
- * the interrupted transition.
+ * Recover historical assignments written before assignment, order state, and
+ * event shared one transaction. Fresh claims must use commitAssignment.
  *
  * Properties: the sweep only completes an existing, still-legal PACKED→ASSIGNED
  * edge (state-machine CAS in the order module); it never writes assignments or
@@ -1986,19 +1978,16 @@ export async function reconcileStalledAssignments(
   });
   let reconciled = 0;
   for (const o of wedged) {
-    let updated: { id: string; status: string } | null = null;
-    let staleCas = false;
+    let updated: { id: string; status: string } | null;
     try {
       updated = deps.transitionOrder
-        ? (await deps.transitionOrder(o.id, 'ASSIGNED', 'system:dispatch-reconcile')) as { id: string; status: string } | null
+        ? await deps.transitionOrder(o.id, 'ASSIGNED', 'system:dispatch-reconcile')
         : null;
     } catch (err) {
       // A lost CAS race is expected under concurrency and is handled by the
       // status re-check below. Unexpected failures are reported through the
       // existing Ops escalation hook without aborting the rest of the sweep.
-      const code = err instanceof AppError ? (err.details as { code?: string } | undefined)?.code : undefined;
-      staleCas = code === 'STALE_ORDER_VERSION';
-      if (!staleCas) {
+      if (dispatchErrorCode(err) !== 'STALE_ORDER_VERSION') {
         try {
           await deps.escalateToOps?.(o.id, 'RECONCILE_FAILED', 0);
         } catch {
@@ -2010,15 +1999,14 @@ export async function reconcileStalledAssignments(
     if (!updated) {
       // A concurrent reconcile/sweeper may have won the CAS between our find
       // and this call; only count success when the order actually advanced.
-      let fresh: { status: string } | null = null;
+      let fresh: { status: string } | null;
       try {
         fresh = await prisma.order.findUnique({
           where: { id: o.id },
           select: { status: true },
-        }) as { status: string } | null;
+        });
       } catch (err) {
-        const code = err instanceof AppError ? (err.details as { code?: string } | undefined)?.code : undefined;
-        if (code !== 'STALE_ORDER_VERSION') {
+        if (dispatchErrorCode(err) !== 'STALE_ORDER_VERSION') {
           try {
             await deps.escalateToOps?.(o.id, 'RECONCILE_FAILED', 0);
           } catch {

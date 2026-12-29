@@ -37,7 +37,7 @@ import {
   configurePinBookKv,
   MAX_SAVED_ADDRESSES,
 } from './index.js';
-import { _resetCartsForTests, clearCartIfUnchanged } from './store.js';
+import { _resetCartsForTests, addItem as addFromSnapshot, clearCartIfUnchanged, readSnapshot } from './store.js';
 import { _resetFavoritesForTests } from './favorites.js';
 import { _resetPinsForTests } from './pin.js';
 import { _resetPinBookForTests } from './pin-book.js';
@@ -106,6 +106,379 @@ describe('cart store', () => {
   beforeEach(() => {
     _resetCartsForTests();
     _resetPinsForTests();
+  });
+
+  it('honors a remote clear and never restores a deleted line from this process', async () => {
+    const kv = memoryKv();
+    configureCartKv(kv);
+    const before = await addItem('a', 'store', 'p', 1);
+    kv.data.clear(); // another replica successfully cleared the cart
+    expect(await clearCartIfUnchanged('a', before)).toBe(false);
+    expect((await getCart('a')).items).toEqual([]);
+    expect((await addItem('a', 'other', 'q', 1)).items).toEqual([{ productId: 'q', quantity: 1 }]);
+  });
+
+  it.each(['clear', 'checkout'])('rejects a delayed first add after %s, even within the same millisecond', async action => {
+    const kv = memoryKv();
+    configureCartKv({
+      ...kv,
+      async setNx(key, value) {
+        if (kv.data.has(key)) return false;
+        kv.data.set(key, value);
+        return true;
+      },
+      async compareAndSet(key, expected, value) {
+        if (kv.data.get(key) !== expected) return false;
+        kv.data.set(key, value);
+        return true;
+      },
+    });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // One replica pauses after reserving but before publishing its initial cart.
+      for (let cycle = 0; cycle < 2; cycle++) {
+        const delayed = await readSnapshot('a');
+        const current = await addItem('a', 's', 'p', 2);
+        if (action === 'clear') await clearCart('a');
+        else expect(await clearCartIfUnchanged('a', current)).toBe(true);
+        await expect(addFromSnapshot(delayed, 's', 'p', 2)).rejects.toMatchObject({
+          statusCode: 409, details: { code: 'CART_CHANGED' },
+        });
+        expect(await getCart('a')).toEqual({ userId: 'a', storeId: null, items: [], updatedAt: expect.any(String) });
+      }
+      expect((await addItem('a', 'other', 'q', 1)).storeId).toBe('other');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('distinguishes an unavailable or malformed authoritative cart from an empty cart', async () => {
+    const kv = memoryKv();
+    configureCartKv(kv);
+    await addItem('a', 'store', 'p', 1);
+    const unavailable = async () => { throw new Error('offline'); };
+    const expected = { statusCode: 503, details: { code: 'CART_UNAVAILABLE' } };
+    configureCartKv({ ...kv, get: unavailable });
+    await expect(getCart('a')).rejects.toMatchObject(expected);
+    configureCartKv({ ...kv, get: async () => '{' });
+    await expect(getCart('a')).rejects.toMatchObject(expected);
+    configureCartKv({ ...kv, set: unavailable, del: unavailable, compareAndDelete: unavailable });
+    await expect(addItem('a', 'store', 'q', 1)).rejects.toMatchObject(expected);
+    await expect(clearCart('a')).rejects.toMatchObject(expected);
+    configureCartKv(kv);
+    expect((await getCart('a')).items).toMatchObject([{ productId: 'p', quantity: 1 }]);
+  });
+
+  it('keeps the committed order identity if the subsequent cart read fails', async () => {
+    const kv = memoryKv();
+    configureCartKv(kv);
+    await addItem('a', 'store', 'p', 1);
+    const createOrder = vi.fn(async () => {
+      kv.get = async () => { throw new Error('connection failed'); };
+      return { id: 'order-1', status: 'PLACED', totalPaisa: 4_500 };
+    });
+    await expect(checkout('a', { createOrder })).rejects.toMatchObject({
+      statusCode: 409, details: { code: 'CHECKOUT_ALREADY_PLACED', orderId: 'order-1' },
+    });
+    expect(createOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it('validates menu intake and listing without grocery checks, holds or releases', async () => {
+    const deps = {
+      isMenuStore: async () => true,
+      assertRestaurantSellable: vi.fn().mockResolvedValue(undefined),
+      getAvailableForCart: vi.fn().mockResolvedValue({}),
+      softReserveStock: vi.fn().mockResolvedValue(false),
+      prepareBuyerHoldRelease: vi.fn(),
+      releaseSoftStock: vi.fn().mockResolvedValue(true),
+      checkoutQuoteKv: checkoutQuoteKv(),
+      quoteOrderPricing: fakeOrderQuote(),
+      createOrder: vi.fn().mockResolvedValue({ id: 'order-1', status: 'PLACED', totalPaisa: 4_500 }),
+    };
+    await addItem('a', 'food', 'meal', 1, deps);
+    expect(deps.assertRestaurantSellable).toHaveBeenCalledWith('food', ['meal']);
+    await setItemQuantity('a', 'meal', 2, deps);
+    expect((await checkCartStock('a', deps, { shortOnly: true })).lines).toEqual([]);
+    expect((await trimCartToStock('a', deps)).trimmed).toBe(0);
+    await quoteCheckout('a', deps);
+    await checkout('a', deps);
+    expect(deps.createOrder).toHaveBeenCalledTimes(1);
+    await addItem('a', 'food', 'meal', 1, deps);
+    deps.assertRestaurantSellable.mockRejectedValue(new Error('meal withdrawn'));
+    await expect(addItem('a', 'food', 'meal', 1, deps)).rejects.toThrow('meal withdrawn');
+    await expect(setItemQuantity('a', 'meal', 2, deps)).rejects.toThrow('meal withdrawn');
+    await expect(checkCartStock('a', deps)).rejects.toThrow('meal withdrawn');
+    await expect(quoteCheckout('a', deps)).rejects.toThrow('meal withdrawn');
+    await expect(checkout('a', deps)).rejects.toThrow('meal withdrawn');
+    expect(deps.createOrder).toHaveBeenCalledTimes(1);
+    await removeItem('a', 'meal', deps);
+    await clearCart('a', deps);
+    expect(deps.getAvailableForCart).not.toHaveBeenCalled();
+    expect(deps.softReserveStock).not.toHaveBeenCalled();
+    expect(deps.prepareBuyerHoldRelease).not.toHaveBeenCalled();
+    expect(deps.releaseSoftStock).not.toHaveBeenCalled();
+  });
+
+  it('passes only the authenticated buyer to every stock read and holds only positive deltas', async () => {
+    const getAvailableForCart = vi.fn(async (_store: string, _ids: string[], buyer: string) =>
+      ({ p: buyer === 'a' ? 2 : 0 }));
+    const deps = {
+      getAvailableForCart,
+      softReserveStock: vi.fn().mockResolvedValue(true),
+      releaseSoftStock: vi.fn().mockResolvedValue(true),
+      checkoutQuoteKv: checkoutQuoteKv(),
+      quoteOrderPricing: fakeOrderQuote(),
+    };
+    await addItem('a', 'shop', 'p', 1, deps);
+    await addItem('a', 'shop', 'p', 1, deps);
+    await expect(addItem('b', 'shop', 'p', 1, deps)).rejects.toMatchObject({ statusCode: 409 });
+    await setItemQuantity('a', 'p', 1, deps);
+    await setItemQuantity('a', 'p', 2, deps);
+    expect((await checkCartStock('a', deps)).ok).toBe(true);
+    expect((await trimCartToStock('a', deps)).trimmed).toBe(0);
+    await quoteCheckout('a', deps);
+    expect(getAvailableForCart).toHaveBeenLastCalledWith('shop', ['p'], 'a',
+      [expect.objectContaining({ productId: 'p', quantity: 2 })]);
+    expect(deps.softReserveStock).toHaveBeenCalledTimes(3);
+    for (const call of deps.softReserveStock.mock.calls) {
+      expect(call).toEqual(['shop', [{ productId: 'p', quantity: 1 }], 'a']);
+    }
+    await expect(setItemQuantity('a', 'missing', 1, deps)).rejects.toMatchObject({ statusCode: 404 });
+    expect(deps.softReserveStock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([0, 1])('reuses the exact buyer hold after a failed cart save with %i existing units', async (oldQty) => {
+    const kv = memoryKv();
+    configureCartKv(kv);
+    if (oldQty) await addItem('a', 's', 'p', oldQty);
+    const target = oldQty + 1;
+    let held = oldQty;
+    const softReserveStock = vi.fn(async (_store: string, lines: { quantity: number }[]) => {
+      const increment = lines[0]!.quantity;
+      if (held + increment > target) return false;
+      held += increment;
+      return true;
+    });
+    const deps = {
+      getCartLineStock: vi.fn(async () => ({ available: target - held, held })),
+      getAvailableForCart: async () => ({ p: target }),
+      softReserveStock,
+    };
+    const increase = () => oldQty
+      ? setItemQuantity('a', 'p', target, deps)
+      : addItem('a', 's', 'p', target, deps);
+    const set = kv.set;
+    kv.set = async () => { throw new Error('write failed'); };
+    await expect(increase()).rejects.toMatchObject({ statusCode: 503 });
+    kv.set = set;
+    expect((await increase()).items[0]?.quantity).toBe(target);
+    expect(deps.getCartLineStock).toHaveBeenCalledWith('s', 'p', 'a');
+    expect(softReserveStock).toHaveBeenCalledTimes(1);
+    expect(held).toBe(target);
+  });
+
+  it('rejects a stale add when another request has just claimed the same last unit', async () => {
+    const kv = memoryKv();
+    configureCartKv(kv);
+    let held = 0;
+    const reserve = vi.fn(async () => { held++; return true; });
+    // Both calls see a missing cart. The faster call saves while the first reads stock.
+    const slow = addItem('a', 's', 'p', 1, {
+      softReserveStock: reserve,
+      getCartLineStock: async () => {
+        await addItem('a', 's', 'p', 1, {
+          getCartLineStock: async () => ({ available: 1, held: 0 }),
+          softReserveStock: reserve,
+        });
+        return { available: 0, held };
+      },
+    });
+    await expect(slow).rejects.toMatchObject({ statusCode: 409, details: { code: 'CART_CHANGED' } });
+    expect(reserve).toHaveBeenCalledTimes(1);
+    expect((await getCart('a')).items).toMatchObject([{ productId: 'p', quantity: 1 }]);
+  });
+
+  it('requests the absolute hold target when two adds see the same available units', async () => {
+    const kv = memoryKv();
+    configureCartKv({
+      ...kv,
+      setNx: async (key, value) => {
+        if (kv.data.has(key)) return false;
+        kv.data.set(key, value);
+        return true;
+      },
+    });
+    let held = 0;
+    const ensureBuyerHold = vi.fn(async (_store: string, _sku: string, _buyer: string, target: number) => {
+      held = Math.max(held, target);
+      return true;
+    });
+    const softReserveStock = vi.fn(async () => { held++; return true; });
+    const deps = {
+      getCartLineStock: async () => ({ available: 2, held: 0 }),
+      softReserveStock,
+      ensureBuyerHold,
+    };
+    const results = await Promise.allSettled([
+      addItem('a', 's', 'p', 1, deps),
+      addItem('a', 's', 'p', 1, deps),
+    ]);
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find(r => r.status === 'rejected')).toMatchObject({
+      reason: { statusCode: 409, details: { code: 'CART_CHANGED' } },
+    });
+    expect((await getCart('a')).items[0]?.quantity).toBe(1);
+    expect(held).toBe(1);
+    expect(softReserveStock).not.toHaveBeenCalled();
+    expect(ensureBuyerHold).toHaveBeenCalledTimes(2);
+    await setItemQuantity('a', 'p', 2, deps);
+    expect(ensureBuyerHold).toHaveBeenLastCalledWith('s', 'p', 'a', 2);
+    expect(held).toBe(2);
+  });
+
+  it.each(['decrease', 'remove', 'clear', 'checkout'])('protects a reused hold after a delayed %s', async action => {
+    const kv = memoryKv();
+    configureCartKv(kv);
+    await addItem('a', 's', 'p', 2);
+    let held = 2;
+    let version = 1;
+    const releaseSoftStock = vi.fn(async (_store: string, lines: { quantity: number }[]) => {
+      held -= lines[0]!.quantity;
+      return true;
+    });
+    const deps = {
+      ensureBuyerHold: async () => { version++; return true; },
+      prepareBuyerHoldRelease: vi.fn(async (_store: string, lines: { quantity: number }[]) => {
+        const expected = version;
+        return async () => {
+          if (expected !== version) return false;
+          held -= lines[0]!.quantity;
+          return true;
+        };
+      }),
+      releaseSoftStock,
+      createOrder: vi.fn().mockResolvedValue({ id: 'order-1', status: 'PLACED', totalPaisa: 4_500 }),
+    };
+    const quantity = action === 'decrease' ? 1 : 2;
+    // Another replica sees the committed Redis change before this writer resumes.
+    const reuse = async () => {
+      configureCartKv(kv);
+      await addItem('a', 's', 'p', quantity, deps);
+    };
+    configureCartKv({
+      ...kv,
+      set: async (key, value, ttl) => { await kv.set(key, value, ttl); await reuse(); },
+      compareAndDelete: async (key, expected) => {
+        if (!await kv.compareAndDelete!(key, expected)) return false;
+        await reuse();
+        return true;
+      },
+    });
+    if (action === 'decrease') await setItemQuantity('a', 'p', 1, deps);
+    if (action === 'remove') await removeItem('a', 'p', deps);
+    if (action === 'clear') await clearCart('a', deps);
+    if (action === 'checkout') await checkout('a', deps);
+    expect((await getCart('a')).items[0]?.quantity).toBe(2);
+    expect(held).toBe(2);
+    expect(deps.prepareBuyerHoldRelease).toHaveBeenCalledWith('s', [{ productId: 'p', quantity }], 'a');
+    expect(releaseSoftStock).not.toHaveBeenCalled();
+  });
+
+  it('leaves holds to expire if preparing a guarded release fails', async () => {
+    await addItem('a', 's', 'p', 2);
+    const releaseSoftStock = vi.fn();
+    const prepareBuyerHoldRelease = vi.fn().mockRejectedValue(new Error('inventory unavailable'));
+    await clearCart('a', { prepareBuyerHoldRelease, releaseSoftStock });
+    expect((await getCart('a')).items).toEqual([]);
+    expect(prepareBuyerHoldRelease).toHaveBeenCalledOnce();
+    expect(releaseSoftStock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the hold when the cart changes during order creation', async () => {
+    await addItem('a', 's', 'p', 1);
+    const release = vi.fn().mockResolvedValue(true);
+    const createOrder = async () => {
+      await addItem('a', 's', 'p', 1);
+      return { id: 'order-1', status: 'PLACED', totalPaisa: 4_500 };
+    };
+    await checkout('a', { createOrder, prepareBuyerHoldRelease: async () => release, releaseSoftStock: release });
+    expect((await getCart('a')).items[0]?.quantity).toBe(2);
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it('fails before the write if the inventory transaction rejects the target or is unavailable', async () => {
+    const ensureBuyerHold = vi.fn().mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('DB offline'));
+    const deps = { ensureBuyerHold, getCartLineStock: async () => ({ available: 1, held: 0 }) };
+    await expect(addItem('a', 's', 'p', 1, deps)).rejects.toMatchObject({
+      statusCode: 409, details: { code: 'CART_INSUFFICIENT_STOCK' },
+    });
+    await expect(addItem('a', 's', 'p', 1, deps)).rejects.toThrow('DB offline');
+    expect((await getCart('a')).items).toEqual([]);
+    await addItem('a', 's', 'p', 1, { ...deps, isFeatureEnabled: async key => key !== 'soft_stock_hold' });
+    expect(ensureBuyerHold).toHaveBeenCalledTimes(2);
+  });
+
+  it('creates only on an absent key and never overwrites a concurrent edit or clear', async () => {
+    const kv = memoryKv();
+    const setNx = vi.fn(async (k: string, value: string, ttl: number) => {
+      if (kv.data.has(k)) return false;
+      await kv.set(k, value, ttl);
+      return true;
+    });
+    const compareAndSet = vi.fn(async (k: string, expected: string, value: string, ttl: number) => {
+      if (kv.data.get(k) !== expected) return false;
+      await kv.set(k, value, ttl);
+      return true;
+    });
+    configureCartKv({ ...kv, setNx, compareAndSet });
+    await addItem('a', 's', 'p', 1);
+    expect(setNx).toHaveBeenCalledWith('faltu:cart:a', expect.any(String), 604800);
+    const original = kv.data.get('faltu:cart:a');
+    const releaseSoftStock = vi.fn().mockResolvedValue(true);
+    const conflict = { statusCode: 409, details: { code: 'CART_CHANGED' } };
+    await expect(setItemQuantity('a', 'p', 2, {
+      getCartLineStock: async () => {
+        await addItem('a', 's', 'q', 1);
+        return { available: 2, held: 0 };
+      },
+      releaseSoftStock,
+    })).rejects.toMatchObject(conflict);
+    expect(compareAndSet).toHaveBeenLastCalledWith('faltu:cart:a', original, expect.any(String), 604800);
+    expect((await getCart('a')).items).toMatchObject([{ productId: 'p', quantity: 1 }, { productId: 'q' }]);
+    await expect(trimCartToStock('a', {
+      getAvailableForCart: async () => { kv.data.clear(); return {}; },
+    })).rejects.toMatchObject(conflict);
+    expect(kv.data.size).toBe(0);
+    expect(releaseSoftStock).not.toHaveBeenCalled();
+  });
+
+  it('never releases a hold if a concurrent writer wins a remove or clear', async () => {
+    const kv = memoryKv();
+    configureCartKv(kv);
+    await addItem('a', 's', 'p', 1);
+    const releaseSoftStock = vi.fn().mockResolvedValue(true);
+    const release = vi.fn().mockResolvedValue(true);
+    const deps = { releaseSoftStock, prepareBuyerHoldRelease: async () => release };
+    configureCartKv({ ...kv, compareAndSet: async () => false, compareAndDelete: async () => false });
+    const conflict = { statusCode: 409, details: { code: 'CART_CHANGED' } };
+    await expect(removeItem('a', 'p', deps)).rejects.toMatchObject(conflict);
+    await expect(clearCart('a', deps)).rejects.toMatchObject(conflict);
+    expect(release).not.toHaveBeenCalled();
+    expect(releaseSoftStock).not.toHaveBeenCalled();
+    expect((await getCart('a')).items[0]?.quantity).toBe(1);
+  });
+
+  it('preserves all surviving customizations on a grocery trim', async () => {
+    const customizations = [{ name: 'size', value: 'large' }];
+    await replaceCart('a', 's', [
+      { productId: 'p', quantity: 3, customizations },
+      { productId: 'q', quantity: 1, customizations },
+    ]);
+    const result = await trimCartToStock('a', { getAvailableForCart: async () => ({ p: 2, q: 1 }) });
+    expect(result.cart.items).toEqual([
+      { productId: 'p', quantity: 2, customizations },
+      { productId: 'q', quantity: 1, customizations },
+    ]);
   });
 
   it('adds and merges quantities', async () => {

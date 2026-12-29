@@ -2702,6 +2702,7 @@ export async function transitionOrder(
     prepMinutes?: number;
     handoverCode?: string;
     requirePickupHandover?: boolean;
+    claimAssignment?: repo.AssignmentClaim;
     refundAuthorization?: { actorRole: string; caseId?: string };
   } = {},
 ): Promise<Order | null> {
@@ -2739,6 +2740,7 @@ export async function transitionOrder(
 
   const updated = await repo.updateOrderStatus(id, status, actorId, {
     expectedStatus: current.status,
+    ...(opts.claimAssignment ? { claimAssignment: opts.claimAssignment } : {}),
     ...(opts.note ? { note: opts.note } : {}),
     ...(status === 'PICKING' ? { claimPicker: !menuStore } : {}),
     ...(status === 'STORE_ACCEPTED' && opts.prepMinutes != null

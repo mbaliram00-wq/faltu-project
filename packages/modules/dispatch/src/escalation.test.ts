@@ -9,8 +9,7 @@ vi.mock('@faltu/db', () => {
   const dispatchAssignment = {
     findMany: vi.fn(),
     groupBy: vi.fn(async () => []) as never,
-    findUnique: vi.fn().mockResolvedValue({ id: 'asg-1', orderId: 'order-1', riderId: 'r-old', status: 'ASSIGNED' }),
-    upsert: vi.fn().mockResolvedValue({
+    create: vi.fn().mockResolvedValue({
       id: 'asg-1',
       orderId: 'order-1',
       riderId: 'r9',
@@ -19,10 +18,12 @@ vi.mock('@faltu/db', () => {
       updatedAt: new Date(),
     }),
   };
-  return { prisma: { order, dispatchOffer, dispatchAssignment } };
+  const tx = { order, dispatchAssignment, dispatchOffer, $queryRaw: vi.fn() };
+  return { prisma: { ...tx, $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)) } };
 });
 
 import { prisma } from '@faltu/db';
+import { assignmentFixture } from './assignment.fixture.js';
 import { createOffers, recordEscalation, listEscalations, resolveEscalation, reassignEscalation, ESCALATIONS_CAP } from './service.js';
 import type { DispatchServiceDeps } from './service.js';
 
@@ -216,12 +217,18 @@ describe('reassignEscalation (ops force-assign)', () => {
     const { kv, store } = memKv();
     await recordEscalation({ escalationKv: kv }, { orderId: 'order-1', reason: 'NO_GOOD_MATCH', bestScore: 0.3 });
     const [ev] = await listEscalations({ escalationKv: kv });
+    const onDispatchSignal = vi.fn();
+    const notifyRiderOnAssign = vi.fn();
     const { assignment, escalation } = await reassignEscalation(
-      { escalationKv: kv, riderPool: ['r1'] },
+      { escalationKv: kv, commitAssignment: assignmentFixture(prisma), onDispatchSignal, notifyRiderOnAssign },
       ev!.id,
       'r9',
       'ops-1',
     );
+    expect(notifyRiderOnAssign).toHaveBeenCalledExactlyOnceWith('r9', 'order-1');
+    expect(onDispatchSignal).toHaveBeenCalledExactlyOnceWith({
+      kind: 'REASSIGNED', orderId: 'order-1', previousRiderId: null, riderId: 'r9',
+    });
     expect(assignment.riderId).toBe('r9');
     expect(assignment.status).toBe('ASSIGNED');
     expect(escalation.resolvedBy).toBe('ops-1');
@@ -231,18 +238,55 @@ describe('reassignEscalation (ops force-assign)', () => {
     expect(store.get('dispatch:escalations')).toContain('ops-1');
   });
 
-  it('reports the reassignment (old rider → new rider) on the telemetry seam', async () => {
+  const prior = {
+    id: 'asg-1', orderId: 'order-1', riderId: 'r-old', status: 'ASSIGNED',
+    createdAt: new Date(0), updatedAt: new Date(1),
+  };
+  const assigned = { id: 'order-1', status: 'ASSIGNED', dispatch: prior };
+
+  it.each(['NO_AVAILABLE_RIDER', 'NO_GOOD_MATCH', 'DELIVERY_COORDINATES_MISSING'])(
+    'a late %s escalation cannot overwrite an already committed winner',
+    async (reason) => {
+      const { kv } = memKv();
+      const deps = { escalationKv: kv, notifyRiderOnAssign: vi.fn() };
+      vi.mocked(prisma.order.findUnique).mockResolvedValue(assigned as never);
+      // Scoring began while PACKED but logged the escalation after another rider won.
+      await recordEscalation(deps, { orderId: 'order-1', reason, bestScore: 0.3 });
+      const [ev] = await listEscalations(deps);
+      await expect(reassignEscalation(deps, ev!.id, 'r9', 'ops-1')).rejects.toMatchObject({
+        statusCode: 409, details: { code: 'ASSIGNMENT_EXISTS' },
+      });
+      expect(prisma.dispatchAssignment.create).not.toHaveBeenCalled();
+      expect(deps.notifyRiderOnAssign).not.toHaveBeenCalled();
+    },
+  );
+
+  it('allows same-rider readback without repeating assignment, push or telemetry', async () => {
     const { kv } = memKv();
-    await recordEscalation({ escalationKv: kv }, { orderId: 'order-1', reason: 'NO_GOOD_MATCH', bestScore: 0.3 });
-    const [ev] = await listEscalations({ escalationKv: kv });
-    const onDispatchSignal = vi.fn().mockResolvedValue(undefined);
-    await reassignEscalation({ escalationKv: kv, riderPool: ['r1'], onDispatchSignal }, ev!.id, 'r9', 'ops-1');
-    expect(onDispatchSignal).toHaveBeenCalledWith({
-      kind: 'REASSIGNED',
-      orderId: 'order-1',
-      previousRiderId: 'r-old',
-      riderId: 'r9',
+    const deps = { escalationKv: kv, onDispatchSignal: vi.fn(), notifyRiderOnAssign: vi.fn() };
+    await recordEscalation(deps, { orderId: 'order-1', reason: 'NO_GOOD_MATCH', bestScore: 0.3 });
+    const [ev] = await listEscalations(deps);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(assigned as never);
+    const result = await reassignEscalation(deps, ev!.id, prior.riderId, 'ops-1');
+    expect(result.assignment.id).toBe(prior.id);
+    expect(prisma.dispatchAssignment.create).not.toHaveBeenCalled();
+    expect(deps.onDispatchSignal).not.toHaveBeenCalled();
+    expect(deps.notifyRiderOnAssign).not.toHaveBeenCalled();
+  });
+
+  it.each(['PICKED_UP', 'IN_TRANSIT'])('keeps %s escalations open without rider changes', async (status) => {
+    const { kv } = memKv();
+    const deps = { escalationKv: kv, onDispatchSignal: vi.fn(), notifyRiderOnAssign: vi.fn() };
+    await recordEscalation(deps, { orderId: 'order-1', reason: 'RIDER_OFFLINE_MID_DELIVERY', bestScore: 0 });
+    const [ev] = await listEscalations(deps);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({ ...assigned, status } as never);
+    await expect(reassignEscalation(deps, ev!.id, 'r9', 'ops-1')).rejects.toMatchObject({
+      statusCode: 409, details: { code: 'INVALID_DISPATCH_STATUS' },
     });
+    expect(prisma.dispatchAssignment.create).not.toHaveBeenCalled();
+    expect(deps.onDispatchSignal).not.toHaveBeenCalled();
+    expect(deps.notifyRiderOnAssign).not.toHaveBeenCalled();
+    expect((await listEscalations(deps))[0]?.resolvedAt).toBeUndefined();
   });
 
   it('rejects reassign of an already-resolved escalation', async () => {

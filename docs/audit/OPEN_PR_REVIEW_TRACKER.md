@@ -93,10 +93,11 @@ The `workflow` scope was authorized on 2026-12-10; #436 and #448 merged immediat
 
 ## Security incident — Gitleaks (owner actions open)
 
-- 14 findings, no live credential in current source. Values were never printed, committed or shared.
+- The owner confirmed the 12 test and documentation matches in PR #487 were never live. The correction covers only those exact historical findings. Verify the new head and keep the full rule set active.
+- Earlier triage listed 14 findings from a different scan.
   - 12 blobs from a committed local pnpm store at `f76837e0a` (removed in `a99471e41`, now gitignored). Third-party package test fixtures.
   - 2 synthetic supplier idempotency header values at `aec6253c` / `4b419934`.
-- Suppression is narrow: exact fingerprints in `.gitleaksignore` plus a path/regex allowlist in `.gitleaks.toml`, passed explicitly with `--config` in `security.yml`. Default rules and all other findings stay active; the scanner was not disabled.
+- The original allowlist-only configuration did not import the default rules. The correction uses only `[extend]` with `useDefault = true`. Keep the existing individual fingerprints under review. Require a synthetic positive and negative control with the pinned scanner and a redacted full-history rescan before closing #419.
 - **Owner actions:** confirm none of the flagged values was ever a live account, PSP or cloud key; rotate anything that was ever real even though it is removed; decide whether history cleanup is required. No history rewrite was performed.
 - Not verified: GitHub secret-scanning and push-protection state for the now-public repository.
 

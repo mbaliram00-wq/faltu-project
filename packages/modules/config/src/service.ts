@@ -1563,8 +1563,8 @@ function storeApi(deps: ConfigServiceDeps): NonNullable<ConfigServiceDeps['prism
 }
 
 /**
- * SERVICEABILITY.md — per-store coordinates/radius (admin). Overrides the
- * city anchor for that store's coverage and distance checks when set.
+ * SERVICEABILITY.md — per-store coordinates replace the city anchor.
+ * An outlet radius can narrow the linked city's delivery area.
  */
 export async function setStoreGeo(
   storeId: string,
@@ -1665,6 +1665,17 @@ function storeRecordApi(deps: ConfigServiceDeps) {
   } | undefined;
 }
 
+// A city or outlet can tighten the product ceiling, never expand it.
+const MAX_DELIVERY_RADIUS_KM = 5;
+
+function deliveryRadiusKm(city: CityConfig | undefined, outletRadiusKm?: number | null): number {
+  return Math.min(
+    MAX_DELIVERY_RADIUS_KM,
+    city?.radiusKm ?? MAX_DELIVERY_RADIUS_KM,
+    outletRadiusKm ?? MAX_DELIVERY_RADIUS_KM,
+  );
+}
+
 function serviceabilityHit(
   point: { lat: number; lng: number },
   row: ServiceStoreRow | null,
@@ -1682,8 +1693,8 @@ function serviceabilityHit(
   const lng = hasOutletCoords ? row.lng : city?.lng;
   if (lat == null || lng == null) return null;
 
-  const distanceKm = Math.round(haversineKm(point, { lat, lng }) * 1000) / 1000;
-  const radiusKm = (hasOutletCoords ? row?.radiusKm : city?.radiusKm) ?? 5;
+  const distanceKm = haversineKm(point, { lat, lng });
+  const radiusKm = deliveryRadiusKm(city, row?.radiusKm);
   // Self-registered restaurants stay unavailable until an admin stamps
   // approvedAt. Grocery/dark stores (cuisine=null) do not use this gate.
   const approvalOpen = row?.cuisine == null || row.approvedAt != null;
@@ -1704,7 +1715,8 @@ function serviceabilityHit(
     citySlug: city?.slug ?? '',
     cityName: city?.name ?? '',
     storeId: row?.id ?? city?.defaultStoreId ?? null,
-    distanceKm,
+    // Round for display only. Eligibility uses the full distance above.
+    distanceKm: Math.round(distanceKm * 1000) / 1000,
     radiusKm,
     serviceable,
     etaMinutes: serviceable ? (city?.slaMinutes ?? null) : null,
@@ -1944,10 +1956,11 @@ export async function rebuildServiceabilityIndex(
   // the marker dirty, so a partially written index cannot cause false misses.
   await markStoreGeoIndexDirty(deps);
   const cities = await listCities(deps);
-  const anchors = new Map<string, { lat: number; lng: number; radiusKm: number }>();
+  const cityBySlug = new Map(cities.map((city) => [city.slug, city]));
+  const anchors = new Map<string, CityConfig>();
   for (const c of cities) {
     if (c.defaultStoreId != null) {
-      anchors.set(c.defaultStoreId, { lat: c.lat, lng: c.lng, radiusKm: c.radiusKm });
+      anchors.set(c.defaultStoreId, c);
     }
   }
   // Per-store coords (SERVICEABILITY.md) override city anchors; stores with
@@ -1956,18 +1969,18 @@ export async function rebuildServiceabilityIndex(
   const coverages: StoreCoverage[] = [];
   const seen = new Set<string>();
   for (const s of storesWithGeo) {
-    const anchor = anchors.get(s.storeId);
+    const city = s.citySlug != null ? cityBySlug.get(s.citySlug) : anchors.get(s.storeId);
     coverages.push({
       storeId: s.storeId,
       lat: s.lat,
       lng: s.lng,
-      radiusKm: s.radiusKm ?? anchor?.radiusKm ?? 5,
+      radiusKm: deliveryRadiusKm(city, s.radiusKm),
     });
     seen.add(s.storeId);
   }
   for (const [storeId, anchor] of anchors) {
     if (seen.has(storeId)) continue;
-    coverages.push({ storeId, ...anchor });
+    coverages.push({ storeId, lat: anchor.lat, lng: anchor.lng, radiusKm: deliveryRadiusKm(anchor) });
   }
   const tiles = await geoIndexStoreCoverages(coverages, deps.geoKv);
   // Clear only after every current coverage has been written successfully.
@@ -1981,13 +1994,17 @@ async function listStoresWithGeo(deps: ConfigServiceDeps): Promise<StoreGeo[]> {
   if (!api?.findMany) return [];
   const rows = await (api.findMany as (a: object) => Promise<{
     id: string;
+    citySlug: string | null;
     lat: number | null;
     lng: number | null;
     radiusKm: number | null;
-  }[]>)({ where: { lat: { not: null }, lng: { not: null } } });
+  }[]>)({
+    where: { lat: { not: null }, lng: { not: null } },
+    select: { id: true, citySlug: true, lat: true, lng: true, radiusKm: true },
+  });
   return rows
     .filter((r) => r.lat != null && r.lng != null)
-    .map((r) => ({ storeId: r.id, lat: r.lat as number, lng: r.lng as number, radiusKm: r.radiusKm }));
+    .map((r) => ({ storeId: r.id, citySlug: r.citySlug, lat: r.lat as number, lng: r.lng as number, radiusKm: r.radiusKm }));
 }
 
 /** Test helper */

@@ -1,7 +1,7 @@
 - **Server-authoritative buyer checkout quote:** JWT `POST /cart/quote` returns a buyer/cart/options-bound quote with 120s expiry and no order or HARD stock reservation; `POST /cart/checkout` requires its `quoteId` and revalidates stock, promo, fee and pricing before order/payment. Buyer web/mobile review the quoted total; stock trim is a separate action followed by a new quote.
 # Changelog
 
-**Last Updated:** 2026-11-06
+**Last Updated:** 2026-12-29
 **Status: Implemented** (release notes — spine honesty; not stage theater)
 
 Keep a Changelog style. Only real releases / honesty fixes.
@@ -10,6 +10,9 @@ Historical micro-stage spam (Stages 6–530 narrative): superseded — the full 
   Checklists: Stage 1–5 only (stage-theater archive removed 2026-08-08, recoverable from git history).
 
 ## [Unreleased]
+
+- **Buyer carts and delivery area** — Restaurant carts recheck menu availability. Grocery carts count the buyer’s own active holds and refresh stale stock. Both services compare the unrounded distance against the tightest city or outlet limit, capped at 5 km.
+- **Rider assignment** — A successful claim records the rider, accepts the applicable offer and appends the `PACKED` → `ASSIGNED` order event in one transaction. After commit the server attempts to notify only the winner. Retrying the same claim does not send a second notification.
 
 - **Payout release hardening (2026-11-06):** removed the payout method from the Razorpay payment provider and removed PSP injection from payout routes/service. The payout endpoint is ledger-only (`PENDING`); caller-supplied `razorpayFundAccountId` continues to fail closed with `PAYOUT_DESTINATION_UNVERIFIED`. Live transfers stay disabled until the beneficiary lifecycle, atomic claim and Finance/Compliance review are complete.
 

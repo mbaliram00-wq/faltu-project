@@ -1137,6 +1137,114 @@ describe('transitionOrder / advanceToPaymentConfirmed', () => {
     expect(prisma.orderEvent.create).not.toHaveBeenCalled();
   });
 
+  describe('assignment claim', () => {
+    function setupAssignment() {
+      vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('PACKED') as never);
+      const calls: string[] = [];
+      const tx = {
+        $queryRaw: vi.fn(async () => { calls.push('lock'); return []; }),
+        order: {
+          findUnique: vi.fn().mockResolvedValue(orderRow('PACKED')),
+          updateMany: vi.fn(async () => { calls.push('cas'); return { count: 1 }; }),
+        },
+        orderMutationIdempotency: { findFirst: vi.fn().mockResolvedValue(null) },
+        dispatchAssignment: {
+          findUnique: vi.fn().mockResolvedValue({ status: 'ASSIGNED', riderId: 'rider-1' }),
+        },
+        dispatchOffer: { updateMany: vi.fn() },
+        orderEvent: { create: vi.fn(async () => { calls.push('event'); }) },
+      };
+      vi.mocked(prisma.$transaction).mockImplementationOnce(async (work) => {
+        try {
+          const result = await work(tx as never);
+          calls.push('commit');
+          return result;
+        } catch (error) {
+          calls.push('rollback');
+          throw error;
+        }
+      });
+      const claimAssignment = vi.fn(async (client: unknown) => {
+        expect(client).toEqual({ dispatchAssignment: tx.dispatchAssignment, dispatchOffer: tx.dispatchOffer });
+        calls.push('claim');
+      });
+      const onStatusChange = vi.fn(async () => { calls.push('notify'); });
+      const assign = () => transitionOrder(orderId, 'ASSIGNED', 'dispatcher', { onStatusChange }, { claimAssignment });
+      return { tx, calls, claimAssignment, onStatusChange, assign };
+    }
+
+    it('claims once with the locked transaction and notifies after the canonical event commits', async () => {
+      const { assign, calls, tx } = setupAssignment();
+      await expect(assign()).resolves.toMatchObject({ status: 'ASSIGNED' });
+      expect(calls).toEqual(['lock', 'cas', 'claim', 'event', 'commit', 'notify']);
+      expect(tx.orderEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ orderId, fromStatus: 'PACKED', toStatus: 'ASSIGNED', actorId: 'dispatcher' }),
+      });
+    });
+
+    it('propagates a lost claim and rolls back without an event or notification', async () => {
+      const { assign, calls, claimAssignment } = setupAssignment();
+      const error = new Error('offer already taken');
+      claimAssignment.mockRejectedValueOnce(error);
+      await expect(assign()).rejects.toBe(error);
+      expect(calls).toEqual(['lock', 'cas', 'rollback']);
+    });
+
+    it('rolls back a successful claim if appending the event fails', async () => {
+      const { assign, calls, tx } = setupAssignment();
+      tx.orderEvent.create.mockRejectedValueOnce(new Error('event failed'));
+      await expect(assign()).rejects.toThrow('event failed');
+      expect(calls).toEqual(['lock', 'cas', 'claim', 'rollback']);
+    });
+
+    it.each(['changed status', 'lost version', 'pending mutation'])('skips the claim for %s', async (race) => {
+      const { assign, tx, claimAssignment, onStatusChange } = setupAssignment();
+      if (race === 'changed status') tx.order.findUnique.mockResolvedValueOnce(orderRow('CANCELLED'));
+      if (race === 'lost version') tx.order.updateMany.mockResolvedValueOnce({ count: 0 });
+      if (race === 'pending mutation') tx.orderMutationIdempotency.findFirst.mockResolvedValueOnce({ state: 'PREPARED' });
+      const code = race === 'pending mutation' ? 'ADD_ITEMS_RECOVERY_REQUIRED' : 'STALE_ORDER_VERSION';
+      await expect(assign()).rejects.toMatchObject({ statusCode: 409, details: { code } });
+      expect(claimAssignment).not.toHaveBeenCalled();
+      expect(tx.orderEvent.create).not.toHaveBeenCalled();
+      expect(onStatusChange).not.toHaveBeenCalled();
+    });
+
+    it('rejects a claim on another legal transition', async () => {
+      const { claimAssignment, tx } = setupAssignment();
+      await expect(transitionOrder(orderId, 'CANCELLED', buyerId, {}, { claimAssignment }))
+        .rejects.toMatchObject({ statusCode: 409, details: { code: 'INVALID_ORDER_TRANSITION' } });
+      expect(claimAssignment).not.toHaveBeenCalled();
+      expect(tx.order.updateMany).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      null,
+      { status: 'ASSIGNED', riderId: null },
+      { status: 'ASSIGNED', riderId: '  ' },
+      { status: 'CREATED', riderId: 'rider-1' },
+    ])('rejects an unbacked status update for assignment %j', async (assignment) => {
+      const { tx, calls } = setupAssignment();
+      tx.dispatchAssignment.findUnique.mockResolvedValueOnce(assignment);
+      await expect(transitionOrder(orderId, 'ASSIGNED', 'dispatcher'))
+        .rejects.toMatchObject({ statusCode: 409, details: { code: 'ASSIGNMENT_REQUIRED' } });
+      expect(calls).toEqual(['lock', 'cas', 'rollback']);
+    });
+
+    it('rejects a claim that returned without persisting a rider', async () => {
+      const { tx, assign, calls } = setupAssignment();
+      tx.dispatchAssignment.findUnique.mockResolvedValueOnce(null);
+      await expect(assign()).rejects.toMatchObject({ statusCode: 409, details: { code: 'ASSIGNMENT_REQUIRED' } });
+      expect(calls).toEqual(['lock', 'cas', 'claim', 'rollback']);
+    });
+
+    it('recovers a previously persisted assignment under the same order lock', async () => {
+      const { tx, calls } = setupAssignment();
+      await expect(transitionOrder(orderId, 'ASSIGNED', 'reconciler')).resolves.toMatchObject({ status: 'ASSIGNED' });
+      expect(tx.dispatchAssignment.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { orderId } }));
+      expect(calls).toEqual(['lock', 'cas', 'event', 'commit']);
+    });
+  });
+
   it('replays a missed CANCELLED stock release after the status was committed', async () => {
     vi.mocked(prisma.order.findUnique).mockResolvedValue(orderRow('CANCELLED') as never);
     vi.mocked(prisma.orderEvent.findMany).mockResolvedValue([

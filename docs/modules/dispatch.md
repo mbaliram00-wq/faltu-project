@@ -1,6 +1,6 @@
 # Dispatch Module
 
-**Last Updated:** 2026-10-22
+**Last Updated:** 2026-12-27
 **Status: Partial** — manual + auto-assign (load + optional distance); offer path ranks by weighted multi-factor RiderScore ([DELIVERY_MATCHING.md](../DELIVERY_MATCHING.md)); H3 res-9 hex index + kRing nearest-rider query + Hungarian batch solver live; peak-window batch collector live; no Valhalla/map-match. The composition root fires `createOffers` on every `PACKED` transition (both modes) — Blinkit/Zomato skip the operator button.
 **Package:** `@faltu/modules/dispatch` · **Path:** `packages/modules/dispatch`
 **Mount:** `/dispatch` on `@faltu/monolith`
@@ -9,7 +9,11 @@
 
 ## Fit in Stage 1 / Stage 2 lite
 
-Writes `DispatchAssignment` and advances order **PACKED → ASSIGNED** via injected `transitionOrder` (composition root). Full fleet engine: [DISPATCH_ENGINE.md](../DISPATCH_ENGINE.md) (Planned).
+The monolith injects `commitAssignment`. Order locks the order row and checks the version and legal **PACKED → ASSIGNED** edge. Dispatch inserts one rider, accepts an open, unexpired offer when applicable and withdraws rival offers in that transaction. Order verifies the active rider and appends one event. Any error before commit rolls back the writes together. New claims return 503 `ASSIGNMENT_UNAVAILABLE` if the adapter is missing.
+
+Direct retries for the winning rider return the existing assignment. Another rider gets 409 `ASSIGNMENT_EXISTS`. A delayed batch, escalation or re-offer cannot replace the winner. Offer acceptance targets the rider’s current offer for this order. The transaction rejects an offer reissued during processing. An old client tap that first reaches the server after a reissue still targets the current offer.
+
+Only a successful fresh claim triggers the post-commit rider notification. Delivery remains best effort. A crash after commit or a lost commit acknowledgement can leave the rider without a push. Clients should refresh active assignments. The watchdog can advance an older PACKED order with an active rider through the injected `transitionOrder` recovery path.
 
 ## HTTP
 
@@ -60,8 +64,8 @@ order state, because a rider who reconnects must find the order exactly as it le
 - an ops escalation (`RIDER_OFFLINE_MID_DELIVERY`) plus the `RIDER_OFFLINE` telemetry signal,
 - at most one escalation per order per 5-minute window, so a rider who stays dark cannot flood
   the ops log,
-- ops then re-assigns through the existing escalation path (`POST /dispatch/escalations/:id/reassign`),
-  which reports a `REASSIGNED` signal (old rider → new rider).
+- ops can investigate the offline rider. The escalation assignment endpoint can claim an
+  unassigned PACKED order. It cannot transfer custody of a picked-up or in-transit order.
 
 Telemetry seam: the module reports (`onDispatchSignal`), the composition root counts
 (`dispatch_rider_offline_total`, `dispatch_reassignments_total`) — the dispatch module never

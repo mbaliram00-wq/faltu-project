@@ -145,10 +145,13 @@ export type AssertCheckoutAllowed = (input: {
   lng?: number;
 }) => Promise<void>;
 
-/** Stage 25: available qty map for cart lines (composition root → inventory). */
+/** The authenticated holder, never a request-supplied identity. At checkout,
+ * additionally require the basket to fit one atomic reservation path. */
 export type GetAvailableForCart = (
   storeId: string,
   productIds: string[],
+  buyerId: string,
+  checkoutLines?: readonly CartLine[],
 ) => Promise<Record<string, number>>;
 
 export interface CartServiceDeps {
@@ -180,15 +183,23 @@ export interface CartServiceDeps {
   isFeatureEnabled?: (key: string) => Promise<boolean>;
   /** Stage 8 lite — serviceability / open-hours gate (composition root). */
   assertCheckoutAllowed?: AssertCheckoutAllowed;
+  isMenuStore?: (storeId: string) => Promise<boolean>;
   /** Authoritative restaurant sellability: store intake/open and product visibility. */
   assertRestaurantSellable?: (storeId: string, productIds: string[]) => Promise<void>;
   /** Stage 15 lite — promo codes. */
   resolvePromo?: ResolvePromo;
-  /** Stage 25 lite — pre-checkout stock levels (AVAILABLE). */
+  /** Grocery quantities available to the authenticated buyer. */
   getAvailableForCart?: GetAvailableForCart;
-  /** StockSlot SOFT hold on cart add (CONTEXT §4). Missing → no hold. holderKey = buyer identity. */
+  /** One snapshot gives both the cap and the quantity already held for this buyer. */
+  getCartLineStock?: (storeId: string, productId: string, buyerId: string) =>
+    Promise<{ available: number; held: number }>;
+  /** Recheck and reserve only the missing quantity under the inventory transaction. */
+  ensureBuyerHold?: (storeId: string, productId: string, buyerId: string, target: number) => Promise<boolean>;
+  /** Incremental fallback for adapters that do not support a target quantity. */
   softReserveStock?: (storeId: string, lines: CartLine[], holderKey?: string) => Promise<boolean>;
-  /** Best-effort SOFT → AVAILABLE on cart remove/abandon (own holder only). */
+  /** Capture the buyer's hold versions before a cart write, then release only if still current. */
+  prepareBuyerHoldRelease?: (storeId: string, lines: CartLine[], buyerId: string) => Promise<() => Promise<boolean>>;
+  /** Legacy adapters without target-based hold reuse. */
   releaseSoftStock?: (storeId: string, lines: CartLine[], holderKey?: string) => Promise<boolean>;
 }
 
@@ -226,9 +237,95 @@ export async function getCart(userId: string): Promise<Cart> {
   return store.getCart(userId);
 }
 
+async function menuCart(
+  storeId: string,
+  deps: CartServiceDeps,
+  validateProducts?: string[],
+): Promise<boolean> {
+  if (!(await deps.isMenuStore?.(storeId))) return false;
+  if (validateProducts) {
+    if (!deps.assertRestaurantSellable) {
+      throw conflict('Menu availability cannot be verified', { code: 'PRODUCT_NOT_AVAILABLE' });
+    }
+    await deps.assertRestaurantSellable(storeId, validateProducts);
+  }
+  return true;
+}
+
+async function prepareCartHoldRelease(
+  userId: string,
+  storeId: string | null,
+  lines: CartLine[],
+  deps: CartServiceDeps,
+): Promise<(() => Promise<boolean>) | undefined> {
+  const { prepareBuyerHoldRelease, releaseSoftStock } = deps;
+  if (!storeId || !lines.length || (!prepareBuyerHoldRelease && !releaseSoftStock)) return;
+  try {
+    if (await menuCart(storeId, deps)) return;
+    if (prepareBuyerHoldRelease) return await prepareBuyerHoldRelease(storeId, lines, userId);
+    if (!deps.ensureBuyerHold && releaseSoftStock) return () => releaseSoftStock(storeId, lines, userId);
+  } catch {
+    // Never fall back to an unguarded release if the version read failed.
+    return;
+  }
+}
+
+async function releaseCartHold(release?: () => Promise<boolean>): Promise<void> {
+  try {
+    await release?.();
+  } catch {
+    // Best effort after mutation. Expiry recovers any remaining grocery hold.
+  }
+}
+
+async function checkLineChange(
+  buyerId: string,
+  storeId: string,
+  productId: string,
+  current: number,
+  target: number,
+  deps: CartServiceDeps,
+): Promise<void> {
+  if (!target || await menuCart(storeId, deps, target > current ? [productId] : undefined)) return;
+  const check = Boolean(deps.getCartLineStock || deps.getAvailableForCart) &&
+    (!deps.isFeatureEnabled || await deps.isFeatureEnabled('cart_stock_check'));
+  const hold = target > current && Boolean(deps.ensureBuyerHold || deps.softReserveStock) &&
+    (!deps.isFeatureEnabled || await deps.isFeatureEnabled('soft_stock_hold'));
+  if (!check && !hold) return;
+
+  const level = await deps.getCartLineStock?.(storeId, productId, buyerId);
+  if (check) {
+    const available = level
+      ? level.available + level.held
+      : (await deps.getAvailableForCart?.(storeId, [productId], buyerId))?.[productId] ?? 0;
+    if (target > available) {
+      throw conflict('Requested quantity exceeds available stock', {
+        code: 'CART_INSUFFICIENT_STOCK', productId, quantity: target, available,
+      });
+    }
+  }
+  if (!hold) return;
+
+  // The projection can be stale by the time we reserve. Production rechecks
+  // the buyer's hold inside the transaction, including retries after a lost save.
+  let ok: boolean;
+  if (deps.ensureBuyerHold) {
+    ok = await deps.ensureBuyerHold(storeId, productId, buyerId, target);
+  } else {
+    const missing = target - (level?.held ?? current);
+    if (missing <= 0 || !deps.softReserveStock) return;
+    ok = await deps.softReserveStock(storeId, [{ productId, quantity: missing }], buyerId);
+  }
+  if (!ok) {
+    throw conflict('Requested quantity exceeds available stock', {
+      code: 'CART_INSUFFICIENT_STOCK', productId, quantity: target,
+    });
+  }
+}
+
 /**
  * Add/merge line into cart.
- * Stage 44: when stock hook + cart_stock_check on, reject if resulting qty > AVAILABLE.
+ * For groceries, check the total but reserve only the positive delta.
  */
 export async function addItem(
   userId: string,
@@ -243,7 +340,8 @@ export async function addItem(
   // Never let an API add silently discard a buyer's existing basket. The buyer
   // must explicitly clear/replace the cart first (the mobile conflict dialog
   // does this); this guard also protects callers that bypass that UI.
-  const currentCart = await store.getCart(userId);
+  const snapshot = await store.readSnapshot(userId);
+  const currentCart = snapshot.cart;
   if (currentCart.storeId && currentCart.storeId !== storeId && currentCart.items.length > 0) {
     throw conflict('Cart belongs to another store. Clear it before adding items from this store.', {
       code: 'CART_STORE_MISMATCH',
@@ -253,45 +351,9 @@ export async function addItem(
     });
   }
 
-  // Stage 44: stock cap on resulting line qty after merge
-  if (deps.getAvailableForCart) {
-    const stockOn =
-      !deps.isFeatureEnabled || (await deps.isFeatureEnabled('cart_stock_check'));
-    if (stockOn) {
-      const current = currentCart;
-      const existing = current.items.find((i) => i.productId === productId)?.quantity ?? 0;
-      const resulting = existing + quantity;
-      const map = await deps.getAvailableForCart(storeId, [productId]);
-      const available = map[productId] ?? 0;
-      if (resulting > available) {
-        throw conflict('Requested quantity exceeds available stock', {
-          code: 'CART_INSUFFICIENT_STOCK',
-          productId,
-          quantity: resulting,
-          available,
-        });
-      }
-    }
-  }
-
-  // SOFT stock hold (CONTEXT §4): reserve before mutating cart; fail hard
-  // when the hold cannot be placed (stock vanished between check and hold).
-  if (deps.softReserveStock) {
-    const holdOn =
-      !deps.isFeatureEnabled || (await deps.isFeatureEnabled('soft_stock_hold'));
-    if (holdOn) {
-      const ok = await deps.softReserveStock(storeId, [{ productId, quantity }], userId);
-      if (!ok) {
-        throw conflict('Requested quantity exceeds available stock', {
-          code: 'CART_INSUFFICIENT_STOCK',
-          productId,
-          quantity,
-        });
-      }
-    }
-  }
-
-  return store.addItem(userId, storeId, productId, quantity, customizations);
+  const existing = currentCart.items.find(line => line.productId === productId)?.quantity ?? 0;
+  await checkLineChange(userId, storeId, productId, existing, existing + quantity, deps);
+  return store.addItem(snapshot, storeId, productId, quantity, customizations);
 }
 
 export async function removeItem(
@@ -299,24 +361,20 @@ export async function removeItem(
   productId: string,
   deps: CartServiceDeps = {},
 ): Promise<Cart> {
-  const before = await store.getCart(userId);
-  const cart = await store.removeItem(userId, productId);
-  if (deps.releaseSoftStock && before.storeId) {
-    const qty = before.items.find((i) => i.productId === productId)?.quantity;
-    if (qty && qty > 0) {
-      try {
-        await deps.releaseSoftStock(before.storeId, [{ productId, quantity: qty }], userId);
-      } catch {
-        // best-effort — TTL sweeps any leaked hold
-      }
-    }
-  }
+  const snapshot = await store.readSnapshot(userId);
+  const before = snapshot.cart;
+  const qty = before.items.find((item) => item.productId === productId)?.quantity;
+  const release = qty
+    ? await prepareCartHoldRelease(userId, before.storeId, [{ productId, quantity: qty }], deps)
+    : undefined;
+  const cart = await store.removeItem(snapshot, productId);
+  if (release) await releaseCartHold(release);
   return cart;
 }
 
 /**
  * Stage 22 lite: set absolute cart line quantity (0 = remove).
- * Stage 41: when stock hook + cart_stock_check are on, reject qty > AVAILABLE.
+ * With stock checks active, enforce the buyer-specific grocery cap.
  */
 export async function setItemQuantity(
   userId: string,
@@ -328,64 +386,19 @@ export async function setItemQuantity(
     throw badRequest('quantity must be an integer 0–99');
   }
 
-  const before = await store.getCart(userId);
+  const snapshot = await store.readSnapshot(userId);
+  const before = snapshot.cart;
 
   const storeId = before.storeId;
   const oldQty = before.items.find((i) => i.productId === productId)?.quantity ?? 0;
+  if (!oldQty || !storeId) throw notFound('Cart item');
   const delta = quantity - oldQty;
-
-  // Stage 41: stock cap (qty 0 always allowed — remove line)
-  if (quantity > 0 && deps.getAvailableForCart) {
-    const stockOn =
-      !deps.isFeatureEnabled || (await deps.isFeatureEnabled('cart_stock_check'));
-    if (stockOn) {
-      if (storeId) {
-        const map = await deps.getAvailableForCart(storeId, [productId]);
-        const available = map[productId] ?? 0;
-        if (quantity > available) {
-          throw conflict('Requested quantity exceeds available stock', {
-            code: 'CART_INSUFFICIENT_STOCK',
-            productId,
-            quantity,
-            available,
-          });
-        }
-      }
-    }
-  }
-
-  // Soft stock hold on increment (CONTEXT §4): atomically reserve the delta so
-  // concurrent carts cannot oversell. Failures propagate as a conflict.
-  if (delta > 0 && deps.softReserveStock && storeId) {
-    const holdOn =
-      !deps.isFeatureEnabled || (await deps.isFeatureEnabled('soft_stock_hold'));
-    if (holdOn) {
-      const ok = await deps.softReserveStock(storeId, [{ productId, quantity: delta }], userId);
-      if (!ok) {
-        const map = deps.getAvailableForCart ? await deps.getAvailableForCart(storeId, [productId]).catch(() => ({})) : {};
-        const available = (map as Record<string, number>)[productId] ?? 0;
-        throw conflict('Requested quantity exceeds available stock', {
-          code: 'CART_INSUFFICIENT_STOCK',
-          productId,
-          quantity,
-          available,
-        });
-      }
-    }
-  }
-
-  const cart = await store.setItemQuantity(userId, productId, quantity);
-  if (!cart) throw notFound('Cart item');
-  if (deps.releaseSoftStock && before.storeId) {
-    const releaseDelta = oldQty - quantity;
-    if (releaseDelta > 0) {
-      try {
-        await deps.releaseSoftStock(before.storeId, [{ productId, quantity: releaseDelta }], userId);
-      } catch {
-        // best-effort — TTL sweeps any leaked hold
-      }
-    }
-  }
+  await checkLineChange(userId, storeId, productId, oldQty, quantity, deps);
+  const release = delta < 0
+    ? await prepareCartHoldRelease(userId, storeId, [{ productId, quantity: -delta }], deps)
+    : undefined;
+  const cart = await store.setItemQuantity(snapshot, productId, quantity);
+  if (release) await releaseCartHold(release);
   return cart;
 }
 
@@ -529,20 +542,16 @@ export async function clearCart(
   userId: string,
   deps: CartServiceDeps = {},
 ): Promise<Cart> {
-  const before = await store.getCart(userId);
-  const cart = await store.clearCart(userId);
-  if (deps.releaseSoftStock && before.storeId && before.items.length > 0) {
-    try {
-      await deps.releaseSoftStock(before.storeId, before.items, userId);
-    } catch {
-      // best-effort — TTL sweeps any leaked hold
-    }
-  }
+  const snapshot = await store.readSnapshot(userId);
+  const before = snapshot.cart;
+  const release = await prepareCartHoldRelease(userId, before.storeId, before.items, deps);
+  const cart = await store.clearCart(snapshot);
+  if (release) await releaseCartHold(release);
   return cart;
 }
 
 /**
- * Stage 25 lite: compare cart lines to AVAILABLE stock.
+ * Compare a single snapshot to this buyer’s stock or menu availability.
  * When inventory hook missing → ok:true with empty availability (null-safe pass).
  */
 export async function checkCartStock(
@@ -550,15 +559,24 @@ export async function checkCartStock(
   deps: CartServiceDeps = {},
   opts: { shortOnly?: boolean } = {},
 ): Promise<CartStockCheck> {
-  const cart = await store.getCart(userId);
+  return checkCartSnapshot(await store.getCart(userId), deps, opts);
+}
+
+export async function checkCartSnapshot(
+  cart: Cart,
+  deps: CartServiceDeps,
+  opts: { shortOnly?: boolean } = {},
+): Promise<CartStockCheck> {
+  const userId = cart.userId;
   if (!cart.storeId || cart.items.length === 0) {
     return { ok: true, storeId: cart.storeId, lines: [] };
   }
-  if (!deps.getAvailableForCart) {
+  const menu = await menuCart(cart.storeId, deps, cart.items.map(item => item.productId));
+  if (menu || !deps.getAvailableForCart) {
     return {
       ok: true,
       storeId: cart.storeId,
-      lines: cart.items.map((i) => ({
+      lines: opts.shortOnly ? [] : cart.items.map((i) => ({
         productId: i.productId,
         quantity: i.quantity,
         available: i.quantity,
@@ -569,6 +587,7 @@ export async function checkCartStock(
   const map = await deps.getAvailableForCart(
     cart.storeId,
     cart.items.map((i) => i.productId),
+    userId,
   );
   let { ok, lines } = evaluateCartStock(cart.items, map);
   // Stage 101: only short lines (ok: false)
@@ -589,7 +608,7 @@ export interface TrimCartStockResult {
 }
 
 /**
- * Stage 26 lite: reduce cart line qtys to AVAILABLE stock.
+ * Reduce grocery quantities to buyer-specific stock. Never trim menu items.
  * - available 0 → remove line
  * - available < qty → set qty = available
  * - already ok → unchanged
@@ -599,7 +618,7 @@ export async function trimCartToStock(
   userId: string,
   deps: CartServiceDeps = {},
 ): Promise<TrimCartStockResult> {
-  const cart = await store.getCart(userId);
+  const { cart, raw } = await store.readSnapshot(userId);
   if (!cart.storeId || cart.items.length === 0) {
     return {
       cart,
@@ -608,17 +627,18 @@ export async function trimCartToStock(
       stock: { ok: true, storeId: cart.storeId, lines: [] },
     };
   }
-  if (!deps.getAvailableForCart) {
-    const stock = await checkCartStock(userId, deps);
+  if (!deps.getAvailableForCart || await menuCart(cart.storeId, deps)) {
+    const stock = await checkCartSnapshot(cart, deps);
     return { cart, trimmed: 0, removed: 0, stock };
   }
   const map = await deps.getAvailableForCart(
     cart.storeId,
     cart.items.map((i) => i.productId),
+    userId,
   );
   let trimmed = 0;
   let removed = 0;
-  const nextItems: { productId: string; quantity: number }[] = [];
+  const nextItems: CartLine[] = [];
   for (const line of cart.items) {
     const avail = map[line.productId] ?? 0;
     if (avail <= 0) {
@@ -627,17 +647,17 @@ export async function trimCartToStock(
       continue;
     }
     if (line.quantity > avail) {
-      nextItems.push({ productId: line.productId, quantity: avail });
+      nextItems.push({ ...line, quantity: avail });
       trimmed += 1;
     } else {
-      nextItems.push({ productId: line.productId, quantity: line.quantity });
+      nextItems.push(line);
     }
   }
   const updated =
     trimmed > 0
-      ? await store.setCart(userId, cart.storeId, nextItems)
+      ? await store.setCart(userId, cart.storeId, nextItems, raw)
       : cart;
-  const stock = await checkCartStock(userId, deps);
+  const stock = await checkCartSnapshot(updated, deps);
   return { cart: updated, trimmed, removed, stock };
 }
 
@@ -768,16 +788,17 @@ async function prepareCheckout(
   if (!cart.storeId || cart.items.length === 0) {
     throw conflict('Cart is empty', { code: 'EMPTY_CART' });
   }
-  if (deps.assertRestaurantSellable) {
-    await deps.assertRestaurantSellable(cart.storeId, cart.items.map((item) => item.productId));
-  }
+  const productIds = cart.items.map(item => item.productId);
+  const menu = await menuCart(cart.storeId, deps, productIds);
+  // This validator also checks product ownership and listing for grocery SKUs.
+  if (!menu) await deps.assertRestaurantSellable?.(cart.storeId, productIds);
 
   let stockTrimmed = 0;
   let stockRemoved = 0;
-  if (deps.getAvailableForCart) {
+  if (!menu && deps.getAvailableForCart) {
     const stockOn = !deps.isFeatureEnabled || (await deps.isFeatureEnabled('cart_stock_check'));
     if (stockOn) {
-      const map = await deps.getAvailableForCart(cart.storeId, cart.items.map((item) => item.productId));
+      const map = await deps.getAvailableForCart(cart.storeId, cart.items.map((item) => item.productId), userId, cart.items);
       const checked = evaluateCartStock(cart.items, map);
       if (!checked.ok && allowStockTrim && opts.trimStock) {
         const trimmed = await trimCartToStock(userId, deps);
@@ -791,7 +812,7 @@ async function prepareCheckout(
             removed: stockRemoved,
           });
         }
-        const afterTrim = await deps.getAvailableForCart(cart.storeId, cart.items.map((item) => item.productId));
+        const afterTrim = await deps.getAvailableForCart(cart.storeId, cart.items.map((item) => item.productId), userId, cart.items);
         const checkedAfterTrim = evaluateCartStock(cart.items, afterTrim);
         if (!checkedAfterTrim.ok) {
           throw conflict('Insufficient stock for one or more cart lines', {
@@ -1030,6 +1051,18 @@ function toCheckoutQuotePricing(prepared: PreparedCheckout, pricing: CartOrderPr
   };
 }
 
+async function cartAfterCommit(userId: string, orderId: string): Promise<Cart> {
+  try {
+    return await store.getCart(userId);
+  } catch {
+    // A shared-store outage after commit must not invite another order.
+    throw conflict('Checkout was already placed. Open the existing order.', {
+      code: 'CHECKOUT_ALREADY_PLACED',
+      orderId,
+    });
+  }
+}
+
 export async function quoteCheckout(
   userId: string,
   deps: CartServiceDeps = {},
@@ -1141,7 +1174,7 @@ export async function checkout(
           });
         }
         await store.clearCartIfUnchanged(userId, prepared.cart).catch(() => undefined);
-        const liveCart = await store.getCart(userId);
+        const liveCart = await cartAfterCommit(userId, placedOrder.id);
         // Durable pricing snapshot: prefer the persisted order fields, then the
         // (still-TTL'd) quote pricing, then the current prepared values. Never
         // zero out tip/discount/promo on recovery — that would hand the buyer a
@@ -1229,12 +1262,18 @@ export async function checkout(
 
   // Re-read immediately before order creation. If a second device or tab
   // changed the cart since the quote snapshot, do not place the stale basket.
-  const latestCart = await store.getCart(userId);
-  if (cartFingerprint(latestCart) !== prepared.cartFingerprint) {
-    if (durableClaimed && opts.quoteId && claimId) await deps.releaseCheckoutOrder?.(userId, opts.quoteId, claimId).catch(() => undefined);
-    throw conflict('Cart changed during checkout. Review your basket and request a new total.', {
-      code: 'CHECKOUT_QUOTE_CHANGED',
-    });
+  try {
+    const latestCart = await store.getCart(userId);
+    if (cartFingerprint(latestCart) !== prepared.cartFingerprint) {
+      throw conflict('Cart changed during checkout. Review your basket and request a new total.', {
+        code: 'CHECKOUT_QUOTE_CHANGED',
+      });
+    }
+  } catch (error) {
+    if (durableClaimed && opts.quoteId && claimId) {
+      await deps.releaseCheckoutOrder?.(userId, opts.quoteId, claimId).catch(() => undefined);
+    }
+    throw error;
   }
   // The quote/order key is durable only if the Order INSERT and claim linkage
   // happen together. Never fall back to the old commit-after-insert contract.
@@ -1264,17 +1303,10 @@ export async function checkout(
   );
   const appliedDeliveryFeePaisa = order.appliedDeliveryFeePaisa ??
     Math.max(0, order.totalPaisa - subtotalPaisa - tipApplied + discountApplied);
-  if (deps.releaseSoftStock && prepared.cart.storeId) {
-    try {
-      await deps.releaseSoftStock(prepared.cart.storeId, prepared.cart.items, userId);
-    } catch {
-      // TTL sweeps leaked soft holds.
-    }
-  }
-  // Clear only the exact cart snapshot that was ordered. If another add raced
-  // with order creation, leave those newer items intact.
-  await store.clearCartIfUnchanged(userId, prepared.cart);
-  const cleared = await store.getCart(userId);
+  // Only clear the ordered snapshot. A concurrent add may also reuse its hold.
+  const release = await prepareCartHoldRelease(userId, prepared.cart.storeId, prepared.cart.items, deps);
+  if (await store.clearCartIfUnchanged(userId, prepared.cart)) await releaseCartHold(release);
+  const cleared = await cartAfterCommit(userId, order.id);
   return {
     order: {
       id: order.id,

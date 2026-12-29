@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('@faltu/db', () => {
   const order = { findUnique: vi.fn(), findMany: vi.fn() };
-  const dispatchAssignment = { upsert: vi.fn(), create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), groupBy: vi.fn(async () => []) as never };
+  const dispatchAssignment = { create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), groupBy: vi.fn(async () => []) as never };
   const dispatchOffer = {
     findUnique: vi.fn(),
     findMany: vi.fn(),
@@ -10,10 +10,12 @@ vi.mock('@faltu/db', () => {
     updateMany: vi.fn(),
     createManyAndReturn: vi.fn(),
   };
-  return { prisma: { order, dispatchAssignment, dispatchOffer } };
+  const tx = { order, dispatchAssignment, dispatchOffer, $queryRaw: vi.fn() };
+  return { prisma: { ...tx, $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)) } };
 });
 
 import { prisma } from '@faltu/db';
+import { assignmentFixture } from './assignment.fixture.js';
 import { acceptOffer, assignOrder, createOffers, listMyHistory } from './service.js';
 import {
   setRiderAvailability,
@@ -429,7 +431,7 @@ describe('availability heartbeat renewal (conditional, TTL-enforcing KV)', () =>
     ).rejects.toThrow(/redis down/);
 
     expect(prisma.dispatchOffer.createManyAndReturn).not.toHaveBeenCalled();
-    expect(prisma.dispatchAssignment.upsert).not.toHaveBeenCalled();
+    expect(prisma.dispatchAssignment.create).not.toHaveBeenCalled();
     expect(escalateToOps).not.toHaveBeenCalled();
   });
 });
@@ -532,7 +534,7 @@ describe('production dispatch must never use demo identities or missing presence
       ...baseDeps,
       isPersistedRiderIdentity: vi.fn(async () => true),
     })).rejects.toMatchObject({ details: { code: 'RIDER_NOT_AVAILABLE' } });
-    expect(prisma.dispatchAssignment.upsert).not.toHaveBeenCalled();
+    expect(prisma.dispatchAssignment.create).not.toHaveBeenCalled();
   });
 
   it('requires real pickup and delivery points for manual live assignment', async () => {
@@ -551,7 +553,7 @@ describe('production dispatch must never use demo identities or missing presence
       isPersistedRiderIdentity: vi.fn(async () => true),
       getStoreLocation: vi.fn(async () => null),
     })).rejects.toMatchObject({ details: { code: 'DELIVERY_COORDINATES_MISSING' } });
-    expect(prisma.dispatchAssignment.upsert).not.toHaveBeenCalled();
+    expect(prisma.dispatchAssignment.create).not.toHaveBeenCalled();
   });
 
   it('permits an explicitly verified online rider with real pickup and delivery coordinates', async () => {
@@ -565,7 +567,7 @@ describe('production dispatch must never use demo identities or missing presence
       deliveryLng: 85.13,
       store: { lat: 25.62, lng: 85.12 },
     } as never);
-    vi.mocked(prisma.dispatchAssignment.upsert).mockResolvedValue({
+    vi.mocked(prisma.dispatchAssignment.create).mockResolvedValue({
       id: 'assignment-1',
       orderId: ORDER_ID,
       riderId: RIDER_A,
@@ -579,9 +581,9 @@ describe('production dispatch must never use demo identities or missing presence
       isPersistedRiderIdentity: vi.fn(async () => true),
       getStoreLocation: vi.fn(async () => ({ lat: 25.62, lng: 85.12 })),
     };
-    const assignment = await assignOrder(ORDER_ID, RIDER_A, 'ops', deps);
+    const assignment = await assignOrder(ORDER_ID, RIDER_A, 'ops', { ...deps, commitAssignment: assignmentFixture(prisma) });
     expect(assignment.riderId).toBe(RIDER_A);
-    expect(prisma.dispatchAssignment.upsert).toHaveBeenCalledTimes(1);
+    expect(prisma.dispatchAssignment.create).toHaveBeenCalledTimes(1);
   });
 
   it('rechecks offline rider presence at acceptance before claiming an offer', async () => {
