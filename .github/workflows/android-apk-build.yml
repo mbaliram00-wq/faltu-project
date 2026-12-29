@@ -71,10 +71,11 @@ jobs:
       - name: Install Android 37 toolchain
         run: |
           set -euo pipefail
-          sdkmanager --channel=3 --install "platforms;android-37.0" "build-tools;37.0.0"
+          sdkmanager --channel=3 --install "platforms;android-37.0" "platforms;android-37.1" "build-tools;37.0.0"
           sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?ANDROID_HOME must be set}}"
           platform_root="$sdk_root/platforms"
           test -d "$platform_root/android-37.0"
+          test -d "$platform_root/android-37.1"
           if [[ ! -e "$platform_root/android-37" ]]; then
             ln -s android-37.0 "$platform_root/android-37"
           fi
@@ -100,7 +101,7 @@ jobs:
                 :app:assembleDebug 2>&1 | tee "$log"; then
               break
             fi
-            if [ "$attempt" = 3 ] || ! grep -qE 'status code 429|Could not resolve all (dependencies|artifacts)' "$log"; then
+            if [ "$attempt" = 3 ] || ! grep -qiE 'status code 429|Could not resolve all (dependencies|artifacts)|could not resolve plugin artifact|Plugin \[id: .*\] was not found' "$log"; then
               exit 1
             fi
             sleep $((attempt * 60))
