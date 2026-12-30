@@ -6702,6 +6702,85 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /stores/{storeId}/support-cases/{id}:
+    get:
+      tags:
+      - Catalog
+      summary: Read a support case with its messages
+      description: >
+        Admin and support have access. Partners must own the case's store.
+        Managers need active manager staff membership there. The handler looks
+        up the case by id and checks its stored storeId independently of the URL storeId.
+      operationId: getStoreSupportCase
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/StoreId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Case including messages
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportCase'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+      - Catalog
+      summary: Delete a support case and its messages
+      description: >
+        Admin and support have access. Partners must own the case's store.
+        Managers need active manager staff membership there. The handler looks
+        up the case by id and checks its stored storeId independently of the URL storeId.
+      operationId: deleteStoreSupportCase
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/StoreId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Case deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted:
+                    type: boolean
+                    const: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: A refund references the case. The server keeps the case and returns SUPPORT_CASE_REFUND_HISTORY in error.details.code.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
     patch:
       tags:
       - Catalog
@@ -18678,13 +18757,18 @@ components:
         id:
           type: string
           format: uuid
+        storeId:
+          type: [string, 'null']
+          format: uuid
+        riderId:
+          type: [string, 'null']
+          format: uuid
         buyerId:
-          type: string
+          type: [string, 'null']
           format: uuid
         orderId:
-          type: string
+          type: [string, 'null']
           format: uuid
-          nullable: true
         subject:
           type: string
         status:
@@ -18694,9 +18778,8 @@ components:
           type: string
           enum: [refund, order_status, delivery, payment, account, product, other]
         agentId:
-          type: string
+          type: [string, 'null']
           format: uuid
-          nullable: true
         createdAt:
           type: string
           format: date-time
@@ -18704,9 +18787,8 @@ components:
           type: string
           format: date-time
         resolvedAt:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
         messages:
           type: array
           items:
@@ -18731,7 +18813,7 @@ components:
           type: string
         authorRole:
           type: string
-          enum: [buyer, support, admin]
+          enum: [buyer, rider, support, admin, partner, manager]
         body:
           type: string
         createdAt:

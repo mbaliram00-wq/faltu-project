@@ -9540,7 +9540,7 @@
           "Catalog"
         ],
         "summary": "Open a store support case",
-        "description": "Body `{ subject, message? }` \u2192 201 OPEN case; the first message is stored as a SupportCaseMessage authored by the JWT sub.",
+        "description": "Body `{ subject, message? }` \u2192 201 OPEN case; the first message is stored as a\nSupportCaseMessage authored by the JWT sub. Replaying the same `Idempotency-Key`\nwith the same payload returns the existing case as 200; reusing the key with a\ndifferent payload returns 409. The key is scoped to the store and authenticated creator.\n",
         "operationId": "createStoreSupportCase",
         "security": [
           {
@@ -9555,6 +9555,17 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1-128 chars of `[A-Za-z0-9._:-]`; enables durable replay.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
             }
           }
         ],
@@ -9575,6 +9586,10 @@
                   "message": {
                     "type": "string",
                     "maxLength": 1000
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "description": "Alternative to the `Idempotency-Key` header."
                   }
                 }
               }
@@ -9582,8 +9597,71 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Replayed case for an identical Idempotency-Key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportCase"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Open case",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportCase"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency-Key reused with a different payload"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/stores/{storeId}/support-cases/{id}": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "Read a support case with its messages",
+        "description": "Admin and support have access. Partners must own the case's store. Managers need active manager staff membership there. The handler looks up the case by id and checks its stored storeId independently of the URL storeId.\n",
+        "operationId": "getStoreSupportCase",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/StoreId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Case including messages",
             "content": {
               "application/json": {
                 "schema": {
@@ -9600,11 +9678,82 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
-      }
-    },
-    "/stores/{storeId}/support-cases/{id}": {
+      },
+      "delete": {
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "Delete a support case and its messages",
+        "description": "Admin and support have access. Partners must own the case's store. Managers need active manager staff membership there. The handler looks up the case by id and checks its stored storeId independently of the URL storeId.\n",
+        "operationId": "deleteStoreSupportCase",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/StoreId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Case deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "deleted"
+                  ],
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "A refund references the case. The server keeps the case and returns SUPPORT_CASE_REFUND_HISTORY in error.details.code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "tags": [
           "Catalog"
@@ -9692,7 +9841,7 @@
           "Catalog"
         ],
         "summary": "Append a merchant reply to a store support case",
-        "description": "Body `{ body | message }` \u2192 appends a SupportCaseMessage (authorId = sub, authorRole = JWT role).",
+        "description": "Body `{ body | message }` \u2192 appends a SupportCaseMessage (authorId = sub,\nauthorRole = JWT role). Replaying the same `Idempotency-Key` from the same\nauthor returns the case thread as 200. A different payload returns 409.\n",
         "operationId": "replyStoreSupportCase",
         "security": [
           {
@@ -9717,6 +9866,17 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1-128 chars of `[A-Za-z0-9._:-]`; scoped to case + author.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
           }
         ],
         "requestBody": {
@@ -9736,6 +9896,10 @@
                   "message": {
                     "type": "string",
                     "maxLength": 1000
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "description": "Alternative to the `Idempotency-Key` header."
                   }
                 }
               }
@@ -9743,6 +9907,16 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Replayed reply for an identical Idempotency-Key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportCase"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Case with the appended message",
             "content": {
@@ -9752,6 +9926,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Idempotency-Key reused with a different payload"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -21096,11 +21273,24 @@
           "Support"
         ],
         "summary": "Open a support case",
-        "description": "Buyer or rider opens a ticket with an initial message. Intent is set by the deterministic ticket classifier (routing hint, advisory). Case attribution must equal the authenticated actor. A supplied orderId must belong to the buyer, or be the rider's current dispatch assignment; missing, foreign and unowned orders return the same 403 without creating a case.",
+        "description": "Buyer or rider opens a ticket with an initial message. Intent is set by the deterministic ticket classifier (routing hint, advisory). Case attribution must equal the authenticated actor. A supplied orderId must belong to the buyer, or be the rider's current dispatch assignment; missing, foreign and unowned orders return the same 403 without creating a case. With an Idempotency-Key, the same authenticated actor and key replay the original case; changed content or content scope returns 409.",
         "operationId": "createSupportCase",
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Reuse for the same operation and authenticated actor. Replies are scoped to the case.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
           }
         ],
         "requestBody": {
@@ -21132,6 +21322,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -21403,7 +21596,7 @@
           "Support"
         ],
         "summary": "Reply to a support case",
-        "description": "Buyer (own, OPEN only) or admin/support. Agent replies stamp agentId.",
+        "description": "A buyer or rider may reply to their own open case. An authorized agent stamps agentId. A prior reply may be replayed after closure without adding a message.",
         "operationId": "replySupportCase",
         "security": [
           {
@@ -21418,6 +21611,17 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Reuse for the same operation and authenticated actor. Replies are scoped to the case.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
             }
           }
         ],
@@ -26902,14 +27106,33 @@
             "type": "string",
             "format": "uuid"
           },
+          "storeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "riderId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "buyerId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "orderId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "subject": {
             "type": "string"
@@ -26935,9 +27158,11 @@
             ]
           },
           "agentId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "createdAt": {
             "type": "string",
@@ -26948,9 +27173,11 @@
             "format": "date-time"
           },
           "resolvedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "messages": {
             "type": "array",
@@ -26986,8 +27213,11 @@
             "type": "string",
             "enum": [
               "buyer",
+              "rider",
               "support",
-              "admin"
+              "admin",
+              "partner",
+              "manager"
             ]
           },
           "body": {
