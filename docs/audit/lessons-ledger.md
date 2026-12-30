@@ -41,6 +41,7 @@
 - **Failure.** Echoing a dish quantity as stock disabled a second serving. A basket needing both a buyer hold and shared units could fail despite sufficient stock. Overnight runs on the older branch also reached the test city's closing time.
 - **Correction.** Use a nullable count for listed dishes, recheck listing at insertion and reserve held and shared grocery units in one transaction. Preserve the existing cart revision and hold version checks. Reuse the current 24-hour test seed and exercise a closed kitchen as well. A second Redis override is redundant and conflicts with an existing fixture.
 - **Verification.** The [cart checkout cases](../../apps/backend/monolith/src/cart-availability.integration.test.ts) and [hold races](../../apps/backend/monolith/src/cart-hold-race.integration.test.ts) passed with guarded disposable services. The buyer web regression uses the localized quantity label. Source-reading tests must resolve module paths with Node's file URL helpers when jsdom supplies the global URL constructor.
+- **Repeated products.** Using the last count per product blocked a valid basket with quantities two and one. Match the store and line sequence, preserve later units and treat a missing snapshot as unknown. Cover both three available packs and two in the buyer helper and rendered web cart.
 - **Prevention rule.** Exercise a dish without stock, a last pack, a mixed basket, a withdrawal during checkout and an interrupted insert. Keep operational opening hours enabled throughout.
 
 ### 2026-12-26 — Buyer stock and checkout recovery

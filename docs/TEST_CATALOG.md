@@ -65,7 +65,7 @@
 | `apps/buyer-app/src/design-tokens.test.ts` | buyer-app | 7 tests |
 | `apps/buyer-app/src/frequently-bought-together.test.ts` | buyer-app | 6 tests |
 | `apps/buyer-app/src/per-unit-price.test.ts` | buyer-app | 13 tests |
-| `apps/buyer-app/src/reorder-hero.test.ts` | buyer-app | 10 tests |
+| `apps/buyer-app/src/reorder-hero.test.ts` | buyer-app | 12 tests |
 | `apps/buyer-app/src/reorder-suggestions.test.ts` | buyer-app | 6 tests |
 | `apps/buyer-app/src/search-intent.test.ts` | buyer-app | 15 tests |
 | `apps/buyer-app/src/stage3.test.ts` | buyer-app | 4 tests |
@@ -172,7 +172,7 @@
 | `apps/buyer-web/src/checkout-youpi-web.test.ts` | buyer-web | 3 tests |
 | `apps/buyer-web/src/components/HomePage.catalog-bound.test.ts` | buyer-web | 4 tests |
 | `apps/buyer-web/src/components/address-book-load-state.test.ts` | buyer-web | 3 tests |
-| `apps/buyer-web/src/components/cart-stock-trim.test.ts` | buyer-web | 4 tests |
+| `apps/buyer-web/src/components/cart-stock-trim.test.ts` | buyer-web | 5 tests |
 | `apps/buyer-web/src/components/checkout-address-gate.test.ts` | buyer-web | 7 tests |
 | `apps/buyer-web/src/components/delivery-location-nav.test.ts` | buyer-web | 1 tests |
 | `apps/buyer-web/src/components/delivery-location-ux.test.ts` | buyer-web | 5 tests |

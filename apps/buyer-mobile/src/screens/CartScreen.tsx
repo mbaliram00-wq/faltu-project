@@ -16,6 +16,7 @@ import {
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { cartStockForLines } from '@faltu/buyer-app';
 import type { StoreProduct } from '@faltu/api-client';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
 import { useTheme } from '../theme/ThemeProvider';
@@ -60,8 +61,8 @@ export function CartScreen() {
   const [stockResult, setStockResult] = useState<{
     key: string;
     state: 'idle' | 'checking' | 'verified' | 'error';
-    available: Record<string, number | null>;
-  }>({ key: '', state: 'idle', available: {} });
+    available: (number | null)[];
+  }>({ key: '', state: 'idle', available: [] });
   const [stockRetry, setStockRetry] = useState(0);
   const { cart, setQty, adjustQty, removeFromCart, clearCart, reorder, loadCart, checkoutState, loadError, hydrated, loading, addToCart, cartItems } = useCart();
   const { favorites: favIds, toggleFavorite } = useFavorites();
@@ -79,12 +80,11 @@ export function CartScreen() {
   // Bind each stock result to the exact store and item quantities in this cart.
   const stockKey = String(cart?.storeId ?? '') + '|' + (cart?.items ?? [])
     .map((item: any) => String(item.productId) + ':' + Number(item.quantity ?? 0))
-    .sort()
     .join(',');
   const stockCheckState = (cart?.items?.length ?? 0) === 0
     ? 'idle'
     : stockResult.key === stockKey ? stockResult.state : 'checking';
-  const stockAvailability = stockResult.key === stockKey ? stockResult.available : {};
+  const stockAvailability = stockResult.key === stockKey ? stockResult.available : [];
 
   // Home feed only carries grocery products, so restaurant cart lines have no
   // name/price match there. Fetch the cart's store menu once and merge it.
@@ -125,25 +125,23 @@ export function CartScreen() {
   useEffect(() => {
     const items = cart?.items ?? [];
     if (items.length === 0) {
-      setStockResult({ key: stockKey, state: 'idle', available: {} });
+      setStockResult({ key: stockKey, state: 'idle', available: [] });
       return;
     }
     let cancelled = false;
-    setStockResult({ key: stockKey, state: 'checking', available: {} });
+    setStockResult({ key: stockKey, state: 'checking', available: [] });
     api.raw.checkCartStock()
       .then((res) => {
         if (cancelled) return;
-        const next: Record<string, number | null> = {};
-        for (const line of res.lines ?? []) {
-          // A confirmed menu item has no numeric stock cap. Missing lines stay unknown.
-          if (typeof line.available === 'number' || (line.ok && line.available === null)) {
-            next[String(line.productId)] = line.available;
-          }
+        const checked = cartStockForLines(cart, res);
+        if (!checked) {
+          setStockResult({ key: stockKey, state: 'error', available: [] });
+          return;
         }
-        setStockResult({ key: stockKey, state: 'verified', available: next });
+        setStockResult({ key: stockKey, state: 'verified', available: checked.lines.map(line => line.available) });
       })
       .catch(() => {
-        if (!cancelled) setStockResult({ key: stockKey, state: 'error', available: {} });
+        if (!cancelled) setStockResult({ key: stockKey, state: 'error', available: [] });
       });
     return () => {
       cancelled = true;
@@ -243,7 +241,7 @@ export function CartScreen() {
   // name, price and image instead of "Item 33333333 · ₹0".
   const cartLines = useMemo(
     () =>
-      (cart?.items ?? []).map((line: any) => {
+      (cart?.items ?? []).map((line: any, index: number) => {
         const p =
           products.find((x: any) => String(x.storeId) === String(cart?.storeId) && String(x.id) === String(line.productId)) ??
           menuProducts.find((x: any) => String(x.id) === String(line.productId));
@@ -260,7 +258,7 @@ export function CartScreen() {
           weight: line.weight ?? p?.packSize ?? p?.weight ?? null,
           // Catalog stock can be stale. Only a fresh cart stock response
           // may mark this line available; unknown remains unknown.
-          available: stockCheckState === 'verified' ? stockAvailability[String(line.productId)] ?? null : null,
+          available: stockCheckState === 'verified' ? stockAvailability[index] ?? null : null,
           savingsPaisa: line.savingsPaisa ?? discount?.savePaisa ?? 0,
         };
       }),
@@ -386,7 +384,7 @@ export function CartScreen() {
           {t('cart.stockChecking')}
         </Text>
       ) : null}
-      {stockCheckState === 'error' || (stockCheckState === 'verified' && cartLines.some((line: any) => stockAvailability[String(line.productId)] === undefined)) ? (
+      {stockCheckState === 'error' ? (
         <View style={styles.priceAlert} testID="cart-stock-unknown" accessibilityLiveRegion="polite">
           <Feather name="alert-circle" size={14} color={colors.statusWarning} />
           <Text style={[type.caption, { color: colors.statusWarning, flex: 1 }]}>{t('cart.stockUnknown')}</Text>
@@ -463,9 +461,9 @@ export function CartScreen() {
         )
       ) : (
         <View accessibilityRole="list" accessibilityLabel={t('cart.listLabel').replace('{count}', String(cartLines.length))}>
-          {cartLines.map((item: any) => (
+          {cartLines.map((item: any, index: number) => (
             <CartItemRow
-              key={String(item.productId)}
+              key={String(item.productId) + '-' + index}
               item={item}
               onPress={() => (navigation as any).navigate('productDetail', { productId: String(item.productId) })}
               onDec={() => void handleAdjustQty(String(item.productId), -1)}

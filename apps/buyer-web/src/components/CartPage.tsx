@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { cartStockForLines } from '@faltu/buyer-app';
 import { useStore } from '../state/store';
 import { Stepper } from './ui/Stepper';
 import { Badge } from './ui/Badge';
@@ -12,7 +13,8 @@ import { useWebLocale } from './ui/LocaleProvider';
 export function CartPage() {
   const { t } = useWebLocale();
   const cart = useStore((s) => s.cart);
-  const cartStock = useStore((s) => s.cartStock);
+  const snapshot = useStore((s) => s.cartStock);
+  const cartStock = cartStockForLines(cart ?? null, snapshot ?? null);
   const products = useStore((s) => s.products ?? []);
   const stores = useStore((s) => s.stores ?? []);
   const bootLoading = useStore((s) => s.bootLoading ?? false);
@@ -126,14 +128,14 @@ export function CartPage() {
         )}
 
         <ul className="list" aria-label={t('cart.items')}>
-          {items.map((item) => {
+          {items.map((item, index) => {
             const product = products.find((p) => p.id === item.productId);
-            const stock = cartStock?.lines?.find((l) => l.productId === item.productId);
+            const stock = cartStock?.lines[index];
             const displayName = product?.name ?? `Item ${item.productId.slice(0, 8)}`;
             const oos = stock && stock.available === 0;
 
             return (
-              <li key={item.productId}>
+              <li key={item.productId + '-' + index}>
                 <div>
                   <span>{displayName}</span>
                   {stock?.available != null && (

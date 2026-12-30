@@ -66,7 +66,15 @@ before writing the basket. A failed check leaves the prior cart intact.
 | HTTP 409 `PRODUCT_NOT_AVAILABLE` or `STORE_NOT_ACCEPTING` | The product or kitchen is unavailable. | Review the outlet or remove the dish. |
 | Numeric `available` | Grocery units usable on this line. Repeated lines draw from one balance in basket order. | Limit increases and review any short lines before checkout. |
 
-A missing line or failed read leaves availability unknown. Update clients that
+For example, when two rows request two packs and one pack of the same product
+and three packs are available, the API returns remaining counts of three and
+one. Both rows fit. The buyer apps keep the units needed by the second row
+when calculating the first row's increase limit. With only two packs, the
+second row is short. Editing is still product-scoped. A quantity patch changes
+the first matching line and removing a product removes all its rows. For a
+short basket, the trim action preserves the quantities that fit. Match each
+response by store and ordered product and
+quantity pairs. A missing line or failed read leaves availability unknown. Update clients that
 require numeric counts before rolling out the nullable response. The same
 contract applies to `GET /cart?includeStock=true`, `GET /cart/stock-check` and
 the stock result of `POST /cart/trim-stock`. Trimming validates restaurant

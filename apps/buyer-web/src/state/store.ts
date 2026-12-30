@@ -45,7 +45,7 @@ export interface AddressEntry {
 
 export interface AppState {
   cart: import('@faltu/api-client').Cart | null;
-  cartStock: { ok: boolean; lines: { productId: string; quantity?: number; available?: number | null; ok?: boolean }[] } | null;
+  cartStock: import('@faltu/api-client').CartStockCheck | null;
   products: import('@faltu/api-client').StoreProduct[];
   /** Product ids with a scored sponsored placement for the active store. */
   sponsoredIds?: string[];

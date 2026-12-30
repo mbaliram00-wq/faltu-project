@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { pickReorderSource } from './reorder-card.js';
-import { stepperState } from './cart-stepper.js';
+import { cartStockForLines, stepperState } from './cart-stepper.js';
 
 describe('pickReorderSource — reorder-first home (S1.2)', () => {
   const o = (id: string, status: string, items: number) => ({
@@ -67,5 +67,36 @@ describe('stepperState — CartQuantityStepper morph (UI_UX_SYSTEM §Domain Comp
   it('caps quantity display at 99', () => {
     const s = stepperState({ available: null }, 99);
     expect(s.canInc).toBe(false);
+  });
+});
+
+describe('cart availability by occurrence', () => {
+  const items = [{ productId: 'pack', quantity: 2 }, { productId: 'pack', quantity: 1 }];
+  const cart = { storeId: 'shop', items };
+  const check = (units: number) => ({
+    storeId: 'shop', ok: units >= 3,
+    lines: items.map((item, index) => ({
+      ...item, available: units - (index ? 2 : 0), ok: units >= (index ? 3 : 2),
+    })),
+  });
+
+  it.each([[3, 2, 1], [2, 2, 0], [4, 3, 2]])('keeps repeated packs separate with %i units', (units, first, second) => {
+    const stock = check(units);
+    const result = cartStockForLines(cart, stock)!;
+    expect(result.lines.map(line => line.available)).toEqual([first, second]);
+    expect(result.lines.every(line => line.quantity <= line.available!)).toBe(units >= 3);
+    expect(result.lines.map(line => stepperState(line, line.quantity).canInc)).toEqual([units > 3, units > 3]);
+    expect(stock.lines[0]!.available).toBe(units);
+  });
+
+  it('ignores a stale outlet, changed quantities, missing lines and unconfirmed null counts', () => {
+    const stock = check(3);
+    expect(cartStockForLines({ ...cart, storeId: 'other' }, stock)).toBeNull();
+    expect(cartStockForLines({ ...cart, items: [...items].reverse() }, stock)).toBeNull();
+    expect(cartStockForLines(cart, { ...stock, lines: [] })).toBeNull();
+    const menu = { ...stock, lines: stock.lines.map(line => ({ ...line, available: null })) };
+    expect(cartStockForLines(cart, menu)).toEqual(menu);
+    menu.lines[0]!.ok = false;
+    expect(cartStockForLines(cart, menu)).toBeNull();
   });
 });
