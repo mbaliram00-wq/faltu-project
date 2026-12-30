@@ -70,7 +70,7 @@ export function CheckoutScreen() {
 
   // Cart lines are thin (id + qty); restaurant menus miss the grocery home
   // catalog, so fetch the cart's store menu once — same merge CartScreen uses.
-  const menuProducts = useCartMenu(cart, products, api.searchCatalog);
+  const menuProducts = useCartMenu(cart, products, api.searchCatalog, api.raw.getProduct);
   const { token, loading: authLoading } = useSecureAuth();
   const { citySlug, lat: locLat, lng: locLng, label: locLabel } = useLocation();
 

@@ -36,6 +36,12 @@
 
 ## Entries
 
+### 2026-12-30 — Verify the cart after a cold start with the last pack held
+
+- **Failure.** Search omitted a buyer's last reserved pack and a withdrawn dish. The mobile cart wrote zero for an unknown price, overriding the product detail price. The stock check treated a confirmed menu withdrawal as a temporary connection failure.
+- **Correction.** Keep missing prices unset. Match product details by store and product ID, and use the cart stock check for quantity limits. A confirmed withdrawal keeps checkout blocked during retries for that basket.
+- **Prevention rule.** Cold-start the buyer with a held last pack. Verify the unit price, bill, accessible quantity control and checkout quote. Repeat with a withdrawn dish, verify that it can be removed, and test an explicit zero price separately. Rebuild workspace dependencies before running consumer tests after a revision change.
+
 ### 2026-12-30 — Food and Grocery checkout
 
 - **Failure.** Echoing a dish quantity as stock disabled a second serving. A basket needing both a buyer hold and shared units could fail despite sufficient stock. Overnight runs on the older branch also reached the test city's closing time.

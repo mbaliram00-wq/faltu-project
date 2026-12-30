@@ -9,12 +9,13 @@ export function useCartMenu(
   cart: Cart | null,
   catalog: readonly Pick<StoreProduct, 'id' | 'storeId'>[],
   searchCatalog: SearchMenu,
+  getProduct: (id: string) => Promise<StoreProduct>,
 ): StoreProduct[] {
   const storeId = cart?.items.length && cart.storeId ? String(cart.storeId) : null;
-  const scope = storeId ? JSON.stringify([cart?.userId, storeId]) : null;
-  const missing = Boolean(storeId && cart?.items.some((line) =>
-    !catalog.some((product) => String(product.storeId) === storeId && String(product.id) === String(line.productId)),
-  ));
+  const missing = [...new Set(cart?.items.map(line => line.productId))].filter(id =>
+    !catalog.some(product => product.storeId === storeId && product.id === id),
+  );
+  const scope = storeId && missing.length ? JSON.stringify([cart?.userId, storeId, missing]) : null;
   const [snapshot, setSnapshot] = useState<{ scope: string; source: SearchMenu; rows: StoreProduct[] } | null>(null);
   const requestRef = useRef<object | null>(null);
 
@@ -22,23 +23,31 @@ export function useCartMenu(
   useEffect(() => {
     setSnapshot(null);
     return () => { requestRef.current = null; };
-  }, [scope, searchCatalog]);
+  }, [scope, searchCatalog, getProduct]);
 
   useEffect(() => {
-    if (!scope || !storeId || !missing || requestRef.current) return;
+    if (!scope || !storeId || requestRef.current) return;
     const request = {};
     requestRef.current = request;
-    void searchCatalog(storeId, {}).then((result) => {
+    void searchCatalog(storeId, {}).then(async (result) => {
+      const rows = result.products.filter(product => product.storeId === storeId);
+      // Search omits the last pack held by this buyer. Detail supplies price and name only.
+      let incomplete = false;
+      for (const id of missing) {
+        if (requestRef.current !== request) return;
+        if (rows.some(product => product.id === id)) continue;
+        const product = await getProduct(id).catch(() => null);
+        if (product?.id === id && product.storeId === storeId) rows.push(product);
+        else incomplete = true;
+      }
       if (requestRef.current !== request) return;
-      setSnapshot({
-        scope, source: searchCatalog,
-        rows: (result.products ?? []).filter((product) => String(product.storeId) === storeId),
-      });
+      setSnapshot({ scope, source: searchCatalog, rows });
+      if (incomplete) requestRef.current = null;
     }).catch(() => {
       // A later cart/catalog refresh can retry, without a tight retry loop.
       if (requestRef.current === request) requestRef.current = null;
     });
-  }, [scope, storeId, missing, searchCatalog, cart, catalog]);
+  }, [scope, storeId, searchCatalog, getProduct, cart, catalog]);
 
   return scope && snapshot?.scope === scope && snapshot.source === searchCatalog
     ? snapshot.rows

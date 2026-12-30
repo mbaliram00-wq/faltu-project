@@ -8,7 +8,7 @@ import { pendingIntentKeyForBuyer, pendingOrderKeyForBuyer } from '../utils/buye
 const ctx = vi.hoisted(() => ({
   id: null as string | null, token: '', disk: new Map<string, string>(), failStore: false,
   secrets: new Map<string, string>(), stall: '' as string,
-  api: { getCart: vi.fn(), getOrder: vi.fn(), checkoutCart: vi.fn(), createPaymentCheckout: vi.fn() },
+  api: { searchCatalog: vi.fn(), getCart: vi.fn(), getOrder: vi.fn(), checkoutCart: vi.fn(), createPaymentCheckout: vi.fn() },
 }));
 vi.mock('expo-secure-store', () => ({
   getItemAsync: async (k: string) => ctx.secrets.get(k) ?? null,
@@ -69,6 +69,19 @@ beforeEach(() => {
   ctx.api.checkoutCart.mockReset().mockResolvedValue({ order: { id: committed, totalPaisa: 12000, status: 'CREATED' } });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it('preserves missing prices for held products while accepting a real zero', async () => {
+  ctx.api.getCart.mockResolvedValue({
+    storeId: 'local',
+    items: [{ productId: 'held', quantity: 1 }, { productId: 'free', quantity: 1 }],
+  });
+  ctx.api.searchCatalog.mockResolvedValue({
+    products: [{ id: 'free', storeId: 'local', pricePaisa: 0 }],
+  });
+  await mount();
+  expect(cart.cart?.items.map(line => line.unitPricePaisa)).toEqual([undefined, 0]);
+  expect(ctx.api.searchCatalog).toHaveBeenCalledTimes(1);
+});
 
 it('hydrates and places one order under a verified opaque session', async () => {
   await mount();
