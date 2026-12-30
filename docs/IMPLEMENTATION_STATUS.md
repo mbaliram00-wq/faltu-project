@@ -1,3 +1,11 @@
+## Food and Grocery checkout — 2026-12-30
+
+**Status:** Partial — local verification on the branch based on `d25522d8603d`.
+
+- Listed dishes have no numeric stock cap. Reorders and replacements validate the kitchen and dishes before replacing the cart. Order insertion rechecks the locked dishes.
+- Grocery checkout reserves the buyer's live holds and any required shared units in one transaction. A retry of the same valid quote can recover an interrupted reservation. See [checkout scenarios](ECOSYSTEM_SERVICES.md#local-checkout-findings) and [stock response semantics](modules/cart.md#availability-at-checkout).
+- Local tests use synthetic fixtures. Native-device and production dispatch acceptance remain open.
+
 ## Post-merge cleanup reconciliation — 2026-11-23
 
 **Status:** Partial — GitHub source/metadata reviewed; release acceptance remains open.

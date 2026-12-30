@@ -145,8 +145,7 @@ export type AssertCheckoutAllowed = (input: {
   lng?: number;
 }) => Promise<void>;
 
-/** The authenticated holder, never a request-supplied identity. At checkout,
- * additionally require the basket to fit one atomic reservation path. */
+/** Stock for the authenticated holder. Checkout can supply the entire basket. */
 export type GetAvailableForCart = (
   storeId: string,
   productIds: string[],
@@ -190,6 +189,7 @@ export interface CartServiceDeps {
   resolvePromo?: ResolvePromo;
   /** Grocery quantities available to the authenticated buyer. */
   getAvailableForCart?: GetAvailableForCart;
+  hasCheckoutReservation?: (storeId: string, buyerId: string, quoteId: string) => Promise<boolean>;
   /** One snapshot gives both the cap and the quantity already held for this buyer. */
   getCartLineStock?: (storeId: string, productId: string, buyerId: string) =>
     Promise<{ available: number; held: number }>;
@@ -206,7 +206,8 @@ export interface CartServiceDeps {
 export interface CartStockLine {
   productId: string;
   quantity: number;
-  available: number;
+  /** A listed dish has no grocery stock count. */
+  available: number | null;
   ok: boolean;
 }
 
@@ -220,9 +221,12 @@ export interface CartStockCheck {
 export function evaluateCartStock(
   items: { productId: string; quantity: number }[],
   available: Record<string, number>,
-): { ok: boolean; lines: CartStockLine[] } {
-  const lines: CartStockLine[] = items.map((i) => {
-    const avail = available[i.productId] ?? 0;
+) {
+  // Replacement baskets can contain multiple lines for one pack.
+  const remaining = { ...available };
+  const lines = items.map((i) => {
+    const avail = remaining[i.productId] ?? 0;
+    remaining[i.productId] = Math.max(0, avail - i.quantity);
     return {
       productId: i.productId,
       quantity: i.quantity,
@@ -276,6 +280,10 @@ async function releaseCartHold(release?: () => Promise<boolean>): Promise<void> 
   } catch {
     // Best effort after mutation. Expiry recovers any remaining grocery hold.
   }
+}
+
+function productQuantity(cart: Cart, productId: string): number {
+  return cart.items.reduce((units, item) => units + (item.productId === productId ? item.quantity : 0), 0);
 }
 
 async function checkLineChange(
@@ -351,7 +359,7 @@ export async function addItem(
     });
   }
 
-  const existing = currentCart.items.find(line => line.productId === productId)?.quantity ?? 0;
+  const existing = productQuantity(currentCart, productId);
   await checkLineChange(userId, storeId, productId, existing, existing + quantity, deps);
   return store.addItem(snapshot, storeId, productId, quantity, customizations);
 }
@@ -363,7 +371,7 @@ export async function removeItem(
 ): Promise<Cart> {
   const snapshot = await store.readSnapshot(userId);
   const before = snapshot.cart;
-  const qty = before.items.find((item) => item.productId === productId)?.quantity;
+  const qty = productQuantity(before, productId);
   const release = qty
     ? await prepareCartHoldRelease(userId, before.storeId, [{ productId, quantity: qty }], deps)
     : undefined;
@@ -392,8 +400,10 @@ export async function setItemQuantity(
   const storeId = before.storeId;
   const oldQty = before.items.find((i) => i.productId === productId)?.quantity ?? 0;
   if (!oldQty || !storeId) throw notFound('Cart item');
-  const delta = quantity - oldQty;
-  await checkLineChange(userId, storeId, productId, oldQty, quantity, deps);
+  const total = productQuantity(before, productId);
+  // PATCH changes the first matching line. Zero removes all lines for this pack.
+  const delta = quantity === 0 ? -total : quantity - oldQty;
+  await checkLineChange(userId, storeId, productId, total, total + delta, deps);
   const release = delta < 0
     ? await prepareCartHoldRelease(userId, storeId, [{ productId, quantity: -delta }], deps)
     : undefined;
@@ -533,8 +543,10 @@ export async function setItemQuantities(
 export async function replaceCart(
   userId: string,
   storeId: string,
-  items: { productId: string; quantity: number; customizations?: { name: string; value: string; pricePaisa?: number }[] }[],
+  items: CartLine[],
+  deps: CartServiceDeps = {},
 ): Promise<Cart> {
+  if (items.length) await menuCart(storeId, deps, items.map(line => line.productId));
   return store.setCart(userId, storeId, items);
 }
 
@@ -579,7 +591,7 @@ export async function checkCartSnapshot(
       lines: opts.shortOnly ? [] : cart.items.map((i) => ({
         productId: i.productId,
         quantity: i.quantity,
-        available: i.quantity,
+        available: menu ? null : i.quantity,
         ok: true,
       })),
     };
@@ -639,8 +651,9 @@ export async function trimCartToStock(
   let trimmed = 0;
   let removed = 0;
   const nextItems: CartLine[] = [];
-  for (const line of cart.items) {
-    const avail = map[line.productId] ?? 0;
+  const { lines } = evaluateCartStock(cart.items, map);
+  for (const [index, line] of cart.items.entries()) {
+    const avail = lines[index]!.available;
     if (avail <= 0) {
       removed += 1;
       trimmed += 1;
@@ -800,6 +813,11 @@ async function prepareCheckout(
     if (stockOn) {
       const map = await deps.getAvailableForCart(cart.storeId, cart.items.map((item) => item.productId), userId, cart.items);
       const checked = evaluateCartStock(cart.items, map);
+      // A prior attempt can commit HARD and lose the order insert. Defer the
+      // stock precheck only for that intent. The claim and journal still have
+      // to match under lock before reusing the effect.
+      const reserved = !checked.ok && allowStockTrim && opts.quoteId && deps.claimCheckoutOrder &&
+        await deps.hasCheckoutReservation?.(cart.storeId, userId, opts.quoteId);
       if (!checked.ok && allowStockTrim && opts.trimStock) {
         const trimmed = await trimCartToStock(userId, deps);
         stockTrimmed = trimmed.trimmed;
@@ -820,7 +838,7 @@ async function prepareCheckout(
             lines: checkedAfterTrim.lines.filter((line) => !line.ok),
           });
         }
-      } else if (!checked.ok) {
+      } else if (!checked.ok && !reserved) {
         throw conflict('Insufficient stock for one or more cart lines', {
           code: 'CART_INSUFFICIENT_STOCK',
           lines: checked.lines.filter((line) => !line.ok),
@@ -1395,7 +1413,7 @@ export async function reorderBest(
   if (candidate.items.length === 0) {
     throw conflict('Order has no items to reorder', { code: 'EMPTY_ORDER' });
   }
-  const cart = await store.setCart(userId, candidate.storeId, candidate.items);
+  const cart = await replaceCart(userId, candidate.storeId, candidate.items, deps);
   return { cart, sourceOrderId: candidate.orderId, candidate };
 }
 
@@ -1418,6 +1436,6 @@ export async function reorderFromOrder(
   if (lines.items.length === 0) {
     throw conflict('Order has no items to reorder', { code: 'EMPTY_ORDER' });
   }
-  const cart = await store.setCart(userId, lines.storeId, lines.items);
+  const cart = await replaceCart(userId, lines.storeId, lines.items, deps);
   return { cart, sourceOrderId: lines.orderId };
 }

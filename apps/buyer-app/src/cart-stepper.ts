@@ -1,3 +1,32 @@
+import type { Cart, CartStockCheck } from '@faltu/api-client';
+
+/** Bind a full stock response to its cart and keep later occurrences' units
+ * available to them. The API reports remaining stock in basket order. */
+export function cartStockForLines(
+  cart: Pick<Cart, 'storeId' | 'items'> | null,
+  stock: CartStockCheck | null,
+): CartStockCheck | null {
+  if (!cart || !stock || cart.storeId !== stock.storeId || cart.items.length !== stock.lines?.length) return null;
+  const lines = [...stock.lines];
+  const later = new Map<string, number>();
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const item = cart.items[i]!;
+    const line = lines[i];
+    if (!line || line.productId !== item.productId || line.quantity !== item.quantity) return null;
+    const { productId, quantity, available } = line;
+    if (available === null && line.ok) continue;
+    if (typeof available !== 'number' || !Number.isSafeInteger(available) || available < 0) return null;
+    const reservedForLater = later.get(productId) ?? 0;
+    later.set(productId, reservedForLater + quantity);
+    // Never turn a satisfied earlier line into a shortage. A short line keeps
+    // its original count so the buyer sees exactly where stock runs out.
+    if (reservedForLater && line.ok) {
+      lines[i] = { ...line, available: Math.max(quantity, available - reservedForLater) };
+    }
+  }
+  return { ...stock, lines };
+}
+
 /**
  * S1.3 — CartQuantityStepper state (UI_UX_SYSTEM §Domain Components): the
  * catalog `+ Cart` button morphs into a −/qty/+ stepper once the product has

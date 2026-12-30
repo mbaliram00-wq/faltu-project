@@ -1,6 +1,9 @@
 # Swiggy Ecosystem Research & Faltu Audit
 
 **Status:** Partial
+
+> For the two Faltu services, start with [Food delivery and Grocery](../../ECOSYSTEM_SERVICES.md). The 2026-12-29 review compares Swiggy's public Food and Instamart descriptions with Faltu's source and local checkout results. The broader audit below retains its original dates.
+
 **Last documentation audit:** 2026-11-13 (source inventory and public-source review; no application code or runtime was changed). The on-device APK evidence below was captured on 2026-10-21 and was not freshly re-pulled in this documentation audit.
 **Research-only audit — no Faltu source, config, or data was modified.**
 

@@ -658,7 +658,7 @@ describe('createOrder (service)', () => {
     );
     expect(order.items[0]?.unitPricePaisa).toBe(4500);
     expect(prisma.product.findFirst).toHaveBeenCalledWith({
-      where: { id: productId, storeId },
+      where: { id: productId, storeId, listed: true },
       select: { pricePaisa: true },
     });
   });

@@ -1,7 +1,7 @@
 # Architecture Overview
 
-**Last Updated:** 2026-11-24
-**Status: Partial**
+**Last Updated:** 2026-12-29
+**Status:** Partial
 
 > **Faltu** — Bihar-first grocery / quick commerce and restaurant delivery. The 10-minute delivery objective is a
 > **target, not an achieved or measured SLO**. This document mixes the implemented Stage 1 modular monolith with
@@ -78,7 +78,7 @@ is the durable business-data store; order transition history and financial integ
 
 ### Problem
 
-Urban consumers in India want groceries and essentials delivered immediately — not in 2 hours or next day. Existing platforms deliver in 30–60 minutes. Faltu targets **10 minutes**, a threshold that changes the architecture fundamentally: preparation must happen in parallel with rider transit, not sequentially.
+Buyers need to know whether a particular kitchen can prepare their meal or a local store can supply their basket. Preparation time, shelf availability and rider supply vary by outlet and time of day. The [current order flow](#81-order-lifecycle) requests a rider when the order is packed. The parallel scheduling model in §3.1 remains a planning assumption.
 
 ### Business Goals
 
@@ -115,8 +115,7 @@ Urban consumers in India want groceries and essentials delivered immediately —
 
 ### 3.1 Delivery Time Equation
 
-The target operating model can be expressed as one formula. The equation is a planning model; component targets
-and the 10-minute p95 objective have not been established as measured production SLOs:
+This planning model assumes dispatch begins during preparation. The [current order flow](#81-order-lifecycle) requests offers only after packing. The component targets and 10-minute p95 objective remain unverified.
 
 ```
 Delivery Time = Max(Assignment Delay + First Mile, Prep Time) + Last Mile
@@ -138,7 +137,7 @@ flowchart LR
 | **Assignment Delay** | Delivery Matching | < 60s | In-memory H3 hex index for O(1) rider discovery — no DB queries on hot path (see ADR-039) |
 | **First Mile** | Logistics | < 3 min | Weighted ensemble ETA: historical + live traffic + ML model |
 | **Prep Time** | Picker | < 3 min | Zoned picklist optimisation, slot contention via Redis, dedicated Picker service |
-| **Last Mile** | Logistics | < 5 min | Parallelised with Prep Time via `Max()` — the rider moves while the picker picks |
+| **Last Mile** | Logistics | < 5 min | Begins at pickup, once the rider and packed order are both ready |
 | **Total** | Order | < 10 min p95 | SLA timer starts at `PAYMENT_CONFIRMED`, not `CREATED` |
 
 **Key insight:** Prep Time is planned to run **in parallel** with Assignment + First Mile. If prep takes 3 min and the rider takes 4 min total, the model uses the longer of those parallel stages before Last Mile. Actual feasibility depends on outlet-level prep throughput, available riders, route conditions and measured operating data; the equation alone does not establish a 10-minute delivery SLO.
@@ -281,7 +280,7 @@ Services that need dedicated pools (Notification, Analytics) bypass PgBouncer an
 
 ### 5.1 Service Layering Pattern
 
-Every domain service (27 total: 13 Core + 10 Discovery + 3 Ecosystem + 1 Cross-Cutting) follows a consistent 5-file pattern:
+The table illustrates the proposed service layout. The current [modular monolith](BACKEND_CANONICAL.md) wires domain packages through one Express composition root. The port and technology tables in §§5.2–5.3 describe future designs. For current stock and serviceability, use [Food and Grocery](ECOSYSTEM_SERVICES.md).
 
 | Layer | File | Responsibility | Example |
 |---|---|---|---|
@@ -291,7 +290,7 @@ Every domain service (27 total: 13 Core + 10 Discovery + 3 Ecosystem + 1 Cross-C
 | HTTP Routing | `routes.ts` | Express Router, validates, delegates, formats responses | `router.post('/', validate(...), handler)` |
 | Bootstrap | `server.ts` | Express app creation, middleware, config, server start | `app.use(helmet(), cors(), rateLimit())` |
 
-The API Gateway is the sole exception — it is a single-file reverse proxy (`server.ts` only).
+The proposed layout includes a separate API gateway. The monolith currently mounts the buyer routes directly.
 
 ### 5.2 Core Order Fulfilment (13 services)
 
@@ -330,15 +329,11 @@ The API Gateway is the sole exception — it is a single-file reverse proxy (`se
 
 > Deep-dives: [`SEARCH_ARCHITECTURE.md`](SEARCH_ARCHITECTURE.md), [`SERVICEABILITY.md`](SERVICEABILITY.md), [`DYNAMIC_PRICING.md`](DYNAMIC_PRICING.md), [`GEO_INDEXING.md`](GEO_INDEXING.md)
 
-### 5.4 Ecosystem (3 services, deployed Phase 3+)
+### 5.4 Food and Grocery in the monolith
 
-| Service | Port | Language | Persistence | Responsibility |
-|---|---|---|---|---|
-| **B2B Supply Chain** | 3021 | TypeScript | PostgreSQL | Hyperpure/Assure equivalent — restaurant supplies, route-optimised delivery |
-| **Quick Commerce** | 3022 | TypeScript | PostgreSQL, Redis | Blinkit/Instamart equivalent — separate fleet + inventory, shared rider network |
-| **Content Moderation** | 3025 | Rust (Stage 3) | PostgreSQL, ML | Auto-flag profanity/spam/violence, image hashing, human review queue |
+The [composition root](../apps/backend/monolith/src/server.ts) injects catalogue, eligibility, pricing, inventory and dispatch operations. It resolves the outlet's `Store.cuisine` from PostgreSQL. Restaurant orders wait for a partner and skip grocery reservations. Grocery checkout reserves stock before order creation. Automatic store acceptance triggers the picklist. Both services use the same order module.
 
-> Deep-dives: [`ECOSYSTEM_SERVICES.md`](ECOSYSTEM_SERVICES.md), [`CONTENT_MODERATION.md`](CONTENT_MODERATION.md)
+Supplier receiving supports store operations. The separate supply-chain and quick-commerce servers belong to an [archived proposal](archive/ecosystem-services-2026-07-24.md). See [Food and Grocery](ECOSYSTEM_SERVICES.md) for the buyer and staff journeys and [content moderation](CONTENT_MODERATION.md) for moderation design.
 
 ### 5.4a Cross-Cutting Services
 
@@ -462,55 +457,34 @@ The higher a change is in the dependency graph, the more expensive it is:
 
 ### 8.1 Order Lifecycle
 
-The order lifecycle is the core transaction of the system. Every transition is validated against the formal state machine and recorded as an append-only `OrderEvent`.
+This is the successful cash-on-delivery path for a quoted basket. The [order service](../packages/modules/order/src/service.ts) uses one [transition graph](../packages/modules/order/src/state-machine.ts) and the [repository](../packages/modules/order/src/repository.ts) updates the order and appends its `OrderEvent` in a transaction.
 
 ```mermaid
-sequenceDiagram
-    participant BA as Buyer App
-    participant GW as API Gateway (:3000)
-    participant OS as Order (:3002)
-    participant PS as Payment (:3004)
-    participant DM as Delivery Matching (:3017)
-    participant PK as Picker (:3011)
-    participant LS as Logistics (:3003)
-
-    BA->>GW: POST /v1/orders
-    GW->>OS: Create order
-    OS->>OS: Validate, append OrderEvent
-    OS-->>BA: 201 { order }
-
-    BA->>GW: POST /v1/payments/checkout
-    GW->>PS: Create payment session (Razorpay)
-    PS-->>BA: Checkout URL / session ID
-
-    Note over BA,PS: Buyer completes payment via Razorpay SDK
-    PS-->>OS: Webhook: PAYMENT_CONFIRMED
-    Note over OS: SLA timer starts — 10-minute clock begins
-
-    OS->>DM: Rider assignment request
-    DM->>DM: H3 hex kRing → score top riders
-    DM-->>OS: Rider assigned
-
-    OS->>PK: Create picklist (zone-optimised)
-
-    par Parallel: Rider transit and Picker prep
-        DM->>LS: Route to store
-        PK->>PK: Pick & pack items
-    end
-
-    PK-->>OS: PACKED (on handoff shelf)
-    LS-->>OS: PICKED_UP
-    LS-->>OS: IN_TRANSIT
-    LS-->>OS: DELIVERED
-
-    OS->>OS: Final transition SETTLED
+flowchart TD
+    A["Confirm destination and choose one outlet"] --> B["Review server quote and submit checkout"]
+    B --> C{"Outlet type"}
+    C -->|Restaurant| D["Create Food order"]
+    C -->|Grocery store| E["Reserve stock and create Grocery order"]
+    D --> F["PAYMENT_CONFIRMED · Wait for restaurant"]
+    E --> G["PAYMENT_CONFIRMED · Auto-accept"]
+    F --> H["STORE_ACCEPTED · Kitchen accepts"]
+    G --> I["STORE_ACCEPTED · Create picklist"]
+    H --> J["PICKING · Kitchen prepares meal"]
+    I --> K["PICKING · Picker checks items and quantities"]
+    J --> L["PACKED · Ready for pickup"]
+    K --> L
+    L --> M["Request rider offers"]
+    M -->|Assignment succeeds| N["ASSIGNED"]
+    N --> O["PICKED_UP then IN_TRANSIT"]
+    O -->|Verified delivery proof| P["DELIVERED"]
 ```
 
-**Key invariants:**
-- The SLA timer starts at `PAYMENT_CONFIRMED`, not `CREATED`. Pre-payment time is excluded.
-- Every state transition is an append-only `OrderEvent` row. The `orders.status` column is a cache; the `OrderEvent` log is the source of truth.
-- Rider assignment and picker prep execute in parallel (the `par` block). This is the `Max()` in the delivery equation.
-- If payment confirmation does not arrive within 30s of session creation, an async retry with exponential backoff fires.
+- The diagram groups intermediate steps. The graph permits an explicit `PACKING` stage between `PICKING` and `PACKED`. The [buyer messages](../apps/backend/monolith/src/order-reactions.ts) describe kitchen preparation or grocery picking as appropriate.
+- The same reaction attempts dispatch after `PACKED`. The [current production configuration](ECOSYSTEM_SERVICES.md#handoff-tracking-and-help) supplies no riders to this automatic offer path. The diagram continues only if an assignment succeeds.
+- COD confirmation allows work to start. [Cash collection](../packages/modules/order/src/cod.ts) and delivery proof have separate records. The diagram ends at delivery, with returns, refunds and settlement handled independently.
+- See [checkout findings](ECOSYSTEM_SERVICES.md#local-checkout-findings) for availability failures before this successful path.
+
+> The payment and location diagrams in §§8.2–8.3 are historical design sketches. For current provider limits, rider location handling and HTTP routes, use [payment architecture](PAYMENT_ARCHITECTURE.md), [dispatch](modules/dispatch.md) and the [API](API.md).
 
 ### 8.2 Payment → Settlement Flow
 
@@ -569,70 +543,24 @@ sequenceDiagram
 
 ## 9. Request Lifecycle
 
-### 9.1 End-to-End: Tap to Delivered
+### 9.1 Buyer request flow
 
-```mermaid
-sequenceDiagram
-    actor Buyer
-    participant BA as Buyer App
-    participant GW as API Gateway
-    participant OS as Order Service
-    participant PS as Payment Service
-    participant DM as Delivery Matching
-    participant PK as Picker Service
-    participant LS as Logistics Service
-    participant NS as Notification Service
-
-    Buyer->>BA: Browse catalog → Add to cart → Checkout
-    BA->>GW: POST /v1/orders (with X-Idempotency-Key)
-    GW->>GW: Rate limit check → Correlation ID → Proxy
-    GW->>OS: Forward request
-    OS->>OS: Validate with Zod → Check stock via Inventory → Create order (CREATED)
-    OS-->>GW: 201 { orderId }
-    GW-->>BA: Response
-
-    BA->>GW: POST /v1/payments/checkout
-    GW->>PS: Create Razorpay session
-    PS-->>BA: Checkout URL
-
-    Buyer->>PS: Complete payment in Razorpay UI
-    PS->>PS: Webhook received → HMAC verify → Dedup → Update Transaction
-    PS->>OS: PATCH status → PAYMENT_CONFIRMED
-    OS->>OS: Append OrderEvent → SLA timer starts
-
-    OS->>DM: Request rider assignment
-    DM->>DM: H3 kRing → score → create DispatchOffer
-    DM->>DA: Push notification: new delivery offer
-
-    OS->>PK: Create picklist
-    PK->>PK: Optimise picklist by store layout → assign to nearest picker
-
-    NS->>BA: Push notification: "Order confirmed, rider on the way"
-
-    par Rider Transit and Picking in Parallel
-        DA->>DM: Accept offer
-        DM->>OS: Rider assigned (ASSIGNED)
-        DM->>LS: Get ETA to store
-        LS-->>DM: ETA
-        DA->>DA: Navigate to store
-        PK->>PK: Picker collects items → pack at station
-        PK->>OS: PACKED
-    end
-
-    DA->>DA: Rider arrives → scans shelf QR → PICKED_UP
-    DA->>DA: Navigate to buyer
-    DA->>OS: IN_TRANSIT
-    DA->>DA: Arrive → mark DELIVERED
-
-    OS->>OS: Append final OrderEvent → trigger payout preparation
-    NS->>BA: Push notification: "Delivered! Rate your experience"
-```
+| Step | Current HTTP path | Decision |
+|---|---|---|
+| Check destination | `GET /config/serviceability` | Distinguish city coverage from eligibility for the selected outlet. |
+| Add an item | `POST /cart/items` | Resolve conflicts with an existing outlet before replacing the basket. |
+| Review | `POST /cart/quote` | Price the current basket and options. The quote expires after 120 seconds. |
+| Commit | `POST /cart/checkout` | Recheck the quote and eligibility. Follow the [Food or Grocery path](#81-order-lifecycle) for the resulting order. |
+| Track | `GET /orders/:id/timeline` | Read progress after a reconnect. A notification may be delayed or missed. |
 
 ### 9.2 Idempotency Guarantees
 
+[Cart checkout](../packages/modules/cart/src/routes.ts) binds the buyer's intent to the quote and uses a durable order creation claim in addition to short-lived Redis coordination. A lost response can replay the result or identify an existing order. The separate direct `POST /orders` route requires an `Idempotency-Key` in production. See the [HTTP contract](API.md).
+
+The following rows are historical design assumptions for other operations. Verify individual contracts before relying on a deduplication window.
+
 | Operation | Idempotency Key | Scope | TTL |
 |---|---|---|---|
-| Order creation | `userId + vendorId + totalAmount` | Caller-supplied | 24h |
 | Payment webhook | `gatewayTxId` | Server-generated (dedup table) | Permanent |
 | Payout job | `batchKey + entryId` | Job-level + entry-level | Permanent |
 | Notification | `orderId + eventType` | Server dedup | 5 min |

@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 
-const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
-const page = readFileSync(new URL('./StoreDetailPage.tsx', import.meta.url), 'utf8');
-const card = readFileSync(new URL('./ui/RestaurantCard.tsx', import.meta.url), 'utf8');
-const locale = readFileSync(new URL('./ui/LocaleProvider.tsx', import.meta.url), 'utf8');
+const here = dirname(fileURLToPath(import.meta.url));
+
+const main = readFileSync(join(here, '../main.ts'), 'utf8');
+const page = readFileSync(join(here, './StoreDetailPage.tsx'), 'utf8');
+const card = readFileSync(join(here, './ui/RestaurantCard.tsx'), 'utf8');
+const locale = readFileSync(join(here, './ui/LocaleProvider.tsx'), 'utf8');
 
 describe('store detail route wiring', () => {
   it('does not let global restaurant search replace the requested outlet', () => {

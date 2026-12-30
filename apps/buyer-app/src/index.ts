@@ -9,7 +9,7 @@ export { buildReorderCard, pickReorderSource } from './reorder-card.js';
 export type { ReorderCard, LastOrderInput, ReorderSourceOrder } from './reorder-card.js';
 export { cartAddFeedback } from './cart-micro.js';
 export type { CartAddFeedback } from './cart-micro.js';
-export { stepperState } from './cart-stepper.js';
+export { cartStockForLines, stepperState } from './cart-stepper.js';
 export type { StepperState, StepperProduct } from './cart-stepper.js';
 export { COLOR, SPACING, RADIUS, TYPE, DURATION, ELEVATION } from './design-tokens.js';
 export type { ColorToken, SpacingToken, RadiusToken, TypeSize } from './design-tokens.js';

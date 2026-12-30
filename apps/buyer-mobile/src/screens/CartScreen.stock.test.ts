@@ -21,7 +21,9 @@ describe('cart stock verification truth', () => {
   });
 
   it('never falls back to catalog availability when server stock is unknown', () => {
-    expect(source).toContain("available: stockCheckState === 'verified' ? stockAvailability[String(line.productId)] ?? null : null");
+    expect(source).toContain('cartStockForLines(cart, res)');
+    expect(source).toContain("available: stockCheckState === 'verified' ? stockAvailability[index] ?? null : null");
+    expect(source).not.toContain('stockAvailability[index] ?? p?.available');
     expect(source).not.toContain('stockAvailability[String(line.productId)] ?? p?.available');
   });
 

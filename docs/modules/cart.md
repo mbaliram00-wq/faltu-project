@@ -1,7 +1,7 @@
 # Cart Module
 
-**Last Updated:** 2026-12-26
-**Status: Partial** — Redis-backed cart (key `faltu:cart:{userId}`, TTL 7d) with a local map for fixtures without a shared adapter
+**Last Updated:** 2026-12-30
+**Status:** Partial — Redis-backed cart (key `faltu:cart:{userId}`, TTL 7d) with a local map for fixtures without a shared adapter
 
 **Implemented:** cart customizations (`POST /cart/items`, `PUT /cart`) — `CartItemCustomization[]` stored on cart lines and in `OrderItem.customizations` (Prisma `Json?` field). Schema validates `name` (1–64 chars), `value` (1–256 chars), `pricePaisa` (optional, nonnegative). Merge behavior: same `productId` adds quantities; customizations on new lines stored as-is.
 **Package:** `@faltu/modules/cart` · **Mount:** `/cart`
@@ -52,13 +52,33 @@ Checkout quote flow:
 
 Reorder uses injected `getOrderLinesForReorder` (monolith → order module).
 
-## Stock and recovery
+## Availability at checkout
 
 The server identifies the vertical from the outlet. For restaurants, adding or
 increasing a line requires an open, approved kitchen and listed products at the
 same outlet. Menu carts never use grocery stock or place grocery holds. A buyer
-can still remove a withdrawn dish. Stock checks on a valid menu echo requested
-quantities because restaurant availability has no grocery quantity counter.
+can still remove a withdrawn dish. Replacements and reorders validate the menu
+before writing the basket. A failed check leaves the prior cart intact.
+
+| Stock check result | Meaning | Buyer action |
+|---|---|---|
+| `ok: true`, `available: null` | The kitchen offers the dish. It has no inventory count. | Omit the count and allow another serving up to the ordinary order limit. |
+| HTTP 409 `PRODUCT_NOT_AVAILABLE` or `STORE_NOT_ACCEPTING` | The product or kitchen is unavailable. | Review the outlet or remove the dish. |
+| Numeric `available` | Grocery units usable on this line. Repeated lines draw from one balance in basket order. | Limit increases and review any short lines before checkout. |
+
+For example, when two rows request two packs and one pack of the same product
+and three packs are available, the API returns remaining counts of three and
+one. Both rows fit. The buyer apps keep the units needed by the second row
+when calculating the first row's increase limit. With only two packs, the
+second row is short. Editing is still product-scoped. A quantity patch changes
+the first matching line and removing a product removes all its rows. For a
+short basket, the trim action preserves the quantities that fit. Match each
+response by store and ordered product and
+quantity pairs. A missing line or failed read leaves availability unknown. Update clients that
+require numeric counts before rolling out the nullable response. The same
+contract applies to `GET /cart?includeStock=true`, `GET /cart/stock-check` and
+the stock result of `POST /cart/trim-stock`. Trimming validates restaurant
+orders and preserves their options. It reduces or removes short grocery lines.
 
 For groceries, each stock read includes shared AVAILABLE stock and only the
 authenticated buyer’s unexpired SOFT quantity for the exact store and SKU.
@@ -68,9 +88,16 @@ to the target quantity. Two equal requests do not reserve the same quantity
 twice. A failed cart save can leave a hold for reuse or expiry. A larger
 competing request can still leave a surplus until expiry.
 
-Quote and checkout additionally require a basket
-that can be promoted wholly from live holds or reserved wholly from AVAILABLE.
-A mixed basket that needs both sources must be reviewed and quoted again.
+At placement, inventory takes each pack's valid held units first and the
+remainder from shared stock. All lines become HARD in one transaction.
+A failed debit rolls back the entire basket. When a reservation commits
+before an interrupted insertion, retry the same intent with its original
+unexpired quote. The locked claim and journal must match. A new quote cannot
+count those HARD units. An expired, unlinked reservation needs
+[inventory reconciliation](inventory.md).
+
+## Editing and recovery
+
 Before a decrease, removal or clear, the server snapshots the buyer’s SOFT
 slot IDs and versions. After the cart write succeeds, inventory releases units
 only from matching live slots. An increase changes the version even when it
@@ -85,7 +112,7 @@ clear or checkout stores a versioned empty cart with the existing seven-day
 TTL. This prevents a delayed first add from repopulating a cleared cart. The
 revision stays out of API responses. On 409 `CART_CHANGED`, reload the basket and
 review the new quantity. Bulk updates still apply one line at a time. Explicit
-full replacement and reorder retain their existing replacement semantics.
+full replacement and reorder validate the destination menu before replacing the basket.
 
 With a configured adapter, a missing key means the shared cart is empty.
 A storage failure or unreadable cart returns 503 with `details.code` set to

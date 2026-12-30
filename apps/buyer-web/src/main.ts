@@ -12,6 +12,7 @@ import {
   type Order,
   type Notification,
   type Cart,
+  type CartStockCheck,
   type CatalogCategoryFacet,
   type Addon as AddonRow,
   type CityConfig,
@@ -32,6 +33,7 @@ import {
   cartAddFeedback,
   buildReorderCard,
   pickReorderSource,
+  cartStockForLines,
   stepperState,
   parseSearchIntent,
   intentSummary,
@@ -262,10 +264,7 @@ function hydrateCart(): void {
   } catch { /* corrupted */ }
 }
 /** Stage 25: last stock-check for cart lines */
-let cartStock: {
-  ok: boolean;
-  lines: { productId: string; quantity: number; available: number; ok: boolean }[];
-} | null = null;
+let cartStock: CartStockCheck | null = null;
 let favorites: FavoritesList | null = null;
 let statusMsg = '';
 /** Coordinates are populated only from an explicitly selected saved delivery pin. */
@@ -2673,6 +2672,7 @@ function render() {
     return;
   }
   if (!root) return; // not yet mounted (React shell or pre-init)
+  const checkedStock = cartStockForLines(cart, cartStock);
   const dark = document.documentElement.classList.contains('dark');
   // Mode accent personality: CSS vars keyed off html[data-mode]
   document.documentElement.dataset['mode'] = serviceMode;
@@ -3229,11 +3229,11 @@ function render() {
           ${
             cart?.items?.length
               ? cart.items
-                  .map((i) => {
-                    const st = cartStock?.lines?.find((l) => l.productId === i.productId);
+                  .map((i, index) => {
+                    const st = checkedStock?.lines[index];
                     const isOOS = st && !st.ok && st.available === 0;
                     const stockNote =
-                      st == null
+                      st?.available == null
                         ? ''
                         : st.ok
                           ? ` · <span class="muted">${st.available} avail</span>`
@@ -3279,7 +3279,7 @@ function render() {
               </div>
               <div class="row u-row u-m0">
                 <button type="button" class="ghost" data-qty-dec="${i.productId}" title="Decrease" aria-label="Decrease ${escapeHtml(displayName)}, currently ${i.quantity}">−</button>
-                <button type="button" class="ghost" data-qty-inc="${i.productId}" title="Increase" aria-label="Increase ${escapeHtml(displayName)}, currently ${i.quantity}">+</button>
+                <button type="button" class="ghost" data-qty-inc="${i.productId}" ${st?.available != null && i.quantity >= st.available ? 'disabled' : ''} title="Increase" aria-label="Increase ${escapeHtml(displayName)}, currently ${i.quantity}">+</button>
                 <button type="button" class="ghost" data-uncart="${i.productId}">Remove</button>
               </div>
               <input type="text" class="cart-item-note" data-cart-note="${i.productId}" placeholder="Add item note…" value="${escapeHtml((i as any).note ?? '')}" style="width:100%;margin-top:4px;padding:4px 8px;font-size:0.75rem;border:1px solid var(--color-border);border-radius:4px" maxlength="100" />
@@ -4786,7 +4786,7 @@ bindEvent(document.querySelector('#clearFavs'), 'click', async () => {
     bindEvent(btn, 'click', () => {
       const id = (btn as HTMLElement).dataset['qtyInc']!;
       const line = cart?.items?.find((i) => i.productId === id);
-      const st = cartStock?.lines?.find((l) => l.productId === id);
+      const st = cartStockForLines(cart, cartStock)?.lines.find(l => l.productId === id);
       if (st && typeof st.available === 'number' && (line?.quantity ?? 0) >= st.available) {
         setStatus(`Max stock ${st.available} for ${short(id)}`);
         return;

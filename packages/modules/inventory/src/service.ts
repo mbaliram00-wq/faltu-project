@@ -18,7 +18,7 @@ export async function getLevel(storeId: string, productId: string): Promise<Inve
   return toInventoryLevel(storeId, productId, rows);
 }
 
-/** One cart snapshot. Checkout must still reserve the whole basket from one source. */
+/** The authenticated buyer can use both quantities from this snapshot. */
 export async function getBuyerStock(
   storeId: string,
   productIds: string[],
@@ -219,6 +219,20 @@ async function recordOperation(
   });
 }
 
+function checkoutStockKeys(buyerId: string, key: string) {
+  const baseKey = 'order:create:reserve:' + sha256(JSON.stringify({ buyerId, key }));
+  return [baseKey, baseKey + ':promote', baseKey + ':reserve'] as const;
+}
+
+/** A hint for retrying placement only. reserveCheckoutLines verifies the claim and exact effect under lock. */
+export async function hasCheckoutReservation(storeId: string, buyerId: string, key: string): Promise<boolean> {
+  const journal = await prisma.stockOperation.findFirst({
+    where: { storeId, operationKey: { in: [...checkoutStockKeys(buyerId, key)] }, status: 'committed' },
+    select: { id: true },
+  });
+  return journal !== null;
+}
+
 /**
  * Keyed order creation owns one HARD reservation across both fulfillment paths.
  * Lock the existing claim row before inspecting journals or changing stock.
@@ -231,7 +245,8 @@ export async function reserveCheckoutLines(
 ): Promise<boolean> {
   const merged = mergeLines(lines);
   if (!merged) return false;
-  const baseKey = 'order:create:reserve:' + sha256(JSON.stringify({ buyerId: claim.buyerId, key: claim.key }));
+  const keys = checkoutStockKeys(claim.buyerId, claim.key);
+  const [baseKey] = keys;
   const reserveHash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()] }));
   const promoteHash = sha256(JSON.stringify({ storeId, lines: [...merged.entries()], holderKey: claim.buyerId }));
   try {
@@ -246,7 +261,7 @@ export async function reserveCheckoutLines(
         throw conflict('Checkout claim no longer owned', { code: 'ORDER_CREATION_CLAIM_LOST' });
       }
       const journals = await tx.stockOperation.findMany({
-        where: { operationKey: { in: [baseKey, baseKey + ':promote', baseKey + ':reserve'] } },
+        where: { operationKey: { in: [...keys] } },
       });
       if (journals.length > 1) {
         throw conflict('Multiple checkout stock effects require reconciliation', { code: 'STOCK_OPERATION_JOURNAL_INVALID' });
@@ -271,19 +286,27 @@ export async function reserveCheckoutLines(
         select: { productId: true, quantity: true },
       });
       const softByProduct = new Map(soft.map(row => [row.productId, row.quantity]));
-      const promote = ordered.every(([id, quantity]) => (softByProduct.get(id) ?? 0) >= quantity);
+      let promote = true;
       for (const [productId, quantity] of ordered) {
-        const dec = await tx.stockSlot.updateMany({
-          where: promote
-            ? { storeId, productId, status: 'SOFT', holderKey: claim.buyerId,
-                reservedUntil: { gt: new Date() }, quantity: { gte: quantity } }
-            : { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER, quantity: { gte: quantity } },
-          // Retain the expiry of any remaining SOFT quantity.
-          data: { quantity: { decrement: quantity } },
-        });
-        if (dec.count !== 1) {
-          if (promote) throw conflict('Checkout hold changed; retry', { code: 'CHECKOUT_IN_FLIGHT' });
-          throw new InsufficientAvailableStock();
+        // Match ensureBuyerHold and releaseSoftQuantity by locking SOFT
+        // before AVAILABLE. A failed debit rolls the entire basket back.
+        const held = Math.min(quantity, softByProduct.get(productId) ?? 0);
+        if (held > 0) {
+          const dec = await tx.stockSlot.updateMany({
+            where: { storeId, productId, status: 'SOFT', holderKey: claim.buyerId,
+              reservedUntil: { gt: new Date() }, quantity: { gte: held } },
+            data: { quantity: { decrement: held }, version: { increment: 1 } },
+          });
+          if (dec.count !== 1) throw conflict('Checkout hold changed, retry', { code: 'CHECKOUT_IN_FLIGHT' });
+        }
+        const needed = quantity - held;
+        if (needed > 0) {
+          promote = false;
+          const dec = await tx.stockSlot.updateMany({
+            where: { storeId, productId, status: 'AVAILABLE', holderKey: SHARED_HOLDER, quantity: { gte: needed } },
+            data: { quantity: { decrement: needed } },
+          });
+          if (dec.count !== 1) throw new InsufficientAvailableStock();
         }
         await tx.stockSlot.upsert({
           where: { storeId_productId_status_holderKey: { storeId, productId, status: 'HARD', holderKey: SHARED_HOLDER } },
@@ -1022,7 +1045,7 @@ export async function prepareBuyerHoldRelease(
       storeId, holderKey: buyerId, status: 'SOFT', productId: { in: [...merged.keys()] },
       quantity: { gt: 0 }, reservedUntil: { gt: new Date() },
     },
-    select: { productId: true, id: true, version: true },
+    select: { productId: true, id: true, version: true, quantity: true },
   });
   if (!rows.length) return async () => false;
   const slots = new Map(rows.map(row => [row.productId, row]));
@@ -1033,7 +1056,7 @@ export async function prepareBuyerHoldRelease(
     let complete = true;
     for (const [productId, quantity] of stockLinesInLockOrder(merged)) {
       const slot = slots.get(productId);
-      if (!slot || !await releaseSoftQuantity(tx, storeId, productId, buyerId, quantity, slot)) complete = false;
+      if (!slot || !await releaseSoftQuantity(tx, storeId, productId, buyerId, Math.min(quantity, slot.quantity), slot)) complete = false;
     }
     return complete;
   });

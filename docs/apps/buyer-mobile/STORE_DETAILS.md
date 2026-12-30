@@ -1,7 +1,7 @@
 # Buyer Mobile — Store Details
 
 **Status:** Implemented
-**Last updated:** 2026-11-12
+**Last updated:** 2026-12-29
 **Scope:** grocery/quick-commerce store page — `StoreDetailScreen` + `utils/storeDetail.ts`
 on mobile, targeted fixes on `buyer-web`, and the `GET /stores` / `GET /stores/:id`
 fulfillment fields they consume (contract updated: `docs/openapi.yml` Store schema,
@@ -11,13 +11,7 @@ fulfillment fields they consume (contract updated: `docs/openapi.yml` Store sche
 
 ## Why a separate screen
 
-`RestaurantDetailScreen` is food-only (FOOD_HOME). It now reads per-store
-`openNow` and `openLocal/closeLocal` from the store payload for hours/intake
-status, but its ETA and fee remain city-level and it does **not** yet run the
-store-scoped address-fit check described below. The grocery store page takes
-its fulfillment truth from the **store payload** — derived from its city
-anchor (`CityConfig.defaultStoreId === store.id`) — and checks address fit
-with `GET /config/serviceability?storeId=`.
+[Restaurant Details](RESTAURANT_DETAILS.md) and [Grocery Store Details](../../../apps/buyer-mobile/src/screens/StoreDetailScreen.tsx) both check the selected outlet and pin through `GET /config/serviceability`. Grocery requires a positive result, an open or unconfirmed intake state and a loaded, error-free catalogue before enabling Add. The restaurant menu handles an unknown delivery result differently.
 
 ## Backend fulfillment fields (`GET /stores`, `GET /stores/:id`)
 
@@ -71,8 +65,9 @@ serviceability, mirroring `ProductDetailScreen`.
 stores (no `cuisine`) from the global `GET /stores` directory in a vertical
 shelf of `RestaurantCard` (`testID="store-card"`, ETA uses each store's
 city-anchor `slaMinutes ?? etaMinutes`), each tap → `storeDetail`. The
-directory is not geo-scoped; the destination `StoreDetailScreen` then checks
-serviceability for that specific store and selected pin. Route registered in
+directory endpoint is global. [Grocery Home](GROCERY_HOME.md) narrows the list
+when it has eligible outlet IDs. `StoreDetailScreen` then checks the specific
+store and selected pin. Route registered in
 `HomeStack` + `SearchStack`
 (`nav/stacks.tsx`); deep links `faltu://store/<id>` / `https://faltu.com/store/<id>`
 (allowlist `state/deepLinkRoute.ts`, dispatch `state/DeepLinkProvider.tsx`).
@@ -101,7 +96,8 @@ serviceability for that specific store and selected pin. Route registered in
   0/null as none.
 - **No store-level favorites** — favorites API is product-scoped.
 - **No per-store offers field** — offers strip lists global promo codes.
-- **No geo-scoped store list, no realtime inventory push.**
+- `GET /stores` returns a global directory. Home filters it when it knows
+  which outlets serve the address. Stock changes do not push live updates to this screen.
 - **buyer-web is fixes-only** — no mobile-parity store page rebuild.
 - **Share URL ceiling** — `faltu.com/store/<id>` matches the deep-link
   allowlist; no universal-links config yet.

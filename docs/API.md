@@ -1,7 +1,7 @@
 # Faltu API Reference
 
-**Last Updated:** 2026-11-14
-**Status: Implemented (Stage 1)**
+**Last Updated:** 2026-12-30
+**Status:** Implemented
 **API surface:** Stage 1 modular monolith
 **OpenAPI:** [openapi.yml](./openapi.yml) · served at `/openapi.json` and `/openapi.yaml`
 **Contract matrix:** [API_CONTRACT_MATRIX.md](./API_CONTRACT_MATRIX.md)
@@ -613,7 +613,7 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `GET` | `/catalog/search` | Yes | Search; filters · Stage 140 namePrefix · Stage 160 hasCategory · `brand` |
 | `GET` | `/catalog/search/global` | Yes | Cross-store search: `mode=food\|grocery` store pool, products + matched stores + facets + exact `total`; `sort=relevance\|name\|price_asc\|price_desc` |
 | `GET` | `/cart` | Yes | Shared cart with optional `includeMeta` and `includeStock`. A missing key is empty. Storage failures return 503 with `details.code=CART_UNAVAILABLE`. |
-| `GET` | `/cart/stock-check` | Yes | Grocery AVAILABLE plus this buyer’s live store-specific SOFT holds. Menu lines use listing and intake checks. `?shortOnly=true` returns shortages. |
+| `GET` | `/cart/stock-check` | Yes | Grocery AVAILABLE plus this buyer’s live store-specific SOFT holds. Listed dishes have `available: null` and `ok: true`. Unavailable dishes or kitchens return 409. See [cart availability](modules/cart.md#availability-at-checkout). `?shortOnly=true` returns shortages. |
 | `POST` | `/cart/trim-stock` | Yes | Trim grocery quantities to buyer-specific stock. Validate menu carts without trimming. On 409 `CART_CHANGED`, reload the cart before retrying. |
 | `GET` | `/cart/pin` | Yes | Stage 27/49: saved pin + optional `label` (`404` if none) |
 | `PUT` | `/cart/pin` | Yes | Stage 27/49: save `{ lat, lng, citySlug?, label? }` (label ≤240 characters) |
@@ -624,17 +624,17 @@ Other legacy Stage 1 mutations do not support the `Idempotency-Key` header, exce
 | `DELETE` | `/cart/pins/:addressId` | Yes | Stage 54: remove address |
 | `PATCH` | `/cart/pins/:addressId` | Yes | Stage 57: edit address fields (label ≤240 characters) |
 | `POST` | `/cart/pins/:addressId/use` | Yes | Stage 54: copy to primary pin |
-| `PUT` | `/cart` | Yes | Replace cart `{ storeId, items }` — items support `customizations[]` |
+| `PUT` | `/cart` | Yes | Replace cart `{ storeId, items }` with optional `customizations[]`. A 409 for a withdrawn dish or unavailable kitchen preserves the basket. |
 | `POST` | `/cart/items` | Yes | Add/merge line; optional `customizations[]` (`{ name, value, pricePaisa? }`; empty `value` = priced add-on line, folded into the line unit price at order creation); grocery stock cap or restaurant listing and intake validation. On 409 `CART_CHANGED`, reload the cart before retrying. |
 | `PATCH` | `/cart/items` | Yes | Stage 50: bulk set quantities. On 409 `CART_CHANGED`, reload the cart before retrying. |
 | `PATCH` | `/cart/items/:productId` | Yes | Stage 22/41: set qty (0 removes; stock cap 409). On 409 `CART_CHANGED`, reload the cart before retrying. |
 | `DELETE` | `/cart/items/:productId` | Yes | Remove line. On 409 `CART_CHANGED`, reload the cart before retrying. |
 | `DELETE` | `/cart` | Yes | Clear cart. On 409 `CART_CHANGED`, reload the cart before retrying. |
-| `POST` | `/cart/checkout` | Yes | Requires a current `quoteId` from `POST /cart/quote`; rejects PREPAID and omitted tender when online gateway unavailable, before order creation/stock; COD remains available; revalidates cart, server prices and live pin. A grocery basket must fit one reservation source. After commit, recover a known order via `CHECKOUT_ALREADY_PLACED` and `orderId`. If the city is omitted, the store determines it. The server checks any supplied city against that store before fees or HARD stock. |
+| `POST` | `/cart/checkout` | Yes | Requires a current `quoteId` from `POST /cart/quote`; rejects PREPAID and omitted tender when online gateway unavailable, before order creation/stock; COD remains available; revalidates cart, server prices and live pin. Grocery checkout reserves live buyer holds and any remaining shared stock atomically. Menu availability is checked again at insertion. After commit, recover a known order via `CHECKOUT_ALREADY_PLACED` and `orderId`. If the city is omitted, the store determines it. The server checks any supplied city against that store before fees or HARD stock. |
 | `GET` | `/config/promos` | Yes | Promos; filters · Stage 164 percent · Stage 175 codePrefix |
 | `GET` | `/config/promos/:code` | Yes | One promo |
 | `PATCH` | `/config/promos/:code` | admin | Update promo overlay (Stage 16) |
-| `POST` | `/cart/reorder` | Yes | Fill cart from past order (default last DELIVERED) |
+| `POST` | `/cart/reorder` | Yes | Revalidate restaurant items before replacing the basket from a past order (default last DELIVERED) |
 | `POST` | `/cart/reorder-ai` | Yes | AI reorder — best candidate among recent orders (LLM seam, deterministic fallback); 409 `FEATURE_DISABLED`/`REORDER_NOT_CONFIGURED` |
 | `POST` | `/cart/apply-promo` | Yes | Apply promo code; returns discount amount and description |
 | `POST` | `/config/city-launch-drafts` | admin | Persist an inactive DRAFT-only city proposal with operator-supplied slug/name and optional validated hours, fees, timezone and coordinates; never activates checkout/dispatch |
@@ -837,7 +837,7 @@ python3 -c "import yaml,json; d=yaml.safe_load(open('docs/openapi.yml')); json.d
 | **Purpose** | Create a new order in `CREATED` status for the authenticated buyer |
 | **Method / URL** | `POST /orders` |
 | **Auth** | Bearer session token required |
-| **Side effects** | Prices from `Product.pricePaisa` (missing/wrong store → **400**); HARD-reserves stock via inventory `reserveLines` (**409** if insufficient) **only for grocery stores** — a store with `cuisine` set is a restaurant (Mode F, no `StockSlot` rows) and skips the reserve; then inserts `Order` + `OrderItem` |
+| **Side effects** | Pricing requires a listed product at the submitted store (**400** otherwise). Grocery orders reserve HARD stock (**409** if insufficient). For restaurants the insert locks and rechecks the dishes (**409** if withdrawn after pricing). |
 
 #### Request body
 
