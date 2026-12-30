@@ -1,6 +1,6 @@
 # Catalog Module
 
-**Last Updated:** 2026-10-03
+**Last Updated:** 2026-12-30
 **Status: Partial** — store/product read + Postgres search (store-scoped and cross-store); Typesense opt-in live when `TYPESENSE_URL` set
 **Package:** `@faltu/modules/catalog` · **Path:** `packages/modules/catalog`
 
@@ -12,6 +12,8 @@
 | --- | --- |
 | `GET /stores` | List stores (cap 100); Stage 18 optional `rating` |
 | `GET /stores/:storeId` | Store profile + optional `rating` `{ average, count }` |
+| `GET /stores/:storeId/support-cases/:id` | Returns the case with messages. Admin and support have access. The server checks partner ownership or active manager membership against the store saved on the case. It does not compare the URL store ID with that store. |
+| `DELETE /stores/:storeId/support-cases/:id` | Same access as GET. The transaction locks the case. A linked refund blocks deletion with 409. Otherwise the database deletes the case and its messages together. |
 | `GET /stores/:storeId/products` | Products; optional `?q=` / `?category=` / Stage 35 `?inStock=`; Stage 24 `available`. Dark store: `available === 0` omitted by default |
 | `GET /stores/:storeId/recommendations` | "You may also like": `?productId=` → co-purchase (buyers of X also bought…) backfilled by popularity; no `productId` → store best-sellers by units sold. `?limit=` 1–20 (default 5) |
 | `GET /catalog/search?storeId=&q=` | Store-scoped search; `{ backend, products, categories }` + stock + Stage 35 `inStock` |
