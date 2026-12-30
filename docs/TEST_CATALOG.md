@@ -134,7 +134,7 @@
 | `apps/buyer-mobile/src/utils/applyFilters.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/utils/authContinuation.test.ts` | buyer-mobile | 3 tests |
 | `apps/buyer-mobile/src/utils/buyerIdentity.test.ts` | buyer-mobile | 3 tests |
-| `apps/buyer-mobile/src/utils/cartControls.test.ts` | buyer-mobile | 3 tests |
+| `apps/buyer-mobile/src/utils/cartControls.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/utils/cartPricing.test.ts` | buyer-mobile | 5 tests |
 | `apps/buyer-mobile/src/utils/categoryIcon.test.ts` | buyer-mobile | 2 tests |
 | `apps/buyer-mobile/src/utils/checkout-auth-continuation.test.ts` | buyer-mobile | 5 tests |

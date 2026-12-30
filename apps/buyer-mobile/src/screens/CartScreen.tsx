@@ -45,7 +45,7 @@ import { useCityDelivery } from '../hooks/useCityDelivery';
 import { usePromoPreview } from '../hooks/usePromoPreview';
 import { useService } from '../state/ServiceContext';
 import { useLocale } from '../i18n/LocaleProvider';
-import { showCartClear } from '../utils/cartControls';
+import { currentWithdrawal, showCartClear, type MenuWithdrawal } from '../utils/cartControls';
 import { cityFee, effectiveDeliveryFeePaisa, freeDeliveryGapPaisa } from '../utils/deliveryFee';
 
 
@@ -62,7 +62,7 @@ export function CartScreen() {
     key: string;
     state: 'idle' | 'checking' | 'verified' | 'error';
     available: (number | null)[];
-    unavailableId?: string;
+    withdrawal?: MenuWithdrawal;
   }>({ key: '', state: 'idle', available: [] });
   const [stockRetry, setStockRetry] = useState(0);
   const { cart, setQty, adjustQty, removeFromCart, clearCart, reorder, loadCart, checkoutState, loadError, hydrated, loading, addToCart, cartItems } = useCart();
@@ -79,7 +79,7 @@ export function CartScreen() {
   const { mode } = useService();
   const { t } = useLocale();
   // Bind each stock result to the exact store and item quantities in this cart.
-  const stockKey = String(cart?.storeId ?? '') + '|' + (cart?.items ?? [])
+  const stockKey = String(cart?.storeId ?? '') + '|' + String(cart?.userId ?? '') + '|' + (cart?.items ?? [])
     .map((item: any) => String(item.productId) + ':' + Number(item.quantity ?? 0))
     .join(',');
   const stockCheckState = (cart?.items?.length ?? 0) === 0
@@ -87,7 +87,7 @@ export function CartScreen() {
     : stockResult.key === stockKey ? stockResult.state : 'checking';
   const stockAvailability = stockResult.key === stockKey ? stockResult.available : [];
 
-  const unavailableId = stockResult.key === stockKey ? stockResult.unavailableId : undefined;
+  const unavailableId = currentWithdrawal(cart, stockResult.withdrawal)?.productId;
 
   // Home feed only carries grocery products, so restaurant cart lines have no
   // name/price match there. Fetch the cart's store menu once and merge it.
@@ -135,7 +135,7 @@ export function CartScreen() {
     // A retry alone cannot make a withdrawn dish orderable again.
     setStockResult(previous => ({
       key: stockKey, state: 'checking', available: [],
-      unavailableId: previous.key === stockKey ? previous.unavailableId : undefined,
+      withdrawal: currentWithdrawal(cart, previous.withdrawal),
     }));
     api.raw.checkCartStock()
       .then((res) => {
@@ -152,11 +152,11 @@ export function CartScreen() {
         const details = error instanceof ApiError && error.status === 409
           ? error.details as { code?: string; storeId?: string; productId?: string } | undefined
           : undefined;
-        const withdrawn = details?.code === 'PRODUCT_NOT_AVAILABLE' && details.storeId === cart?.storeId
-          ? items.find(line => line.productId === details.productId)?.productId
+        const withdrawal = details?.code === 'PRODUCT_NOT_AVAILABLE' && details.productId && details.storeId && cart
+          ? currentWithdrawal(cart, { userId: cart.userId, storeId: details.storeId, productId: details.productId })
           : undefined;
         setStockResult(previous => ({
-          ...previous, state: 'error', unavailableId: withdrawn ?? previous.unavailableId,
+          ...previous, state: 'error', withdrawal: withdrawal ?? previous.withdrawal,
         }));
       });
     return () => {
