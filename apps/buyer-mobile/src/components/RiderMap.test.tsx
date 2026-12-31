@@ -16,6 +16,11 @@ vi.mock('../theme/ThemeProvider', () => ({
   useTheme: () => ({ colors: { border: '#e5e5e5' } }),
 }));
 
+vi.mock('../i18n/LocaleProvider', async () => {
+  const { t } = await vi.importActual<typeof import('../i18n/account')>('../i18n/account');
+  return { useLocale: () => ({ locale: 'en', t: (key: string) => t('en', key) }) };
+});
+
 vi.mock('react-native-maps', () => ({
   default: (_props: unknown) => null,
   Marker: (_props: unknown) => null,

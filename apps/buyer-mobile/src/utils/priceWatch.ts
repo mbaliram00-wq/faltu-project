@@ -60,3 +60,19 @@ export function watchPrices(
   }
   return { changed: changes.length > 0, changes, snapshot: capture(storeId, lines) };
 }
+
+/** Outcome for the Cart effect: `changes: null` keeps an already-visible alert. */
+export function reconcilePriceChanges(
+  prev: PriceSnapshot,
+  storeId: string | null,
+  lines: PricedLine[],
+): { snapshot: PriceSnapshot; changes: PriceChange[] | null } {
+  if (lines.length === 0) {
+    return { snapshot: { storeId: null, prices: {} }, changes: [] };
+  }
+  const storeChanged = prev.storeId !== storeId;
+  const r = watchPrices(prev, storeId, lines);
+  if (r.changes.length > 0) return { snapshot: r.snapshot, changes: r.changes };
+  if (storeChanged) return { snapshot: r.snapshot, changes: [] };
+  return { snapshot: r.snapshot, changes: null };
+}

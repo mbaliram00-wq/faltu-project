@@ -3,6 +3,7 @@ import { Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native
 import { Feather } from '@expo/vector-icons';
 
 import { useTheme } from '../theme/ThemeProvider';
+import { useLocale } from '../i18n/LocaleProvider';
 import { type } from '../theme/type';
 import { useToast, type ToastKind, type ToastItem } from '../state/ToastProvider';
 
@@ -22,6 +23,7 @@ const kindColor = (colors: ReturnType<typeof useTheme>['colors'], kind: ToastKin
 
 function ToastRow({ item, onDismiss }: { item: ToastItem; onDismiss: (id: string) => void }) {
   const { colors, radius, space } = useTheme();
+  const { t } = useLocale();
   const A = Animated as any;
   const slide = useRef<any>(new A.Value(-120)).current;
 
@@ -61,7 +63,7 @@ function ToastRow({ item, onDismiss }: { item: ToastItem; onDismiss: (id: string
         onPress={dismiss}
         style={styles.dismiss}
         accessibilityRole="button"
-        accessibilityLabel="Dismiss notification"
+        accessibilityLabel={t('toast.dismiss')}
       >
         <Feather name="x" size={14} color={colors.textMuted} />
       </TouchableOpacity>

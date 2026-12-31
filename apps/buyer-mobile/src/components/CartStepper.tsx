@@ -11,6 +11,7 @@ import { stepperState } from '@faltu/buyer-app';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
 import { useTheme } from '../theme/ThemeProvider';
 import { type } from '../theme/type';
+import { useLocale } from '../i18n/LocaleProvider';
 
 interface CartStepperProps {
   cartQty: number;
@@ -54,6 +55,7 @@ export const CartStepper = React.memo(function CartStepper({
   testIds,
 }: CartStepperProps) {
   const { colors, radius, space } = useTheme();
+  const { t } = useLocale();
   const state = stepperState({ available }, cartQty);
 
   const handleAdd = () => {
@@ -82,11 +84,11 @@ export const CartStepper = React.memo(function CartStepper({
         disabled={addDisabled}
         testID={testIds?.add}
         accessibilityRole="button"
-        accessibilityLabel={addDisabled && addDisabledReason ? addDisabledReason : productLabel ? `${productLabel}, Add to cart` : 'Add to cart'}
+        accessibilityLabel={addDisabled && addDisabledReason ? addDisabledReason : productLabel ? `${productLabel}, ${t('cart.addA11y')}` : t('cart.addA11y')}
         accessibilityState={{ disabled: addDisabled }}
       >
         <Feather name="plus" size={14} color={fg} />
-        <Text style={[type.label, { color: fg }]}>Add</Text>
+        <Text style={[type.label, { color: fg }]}>{t('cart.add')}</Text>
       </TouchableOpacity>
     );
   }
@@ -99,7 +101,7 @@ export const CartStepper = React.memo(function CartStepper({
         onPress={handleDec}
         testID={testIds?.dec}
         accessibilityRole="button"
-        accessibilityLabel={cartQty === 1 ? 'Remove from cart' : 'Decrease quantity'}
+        accessibilityLabel={cartQty === 1 ? t('cart.removeFromCart') : t('cart.decreaseQty')}
       >
         <Feather
           name={cartQty === 1 ? 'trash-2' : 'minus'}
@@ -111,7 +113,7 @@ export const CartStepper = React.memo(function CartStepper({
       <Text
         style={[type.bodyStrong, styles.qty, { color: colors.accent }]}
         testID={testIds?.qty}
-        accessibilityLabel={`Quantity ${state.qty}`}
+        accessibilityLabel={t('cart.quantity').replace('{count}', String(state.qty))}
         accessibilityLiveRegion="polite"
       >
         {state.qty}
@@ -127,7 +129,7 @@ export const CartStepper = React.memo(function CartStepper({
         disabled={!state.canInc || Boolean(disabled) || !canAdd}
         testID={testIds?.inc}
         accessibilityRole="button"
-        accessibilityLabel="Increase quantity"
+        accessibilityLabel={t('cart.increaseQty')}
         accessibilityState={{ disabled: !state.canInc || Boolean(disabled) || !canAdd }}
       >
         <Feather

@@ -126,8 +126,18 @@ export function requireCookieAuth(kv: SessionKv) {
  * that expressAuth successfully resolved is exempt; header presence alone is
  * never treated as proof of bearer authentication.
  */
+// Auth entry and teardown endpoints must not be blocked by a stale cookie
+// session: a leftover HttpOnly session cookie can resolve while the bearer
+// token is already invalid, which would otherwise turn every re-login into a
+// 403 CSRF_INVALID. These routes establish or clear the session themselves.
+const CSRF_EXEMPT_PATHS = new Set(['/auth/dev-login', '/auth/otp/verify', '/auth/logout']);
+
 export function csrfGuard(req: Request, res: Response, next: NextFunction): void {
   const authSource = (req as unknown as Record<string, unknown>)['authSource'];
+  if (CSRF_EXEMPT_PATHS.has(req.path)) {
+    next();
+    return;
+  }
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
     next();
     return;

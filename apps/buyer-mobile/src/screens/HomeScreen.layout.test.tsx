@@ -50,8 +50,8 @@ describe('buyer home information hierarchy', () => {
     expect(source).not.toContain('Stores delivering to you');
     expect(source).toContain('layout="row"\n                    store={item}');
     expect(source).not.toContain('openNow: delivery?.openNow');
-    expect(source).toContain("eyebrow: 'Restaurant spotlight'");
-    expect(source).toContain("cta: 'View menu'");
+    expect(source).toContain("eyebrow: t('home.heroSpotlight')");
+    expect(source).toContain("cta: t('home.heroViewMenu')");
     expect(source).not.toContain("eyebrow: 'Delivering now'");
     expect(source).toContain('visibleFoodStores.slice(0, 8)');
     expect(source).toContain('initialNumToRender={8}');

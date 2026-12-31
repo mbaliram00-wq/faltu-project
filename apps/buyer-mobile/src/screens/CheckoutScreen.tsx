@@ -378,7 +378,7 @@ export function CheckoutScreen() {
         return;
       }
       if (serviceable === false) {
-        toast('error', 'Not serviceable at this pin');
+        toast('error', t('checkout.notServiceablePin'));
         return;
       }
       if (method === 'UPI' && (!__DEV__ || !upiAvailable || upiChecking)) {
@@ -387,10 +387,10 @@ export function CheckoutScreen() {
       }
       if (activeQuoteScope.current !== quoteScope) return;
       const reviewedRequestId = quoteRequestId.current;
-      const authed = await requireBiometric('Authenticate to checkout');
+      const authed = await requireBiometric(t('checkout.biometricReason'));
       if (!currentSession()) return;
       if (!authed) {
-        toast('info', 'Checkout cancelled');
+        toast('info', t('checkout.cancelled'));
         return;
       }
       if (activeQuoteScope.current !== quoteScope || quoteRequestId.current !== reviewedRequestId) {
@@ -400,7 +400,7 @@ export function CheckoutScreen() {
       if (!checkoutQuote || quotedTender.current !== method || Date.parse(checkoutQuote.expiresAt) <= Date.now()) {
         const refreshed = await refreshQuote();
         if (!currentSession()) return;
-        toast('info', refreshed ? 'Updated total loaded. Review it before paying.' : 'Unable to refresh the total. Try again.');
+        toast('info', refreshed ? t('checkout.totalRefreshed') : t('checkout.totalRefreshFailed'));
         return;
       }
       awaitingCheckout = true;
@@ -448,7 +448,7 @@ export function CheckoutScreen() {
       if (!currentSession()) return;
       const existingOrderId = getAlreadyPlacedCheckoutOrderId(e);
       if (existingOrderId) {
-        toast('info', 'Order already placed. Check its order and payment status in Orders.');
+        toast('info', t('checkout.alreadyPlaced'));
         const nav = navigation as any;
         nav.navigate('orders');
         setTimeout(() => {
@@ -489,7 +489,7 @@ export function CheckoutScreen() {
         setCheckoutQuote(null);
         const refreshed = await refreshQuote();
         if (!currentSession()) return;
-        toast('info', refreshed ? 'The total changed. Review the updated bill and tap Pay again.' : 'The total changed. Refresh the quote before paying.');
+        toast('info', refreshed ? t('checkout.totalChangedReview') : t('checkout.totalChangedRefresh'));
       } else if (awaitingCheckout && isUnconfirmedCheckoutError(e)) {
         // A lost response or a used quote is not proof of a failed order.
         // Keep quote-read errors separate; never invite a second submission here.

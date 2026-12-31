@@ -163,11 +163,15 @@ export async function addItem(
   customizations?: CartItemCustomization[],
 ): Promise<Cart> {
   const { cart, raw } = before;
+  const customizationKey = (mods: CartItemCustomization[] | undefined) =>
+    JSON.stringify((mods ?? []).map((m) => ({ name: m.name, value: m.value, pricePaisa: m.pricePaisa ?? null })).sort((a, b) => `${a.name}:${a.value}`.localeCompare(`${b.name}:${b.value}`)));
   const items = [...cart.items];
-  const idx = items.findIndex((i) => i.productId === productId);
+  const idx = items.findIndex((i) => i.productId === productId && customizationKey(i.customizations) === customizationKey(customizations));
   if (idx >= 0) {
     const line = items[idx]!;
     items[idx] = { ...line, quantity: line.quantity + quantity };
+  } else if (items.some((i) => i.productId === productId)) {
+    throw conflict('This item is already in your cart with different options. Remove it first to change add-ons.', { code: 'CART_ADDON_CONFLICT' });
   } else {
     items.push({ productId, quantity, customizations });
   }

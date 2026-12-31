@@ -42,6 +42,11 @@ vi.mock('../theme/ThemeProvider', () => ({
   }),
 }));
 
+vi.mock('../i18n/LocaleProvider', async () => {
+  const { t } = await vi.importActual<typeof import('../i18n/account')>('../i18n/account');
+  return { useLocale: () => ({ locale: 'en', t: (key: string) => t('en', key) }) };
+});
+
 import { BillSummary } from './BillSummary';
 
 interface AnyEl { type?: unknown; props?: Record<string, unknown> }

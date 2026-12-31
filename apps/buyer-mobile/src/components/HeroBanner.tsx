@@ -11,6 +11,7 @@ import { ScrollView, Text, TouchableOpacity, View, StyleSheet, useWindowDimensio
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
+import { useLocale } from '../i18n/LocaleProvider';
 
 export interface HeroSlide {
   id: string;
@@ -33,6 +34,7 @@ export function HeroBanner({ slides, onPress }: HeroBannerProps) {
 
 function HeroBannerContent({ slides, onPress, width, largeText }: HeroBannerProps & { width: number; largeText: boolean }) {
   const { colors, radius, space, isDark } = useTheme();
+  const { t } = useLocale();
   const [page, setPage] = useState(0);
   // Structural type: RN's ScrollView ref type fights the ElementRef here.
   const scroller = useRef<{ scrollTo: (o: { x: number; animated: boolean }) => void }>(null);
@@ -121,7 +123,7 @@ function HeroBannerContent({ slides, onPress, width, largeText }: HeroBannerProp
               testID={`home-hero-dot-${i}`}
               onPress={() => goTo(i)}
               accessibilityRole="button"
-              accessibilityLabel={`Go to slide ${i + 1} of ${slides.length}: ${s.title}`}
+              accessibilityLabel={t('home.goToSlide').replace('{index}', String(i + 1)).replace('{total}', String(slides.length)).replace('{title}', s.title)}
               accessibilityState={{ selected: i === page }}
               style={styles.dotHit}
             >

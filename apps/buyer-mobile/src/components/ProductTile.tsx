@@ -79,7 +79,7 @@ export function ProductTile({
   const priceLabel = formatPaisa(product.pricePaisa);
   const a11yLabel =
     `${product.name}${pack ? `, ${pack}` : ''}, ${priceLabel}` +
-    `${offerPct ? `, ${offerPct} percent off` : ''}${outOfStock ? ', out of stock' : ''}${!orderable && orderabilityLabel ? `, ${orderabilityLabel}` : ''}`;
+    `${offerPct ? `, ${t('product.percentOffA11y').replace('{percent}', String(offerPct))}` : ''}${outOfStock ? `, ${t('product.outOfStock')}` : ''}${!orderable && orderabilityLabel ? `, ${orderabilityLabel}` : ''}`;
 
   return (
     <TouchableOpacity
@@ -114,7 +114,7 @@ export function ProductTile({
 
         {offerPct > 0 ? (
           <View style={[styles.offerBadge, { backgroundColor: colors.offer, borderBottomRightRadius: radius.sm }]}>
-            <Text style={[styles.offerText, { color: colors.textOnOffer }]}>{offerPct}% OFF</Text>
+            <Text style={[styles.offerText, { color: colors.textOnOffer }]}>{t('product.percentOffBadge').replace('{percent}', String(offerPct))}</Text>
           </View>
         ) : null}
 
@@ -133,7 +133,7 @@ export function ProductTile({
 
         {outOfStock ? (
           <View pointerEvents="none" style={[styles.soldOut, { backgroundColor: colors.imageScrim, borderRadius: radius.md }]}>
-            <Text style={[styles.soldOutText, { color: colors.textOnAccent }]}>SOLD OUT</Text>
+            <Text style={[styles.soldOutText, { color: colors.textOnAccent }]}>{t('product.soldOut')}</Text>
           </View>
         ) : null}
 

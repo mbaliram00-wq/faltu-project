@@ -39,7 +39,7 @@ import { CommonActions, useNavigation } from '@react-navigation/native';
 import { useCatalog } from '../state/CatalogContext';
 import { maxContentWidth } from '../theme/adaptive';
 import { useBottomChrome } from '../hooks/useBottomChrome';
-import { watchPrices, type PriceSnapshot, type PriceChange } from '../utils/priceWatch';
+import { reconcilePriceChanges, type PriceSnapshot, type PriceChange } from '../utils/priceWatch';
 import { pdpDiscount } from '../utils/pdpState';
 import { useCityDelivery } from '../hooks/useCityDelivery';
 import { usePromoPreview } from '../hooks/usePromoPreview';
@@ -334,28 +334,30 @@ export function CartScreen() {
   const blockedReason = (() => {
     const i = blockers[0];
     if (!i) return '';
-    const name = String(i.name ?? 'This item');
-    if ((i.available ?? 0) <= 0) return `${name} is out of stock — remove it to continue`;
-    return `Only ${i.available} left — reduce ${name} to continue`;
+    const name = String(i.name ?? t('cart.thisItem'));
+    if ((i.available ?? 0) <= 0) return t('cart.itemOutOfStock').replace('{name}', name);
+    return t('cart.itemLowStock').replace('{count}', String(i.available ?? 0)).replace('{name}', name);
   })();
 
   // P2-05: diff merged-line prices against the last snapshot; alert once per change
   useEffect(() => {
-    if (cartLines.length === 0) return;
-    const r = watchPrices(priceSnapshotRef.current, cart?.storeId ?? null, cartLines);
+    const r = reconcilePriceChanges(priceSnapshotRef.current, cart?.storeId ?? null, cartLines);
     priceSnapshotRef.current = r.snapshot;
-    if (r.changes.length > 0) setPriceChanges(r.changes);
+    if (r.changes !== null) {
+      const next = r.changes;
+      setPriceChanges((prev) => (prev.length === 0 && next.length === 0 ? prev : next));
+    }
   }, [cartLines, cart]);
 
   const priceAlertText = (() => {
     if (priceChanges.length === 0) return '';
     const names = priceChanges.slice(0, 2).map((c) => {
       const line = cartLines.find((l: any) => String(l.productId) === c.productId);
-      const label = line?.name ?? 'An item';
+      const label = line?.name ?? t('cart.anItem');
       return `${label} ${formatPaisa(c.beforePaisa)} → ${formatPaisa(c.afterPaisa)}`;
     });
-    const more = priceChanges.length > 2 ? ` +${priceChanges.length - 2} more` : '';
-    return `Price updated: ${names.join(', ')}${more}`;
+    const more = priceChanges.length > 2 ? t('cart.priceMore').replace('{count}', String(priceChanges.length - 2)) : '';
+    return t('cart.priceUpdated').replace('{items}', names.join(', ')).replace('{more}', more);
   })();
 
   const styles = useMemo(() => makeStyles(colors), [colors]);

@@ -8,7 +8,8 @@ import { CatalogPhoto } from './CatalogPhoto';
 import { Text, View, StyleSheet, TouchableOpacity } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
-import { type } from '../theme/type';
+import { type, MIN_TAP_TARGET } from '../theme/type';
+import { useLocale } from '../i18n/LocaleProvider';
 import { CartStepper, productStepTestIds } from './CartStepper';
 import { StockBadge } from './StockBadge';
 import { VegMark } from './VegMark';
@@ -63,6 +64,7 @@ export const ProductCard = React.memo(function ProductCard({
   variant = 'row',
 }: ProductCardProps) {
   const { colors, radius, space, isDark } = useTheme();
+  const { t } = useLocale();
   // Placeholder URLs have no photo behind them — fall through to the monogram
   // tile (see mediaTint.ts) instead of a grey-letterboxed SVG.
   const showImg = !isPlaceholderImage(product.imageUrl);
@@ -96,7 +98,7 @@ export const ProductCard = React.memo(function ProductCard({
   const priceLabel = formatPaisa(product.pricePaisa);
   const a11yLabel =
     `${product.name}${pack ? `, ${pack}` : ''}, ${priceLabel}` +
-    `${offerPct ? `, ${offerPct} percent off` : ''}${outOfStock ? ', out of stock' : ''}`;
+    `${offerPct ? `, ${t('product.percentOffA11y').replace('{percent}', String(offerPct))}` : ''}${outOfStock ? `, ${t('product.outOfStock')}` : ''}`;
   const stepper = (
     <CartStepper
       cartQty={cartQty}
@@ -136,15 +138,16 @@ export const ProductCard = React.memo(function ProductCard({
         ) : photoFallback}
         {offerPct > 0 ? (
           <View style={[styles.offerBadge, { backgroundColor: colors.offer, borderBottomRightRadius: radius.sm }]}>
-            <Text style={[styles.offerText, { color: colors.textOnOffer }]}>{offerPct}% OFF</Text>
+            <Text style={[styles.offerText, { color: colors.textOnOffer }]}>{t('product.percentOffBadge').replace('{percent}', String(offerPct))}</Text>
           </View>
         ) : null}
         <TouchableOpacity
           onPress={onToggleFavorite}
           style={styles.favBtn}
           accessibilityRole="button"
-          accessibilityLabel={isFavorite ? `Unsave ${product.name}` : `Save ${product.name}`}
+          accessibilityLabel={t(isFavorite ? 'product.unsaveName' : 'product.saveName').replace('{name}', product.name)}
           accessibilityState={{ selected: isFavorite }}
+          hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
         >
           <View style={[styles.favDisc, { backgroundColor: colors.surface }]}>
             <Feather
@@ -204,7 +207,7 @@ export const ProductCard = React.memo(function ProductCard({
         {product.available != null && !outOfStock && (showHealthyStock || stockBadge(product.available).tone !== 'success') ? (
           <StockBadge stock={product.available} testID={`product-stock-${product.id}`} />
         ) : outOfStock ? (
-          <Text style={[type.caption, { color: colors.stockUnavailable, fontWeight: '700' }]}>Out of stock</Text>
+          <Text style={[type.caption, { color: colors.stockUnavailable, fontWeight: '700' }]}>{t('product.outOfStockTitle')}</Text>
         ) : null}
       </View>
 
@@ -276,8 +279,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     right: 0,
-    width: 44,
-    height: 44,
+    width: MIN_TAP_TARGET,
+    height: MIN_TAP_TARGET,
     alignItems: 'center',
     justifyContent: 'center',
   },

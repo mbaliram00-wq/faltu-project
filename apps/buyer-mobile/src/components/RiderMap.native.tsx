@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 import { useTheme } from '../theme/ThemeProvider';
+import { useLocale } from '../i18n/LocaleProvider';
 import type { RiderMapProps } from './RiderMap';
 
 /**
@@ -11,11 +12,12 @@ import type { RiderMapProps } from './RiderMap';
  */
 export default function RiderMap({ lat, lng, height = 200 }: RiderMapProps) {
   const { colors } = useTheme();
+  const { t } = useLocale();
   return (
     <View
       style={[styles.box, { borderColor: colors.border, height }]}
       testID="rider-map-card"
-      accessibilityLabel="Live rider map"
+      accessibilityLabel={t('tracking.liveRiderMap')}
     >
       <MapView
         style={StyleSheet.absoluteFill}
@@ -30,7 +32,7 @@ export default function RiderMap({ lat, lng, height = 200 }: RiderMapProps) {
         showsUserLocation={false}
         toolbarEnabled={false}
       >
-        <Marker coordinate={{ latitude: lat, longitude: lng }} title="Your rider" description="Live position" />
+        <Marker coordinate={{ latitude: lat, longitude: lng }} title={t('tracking.yourRider')} description={t('tracking.livePosition')} />
       </MapView>
     </View>
   );

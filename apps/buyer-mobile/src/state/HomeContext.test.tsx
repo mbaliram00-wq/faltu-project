@@ -63,6 +63,11 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
     removeItem: vi.fn(async (key: string) => { mocks.storage.delete(key); }),
   },
 }));
+vi.mock('../i18n/LocaleProvider', async () => {
+  const { t } = await vi.importActual<typeof import('../i18n/account')>('../i18n/account');
+  return { useLocale: () => ({ locale: 'en', t: (key: string) => t('en', key) }) };
+});
+
 vi.mock('react-native', () => ({ Alert: { alert: vi.fn() } }));
 vi.mock('../theme/ThemeProvider', () => ({
   useTheme: () => ({ colors: {}, isDark: false }),
