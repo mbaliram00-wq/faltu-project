@@ -67,10 +67,9 @@ vi.mock('react-native', () => ({ Alert: { alert: vi.fn() } }));
 vi.mock('../theme/ThemeProvider', () => ({
   useTheme: () => ({ colors: {}, isDark: false }),
 }));
-vi.mock('../hooks/useBuyerApi', () => ({
+vi.mock('../hooks/useBuyerApi', async () => ({
   useBuyerApi: () => mocks.api,
-  errorMessage: (e: unknown) => (e as Error)?.message ?? String(e),
-  normalizeError: () => ({ retryable: false }),
+  ...await import('../errors/normalizeError'),
 }));
 vi.mock('../state/SecureAuthProvider', () => ({
   useSecureAuth: () => ({ token: mocks.token, loading: mocks.authLoading, setToken: vi.fn(), clearToken: vi.fn() }),
@@ -547,6 +546,58 @@ describe('store popularity + live promos', () => {
 });
 
 describe('pull-to-refresh', () => {
+  it('keeps the sign-in state available when a signed-out Home starts offline', async () => {
+    mocks.loadStores.mockRejectedValueOnce(new Error('fetch failed: java.io.IOException: unexpected end of stream'));
+    render(tree());
+    await waitFor(() => expect(mocks.loadStores).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    expect(ctx.loadFailed).toBe(false);
+    expect(mocks.api.loadOrders).not.toHaveBeenCalled();
+  });
+
+  it('shows a dropped Expo read, keeps the last order and clears the error after recovery', async () => {
+    mocks.token = BUYER_A_TOKEN;
+    const orders = [{ id: 'last-confirmed', status: 'DELIVERED' }];
+    mocks.api.loadOrders.mockResolvedValueOnce(orders);
+    render(tree());
+    await waitFor(() => expect(ctx.recentOrders).toEqual(orders));
+
+    const interrupted = new Error('fetch failed: java.io.IOException: unexpected end of stream on localhost');
+    mocks.loadStores.mockRejectedValueOnce(interrupted);
+    mocks.api.loadOrders.mockRejectedValueOnce(interrupted);
+    await act(async () => { ctx.onRefresh(); });
+    expect(ctx.loadFailed).toBe(true);
+    expect(ctx.refreshing).toBe(false);
+    expect(ctx.loading).toBe(false);
+    expect(ctx.recentOrders).toEqual(orders);
+
+    await act(async () => { ctx.onRefresh(); });
+    expect(ctx.loadFailed).toBe(false);
+    expect(ctx.refreshing).toBe(false);
+    expect(ctx.recentOrders).toEqual([]);
+  });
+
+  it.each([
+    ['interrupted stream', new Error('fetch failed: unexpected end of stream'), true],
+    ['connection failure', new Error('fetch failed: Failed to connect to localhost'), true],
+    ['connection reset', new Error('fetch failed: Connection reset by peer'), true],
+    ['refused connection', new Error('fetch failed: Connection refused'), true],
+    ['HTTP 503', new Error('HTTP 503 Service Unavailable'), true],
+    ['cancellation', Object.assign(new Error('Network request aborted'), { name: 'AbortError' }), false],
+    ['API rejection', Object.assign(new Error('fetch failed: unexpected end of stream'), { code: 'FORBIDDEN', retryable: false }), false],
+    ['permanent response', Object.assign(new Error('fetch failed: Connection reset by network'), { status: 403 }), false],
+    ['temporary response', Object.assign(new Error('Service Unavailable'), { status: 503 }), true],
+  ])('classifies a store read after %s', async (_, error, expected) => {
+    mocks.token = BUYER_A_TOKEN;
+    render(tree());
+    await waitFor(() => expect(mocks.loadStores).toHaveBeenCalledTimes(1));
+    mocks.loadStores.mockRejectedValueOnce(error);
+    await act(async () => { ctx.onRefresh(); });
+    expect(mocks.loadStores).toHaveBeenCalledTimes(2);
+    expect(ctx.loadFailed).toBe(expected);
+    expect(ctx.refreshing).toBe(false);
+  });
+
   it('onRefresh re-runs load and settles refreshing', async () => {
     mocks.token = 'tok';
     render(tree());

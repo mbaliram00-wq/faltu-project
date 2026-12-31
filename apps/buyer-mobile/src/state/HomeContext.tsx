@@ -12,6 +12,7 @@ import {
 } from '../domain/addItemsIdempotency';
 import { useTheme } from '../theme/ThemeProvider';
 import { useBuyerApi, errorMessage, normalizeError } from '../hooks/useBuyerApi';
+import { isTransientStatus } from '../infrastructure/retryingFetch';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { useCart } from '../state/CartProvider';
 import { useCatalog } from '../state/CatalogContext';
@@ -23,6 +24,16 @@ import { useService } from './ServiceContext';
 import { toast } from '../components/ToastContainer';
 import { logEvent } from '../observability/logger';
 import type { PromoCode } from '@faltu/api-client';
+
+function isRetryableHomeRead(error: unknown): boolean {
+  if (error instanceof Error && error.name === 'AbortError') return false;
+  if (!(error instanceof Error) || 'code' in error) return normalizeError(error).retryable;
+  if ('status' in error && typeof error.status === 'number') return isTransientStatus(error.status);
+  // Android may wrap the transport reason in a Java exception after Expo's prefix.
+  const interrupted = /^fetch failed:/i.test(error.message) &&
+    /\b(?:unexpected end of stream|failed to connect|connection (?:reset|refused))\b/i.test(error.message);
+  return interrupted || normalizeError(error).retryable;
+}
 
 export interface HomeContextValue {
   serviceMode: ServiceMode;
@@ -180,7 +191,8 @@ export function HomeProvider({ children }: { children: ReactNode }) {
     // "Nothing matched that" empty state while the backend is simply down.
     let networkDown = false;
     const track = (e: unknown) => {
-      if (normalizeError(e).retryable) networkDown = true;
+      // Guests already see the global network warning and need the sign-in card.
+      if (token && isRetryableHomeRead(e)) networkDown = true;
     };
     try {
       await api.me().catch(() => null);
@@ -244,7 +256,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
     }
-  }, [api, citySlug, storeId, category, serviceMode, loadProducts, loadStores, locServiceable, locCitySlug, hasPin, pinUnconfirmed, serviceableStoreIds, loadScope, setStoreId, buyerScope, isCurrentBuyerScope]);
+  }, [api, token, citySlug, storeId, category, serviceMode, loadProducts, loadStores, locServiceable, locCitySlug, hasPin, pinUnconfirmed, serviceableStoreIds, loadScope, setStoreId, buyerScope, isCurrentBuyerScope]);
 
   // Auth hydrates from SecureStore asynchronously — wait for it so cold start
   // fires exactly one load (mount-load + token-load used to double-fetch every
