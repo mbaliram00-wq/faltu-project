@@ -93,7 +93,7 @@ tags:
 - extendedWaitUntil:
     visible: "Sort and filter"
     timeout: 10000
-- tapOn: "Reset"
+- tapOn: "Reset filters"
 - tapOn: "Apply"
 - assertNotVisible:
     id: "search-filter-badge"

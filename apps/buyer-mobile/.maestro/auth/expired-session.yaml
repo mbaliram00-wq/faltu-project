@@ -41,18 +41,13 @@ tags:
 - extendedWaitUntil:
     visible: "Appearance"
     timeout: 15000
-# The Developer block sits last on a screen that grew a profile card, Wallet
-# row and address summary — it is below the fold, and `extendedWaitUntil`
-# never scrolls (it timed out at "Developer" on 2026-09-30). Scroll it up
-# before touching the field underneath.
+# A tap below the Developer heading can hit Android's Back button.
 - scrollUntilVisible:
-    element: "Developer"
+    element: "JWT authentication token"
     direction: DOWN
     centerElement: true
     timeout: 15000
-- tapOn:
-    below:
-      text: "Developer"
+- tapOn: "JWT authentication token"
 - inputText: "!"
 - hideKeyboard
 

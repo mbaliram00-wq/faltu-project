@@ -173,32 +173,35 @@ tags:
 # --- food: store card → RestaurantDetail, back ------------------------------
 - tapOn:
     id: "home-service-food"
-# Restaurant spotlight renders once food stores load (directory is below the fold).
-- extendedWaitUntil:
-    visible: "Restaurant spotlight"
-    timeout: 30000
+# The spotlight follows the directory. Return to the directory subtitle
+# to distinguish Burger Block's card from its spotlight and feed entries.
 - scrollUntilVisible:
-    element: "[0-9]+ listed"
+    element: "Restaurant spotlight"
     direction: DOWN
-    timeout: 20000
-# The restaurant directory card sits under the floating tab bar: Maestro taps its centre,
-# which the tab bar intercepts (it opened Cart). One swipe scrolls it clear.
-- swipe:
+    timeout: 30000
+- assertVisible: "Restaurant spotlight"
+- scrollUntilVisible:
+    element: "[0-9]+ available for this address"
     direction: UP
+    centerElement: true
+    timeout: 20000
 - extendedWaitUntil:
     visible: "Burger Block"
     timeout: 10000
-# below-subtitle picks the directory card — feed rails carry the same name above it
 - tapOn:
     text: "Burger Block"
     below:
-      text: "[0-9]+ listed"
+      text: "[0-9]+ available for this address"
+- extendedWaitUntil:
+    visible:
+      id: "restaurant-back"
+    timeout: 20000
 - extendedWaitUntil:
     visible: "Burger Block"
     timeout: 30000
 - assertVisible: "Burgers \\(4\\)"
 - back
-# the pre-tap swipe left Home scrolled down, so the search bar is above the fold
+# Home keeps the restaurant directory's scroll position after returning.
 - scrollUntilVisible:
     element:
       id: "home-search-entry"

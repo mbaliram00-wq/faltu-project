@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 /**
  * Grocery stock fixture — shrink a product's AVAILABLE stock to an exact target
- * for e2e stock scenarios (stock-out, stock-cap). Owned by the grocery
- * workstream; called from .maestro/grocery/run-*.sh wrappers.
+ * for the grocery and cart stock scenarios.
  *
  *   node stock.mjs capture <productId>            # print { available }
  *   node stock.mjs set <productId> <target>       # available := target (shrink only)
- *   node stock.mjs undo <productId> <qty>         # release a previous set (RESERVED → AVAILABLE)
+ *   node stock.mjs undo <productId> <qty>         # release a previous set (HARD → AVAILABLE)
  *
- * Shrink-only by design: set() reserves (AVAILABLE → RESERVED) and wrappers
+ * Shrink-only by design: set() reserves (AVAILABLE → HARD) and wrappers
  * undo() the exact same qty — the stock pool returns to its original shape.
  * If concurrent holds already dropped available below the target the fixture
  * aborts (exit 3) instead of inventing stock (no restock path).
@@ -53,8 +52,8 @@ async function adminToken() {
 
 async function getAvailable(token, productId) {
   const r = await req('GET', `/inventory/${STORE}/${productId}`, { token });
-  if (r.status !== 200) {
-    throw new Error(`GET level failed ${r.status}: ${JSON.stringify(r.json)}`);
+  if (r.status !== 200 || !Number.isSafeInteger(r.json?.available) || r.json.available < 0) {
+    throw new Error(`invalid stock level response (HTTP ${r.status})`);
   }
   return r.json.available;
 }
@@ -93,16 +92,17 @@ async function main() {
       token,
       body: { lines: [{ productId, quantity: delta }] },
     });
-    if (r.status >= 400) {
-      throw new Error(`reserve failed ${r.status}: ${JSON.stringify(r.json)}`);
+    if (r.status !== 200 || r.json?.success !== true) {
+      throw new Error(`reserve unconfirmed (HTTP ${r.status})`);
     }
-    const after = await getAvailable(token, productId);
-    console.log(JSON.stringify({ ok: true, productId, before: current, target, reserved: delta, after }));
+    // Report the confirmed delta before another read can fail. The wrapper
+    // installs its cleanup trap before checking the resulting availability.
+    console.log(JSON.stringify({ ok: true, productId, before: current, target, reserved: delta }));
     return;
   }
   if (cmd === 'undo') {
     const qty = Number(arg);
-    if (!Number.isInteger(qty) || qty <= 0) {
+    if (!Number.isSafeInteger(qty) || qty <= 0) {
       console.error(`invalid qty: ${arg}`);
       process.exit(64);
     }
@@ -110,8 +110,8 @@ async function main() {
       token,
       body: { lines: [{ productId, quantity: qty }] },
     });
-    if (r.status >= 400) {
-      throw new Error(`release failed ${r.status}: ${JSON.stringify(r.json)}`);
+    if (r.status !== 200 || r.json?.success !== true) {
+      throw new Error(`release unconfirmed (HTTP ${r.status})`);
     }
     console.log(JSON.stringify({ ok: true, productId, released: qty }));
     return;
