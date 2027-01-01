@@ -4,6 +4,7 @@ import { toast } from '../components/ToastContainer';
 import { normalizeError } from '../errors/normalizeError';
 import { logEvent } from '../observability/logger';
 import { DialogModal } from '../components/DialogModal';
+import { useLocale } from '../i18n/LocaleProvider';
 import React from 'react';
 
 /**
@@ -26,6 +27,7 @@ export function useCartConflict(storeId: string): {
   dialog: ReactNode;
 } {
   const { cart, addToCart, clearCart } = useCart();
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const pendingId = useRef<string | null>(null);
@@ -43,6 +45,14 @@ export function useCartConflict(storeId: string): {
       const target = itemStoreId || storeId;
       if (!target) return;
       const cartStoreId = cart?.storeId;
+      const customizationSignature = (mods: { name: string; value: string; pricePaisa?: number }[] | undefined) =>
+        JSON.stringify((mods ?? []).map((m) => ({ name: m.name, value: m.value, pricePaisa: m.pricePaisa ?? null })).sort((a, b) => `${a.name}:${a.value}`.localeCompare(`${b.name}:${b.value}`)));
+      const existing = cart?.items?.find((i) => String(i.productId) === productId);
+      if (existing && customizationSignature(existing.customizations as any) !== customizationSignature(customizations)) {
+        toast('error', t('cart.addonConflict'));
+        onResult?.(false);
+        return;
+      }
       if (cartStoreId && cartStoreId !== target) {
         pendingId.current = productId;
         pendingStore.current = target;
@@ -53,19 +63,24 @@ export function useCartConflict(storeId: string): {
       }
       try {
         await addToCart(target, productId, customizations);
-        toast('success', 'Added to cart');
+        toast('success', t('cart.added'));
         onResult?.(true);
       } catch (e) {
-        // Non-retryable (out of stock, invalid product) vs network flap —
-        // only the former means the product itself is unavailable.
-        if (!normalizeError(e).retryable) {
-          logEvent('product_unavailable', { productId });
+        const normalized = normalizeError(e);
+        if (normalized.code === 'CART_ADDON_CONFLICT') {
+          toast('error', t('cart.addonConflict'));
+        } else {
+          // Non-retryable (out of stock, invalid product) vs network flap —
+          // only the former means the product itself is unavailable.
+          if (!normalized.retryable) {
+            logEvent('product_unavailable', { productId });
+          }
+          toast('error', t('cart.addFailed'));
         }
-        toast('error', 'Failed to add to cart');
         onResult?.(false);
       }
     },
-    [addToCart, storeId, cart],
+    [addToCart, storeId, cart, t],
   );
 
   const dropPending = () => {
@@ -78,8 +93,8 @@ export function useCartConflict(storeId: string): {
   const dialog = React.createElement(DialogModal, {
     visible: open,
     loading: busy,
-    title: 'Different store',
-    body: 'Your cart has items from another store. Clear cart and add from this store?',
+    title: t('cart.differentStoreTitle'),
+    body: t('cart.differentStoreBody'),
     onClose: () => {
       if (busy) return;
       setOpen(false);
@@ -87,14 +102,14 @@ export function useCartConflict(storeId: string): {
     },
     actions: [
       {
-        label: 'Keep cart',
+        label: t('cart.keepCart'),
         kind: 'secondary',
         onPress: () => {
           dropPending();
         },
       },
       {
-        label: 'Clear & add',
+        label: t('cart.clearAndAdd'),
         kind: 'destructive',
         onPress: async () => {
           const id = pendingId.current;
@@ -106,10 +121,10 @@ export function useCartConflict(storeId: string): {
           try {
             await clearCart();
             if (id) await addToCart(sid, id, mods);
-            toast('success', 'Added to cart');
+            toast('success', t('cart.added'));
             onResult?.(true);
           } catch {
-            toast('error', 'Failed to clear cart & add');
+            toast('error', t('cart.clearAddFailed'));
             onResult?.(false);
           } finally {
             setBusy(false);

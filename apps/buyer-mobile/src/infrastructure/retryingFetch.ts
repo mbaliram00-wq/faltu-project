@@ -13,7 +13,7 @@ function isTransientError(err: unknown): boolean {
   return false;
 }
 
-function isTransientStatus(status: number): boolean {
+export function isTransientStatus(status: number): boolean {
   return TRANSIENT_STATUSES.includes(status);
 }
 

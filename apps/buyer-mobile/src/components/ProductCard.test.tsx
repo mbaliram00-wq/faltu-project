@@ -77,9 +77,10 @@ vi.mock('./CartStepper', () => ({
 vi.mock('./StockBadge', () => ({ StockBadge: () => null }));
 vi.mock('./VegMark', () => ({ VegMark: () => null }));
 vi.mock('../config/apiBaseUrl', () => ({ apiBaseUrl: () => 'http://test' }));
-vi.mock('../i18n/LocaleProvider', () => ({
-  useLocale: () => ({ t: (key: string) => key, locale: 'en' }),
-}));
+vi.mock('../i18n/LocaleProvider', async () => {
+  const { t } = await vi.importActual<typeof import('../i18n/account')>('../i18n/account');
+  return { useLocale: () => ({ locale: 'en', t: (key: string) => t('en', key) }) };
+});
 
 import { ProductCard } from './ProductCard';
 import { ProductTile } from './ProductTile';

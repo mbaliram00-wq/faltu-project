@@ -17,7 +17,7 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { cartStockForLines } from '@faltu/buyer-app';
-import type { StoreProduct } from '@faltu/api-client';
+import { ApiError, type StoreProduct } from '@faltu/api-client';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
@@ -39,13 +39,13 @@ import { CommonActions, useNavigation } from '@react-navigation/native';
 import { useCatalog } from '../state/CatalogContext';
 import { maxContentWidth } from '../theme/adaptive';
 import { useBottomChrome } from '../hooks/useBottomChrome';
-import { watchPrices, type PriceSnapshot, type PriceChange } from '../utils/priceWatch';
+import { reconcilePriceChanges, type PriceSnapshot, type PriceChange } from '../utils/priceWatch';
 import { pdpDiscount } from '../utils/pdpState';
 import { useCityDelivery } from '../hooks/useCityDelivery';
 import { usePromoPreview } from '../hooks/usePromoPreview';
 import { useService } from '../state/ServiceContext';
 import { useLocale } from '../i18n/LocaleProvider';
-import { showCartClear } from '../utils/cartControls';
+import { currentWithdrawal, showCartClear, type MenuWithdrawal } from '../utils/cartControls';
 import { cityFee, effectiveDeliveryFeePaisa, freeDeliveryGapPaisa } from '../utils/deliveryFee';
 
 
@@ -62,6 +62,7 @@ export function CartScreen() {
     key: string;
     state: 'idle' | 'checking' | 'verified' | 'error';
     available: (number | null)[];
+    withdrawal?: MenuWithdrawal;
   }>({ key: '', state: 'idle', available: [] });
   const [stockRetry, setStockRetry] = useState(0);
   const { cart, setQty, adjustQty, removeFromCart, clearCart, reorder, loadCart, checkoutState, loadError, hydrated, loading, addToCart, cartItems } = useCart();
@@ -78,7 +79,7 @@ export function CartScreen() {
   const { mode } = useService();
   const { t } = useLocale();
   // Bind each stock result to the exact store and item quantities in this cart.
-  const stockKey = String(cart?.storeId ?? '') + '|' + (cart?.items ?? [])
+  const stockKey = String(cart?.storeId ?? '') + '|' + String(cart?.userId ?? '') + '|' + (cart?.items ?? [])
     .map((item: any) => String(item.productId) + ':' + Number(item.quantity ?? 0))
     .join(',');
   const stockCheckState = (cart?.items?.length ?? 0) === 0
@@ -86,9 +87,11 @@ export function CartScreen() {
     : stockResult.key === stockKey ? stockResult.state : 'checking';
   const stockAvailability = stockResult.key === stockKey ? stockResult.available : [];
 
+  const unavailableId = currentWithdrawal(cart, stockResult.withdrawal)?.productId;
+
   // Home feed only carries grocery products, so restaurant cart lines have no
   // name/price match there. Fetch the cart's store menu once and merge it.
-  const menuProducts = useCartMenu(cart, products, api.searchCatalog);
+  const menuProducts = useCartMenu(cart, products, api.searchCatalog, api.raw.getProduct);
   // Store-level recommendations do not depend on the quantity of each item.
   // Filter against the live basket at render time, and never reuse another
   // buyer/outlet's response even for the render before effect cleanup.
@@ -129,19 +132,32 @@ export function CartScreen() {
       return;
     }
     let cancelled = false;
-    setStockResult({ key: stockKey, state: 'checking', available: [] });
+    // A retry alone cannot make a withdrawn dish orderable again.
+    setStockResult(previous => ({
+      key: stockKey, state: 'checking', available: [],
+      withdrawal: currentWithdrawal(cart, previous.withdrawal),
+    }));
     api.raw.checkCartStock()
       .then((res) => {
         if (cancelled) return;
         const checked = cartStockForLines(cart, res);
         if (!checked) {
-          setStockResult({ key: stockKey, state: 'error', available: [] });
+          setStockResult(previous => ({ ...previous, state: 'error' }));
           return;
         }
         setStockResult({ key: stockKey, state: 'verified', available: checked.lines.map(line => line.available) });
       })
-      .catch(() => {
-        if (!cancelled) setStockResult({ key: stockKey, state: 'error', available: [] });
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const details = error instanceof ApiError && error.status === 409
+          ? error.details as { code?: string; storeId?: string; productId?: string } | undefined
+          : undefined;
+        const withdrawal = details?.code === 'PRODUCT_NOT_AVAILABLE' && details.productId && details.storeId && cart
+          ? currentWithdrawal(cart, { userId: cart.userId, storeId: details.storeId, productId: details.productId })
+          : undefined;
+        setStockResult(previous => ({
+          ...previous, state: 'error', withdrawal: withdrawal ?? previous.withdrawal,
+        }));
       });
     return () => {
       cancelled = true;
@@ -150,7 +166,10 @@ export function CartScreen() {
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    void loadCart().finally(() => setRefreshing(false));
+    void loadCart().finally(() => {
+      setStockRetry(current => current + 1);
+      setRefreshing(false);
+    });
   }, [loadCart]);
 
   const handleSetQty = useCallback(
@@ -264,7 +283,11 @@ export function CartScreen() {
       }),
     [cart, products, menuProducts, stockAvailability, stockCheckState],
   );
-  const subtotalPaisa = cartLines.reduce((s: number, i: any) => s + (i.unitPricePaisa ?? 0) * (i.quantity ?? 0), 0);
+  const pricesReady = cartLines.every(line => line.unitPricePaisa != null);
+  const subtotalPaisa = cartLines.reduce((sum, line) => {
+    const extras = (line.customizations ?? []).reduce((n: number, c: { pricePaisa?: number }) => n + (c.pricePaisa ?? 0), 0);
+    return sum + ((line.unitPricePaisa ?? 0) + extras) * line.quantity;
+  }, 0);
   const savingsPaisa = cartLines.reduce((s: number, i: any) => s + (i.savingsPaisa ?? 0) * (i.quantity ?? 0), 0);
   // ponytail: index once instead of O(n) per render — the cart store lookup
   // re-ran on every cart mutation and grew with catalog size.
@@ -279,14 +302,14 @@ export function CartScreen() {
 
   // Delivery fee is the city's real fee (the same record the server charges);
   // null until the config loads — never rendered as FREE on a guess.
-  const promo = usePromoPreview(promoCode, subtotalPaisa);
+  const promo = usePromoPreview(pricesReady && !unavailableId ? promoCode : '', subtotalPaisa);
   const { city } = useCityDelivery();
   const fee = cityFee(city);
   const configFeePaisa = effectiveDeliveryFeePaisa(subtotalPaisa, fee);
   const deliveryPaisa = promo.freeDelivery && configFeePaisa != null ? 0 : configFeePaisa;
   // Unknown city pricing must not be shown as a payable total with a guessed
   // zero delivery fee. The server checkout quote is the final authority.
-  const toPayPaisa = deliveryPaisa === null
+  const toPayPaisa = deliveryPaisa === null || !pricesReady || unavailableId
     ? null
     : Math.max(0, subtotalPaisa + deliveryPaisa - promo.discountPaisa);
   const toPayLabel = toPayPaisa === null ? t('checkout.waitingTotal') : formatPaisa(toPayPaisa);
@@ -298,7 +321,7 @@ export function CartScreen() {
       ? subtotalPaisa / fee.freeDeliveryAbovePaisa
       : null;
   // Promo minimum is a real gate too (server 409 PROMO_MIN_SUBTOTAL).
-  const needMorePaisa = Math.max(minOrderGapPaisa, promo.missingPaisa);
+  const needMorePaisa = pricesReady && !unavailableId ? Math.max(minOrderGapPaisa, promo.missingPaisa) : 0;
 
   // Lines the server will refuse at checkout: out of stock, or more in the
   // cart than stock allows. Listed dishes have no stock cap.
@@ -311,38 +334,41 @@ export function CartScreen() {
   const blockedReason = (() => {
     const i = blockers[0];
     if (!i) return '';
-    const name = String(i.name ?? 'This item');
-    if ((i.available ?? 0) <= 0) return `${name} is out of stock — remove it to continue`;
-    return `Only ${i.available} left — reduce ${name} to continue`;
+    const name = String(i.name ?? t('cart.thisItem'));
+    if ((i.available ?? 0) <= 0) return t('cart.itemOutOfStock').replace('{name}', name);
+    return t('cart.itemLowStock').replace('{count}', String(i.available ?? 0)).replace('{name}', name);
   })();
 
   // P2-05: diff merged-line prices against the last snapshot; alert once per change
   useEffect(() => {
-    if (cartLines.length === 0) return;
-    const r = watchPrices(priceSnapshotRef.current, cart?.storeId ?? null, cartLines);
+    const r = reconcilePriceChanges(priceSnapshotRef.current, cart?.storeId ?? null, cartLines);
     priceSnapshotRef.current = r.snapshot;
-    if (r.changes.length > 0) setPriceChanges(r.changes);
+    if (r.changes !== null) {
+      const next = r.changes;
+      setPriceChanges((prev) => (prev.length === 0 && next.length === 0 ? prev : next));
+    }
   }, [cartLines, cart]);
 
   const priceAlertText = (() => {
     if (priceChanges.length === 0) return '';
     const names = priceChanges.slice(0, 2).map((c) => {
       const line = cartLines.find((l: any) => String(l.productId) === c.productId);
-      const label = line?.name ?? 'An item';
+      const label = line?.name ?? t('cart.anItem');
       return `${label} ${formatPaisa(c.beforePaisa)} → ${formatPaisa(c.afterPaisa)}`;
     });
-    const more = priceChanges.length > 2 ? ` +${priceChanges.length - 2} more` : '';
-    return `Price updated: ${names.join(', ')}${more}`;
+    const more = priceChanges.length > 2 ? t('cart.priceMore').replace('{count}', String(priceChanges.length - 2)) : '';
+    return t('cart.priceUpdated').replace('{items}', names.join(', ')).replace('{more}', more);
   })();
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const bottomPad = useBottomChrome(false);
   const placing = checkoutState.phase === 'CHECKING_OUT' || checkoutState.phase === 'PAYMENT_PENDING';
   // One disabled state, one stated reason — the CTA never silently refuses.
-  const ctaDisabled = placing || needMorePaisa > 0 || blockers.length > 0;
+  const hasUnavailableItems = Boolean(unavailableId) || blockers.length > 0;
+  const ctaDisabled = placing || needMorePaisa > 0 || hasUnavailableItems;
   const ctaLabel = placing
     ? t('checkout.placing')
-    : blockers.length > 0
+    : hasUnavailableItems
       ? t('cart.unavailableItems')
       : needMorePaisa > 0
         ? t('cart.addMore').replace('{amount}', formatPaisa(needMorePaisa))
@@ -387,7 +413,7 @@ export function CartScreen() {
       {stockCheckState === 'error' ? (
         <View style={styles.priceAlert} testID="cart-stock-unknown" accessibilityLiveRegion="polite">
           <Feather name="alert-circle" size={14} color={colors.statusWarning} />
-          <Text style={[type.caption, { color: colors.statusWarning, flex: 1 }]}>{t('cart.stockUnknown')}</Text>
+          <Text style={[type.caption, { color: colors.statusWarning, flex: 1 }]}>{unavailableId ? t('cart.unavailableItems') : t('cart.stockUnknown')}</Text>
           <TouchableOpacity
             onPress={() => setStockRetry((current) => current + 1)}
             accessibilityRole="button"
@@ -465,6 +491,7 @@ export function CartScreen() {
             <CartItemRow
               key={String(item.productId) + '-' + index}
               item={item}
+              withdrawn={unavailableId === item.productId}
               onPress={() => (navigation as any).navigate('productDetail', { productId: String(item.productId) })}
               onDec={() => void handleAdjustQty(String(item.productId), -1)}
               onInc={() => void handleAdjustQty(String(item.productId), 1)}
@@ -502,20 +529,24 @@ export function CartScreen() {
 
       {cartLines.length > 0 ? (
         <>
-      <BillSummary
-        subtotalPaisa={subtotalPaisa}
-        savingsPaisa={savingsPaisa}
-        deliveryPaisa={deliveryPaisa}
-        unknownTotalLabel={t('checkout.waitingTotal')}
-        discountPaisa={promo.discountPaisa}
-        discountLabel={promoCode.trim() ? t('cart.promoLabel').replace('{code}', promoCode.trim()) : undefined}
-        deliveryHint={
-          deliveryPaisa != null && freeDeliveryGap > 0
-            ? t('cart.freeDelivery').replace('{amount}', formatPaisa(freeDeliveryGap))
-            : null
-        }
-        freeDeliveryProgress={freeDeliveryProgress}
-      />
+      {pricesReady && !unavailableId ? (
+        <BillSummary
+          subtotalPaisa={subtotalPaisa}
+          savingsPaisa={savingsPaisa}
+          deliveryPaisa={deliveryPaisa}
+          unknownTotalLabel={t('checkout.waitingTotal')}
+          discountPaisa={promo.discountPaisa}
+          discountLabel={promoCode.trim() ? t('cart.promoLabel').replace('{code}', promoCode.trim()) : undefined}
+          deliveryHint={
+            deliveryPaisa != null && freeDeliveryGap > 0
+              ? t('cart.freeDelivery').replace('{amount}', formatPaisa(freeDeliveryGap))
+              : null
+          }
+          freeDeliveryProgress={freeDeliveryProgress}
+        />
+      ) : !unavailableId ? (
+        <Text style={styles.status} accessibilityLiveRegion="polite">{t('checkout.priceUpdating')}</Text>
+      ) : null}
 
       <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>{t('cart.estimateNote')}</Text>
       <View style={styles.row}>
@@ -536,7 +567,7 @@ export function CartScreen() {
         </TouchableOpacity>
       ) : null}
       </View>
-      {promoCode.trim() ? (
+      {pricesReady && !unavailableId && promoCode.trim() ? (
         <Text
           style={[
             type.caption,

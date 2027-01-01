@@ -1,6 +1,6 @@
 # Lessons Ledger
 
-**Last Updated:** 2026-12-30
+**Last Updated:** 2026-12-31
 **Status:** Implemented — failure-response ledger for the implementation loop.
 
 > The self-improving half of the loop. Every fix that taught the codebase something
@@ -35,6 +35,12 @@
 ---
 
 ## Entries
+
+### 2026-12-30 — Verify the cart after a cold start with the last pack held
+
+- **Failure.** Search omitted a buyer's last reserved pack and a withdrawn dish. The mobile cart wrote zero for an unknown price, overriding the product detail price. The stock check treated a confirmed menu withdrawal as a temporary connection failure.
+- **Correction.** Keep missing prices unset. Match product details by store and product ID, and use the cart stock check for quantity limits. A confirmed withdrawal keeps checkout blocked during retries for that basket.
+- **Prevention rule.** Cold-start the buyer with a held last pack. Verify the unit price, bill, accessible quantity control and checkout quote. Repeat with a withdrawn dish, verify that it can be removed, and test an explicit zero price separately. Rebuild workspace dependencies before running consumer tests after a revision change.
 
 ### 2026-12-30 — Food and Grocery checkout
 
@@ -1162,3 +1168,11 @@ The catalog test imported the new JavaScript export `render`. Vitest executed it
 - **Fix.** The canonical order transaction runs an insert-only rider claim and any offer changes before recording the event. Dispatch notifies after a successful commit. Late escalations cannot transfer an assignment.
 - **Prevention rule.** Race manual claims, offer acceptances, cancellation and retries. Check the stored winner, event count, version, offer states and notification recipient together.
 - **Verification.** Unit cases cover failed claims and stale retries. Run `dispatch-assignment-recovery.integration.test.ts` and `order-cas-race.integration.test.ts` on isolated services to verify real lock and rollback behavior.
+
+### 2026-12-31 — Buyer Home missed a dropped connection during refresh
+
+- **Symptom.** Pulling to refresh with a saved grocery address released the spinner and kept the shelves visible, but Home offered no retry. An HTTP 503 did show the retry action.
+- **Root cause.** Expo reported `fetch failed:` with a Java exception before `unexpected end of stream`. The transport retried the read, while Home did not recognize the final error. The test mock always classified errors as permanent.
+- **Fix.** Signed-in Home recognizes interrupted Expo reads, respects cancellation and explicit API errors, and checks uncoded HTTP responses against the transport's transient statuses. Guests retain the sign-in card and the global network warning. Request replay rules are unchanged.
+- **Prevention rule.** Check a cold offline guest launch, then exercise both a dropped connection and an HTTP 503 from a warm, serviceable Home screen. Confirm that the spinner stops, the buyer's last confirmed orders survive and a successful refresh clears the error.
+- **Verification.** Run `pnpm --filter @faltu/buyer-mobile test:tsx src/state/HomeContext.test.tsx` and the four stages of `apps/buyer-mobile/.maestro/home/run-error-recovery.sh` against an isolated local backend.

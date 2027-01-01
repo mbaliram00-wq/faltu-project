@@ -75,7 +75,7 @@ export function RootNavigator({ cartCount = 0 }: { cartCount?: number }) {
 
   if (authLoading) {
     return (
-      <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel="Loading">
+      <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={t('common.loading')}>
         <ActivityIndicator color={colors.accent} />
       </View>
     );

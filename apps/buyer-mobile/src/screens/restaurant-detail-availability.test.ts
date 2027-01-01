@@ -14,11 +14,11 @@ describe('restaurant detail availability provenance', () => {
 
   it('shows opening hours from the restaurant store payload', () => {
     expect(source).toContain('store?.openLocal && store?.closeLocal');
-    expect(source).toContain('Hours: ${store.openLocal} – ${store.closeLocal}');
+    expect(source).toContain("t('store.hours').replace('{hours}', `${store.openLocal} – ${store.closeLocal}`)");
   });
 
   it('keeps unknown availability neutral and blocks ADD only when confirmed closed', () => {
     expect(source).toContain("const closed = availability === 'closed';");
-    expect(source).toContain("'Availability not confirmed'");
+    expect(source).toContain("t('store.availabilityNotConfirmed')");
   });
 });

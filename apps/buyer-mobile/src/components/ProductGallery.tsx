@@ -10,6 +10,7 @@ import { ScrollView, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import { apiBaseUrl } from '../config/apiBaseUrl';
 import { useTheme } from '../theme/ThemeProvider';
+import { useLocale } from '../i18n/LocaleProvider';
 
 /** Backend paths are relative; absolute URLs pass through untouched. */
 export function productImageUri(path: string): string {
@@ -25,6 +26,7 @@ interface ProductGalleryProps {
 
 export function ProductGallery({ images, title, height = 240 }: ProductGalleryProps) {
   const { colors, radius, space } = useTheme();
+  const { t } = useLocale();
   const [width, setWidth] = useState(0);
   const [index, setIndex] = useState(0);
   const [failed, setFailed] = useState<Record<number, boolean>>({});
@@ -74,7 +76,7 @@ export function ProductGallery({ images, title, height = 240 }: ProductGalleryPr
                 style={{ width, height, borderRadius: radius.lg, backgroundColor: colors.skeletonBase }}
                 contentFit="cover"
                 transition={200}
-                accessibilityLabel={`${title}, image ${i + 1} of ${images.length}`}
+                accessibilityLabel={t('product.imageAlt').replace('{title}', title).replace('{index}', String(i + 1)).replace('{total}', String(images.length))}
                 onError={() => setFailed((f) => ({ ...f, [i]: true }))}
               />
             )}
@@ -83,7 +85,7 @@ export function ProductGallery({ images, title, height = 240 }: ProductGalleryPr
       </ScrollView>
       <View
         style={[styles.dots, { gap: space.xs }]}
-        accessibilityLabel="Product images"
+        accessibilityLabel={t('product.imagesA11y')}
       >
         {images.map((_, i) => (
           <TouchableOpacity
@@ -92,7 +94,7 @@ export function ProductGallery({ images, title, height = 240 }: ProductGalleryPr
             onPress={() => setIndex(i)}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel={`Show image ${i + 1} of ${images.length}`}
+            accessibilityLabel={t('product.showImage').replace('{index}', String(i + 1)).replace('{total}', String(images.length))}
             accessibilityState={{ selected: i === index }}
             style={[
               styles.dot,

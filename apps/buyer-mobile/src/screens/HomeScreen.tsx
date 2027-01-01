@@ -21,6 +21,7 @@ import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useHome } from '../state/HomeContext';
+import { errorMessage } from '../hooks/useBuyerApi';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { useService } from '../state/ServiceContext';
 import { useLocation } from '../state/LocationContext';
@@ -310,21 +311,21 @@ export function HomeScreen() {
       const eta = topStore.slaMinutes ?? topStore.etaMinutes ?? null;
       slides.push({
         id: `store-${topStore.id}`,
-        eyebrow: 'Restaurant spotlight',
+        eyebrow: t('home.heroSpotlight'),
         title: String(topStore.name),
-        subtitle: [topStore.cuisine, eta ? `${eta} min` : null]
+        subtitle: [topStore.cuisine, eta ? `${eta} ${t('tracking.minutes')}` : null]
           .filter(Boolean)
-          .join(' · ') || 'Explore the menu',
-        cta: 'View menu',
+          .join(' · ') || t('home.heroExploreMenu'),
+        cta: t('home.heroViewMenu'),
         icon: 'shopping-bag',
       });
     }
     slides.push({
       id: 'promo-grocery',
-      eyebrow: serviceMode === 'grocery' ? 'Grocery' : 'Food',
-      title: serviceMode === 'grocery' ? 'Daily essentials' : 'Explore restaurant favourites',
-      subtitle: serviceMode === 'grocery' ? 'Explore everyday essentials on Faltu.' : 'Browse restaurant menus on Faltu.',
-      cta: 'Browse now',
+      eyebrow: t(serviceMode === 'grocery' ? 'service.grocery' : 'service.food'),
+      title: serviceMode === 'grocery' ? t('home.heroGroceryTitle') : t('home.heroFoodTitle'),
+      subtitle: serviceMode === 'grocery' ? t('home.heroGrocerySubtitle') : t('home.heroFoodSubtitle'),
+      cta: t('home.heroBrowseNow'),
       icon: serviceMode === 'grocery' ? 'shopping-cart' : 'coffee',
     });
     // Codes exist and are listed on the Offers screen, but they apply at
@@ -334,14 +335,14 @@ export function HomeScreen() {
     const livePromo = promoHeroCopy(promos.find((p) => p.enabled !== false));
     slides.push({
       id: 'promo-savings',
-      eyebrow: 'Offers',
-      title: livePromo?.title ?? 'Offers & promo codes',
-      subtitle: livePromo?.subtitle ?? 'Apply a code at checkout.',
-      cta: 'See offers',
+      eyebrow: t('home.heroOffers'),
+      title: livePromo?.title ?? t('home.heroOffersTitle'),
+      subtitle: livePromo?.subtitle ?? t('home.heroOffersSubtitle'),
+      cta: t('home.seeOffers'),
       icon: 'tag',
     });
     return slides.slice(0, 3);
-  }, [foodStores, serviceMode, promos]);
+  }, [foodStores, serviceMode, promos, t]);
 
   // Address sits outside every delivery zone (or it's past closing) → the shelf
   // behind this message could not be ordered anyway. Applies to both modes.
@@ -384,7 +385,7 @@ export function HomeScreen() {
     ? t('home.deliveringIn').replace('{city}', delivery.cityName)
     : '';
 
-  const etaLabel = delivery?.openNow === false || delivery?.etaMinutes == null ? undefined : `${delivery.etaMinutes} min`;
+  const etaLabel = delivery?.openNow === false || delivery?.etaMinutes == null ? undefined : `${delivery.etaMinutes} ${t('tracking.minutes')}`;
   const LIVE = new Set(['PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']);
   const liveOrder = recentOrders.find((o: { status?: string }) => LIVE.has(String(o.status)));
   const packingOrder = recentOrders.find(
@@ -556,7 +557,7 @@ export function HomeScreen() {
                   (navigation as any).navigate('offers');
                 }}
                 accessibilityRole="button"
-                accessibilityLabel={`Offer: ${p.title}`}
+                accessibilityLabel={t('home.offerA11y').replace('{title}', p.title)}
               >
                 <Feather name="tag" size={12} color={colors.offer} />
                 <Text style={[type.caption, { color: colors.text }]} numberOfLines={1}>{p.title}</Text>
@@ -573,7 +574,7 @@ export function HomeScreen() {
                 style={[styles.chip, { backgroundColor: colors.accentPale, borderColor: colors.accent }]}
                 onPress={() => openSearch(c.label, 'home_contextual')}
                 accessibilityRole="button"
-                accessibilityLabel={`Shop ${c.label}`}
+                accessibilityLabel={t('home.shopA11y').replace('{label}', c.label)}
               >
                 <Feather name="clock" size={12} color={colors.accent} accessible={false} />
                 <Text style={[type.caption, { color: colors.accent }]}>{c.label}</Text>
@@ -764,8 +765,8 @@ export function HomeScreen() {
                     if (storeId) {
                       setLoading(true);
                       void loadProducts(storeId, '', next)
-                        .then(() => setStatus(next ? `Category ${next}` : ''))
-                        .catch((e) => setStatus(String(e)))
+                        .then(() => setStatus(next ? t('home.categoryStatus').replace('{name}', next) : ''))
+                        .catch((e) => setStatus(errorMessage(e)))
                         .finally(() => setLoading(false));
                     }
                   }}
@@ -850,7 +851,7 @@ export function HomeScreen() {
                 <SectionHeader
                   title={t('home.under300')}
                   subtitle={t('home.everydayValue')}
-                  actionLabel="See all"
+                  actionLabel={t('home.seeAll')}
                   onAction={() => openSearch('under 300', 'home_see_all')}
                 />
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -865,8 +866,8 @@ export function HomeScreen() {
               <>
                 <SectionHeader
                   title={category || t('home.inYourStore')}
-                  subtitle={`${products.length} items`}
-                  actionLabel="See all"
+                  subtitle={t('home.productCount').replace('{count}', String(products.length))}
+                  actionLabel={t('home.seeAll')}
                   onAction={() => openSearch(undefined, 'home_see_all')}
                 />
                 <View

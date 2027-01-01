@@ -58,7 +58,7 @@ export default function AddressPinMap({
           <Text style={[type.caption, { color: colors.textMuted, paddingHorizontal: 12, paddingTop: 10 }]}>
             {t('addr.moveMap')}
           </Text>
-          <Text style={[type.caption, { color: colors.textMuted, paddingHorizontal: 12, paddingTop: 4 }]} accessibilityLabel="Selected map coordinates">
+          <Text style={[type.caption, { color: colors.textMuted, paddingHorizontal: 12, paddingTop: 4 }]} accessibilityLabel={t('map.selectedCoordinates')}>
             {region.latitude.toFixed(5)}, {region.longitude.toFixed(5)}
           </Text>
           <View style={styles.actions}>

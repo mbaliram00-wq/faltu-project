@@ -22,6 +22,8 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+const noDetail = vi.fn().mockRejectedValue(new Error('unexpected detail lookup'));
+
 afterEach(cleanup);
 
 describe('useCartMenu', () => {
@@ -31,7 +33,7 @@ describe('useCartMenu', () => {
     const search = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
     const catalog: StoreProduct[] = [];
     const { result, rerender } = renderHook<StoreProduct[], { cart: Cart | null }>(
-      ({ cart }) => useCartMenu(cart, catalog, search),
+      ({ cart }) => useCartMenu(cart, catalog, search, noDetail),
       { initialProps: { cart: cartFor('old') } },
     );
     await waitFor(() => expect(search).toHaveBeenCalledTimes(1));
@@ -49,7 +51,7 @@ describe('useCartMenu', () => {
       .mockReturnValueOnce(pending.promise);
     const catalog: StoreProduct[] = [];
     const { result, rerender } = renderHook<StoreProduct[], { cart: Cart | null }>(
-      ({ cart }) => useCartMenu(cart, catalog, search),
+      ({ cart }) => useCartMenu(cart, catalog, search, noDetail),
       { initialProps: { cart: cartFor('a') } },
     );
     await waitFor(() => expect(result.current).toEqual([productFor('a')]));
@@ -61,12 +63,60 @@ describe('useCartMenu', () => {
     expect(result.current).toEqual([]);
   });
 
+  it('recovers details for a held last pack omitted by search, once per product', async () => {
+    const search = vi.fn().mockResolvedValue({ products: [] });
+    const product = { ...productFor('a'), name: 'Butter', available: 0, pricePaisa: 4500 };
+    const lookup = vi.fn().mockResolvedValue(product);
+    const cart = cartFor('a');
+    const catalog: StoreProduct[] = [];
+    cart.items.push({ ...cart.items[0] });
+    const { result } = renderHook(() => useCartMenu(cart, catalog, search, lookup));
+    await waitFor(() => expect(result.current).toEqual([product]));
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(lookup).toHaveBeenCalledWith('item');
+  });
+
+  it('ignores mismatched details and retries missing prices on a fresh cart', async () => {
+    const search = vi.fn().mockResolvedValue({ products: [] });
+    const lookup = vi.fn().mockResolvedValueOnce(productFor('wrong'))
+      .mockResolvedValueOnce({ ...productFor('a'), id: 'other' })
+      .mockRejectedValueOnce(new Error('offline')).mockResolvedValue(productFor('a'));
+    const catalog: StoreProduct[] = [];
+    const { result, rerender } = renderHook(
+      ({ cart }) => useCartMenu(cart, catalog, search, lookup),
+      { initialProps: { cart: cartFor('a') } },
+    );
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await waitFor(() => expect(lookup).toHaveBeenCalledTimes(attempt));
+      expect(result.current).toEqual([]);
+      rerender({ cart: cartFor('a') });
+    }
+    await waitFor(() => expect(result.current).toEqual([productFor('a')]));
+  });
+
+  it('drops a late detail response when the buyer changes at the same store', async () => {
+    const pending = deferred();
+    const search = vi.fn().mockResolvedValue({ products: [] });
+    const lookup = vi.fn().mockReturnValueOnce(pending.promise.then(r => r.products[0]))
+      .mockResolvedValue({ ...productFor('a'), name: 'Current' });
+    const catalog: StoreProduct[] = [];
+    const { result, rerender } = renderHook(
+      ({ cart }) => useCartMenu(cart, catalog, search, lookup),
+      { initialProps: { cart: cartFor('a') } },
+    );
+    await waitFor(() => expect(lookup).toHaveBeenCalledTimes(1));
+    rerender({ cart: cartFor('a', 'buyer-b') });
+    await waitFor(() => expect(result.current[0]?.name).toBe('Current'));
+    await act(async () => pending.resolve({ products: [productFor('a')] }));
+    expect(result.current[0]?.name).toBe('Current');
+  });
+
   it('does not refetch a successful lookup on quantity updates', async () => {
     const search = vi.fn().mockResolvedValue({ products: [productFor('a')] });
     const catalog: StoreProduct[] = [];
     const cart = cartFor('a');
     const { result, rerender } = renderHook(
-      ({ cart }: { cart: Cart }) => useCartMenu(cart, catalog, search),
+      ({ cart }: { cart: Cart }) => useCartMenu(cart, catalog, search, noDetail),
       { initialProps: { cart } },
     );
     await waitFor(() => expect(result.current).toEqual([productFor('a')]));
@@ -80,7 +130,7 @@ describe('useCartMenu', () => {
       .mockResolvedValueOnce({ products: [productFor('a')] });
     const catalog: StoreProduct[] = [];
     const { result, rerender } = renderHook(
-      ({ cart }: { cart: Cart }) => useCartMenu(cart, catalog, search),
+      ({ cart }: { cart: Cart }) => useCartMenu(cart, catalog, search, noDetail),
       { initialProps: { cart: cartFor('a') } },
     );
     await waitFor(() => expect(search).toHaveBeenCalledTimes(1));

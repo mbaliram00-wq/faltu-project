@@ -384,6 +384,18 @@ describe('CartItemRow', () => {
     expect(nodes.some((n) => n.label === 'Increase quantity')).toBe(false);
   });
 
+  it('never announces a missing price as zero, and offers removal for a withdrawn dish', () => {
+    const nodes = render(React.createElement(CartItemRow, {
+      item: { productId: 'p1', name: 'Biryani', quantity: 2 },
+      withdrawn: true,
+      onInc: () => undefined, onDec: () => undefined, onRemove: () => undefined,
+    }));
+    expect(nodes.some((n) => n.label?.includes('₹0'))).toBe(false);
+    expect(nodes.some((n) => n.label?.includes('This item is no longer available'))).toBe(true);
+    expect(nodes.find((n) => n.label === 'Remove Biryani from cart')?.role).toBe('button');
+    expect(nodes.some((n) => n.label === 'Increase quantity')).toBe(false);
+  });
+
   it('in-stock line keeps the stepper and drops the OOS copy', () => {
     const nodes = render(
       React.createElement(CartItemRow, {

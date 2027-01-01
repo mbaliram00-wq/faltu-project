@@ -76,8 +76,8 @@ export function ServiceSwitcher({ compact = false, available, loading = false, b
             onPress={() => setMode(opt.key)}
             accessibilityRole="tab"
             accessibilityState={{ selected: isActive, disabled, busy: loading }}
-            accessibilityLabel={enabled ? `Switch to ${label}` : `${label} unavailable here`}
-            accessibilityHint={isActive ? `${label} is currently active` : `Activates ${label} browsing`}
+            accessibilityLabel={enabled ? t('service.switchTo').replace('{service}', label) : t('service.unavailable').replace('{service}', label)}
+            accessibilityHint={isActive ? t('service.activeHint').replace('{service}', label) : t('service.activateHint').replace('{service}', label)}
           >
             <Feather name={opt.icon} size={16} color={iconColor} />
             <Text

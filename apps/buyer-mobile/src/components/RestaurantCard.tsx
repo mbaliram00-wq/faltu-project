@@ -8,6 +8,7 @@ import { Text, TouchableOpacity, View, StyleSheet, useWindowDimensions } from 'r
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { formatPaisa } from './PriceText';
+import { useLocale } from '../i18n/LocaleProvider';
 import { apiBaseUrl } from '../config/apiBaseUrl';
 import { isPlaceholderImage, mediaTint } from '../utils/mediaTint';
 import type { Store } from '@faltu/api-client';
@@ -32,6 +33,7 @@ interface RestaurantCardProps {
 
 export const RestaurantCard = React.memo(function RestaurantCard({ store, onPress, imageUrl, testID = 'restaurant-card', layout = 'card', deliveryState, deliveryLabel }: RestaurantCardProps) {
   const { colors, radius, isDark } = useTheme();
+  const { t } = useLocale();
   const { fontScale } = useWindowDimensions();
   const largeText = fontScale >= 1.3;
 
@@ -40,10 +42,10 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
   const isClosed = availability === 'closed';
   const availabilityCopy =
     availability === 'closed'
-      ? 'currently closed'
+      ? t('store.currentlyClosed')
       : availability === 'unknown'
-        ? 'availability unconfirmed'
-        : 'open';
+        ? t('store.availabilityUnknown')
+        : t('store.open');
   const rating = store.rating?.average;
   const ratingCount = store.rating?.count;
   const etaMin = store.slaMinutes ?? store.etaMinutes ?? null;
@@ -76,7 +78,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
       onPress={onPress}
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={`${store.name}${rating != null && rating > 0 ? `, rated ${rating.toFixed(1)}` : ''}${etaMin ? `, ${etaMin} min` : ''}, ${availabilityCopy}${deliveryLabel ? `, ${deliveryLabel}` : ''}`}
+      accessibilityLabel={`${store.name}${rating != null && rating > 0 ? `, ${t('store.rated').replace('{rating}', rating.toFixed(1))}` : ''}${etaMin ? `, ${t('store.etaMinutes').replace('{minutes}', String(etaMin))}` : ''}, ${availabilityCopy}${deliveryLabel ? `, ${deliveryLabel}` : ''}`}
     >
       <View style={isRow ? styles.mediaRow : undefined}>
         {hasPhoto ? (
@@ -90,7 +92,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
         {!isRow && store.freeDeliveryAbovePaisa ? (
           <View style={[styles.offerRibbon, { backgroundColor: colors.offer }]} pointerEvents="none">
             <Text style={[styles.ribbonText, { color: colors.textOnOffer }]} numberOfLines={1}>
-              Free above {formatPaisa(store.freeDeliveryAbovePaisa)}
+              {t('store.freeAbove').replace('{amount}', formatPaisa(store.freeDeliveryAbovePaisa))}
             </Text>
           </View>
         ) : null}
@@ -104,7 +106,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
             pointerEvents="none"
           >
             <Feather name="clock" size={10} color={colors.accent} />
-            <Text style={[styles.pillText, { color: colors.accent }]}>{etaMin} min</Text>
+            <Text style={[styles.pillText, { color: colors.accent }]}>{t('store.etaMinutes').replace('{minutes}', String(etaMin))}</Text>
           </View>
         ) : null}
       </View>
@@ -153,7 +155,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
 
           {store.minOrderPaisa != null && store.minOrderPaisa > 0 ? (
             <Text style={[styles.price, { color: colors.textMuted }]}>
-              · Min order {formatPaisa(store.minOrderPaisa)}
+              · {t('store.minOrder').replace('{amount}', formatPaisa(store.minOrderPaisa))}
             </Text>
           ) : null}
         </View>
@@ -161,7 +163,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
         <View style={styles.badges}>
           {isClosed ? (
             <View style={[styles.pill, { backgroundColor: colors.statusErrorSurface, borderRadius: radius.xs }]}>
-              <Text style={[styles.pillText, { color: colors.statusError }]}>Closed</Text>
+              <Text style={[styles.pillText, { color: colors.statusError }]}>{t('store.closed')}</Text>
             </View>
           ) : availability === 'unknown' ? (
             <View
@@ -170,12 +172,12 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
                 { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.xs },
               ]}
             >
-              <Text style={[styles.pillText, { color: colors.textSecondary }]}>Availability unconfirmed</Text>
+              <Text style={[styles.pillText, { color: colors.textSecondary }]}>{t('store.availabilityUnconfirmed')}</Text>
             </View>
           ) : store.deliveryFeePaisa != null && store.deliveryFeePaisa > 0 ? (
             <View style={[styles.pill, { backgroundColor: colors.statusInfoSurface, borderRadius: radius.xs }]}>
               <Text style={[styles.pillText, { color: colors.statusInfo }]}>
-                Delivery {formatPaisa(store.deliveryFeePaisa)}
+                {t('store.deliveryFee').replace('{amount}', formatPaisa(store.deliveryFeePaisa))}
               </Text>
             </View>
           ) : null}
@@ -184,7 +186,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
           {isRow && isOpen && store.freeDeliveryAbovePaisa ? (
             <View style={[styles.pill, { backgroundColor: colors.statusSuccessSurface, borderRadius: radius.xs }]}>
               <Text style={[styles.pillText, { color: colors.statusSuccess }]}>
-                Free above {formatPaisa(store.freeDeliveryAbovePaisa)}
+                {t('store.freeAbove').replace('{amount}', formatPaisa(store.freeDeliveryAbovePaisa))}
               </Text>
             </View>
           ) : null}

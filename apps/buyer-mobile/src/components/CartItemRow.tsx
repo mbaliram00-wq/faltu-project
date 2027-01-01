@@ -7,6 +7,7 @@ import React from 'react';
 import { Image } from 'expo-image';
 import { Text, View, TouchableOpacity } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { useLocale } from '../i18n/LocaleProvider';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { CartStepper } from './CartStepper';
@@ -29,6 +30,7 @@ export interface CartLine {
 
 interface CartItemRowProps {
   item: CartLine;
+  withdrawn?: boolean;
   onInc: () => void;
   onDec: () => void;
   onPress?: () => void;
@@ -36,15 +38,16 @@ interface CartItemRowProps {
   onRemove?: () => void;
 }
 
-export function CartItemRow({ item, onInc, onDec, onPress, onRemove }: CartItemRowProps) {
+export function CartItemRow({ item, withdrawn, onInc, onDec, onPress, onRemove }: CartItemRowProps) {
   const { colors, radius, space, isDark } = useTheme();
-  const unitPaisa = item.unitPricePaisa ?? item.pricePaisa ?? 0;
+  const { t } = useLocale();
+  const unitPaisa = item.unitPricePaisa ?? item.pricePaisa;
   const qty = item.quantity ?? 0;
   // Priced add-ons ride on the line (order-side fold) — per-portion extra.
   const addonPaisa = (item.customizations ?? []).reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
-  const linePaisa = unitPaisa + addonPaisa;
+  const total = unitPaisa == null ? null : formatPaisa((unitPaisa + addonPaisa) * qty);
   const name = item.name ?? `Item ${String(item.productId).slice(0, 8)}`;
-  const outOfStock = item.available === 0;
+  const unavailable = withdrawn ? t('cart.itemUnavailable') : item.available === 0 ? t('cart.noStock') : null;
   const mods = (item.customizations ?? [])
     .map((c) => {
       const label = c.value ? (c.name ? `${c.name}: ${c.value}` : c.value) : c.name;
@@ -52,7 +55,7 @@ export function CartItemRow({ item, onInc, onDec, onPress, onRemove }: CartItemR
     })
     .filter(Boolean)
     .join(', ');
-  const label = `${name}${item.weight ? `, ${item.weight}` : ''}${mods ? `, ${mods}` : ''}, quantity ${qty}, ${formatPaisa(linePaisa * qty)}${outOfStock ? ', out of stock' : ''}`;
+  const label = `${name}${item.weight ? `, ${item.weight}` : ''}${mods ? `, ${mods}` : ''}, quantity ${qty}${total ? ', ' + total : ''}${unavailable ? ', ' + unavailable : ''}`;
 
   return (
     <TouchableOpacity
@@ -94,28 +97,30 @@ export function CartItemRow({ item, onInc, onDec, onPress, onRemove }: CartItemR
             {mods}
           </Text>
         ) : null}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Text style={[type.caption, { color: colors.textMuted }]}>{formatPaisa(unitPaisa)} × {qty}</Text>
-          <Text style={[type.bodyStrong, { color: colors.price }]}>{formatPaisa(linePaisa * qty)}</Text>
-        </View>
-        {outOfStock ? (
+        {unitPaisa != null && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text style={[type.caption, { color: colors.textMuted }]}>{formatPaisa(unitPaisa)} × {qty}</Text>
+            <Text style={[type.bodyStrong, { color: colors.price }]}>{total}</Text>
+          </View>
+        )}
+        {unavailable ? (
           <Text
             style={[type.caption, { color: colors.statusError }]}
             accessibilityRole="alert"
             testID="cart-item-oos"
           >
-            Out of stock — remove to continue
+            {unavailable}
           </Text>
         ) : null}
       </View>
 
-      {outOfStock ? (
+      {unavailable ? (
         <TouchableOpacity
           onPress={onRemove}
           disabled={!onRemove}
           testID="cart-item-remove"
           accessibilityRole="button"
-          accessibilityLabel={`Remove ${name} from cart`}
+          accessibilityLabel={t('cart.removeA11y').replace('{name}', name)}
           style={{
             minHeight: MIN_TAP_TARGET,
             paddingHorizontal: space.sm,
@@ -125,7 +130,7 @@ export function CartItemRow({ item, onInc, onDec, onPress, onRemove }: CartItemR
             borderRadius: radius.sm,
           }}
         >
-          <Text style={[type.label, { color: colors.danger }]}>Remove</Text>
+          <Text style={[type.label, { color: colors.danger }]}>{t('cart.remove')}</Text>
         </TouchableOpacity>
       ) : (
         <CartStepper
@@ -134,7 +139,7 @@ export function CartItemRow({ item, onInc, onDec, onPress, onRemove }: CartItemR
           onAdd={onInc}
           onDec={onDec}
           onInc={onInc}
-          productLabel={`${name}, ${formatPaisa(unitPaisa)}`}
+          productLabel={unitPaisa == null ? name : `${name}, ${formatPaisa(unitPaisa)}`}
           testIds={{ add: 'cart-item-add', inc: 'cart-item-inc', dec: 'cart-item-dec', qty: 'cart-item-qty' }}
         />
       )}

@@ -3,6 +3,7 @@ import { ActivityIndicator, Modal, StyleSheet, Text, TouchableOpacity, View } fr
 import { Feather } from '@expo/vector-icons';
 import { DISABLED_OPACITY } from '@faltu/web-tokens/rn';
 import { useTheme } from '../theme/ThemeProvider';
+import { useLocale } from '../i18n/LocaleProvider';
 import { MIN_TAP_TARGET, type } from '../theme/type';
 
 export interface DialogAction {
@@ -27,6 +28,7 @@ const btnStyle = (colors: ReturnType<typeof useTheme>['colors'], kind: DialogAct
 
 export function DialogModal({ visible, title, body, actions, onClose, loading }: DialogModalProps) {
   const { colors, radius, space } = useTheme();
+  const { t } = useLocale();
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={loading ? undefined : onClose} aria-modal="true">
@@ -41,7 +43,7 @@ export function DialogModal({ visible, title, body, actions, onClose, loading }:
                 onPress={onClose}
                 style={styles.closeBtn}
                 accessibilityRole="button"
-                accessibilityLabel="Close dialog"
+                accessibilityLabel={t('dialog.close')}
               >
                 <Feather name="x" size={18} color={colors.textMuted} />
               </TouchableOpacity>

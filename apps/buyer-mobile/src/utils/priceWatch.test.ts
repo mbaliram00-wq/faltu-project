@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { watchPrices, type PriceSnapshot } from './priceWatch';
+import { reconcilePriceChanges, watchPrices, type PriceSnapshot } from './priceWatch';
 
 const EMPTY: PriceSnapshot = { storeId: null, prices: {} };
 
@@ -46,5 +46,26 @@ describe('watchPrices', () => {
     ]);
     expect(r.changed).toBe(false);
     expect(r.snapshot.prices.p2).toBe(9900);
+  });
+});
+
+describe('reconcilePriceChanges', () => {
+  it('keeps the alert across an unrelated recompute with unchanged prices', () => {
+    const prev: PriceSnapshot = { storeId: 's1', prices: { p1: 5000 } };
+    const r = reconcilePriceChanges(prev, 's1', [{ productId: 'p1', unitPricePaisa: 5000 }]);
+    expect(r.changes).toBeNull();
+    expect(r.snapshot).toEqual(prev);
+  });
+
+  it('clears the alert when the cart empties or the store changes', () => {
+    const prev: PriceSnapshot = { storeId: 's1', prices: { p1: 5000 } };
+    expect(reconcilePriceChanges(prev, 's1', []).changes).toEqual([]);
+    expect(reconcilePriceChanges(prev, 's2', [{ productId: 'p9', unitPricePaisa: 100 }]).changes).toEqual([]);
+  });
+
+  it('emits a new alert when a price actually moves', () => {
+    const prev: PriceSnapshot = { storeId: 's1', prices: { p1: 5000 } };
+    const r = reconcilePriceChanges(prev, 's1', [{ productId: 'p1', unitPricePaisa: 5500 }]);
+    expect(r.changes).toEqual([{ productId: 'p1', beforePaisa: 5000, afterPaisa: 5500 }]);
   });
 });

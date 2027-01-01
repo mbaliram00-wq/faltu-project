@@ -11,7 +11,10 @@ import {
   isTerminalAddItemsError,
 } from '../domain/addItemsIdempotency';
 import { useTheme } from '../theme/ThemeProvider';
+import { useLocale } from '../i18n/LocaleProvider';
+import { formatPaisa } from '../components/PriceText';
 import { useBuyerApi, errorMessage, normalizeError } from '../hooks/useBuyerApi';
+import { isTransientStatus } from '../infrastructure/retryingFetch';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { useCart } from '../state/CartProvider';
 import { useCatalog } from '../state/CatalogContext';
@@ -23,6 +26,16 @@ import { useService } from './ServiceContext';
 import { toast } from '../components/ToastContainer';
 import { logEvent } from '../observability/logger';
 import type { PromoCode } from '@faltu/api-client';
+
+function isRetryableHomeRead(error: unknown): boolean {
+  if (error instanceof Error && error.name === 'AbortError') return false;
+  if (!(error instanceof Error) || 'code' in error) return normalizeError(error).retryable;
+  if ('status' in error && typeof error.status === 'number') return isTransientStatus(error.status);
+  // Android may wrap the transport reason in a Java exception after Expo's prefix.
+  const interrupted = /^fetch failed:/i.test(error.message) &&
+    /\b(?:unexpected end of stream|failed to connect|connection (?:reset|refused))\b/i.test(error.message);
+  return interrupted || normalizeError(error).retryable;
+}
 
 export interface HomeContextValue {
   serviceMode: ServiceMode;
@@ -87,6 +100,7 @@ export function useHome(): HomeContextValue {
 
 export function HomeProvider({ children }: { children: ReactNode }) {
   const { colors, isDark } = useTheme();
+  const { t } = useLocale();
   const { mode: serviceMode, setMode: setServiceMode } = useService();
   const { token, loading: authLoading } = useSecureAuth();
   const buyerId = useBuyerId();
@@ -180,7 +194,8 @@ export function HomeProvider({ children }: { children: ReactNode }) {
     // "Nothing matched that" empty state while the backend is simply down.
     let networkDown = false;
     const track = (e: unknown) => {
-      if (normalizeError(e).retryable) networkDown = true;
+      // Guests already see the global network warning and need the sign-in card.
+      if (token && isRetryableHomeRead(e)) networkDown = true;
     };
     try {
       await api.me().catch(() => null);
@@ -233,7 +248,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         setRecentOrders(visibleOrders);
         setLastOrder(visibleOrders[0] ?? null);
       }
-      setStatus(serviceMode === 'grocery' && category ? `Showing ${category}` : '');
+      setStatus(serviceMode === 'grocery' && category ? t('home.showingCategory').replace('{category}', category) : '');
     } catch (e) {
       if (isCurrent()) setStatus(errorMessage(e));
     } finally {
@@ -244,7 +259,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
     }
-  }, [api, citySlug, storeId, category, serviceMode, loadProducts, loadStores, locServiceable, locCitySlug, hasPin, pinUnconfirmed, serviceableStoreIds, loadScope, setStoreId, buyerScope, isCurrentBuyerScope]);
+  }, [api, token, citySlug, storeId, category, serviceMode, loadProducts, loadStores, locServiceable, locCitySlug, hasPin, pinUnconfirmed, serviceableStoreIds, loadScope, setStoreId, buyerScope, isCurrentBuyerScope, t]);
 
   // Auth hydrates from SecureStore asynchronously — wait for it so cold start
   // fires exactly one load (mount-load + token-load used to double-fetch every
@@ -321,15 +336,15 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       if (!storeId) return;
       const cartStoreId = cart?.storeId;
       if (cartStoreId && cartStoreId !== storeId) {
-        Alert.alert('Different store', 'Your cart has items from another store. Clear cart and add from this store?', [
-          { text: 'Cancel', style: 'cancel' },
+        Alert.alert(t('cart.differentStoreTitle'), t('cart.differentStoreBody'), [
+          { text: t('cart.cancel'), style: 'cancel' },
           {
-            text: 'Clear & add',
+            text: t('cart.clearAndAdd'),
             onPress: () => {
               void (async () => {
                 await clearCart();
                 await addToCart(storeId, productId);
-                toast('success', 'Added to cart');
+                toast('success', t('cart.added'));
               })();
             },
           },
@@ -338,60 +353,60 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       }
       try {
         await addToCart(storeId, productId);
-        toast('success', 'Added to cart');
+        toast('success', t('cart.added'));
       } catch (e) {
-        toast('error', 'Failed to add to cart');
+        toast('error', t('cart.addFailed'));
         setStatus(errorMessage(e));
       }
     },
-    [addToCart, storeId, cart, clearCart],
+    [addToCart, storeId, cart, clearCart, t],
   );
 
   const handleSetQty = useCallback(
     async (productId: string, next: number) => {
       try {
         await setQty(productId, Math.min(Math.max(next, 0), 99));
-        toast('info', next === 0 ? 'Removed from cart' : `Qty → ${next}`);
+        toast('info', next === 0 ? t('cart.removed') : t('cart.quantity').replace('{count}', String(next)));
       } catch (e) {
-        toast('error', 'Failed to update quantity');
+        toast('error', t('cart.qtyUpdateFailed'));
         setStatus(errorMessage(e));
       }
     },
-    [setQty],
+    [setQty, t],
   );
   const handleAdjustQty = useCallback(
     async (productId: string, delta: number) => {
       try {
         await adjustQty(productId, delta);
       } catch (e) {
-        toast('error', 'Failed to update quantity');
+        toast('error', t('cart.qtyUpdateFailed'));
         setStatus(errorMessage(e));
       }
     },
-    [adjustQty],
+    [adjustQty, t],
   );
 
   const handleRemoveFromCart = useCallback(
     async (productId: string) => {
-      try { await removeFromCart(productId); toast('info', 'Removed from cart'); }
-      catch (e) { toast('error', 'Failed to remove from cart'); setStatus(errorMessage(e)); }
+      try { await removeFromCart(productId); toast('info', t('cart.removed')); }
+      catch (e) { toast('error', t('cart.removeFailed')); setStatus(errorMessage(e)); }
     },
-    [removeFromCart],
+    [removeFromCart, t],
   );
 
   const handleClearCart = useCallback(async () => {
-    try { await clearCart(); toast('info', 'Cart cleared'); }
+    try { await clearCart(); toast('info', t('cart.clearSuccess')); }
     catch (e) { setStatus(errorMessage(e)); }
-  }, [clearCart]);
+  }, [clearCart, t]);
 
   const handleReorder = useCallback(
     async (orderId?: string) => {
       setLoading(true);
-      try { await reorder(orderId); toast('success', 'Reordered!'); }
+      try { await reorder(orderId); toast('success', t('cart.reordered')); }
       catch (e) { setStatus(errorMessage(e)); }
       finally { setLoading(false); }
     },
-    [reorder],
+    [reorder, t],
   );
 
   // Direct prepaid quick-buy is deliberately disabled by the checkout domain.
@@ -404,10 +419,10 @@ export function HomeProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         if (!isCurrentBuyerScope(buyerScope)) return;
         setStatus(errorMessage(e));
-        toast('info', 'Add the item to your cart and choose a payment method.');
+        toast('info', t('cart.payMethodHint'));
       }
     },
-    [api, storeId, buyerScope, isCurrentBuyerScope],
+    [api, storeId, buyerScope, isCurrentBuyerScope, t],
   );
 
   const addOrderItems = useCallback(
@@ -463,12 +478,36 @@ export function HomeProvider({ children }: { children: ReactNode }) {
           setLastOrder(visibleOrders.find((order: any) => String(order.id) === String(o.id)) ?? visibleOrders[0] ?? o);
         }
         const sec = Math.ceil(((o as any).addItemsWindowMsRemaining ?? 0) / 1000);
-        toast('success', `Added to order · ${sec}s left`);
-        setStatus(
-          `Added +${o.addedPaisa ?? '?'}p · total ${o.totalPaisa}p` +
-            (o.paymentAmountPaisa != null ? ` · pay ${o.paymentAmountPaisa}p` : '') +
-            ` · ${sec}s left`,
-        );
+        toast('success', t('cart.addedToOrder').replace('{seconds}', String(sec)));
+        const addedLabel = o.addedPaisa != null ? formatPaisa(o.addedPaisa) : null;
+        const totalLabel = formatPaisa(o.totalPaisa);
+        const secondsLabel = String(sec);
+        if (o.paymentAmountPaisa != null) {
+          const payLabel = formatPaisa(o.paymentAmountPaisa);
+          setStatus(
+            addedLabel != null
+              ? t('home.orderUpdatedPay')
+                  .replace('{added}', addedLabel)
+                  .replace('{total}', totalLabel)
+                  .replace('{pay}', payLabel)
+                  .replace('{seconds}', secondsLabel)
+              : t('home.orderUpdatedPayUnknown')
+                  .replace('{total}', totalLabel)
+                  .replace('{pay}', payLabel)
+                  .replace('{seconds}', secondsLabel),
+          );
+        } else {
+          setStatus(
+            addedLabel != null
+              ? t('home.orderUpdated')
+                  .replace('{added}', addedLabel)
+                  .replace('{total}', totalLabel)
+                  .replace('{seconds}', secondsLabel)
+              : t('home.orderUpdatedUnknown')
+                  .replace('{total}', totalLabel)
+                  .replace('{seconds}', secondsLabel),
+          );
+        }
       } catch (e) {
         if (isTerminalAddItemsError(e)) {
           await clearAddItemsRequestKey(AsyncStorage, orderId, productId, 1).catch(() => undefined);
@@ -483,7 +522,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [api, visibleRecentOrders, buyerScope, isCurrentBuyerScope],
+    [api, visibleRecentOrders, buyerScope, isCurrentBuyerScope, t],
   );
 
   return (

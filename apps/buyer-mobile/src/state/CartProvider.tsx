@@ -415,11 +415,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     if (!storeId || priceHydrating.current === storeId) return;
     const stamp = (table: Record<string, number>) =>
       setCart((cur) =>
-        cur && String(cur.storeId ?? '') === storeId
+        cur && String(cur.storeId ?? '') === storeId &&
+          cur.items.some(i => i.unitPricePaisa == null && table[i.productId] != null)
           ? {
               ...cur,
               items: cur.items.map((i) =>
-                i.unitPricePaisa != null ? i : { ...i, unitPricePaisa: table[String(i.productId)] ?? 0 },
+                i.unitPricePaisa != null || table[i.productId] == null ? i : { ...i, unitPricePaisa: table[i.productId] },
               ),
             }
           : cur,
@@ -434,7 +435,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       .searchCatalog(storeId, {})
       .then((r) => {
         const t: Record<string, number> = {};
-        for (const p of r.products ?? []) t[String(p.id)] = p.pricePaisa ?? 0;
+        for (const p of r.products ?? []) {
+          if (p.storeId === storeId && p.pricePaisa != null) t[p.id] = p.pricePaisa;
+        }
         priceTables.current[storeId] = t;
         stamp(t);
       })

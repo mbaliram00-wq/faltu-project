@@ -240,7 +240,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
   const canAddItems = Boolean(store) && !closed && !storeError && !menuError && !menuRefreshing && !loading && deliveryState === 'available';
   const orderabilityLabel = deliveryState === 'checking' ? t('search.deliveryChecking')
     : deliveryState === 'unknown' ? t(hasPin ? 'search.deliveryUnknown' : 'search.deliverySetAddress')
-    : closed ? 'Closed' : menuError ? t('detail.staleStore') : !canAddItems ? t('detail.updatingStore') : undefined;
+    : closed ? t('store.closed') : menuError ? t('detail.staleStore') : !canAddItems ? t('detail.updatingStore') : undefined;
 
   const cartItems = useMemo(() => {
     const map: Record<string, number> = {};
@@ -364,7 +364,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
           testID="store-name"
           accessibilityRole="header"
         >
-          {store?.name ?? 'Store'}
+          {store?.name ?? t('store.fallbackName')}
         </Text>
         {store?.location ? (
           <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]}>
@@ -383,18 +383,18 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
           ) : null}
           {status.etaMinutes != null ? (
             <Text style={[type.caption, { color: colors.textMuted }]} testID="store-eta">
-              · {status.etaMinutes} min
+              · {t('common.minutes').replace('{minutes}', String(status.etaMinutes))}
             </Text>
           ) : null}
           {status.deliveryFeePaisa != null ? (
             <Text style={[type.caption, { color: colors.textMuted }]} testID="store-fee">
-              · {formatPaisa(status.deliveryFeePaisa)} delivery
+              · {t('store.deliveryFee').replace('{amount}', formatPaisa(status.deliveryFeePaisa))}
             </Text>
           ) : null}
         </View>
         {status.freeAbovePaisa != null && status.deliveryFeePaisa != null ? (
           <Text style={[type.caption, { color: colors.accent, marginTop: 2 }]} testID="store-free-above">
-            Free delivery above {formatPaisa(status.freeAbovePaisa)}
+            {t('store.freeDeliveryAbove').replace('{amount}', formatPaisa(status.freeAbovePaisa))}
           </Text>
         ) : null}
         {/* Unknown hours render no pill — a guess is worse than silence. */}
@@ -405,8 +405,10 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
           >
             <Text style={[type.label, { color: status.isOpen ? colors.textOnAccentPrimary : colors.textOnError }]}>
               {status.isOpen
-                ? 'Open now'
-                : `Closed${status.opensAt ? ` · Opens ${status.opensAt}` : ''}`}
+                ? t('store.openNow')
+                : status.opensAt
+                  ? t('store.closedOpens').replace('{time}', status.opensAt)
+                  : t('store.closed')}
             </Text>
           </View>
         ) : null}
@@ -509,7 +511,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
             <Text style={[type.body, { color: colors.textSecondary }]}>{store.location}</Text>
           ) : null}
           <Text style={[type.body, { color: colors.textSecondary }]}>
-            {status.hoursLabel ? `Hours: ${status.hoursLabel}` : 'Hours vary by day'}
+            {status.hoursLabel ? t('store.hours').replace('{hours}', status.hoursLabel) : t('store.hoursVary')}
           </Text>
           {status.etaMinutes != null ? (
             <Text style={[type.body, { color: colors.textSecondary }]}>{t('detail.deliveryIn').replace('{eta}', `~${status.etaMinutes} ${t('tracking.minutes')}`)}</Text>
@@ -521,7 +523,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
           ) : null}
           {status.freeAbovePaisa != null ? (
             <Text style={[type.body, { color: colors.textSecondary }]}>
-              Free delivery above {formatPaisa(status.freeAbovePaisa)}
+              {t('store.freeDeliveryAbove').replace('{amount}', formatPaisa(status.freeAbovePaisa))}
             </Text>
           ) : null}
           {store?.rating?.average != null ? (

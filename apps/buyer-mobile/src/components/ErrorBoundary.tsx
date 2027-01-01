@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { logError } from '../observability/logger';
 import { useTheme } from '../theme/ThemeProvider';
+import { useLocale } from '../i18n/LocaleProvider';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -11,12 +12,13 @@ interface ErrorBoundaryState {
 // ponytail: thin wrapper to inject theme into class component
 function ThemedFallback({ message, onRetry }: { message: string; onRetry: () => void }) {
   const { colors } = useTheme();
+  const { t } = useLocale();
   return (
     <View style={[styles.box, { backgroundColor: colors.bg }]}>
-      <Text style={[styles.title, { color: colors.statusError }]}>Couldn’t load this screen</Text>
-      <Text style={[styles.msg, { color: colors.textMuted }]}>Try again. Your cart is still here.</Text>
+      <Text style={[styles.title, { color: colors.statusError }]}>{t('error.screenTitle')}</Text>
+      <Text style={[styles.msg, { color: colors.textMuted }]}>{t('error.screenBody')}</Text>
       <TouchableOpacity style={[styles.btn, { backgroundColor: colors.accent }]} onPress={onRetry} accessibilityRole="button">
-        <Text style={[styles.btnText, { color: colors.textOnAccentPrimary }]}>Try Again</Text>
+        <Text style={[styles.btnText, { color: colors.textOnAccentPrimary }]}>{t('error.tryAgain')}</Text>
       </TouchableOpacity>
     </View>
   );

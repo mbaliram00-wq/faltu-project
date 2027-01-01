@@ -285,7 +285,7 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
     [status, eta, etaRange, showArrivalEstimate, overdue, t],
   );
   const itemCount = order?.items?.length ?? 0;
-  const storeName = String(order?.store?.name ?? 'Store');
+  const storeName = String(order?.store?.name ?? t('store.fallbackName'));
   const address = String(order?.deliveryAddress ?? order?.addressLine1 ?? '');
 
   const confirmCancel = useCallback(() => {
@@ -412,11 +412,15 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
               through the poller (which stops at terminal states). */}
           {!error && riderMode === 'map' ? <RiderMap lat={riderPos!.lat} lng={riderPos!.lng} /> : null}
 
-          {/* Progress stepper with real event timestamps */}
-          <View style={styles.card}>
-            <Text style={styles.cardLabel}>{t('tracking.progress')}</Text>
-            <TrackingTimelineView timeline={timeline} times={stepTimes} />
-          </View>
+          {/* Progress stepper with real event timestamps. Terminal cancelled/refunded
+              orders must not show future pending steps; the hero already states
+              the final outcome. */}
+          {status !== 'CANCELLED' && status !== 'REFUNDED' ? (
+            <View style={styles.card}>
+              <Text style={styles.cardLabel}>{t('tracking.progress')}</Text>
+              <TrackingTimelineView timeline={timeline} times={stepTimes} />
+            </View>
+          ) : null}
 
           {/* Rider / delivery partner */}
           {!error && riderMode === 'map' ? (

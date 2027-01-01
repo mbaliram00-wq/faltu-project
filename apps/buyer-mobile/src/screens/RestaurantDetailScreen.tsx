@@ -308,12 +308,14 @@ function RestaurantDetailContent({ storeId }: { storeId: string }) {
   const onShare = useCallback(async () => {
     try {
       await Share.share({
-        message: `${store?.name ?? 'Restaurant'} on Faltu — https://faltu.com/restaurant/${storeId}`,
+        message: t('store.shareMessage')
+          .replace('{name}', store?.name ?? t('store.fallbackRestaurant'))
+          .replace('{url}', `https://faltu.com/restaurant/${storeId}`),
       });
     } catch {
       // share sheet dismissed / unavailable — silent
     }
-  }, [store?.name, storeId]);
+  }, [store?.name, storeId, t]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const storeMatchesRoute = Boolean(store && String(store.id) === String(storeId));
@@ -429,10 +431,12 @@ function RestaurantDetailContent({ storeId }: { storeId: string }) {
             ]}
           >
             {availability === 'closed'
-              ? `Closed${store?.openLocal ? ` · Opens ${store.openLocal}` : ''}`
+              ? store?.openLocal
+                ? t('store.closedOpens').replace('{time}', store.openLocal)
+                : t('store.closed')
               : availability === 'open'
-                ? 'Open now'
-                : 'Availability not confirmed'}
+                ? t('store.openNow')
+                : t('store.availabilityNotConfirmed')}
           </Text>
         </View>
         {hasDeliveryPin && outletDeliveryState === 'checking' ? (
@@ -441,7 +445,7 @@ function RestaurantDetailContent({ storeId }: { storeId: string }) {
             testID="restaurant-delivery-checking"
             accessibilityLiveRegion="polite"
           >
-            Checking delivery to this address…
+            {t('search.deliveryChecking')}
           </Text>
         ) : null}
         {hasDeliveryPin && outletDeliveryState === 'unavailable' ? (
@@ -572,8 +576,8 @@ function RestaurantDetailContent({ storeId }: { storeId: string }) {
           ) : null}
           <Text style={[type.body, { color: colors.textSecondary }]}>
             {store?.openLocal && store?.closeLocal
-              ? `Hours: ${store.openLocal} – ${store.closeLocal}`
-              : 'Hours vary by day'}
+              ? t('store.hours').replace('{hours}', `${store.openLocal} – ${store.closeLocal}`)
+              : t('store.hoursVary')}
           </Text>
           {status.etaLabel ? <Text style={[type.body, { color: colors.textSecondary }]}>{t('detail.deliveryIn').replace('{eta}', status.etaLabel)}</Text> : null}
           {status.feeLabel ? <Text style={[type.body, { color: colors.textSecondary }]}>{status.feeLabel}</Text> : null}

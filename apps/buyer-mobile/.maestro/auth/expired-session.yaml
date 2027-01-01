@@ -36,23 +36,23 @@ tags:
 # Profile grew (profile card, Wallet/Addresses rows) — Settings now sits under
 # the floating tab bar, so a bare tap hits the Cart tab instead. The bare
 # `scroll` (same trick settings/hub.yaml uses) lifts the row above the bar.
-- scroll
-- tapOn: "Settings"
+- scrollUntilVisible:
+    element:
+      id: "profile-settings"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: "profile-settings"
 - extendedWaitUntil:
     visible: "Appearance"
     timeout: 15000
-# The Developer block sits last on a screen that grew a profile card, Wallet
-# row and address summary — it is below the fold, and `extendedWaitUntil`
-# never scrolls (it timed out at "Developer" on 2026-09-30). Scroll it up
-# before touching the field underneath.
+# A tap below the Developer heading can hit Android's Back button.
 - scrollUntilVisible:
-    element: "Developer"
+    element: "JWT authentication token"
     direction: DOWN
     centerElement: true
-    timeout: 15000
-- tapOn:
-    below:
-      text: "Developer"
+    timeout: 30000
+- tapOn: "JWT authentication token"
 - inputText: "!"
 - hideKeyboard
 
@@ -79,16 +79,10 @@ tags:
     id: "auth-dev-login"
 
 # --- and a fresh sign-in works again ----------------------------------------
-# The forced 401 teardown leaves the stale ADR-024 cookie pair (faltu_session +
-# faltu_csrf) in the native cookie jar; csrfGuard then 403s the dev-login POST
-# with CSRF_INVALID until the tracked session-teardown fix lands — relaunch
-# clean before verifying fresh sign-in.
-- launchApp:
-    clearState: true
-- extendedWaitUntil:
-    visible:
-      id: "home-search-entry"
-    timeout: 20000
+# The forced 401 teardown previously left the stale ADR-024 cookie pair in the
+# native jar, which made csrfGuard reject the dev-login POST. Auth entry routes
+# are now CSRF-exempt, so the same (still-poisoned) app session can sign in
+# again without clearing app data.
 - tapOn:
     id: "tab-profile"
 - extendedWaitUntil:

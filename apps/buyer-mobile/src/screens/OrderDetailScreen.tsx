@@ -263,19 +263,19 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
           subtotalPaisa={(order.items ?? []).reduce((s: number, it: any) => s + (it.unitPricePaisa ?? 0) * (it.quantity ?? 0), 0)}
           deliveryPaisa={typeof order.deliveryFeePaisa === 'number' ? order.deliveryFeePaisa : null}
         />
-        <Text style={[type.bodyStrong, { color: colors.text }]}>{order.paymentMethod === 'COD' ? 'Pay on delivery' : payment?.provider === 'youpi' ? 'UPI via YouPI' : 'Online payment'}</Text>
+        <Text style={[type.bodyStrong, { color: colors.text }]}>{order.paymentMethod === 'COD' ? t('orderDetail.payOnDelivery') : payment?.provider === 'youpi' ? t('orderDetail.upiYoupi') : t('orderDetail.onlinePayment')}</Text>
         {order.paymentMethod === 'COD' ? (
           <>
-            <Text style={styles.muted}>Recorded collection status: {order.codStatus ?? 'Unknown'}</Text>
+            <Text style={styles.muted}>{t('orderDetail.collectionStatus').replace('{status}', order.codStatus ?? t('orderDetail.unknown'))}</Text>
             {typeof order.codDuePaisa === 'number' && typeof order.codCollectedPaisa === 'number' &&
               Number.isSafeInteger(order.codDuePaisa) && Number.isSafeInteger(order.codCollectedPaisa) &&
               order.codDuePaisa >= 0 && order.codCollectedPaisa >= 0 && order.codCollectedPaisa <= order.codDuePaisa ? (
-                <Text style={styles.muted}>Collected {formatPaisa(order.codCollectedPaisa)} · Outstanding {formatPaisa(order.codDuePaisa - order.codCollectedPaisa)}</Text>
-              ) : <Text style={styles.muted}>Collection amount unavailable. Refresh to check.</Text>}
+                <Text style={styles.muted}>{t('orderDetail.collectedOutstanding').replace('{collected}', formatPaisa(order.codCollectedPaisa)).replace('{outstanding}', formatPaisa(order.codDuePaisa - order.codCollectedPaisa))}</Text>
+              ) : <Text style={styles.muted}>{t('orderDetail.collectionUnavailable')}</Text>}
           </>
         ) : payment?.orderId === order.id ? (
-          <Text style={styles.muted}>{payment.status === 'PENDING' ? 'Payment pending verification. Do not pay again until you check this order.' : t('orderDetail.paymentStatus').replace('{status}', localizedStatusLabel(String(payment.status), t))}</Text>
-        ) : <Text style={styles.muted}>Payment status unavailable. Refresh to check before paying again.</Text>}
+          <Text style={styles.muted}>{payment.status === 'PENDING' ? t('orderDetail.paymentPendingVerify') : t('orderDetail.paymentStatus').replace('{status}', localizedStatusLabel(String(payment.status), t))}</Text>
+        ) : <Text style={styles.muted}>{t('orderDetail.paymentUnavailable')}</Text>}
       </View>
 
       {/* Address */}
