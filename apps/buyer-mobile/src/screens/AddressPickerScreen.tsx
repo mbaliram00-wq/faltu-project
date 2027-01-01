@@ -230,15 +230,19 @@ function AddressPickerContent({ signedIn }: { signedIn: boolean }) {
         return;
       }
       // Current location remains usable locally if account sync is offline;
-      // a signed-in buyer also updates the server-side primary pin.
+      // a signed-in buyer also updates the server-side primary pin. Do not
+      // leave the screen when that server sync fails: the buyer can retry
+      // instead of carrying a silently inconsistent selected pin.
+      let serverSyncFailed = false;
       if (signedIn) {
         try {
           await api.setDeliveryPin(fix.lat, fix.lng);
         } catch (e) {
+          serverSyncFailed = true;
           if (active.current) toast('error', t('addr.selectionFailed').replace('{error}', errorMessage(e)));
         }
       }
-      if (active.current) navigation.goBack();
+      if (active.current && !serverSyncFailed) navigation.goBack();
     } finally {
       actionLock.current = false;
       if (active.current) setLocating(false);

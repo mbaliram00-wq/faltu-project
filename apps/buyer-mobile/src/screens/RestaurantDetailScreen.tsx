@@ -549,7 +549,7 @@ function RestaurantDetailContent({ storeId }: { storeId: string }) {
             <Text style={[type.label, { color: vegOnly ? colors.statusSuccess : colors.text }]}>{t('detail.veg')}</Text>
           </TouchableOpacity>
           <Text style={[type.caption, { color: colors.textMuted }]} testID="restaurant-item-count">
-            {visibleCount} {visibleCount === 1 ? 'item' : 'items'}
+            {visibleCount} {t(visibleCount === 1 ? 'category.item' : 'category.items')}
           </Text>
         </View>
       ) : null}
