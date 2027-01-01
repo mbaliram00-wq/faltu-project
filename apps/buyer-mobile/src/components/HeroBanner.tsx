@@ -102,13 +102,13 @@ function HeroBannerContent({ slides, onPress, width, largeText }: HeroBannerProp
               {slide.cta ? (
                 <View style={[styles.cta, { backgroundColor: colors.surface, borderRadius: radius.sm }]}>
                   <Text style={[type.label, { color: actionForeground, flexShrink: 1 }]}>{slide.cta}</Text>
-                  <Feather name="arrow-right" size={14} color={actionForeground} accessible={false} />
+                  <Feather name="arrow-right" size={14} color={actionForeground} accessible={false}  importantForAccessibility="no" />
                 </View>
               ) : null}
             </View>
             {slide.icon && !largeText ? (
               <View style={[styles.iconWrap, { backgroundColor: colors.surface }]}>
-                <Feather name={slide.icon} size={20} color={actionForeground} accessible={false} />
+                <Feather name={slide.icon} size={20} color={actionForeground} accessible={false}  importantForAccessibility="no" />
               </View>
             ) : null}
           </TouchableOpacity>

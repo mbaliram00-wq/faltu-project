@@ -333,7 +333,7 @@ function RestaurantDetailContent({ storeId }: { storeId: string }) {
     return (
       <View style={styles.root}>
         <ScreenHeader title={t('detail.restaurantTitle')} onBack={() => navigation.goBack()} />
-        <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void load()} />
+        <EmptyStateView kind="error" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void load()} />
       </View>
     );
   }
@@ -374,7 +374,7 @@ function RestaurantDetailContent({ storeId }: { storeId: string }) {
           accessibilityRole="button"
           accessibilityLabel={t('detail.back')}
         >
-          <Feather name="arrow-left" size={20} color={colors.textOnAccent} />
+          <Feather name="arrow-left" size={20} color={colors.textOnAccent}  importantForAccessibility="no" />
         </TouchableOpacity>
         <TouchableOpacity
           onPress={() => void onShare()}
@@ -383,7 +383,7 @@ function RestaurantDetailContent({ storeId }: { storeId: string }) {
           accessibilityRole="button"
           accessibilityLabel={t('detail.shareRestaurant')}
         >
-          <Feather name="share-2" size={18} color={colors.textOnAccent} />
+          <Feather name="share-2" size={18} color={colors.textOnAccent}  importantForAccessibility="no" />
         </TouchableOpacity>
       </View>
 
@@ -393,7 +393,7 @@ function RestaurantDetailContent({ storeId }: { storeId: string }) {
         <View style={styles.metaRow}>
           {store?.rating?.average != null ? (
             <View style={styles.rating}>
-              <Feather name="star" size={14} color={colors.rating} />
+              <Feather name="star" size={14} color={colors.rating}  importantForAccessibility="no" />
               <Text style={[type.label, { color: colors.text }]}>{store.rating.average.toFixed(1)}</Text>
               {store.rating?.count != null ? <Text style={[type.caption, { color: colors.textMuted }]}>({store.rating.count})</Text> : null}
             </View>
@@ -470,7 +470,7 @@ function RestaurantDetailContent({ storeId }: { storeId: string }) {
 
       {/* Search */}
       <View style={[styles.searchRow, { borderColor: colors.borderStrong, backgroundColor: colors.surface, borderRadius: radius.md }]}>
-        <Feather name="search" size={16} color={colors.textMuted} />
+        <Feather name="search" size={16} color={colors.textMuted}  importantForAccessibility="no" />
         <TextInput
           style={[styles.searchInput, { color: colors.text }]}
           value={query}
@@ -492,7 +492,7 @@ function RestaurantDetailContent({ storeId }: { storeId: string }) {
             testID="restaurant-menu-clear"
             style={styles.clearBtn}
           >
-            <Feather name="x" size={18} color={colors.textMuted} />
+            <Feather name="x" size={18} color={colors.textMuted}  importantForAccessibility="no" />
           </TouchableOpacity>
         ) : null}
       </View>
@@ -567,7 +567,7 @@ function RestaurantDetailContent({ storeId }: { storeId: string }) {
         accessibilityLabel={t('detail.aboutRestaurant')}
       >
         <Text style={[type.section, { color: colors.text }]}>{t('detail.about')}</Text>
-        <Feather name={aboutOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} />
+        <Feather name={aboutOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted}  importantForAccessibility="no" />
       </TouchableOpacity>
       {aboutOpen ? (
         <View style={styles.aboutBody}>
@@ -584,7 +584,7 @@ function RestaurantDetailContent({ storeId }: { storeId: string }) {
           {status.freeAboveLabel ? <Text style={[type.body, { color: colors.textSecondary }]}>{status.freeAboveLabel}</Text> : null}
           {store?.rating?.average != null ? (
             <Text style={[type.body, { color: colors.textSecondary }]}>
-              Rated {store.rating.average.toFixed(1)}{store.rating?.count != null ? ` (${store.rating.count} ratings)` : ''}
+              {t('store.rated').replace('{rating}', store.rating.average.toFixed(1))}{store.rating?.count != null ? ` (${store.rating.count})` : ''}
             </Text>
           ) : null}
         </View>
@@ -676,7 +676,7 @@ function RestaurantDetailContent({ storeId }: { storeId: string }) {
           loading || menuRefreshing || refreshing ? (
             <SkeletonView blocks={STORE_SKELETON} />
           ) : menuError ? (
-            <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} ctaLabel={t('detail.retryMenu')} onCTA={retryMenu} />
+            <EmptyStateView kind="error" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} ctaLabel={t('detail.retryMenu')} onCTA={retryMenu} />
           ) : query.trim() || vegOnly ? (
             <EmptyStateView kind="search" ctaLabel={t(query.trim() ? 'detail.clearSearch' : 'category.clearFilters')}
               onCTA={() => { setQuery(''); setVegOnly(false); void loadMenu(''); }} />

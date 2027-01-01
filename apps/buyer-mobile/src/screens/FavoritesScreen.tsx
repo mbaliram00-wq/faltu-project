@@ -42,6 +42,7 @@ function FavoritesContent({ signedIn }: { signedIn: boolean }) {
   // First load must not flash "Nothing saved yet" — skeletons hold the space.
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [addAllBusy, setAddAllBusy] = useState(false);
 
   const requestId = useRef(0);
   const focused = useRef(false);
@@ -88,6 +89,8 @@ function FavoritesContent({ signedIn }: { signedIn: boolean }) {
     try {
       await removeSavedFavorite(id);
       if (focused.current) await load();
+    } catch (e) {
+      toast('error', errorMessage(e) || t('favorites.updateFailed'));
     } finally {
       removing.current.delete(id);
     }
@@ -112,11 +115,15 @@ function FavoritesContent({ signedIn }: { signedIn: boolean }) {
   }, [products]);
 
   const addAll = async () => {
+    if (addAllBusy) return;
+    setAddAllBusy(true);
     try {
       const r = await api.favsToCart();
       toast('success', t('favorites.addSuccess').replace('{count}', String(r.added)));
     } catch (e) {
       toast('error', errorMessage(e));
+    } finally {
+      setAddAllBusy(false);
     }
   };
 
@@ -125,7 +132,7 @@ function FavoritesContent({ signedIn }: { signedIn: boolean }) {
       <ScreenHeader
         title={t('favorites.title')}
         onBack={() => navigation.goBack()}
-        right={items.length ? <AppButton title={t('favorites.addAll')} onPress={() => void addAll()} /> : undefined}
+        right={items.length ? <AppButton title={t('favorites.addAll')} onPress={() => void addAll()} disabled={addAllBusy} /> : undefined}
       />
         <FlatList
           style={{ flex: 1 }}
@@ -138,7 +145,7 @@ function FavoritesContent({ signedIn }: { signedIn: boolean }) {
           contentContainerStyle={{ flexGrow: 1 }}
           ListEmptyComponent={
             !signedIn ? <EmptyStateView kind="favorites" title={t('aux.signInTitle')} body={t('aux.signInBody')} ctaLabel={t('favorites.browse')} onCTA={() => (navigation as any).navigate('home')} /> :
-            error ? <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void load()} /> : loading || refreshing ? (
+            error ? <EmptyStateView kind="error" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void load()} /> : loading || refreshing ? (
               <SkeletonView
                 count={4}
                 blocks={[

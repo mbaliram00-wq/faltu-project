@@ -12,6 +12,7 @@ import {
   TouchableOpacity,
   View,
   ActivityIndicator,
+  useWindowDimensions,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
@@ -35,6 +36,8 @@ export function AuthScreen() {
   const { colors } = useTheme();
   const { t } = useLocale();
   const { setToken } = useSecureAuth();
+  const { width } = useWindowDimensions();
+  const compact = width < 360;
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const resumeCheckout = useMemo(() => checkoutResumeParams(route.params), [route.params]);
@@ -131,7 +134,7 @@ export function AuthScreen() {
     }
   }, [completeSignIn]);
 
-  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const styles = useMemo(() => makeStyles(colors, compact), [colors, compact]);
   const bottomChrome = useBottomChrome(false);
   const phoneDigits = phone.replace(/\D/g, '');
   const phoneReady = phoneDigits.length === 10;
@@ -156,12 +159,12 @@ export function AuthScreen() {
             accessibilityLabel={t('auth.backToCart')}
             testID="auth-back-to-cart"
           >
-            <Feather name="arrow-left" size={16} color={colors.accent} />
+            <Feather name="arrow-left" size={16} color={colors.accent}  importantForAccessibility="no" />
             <Text style={[type.label, { color: colors.accent }]}>{t('auth.backToCart')}</Text>
           </TouchableOpacity>
         ) : null}
         <View style={styles.header}>
-          <Feather name="lock" size={32} color={colors.accent} />
+          <Feather name="lock" size={32} color={colors.accent}  importantForAccessibility="no" />
           <Text style={styles.title}>{t('auth.title')}</Text>
           <Text style={styles.subtitle}>
             {phase === 'phone'
@@ -200,16 +203,14 @@ export function AuthScreen() {
             >
               {loading ? <ActivityIndicator size="small" color={colors.textOnAccentPrimary} /> : <Text style={[styles.btnText, { color: colors.textOnAccentPrimary }]}>{t('auth.continue')}</Text>}
             </TouchableOpacity>
-            <Text style={styles.legal}>
-              By continuing, you agree to our Terms of Service and Privacy Policy.
-            </Text>
+            <Text style={styles.legal}>{t('auth.legal')}</Text>
           </View>
         ) : (
           <View style={styles.form}>
             <View style={styles.otpContainer}>
               <TextInput
                 ref={otpInputRef}
-                style={styles.otpHiddenInput}
+                style={styles.otpInputOverlay}
                 value={otp}
                 onChangeText={(value: string) => setOtp(value.replace(/\D/g, '').slice(0, otpLength))}
                 keyboardType="number-pad"
@@ -217,20 +218,25 @@ export function AuthScreen() {
                 autoFocus
                 autoComplete="sms-otp"
                 textContentType="oneTimeCode"
+                caretHidden
                 accessibilityLabel={t('auth.otpLabel')}
+                accessibilityHint={t('auth.otpShort')}
                 testID="auth-otp-input"
               />
-              <View style={styles.otpCells}>
+              <View
+                style={styles.otpCells}
+                pointerEvents="none"
+                accessible={false}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              >
                 {otpCells.map((digit, i) => (
-                  <TouchableOpacity
+                  <View
                     key={i}
-                    style={[styles.otpCell, { borderColor: colors.borderStrong, backgroundColor: colors.surface }]}
-                    onPress={() => otpInputRef.current?.focus()}
-                    accessibilityRole="button"
-                    accessibilityLabel={`OTP digit ${i + 1}`}
+                    style={[styles.otpCell, { borderColor: i === otp.length ? colors.accent : colors.borderStrong, backgroundColor: colors.surface }]}
                   >
                     <Text style={[styles.otpDigit, { color: colors.text }]}>{digit}</Text>
-                  </TouchableOpacity>
+                  </View>
                 ))}
               </View>
             </View>
@@ -251,11 +257,11 @@ export function AuthScreen() {
               disabled={cooldown > 0 || loading}
               testID="auth-resend-otp"
               accessibilityRole="button"
-              accessibilityLabel={cooldown > 0 ? `${t('auth.resendIn')} ${cooldown}` : t('auth.resend')}
-              accessibilityState={{ disabled: cooldown > 0 || loading }}
+              accessibilityLabel={cooldown > 0 ? t('auth.resendInSeconds').replace('{seconds}', String(cooldown)) : t('auth.resend')}
+              accessibilityState={{ disabled: cooldown > 0 || loading, busy: loading }}
             >
               <Text style={[styles.btnText, { color: cooldown > 0 ? colors.textMuted : colors.text }]}>
-                {cooldown > 0 ? `${t('auth.resendIn')} ${cooldown}s` : t('auth.resend')}
+                {cooldown > 0 ? t('auth.resendInSeconds').replace('{seconds}', String(cooldown)) : t('auth.resend')}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -289,11 +295,11 @@ export function AuthScreen() {
   );
 }
 
-function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
+function makeStyles(colors: ReturnType<typeof useTheme>['colors'], compact: boolean) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.bg },
     root: { flex: 1 },
-    content: { padding: 24, paddingTop: 64, flexGrow: 1 },
+    content: { padding: compact ? 16 : 24, paddingTop: 64, flexGrow: 1 },
     backToCart: { minHeight: 48, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 8, marginBottom: 12 },
     header: { alignItems: 'center', marginBottom: 32 },
     title: { ...type.title, color: colors.text, textAlign: 'center', marginTop: 12, marginBottom: 4 },
@@ -308,18 +314,19 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
       minHeight: 48, backgroundColor: colors.surface, color: colors.text, fontSize: 16,
     },
     btn: {
-      minHeight: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16,
+      minHeight: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 8,
     },
     btnDisabled: { opacity: 0.5 },
-    btnText: { ...type.label, fontSize: 16, fontWeight: '600' },
+    btnText: { ...type.label, fontSize: 16, fontWeight: '600', textAlign: 'center' },
     legal: { ...type.caption, color: colors.textMuted, textAlign: 'center', marginTop: 8 },
     otpContainer: { position: 'relative', marginBottom: 8 },
-    otpHiddenInput: {
-      position: 'absolute', width: 1, height: 1, opacity: 0,
+    otpInputOverlay: {
+      position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1,
+      color: 'transparent', backgroundColor: 'transparent', fontSize: 1, padding: 0,
     },
-    otpCells: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+    otpCells: { flexDirection: 'row', justifyContent: 'space-between', gap: 6 },
     otpCell: {
-      flex: 1, aspectRatio: 1, maxWidth: 48, borderRadius: 10, borderWidth: 1,
+      flex: 1, height: 48, maxWidth: 48, borderRadius: 10, borderWidth: 1,
       alignItems: 'center', justifyContent: 'center',
     },
     otpDigit: { fontSize: 20, fontWeight: '600' },

@@ -4,9 +4,11 @@
 import React from 'react';
 import { View } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
+import { useLocale } from '../i18n/LocaleProvider';
 
 export function VegMark({ veg, size = 14 }: { veg?: boolean | null; size?: number }) {
   const { colors } = useTheme();
+  const { t } = useLocale();
   if (veg == null) return null;
   const color = veg ? colors.stockAvailable : colors.stockUnavailable;
   return (
@@ -20,7 +22,7 @@ export function VegMark({ veg, size = 14 }: { veg?: boolean | null; size?: numbe
         alignItems: 'center',
         justifyContent: 'center',
       }}
-      accessibilityLabel={veg ? 'Vegetarian' : 'Non-vegetarian'}
+      accessibilityLabel={veg ? t('product.vegetarian') : t('product.nonVegetarian')}
     >
       <View style={{ width: size / 2.6, height: size / 2.6, borderRadius: size / 5, backgroundColor: color }} />
     </View>

@@ -9,7 +9,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { MIN_TAP_TARGET, type } from '../theme/type';
 import { useLocale } from '../i18n/LocaleProvider';
 
-type EmptyKind = 'orders' | 'cart' | 'address' | 'offline' | 'search' | 'notifications' | 'favorites' | 'offers' | 'browse' | 'serviceable' | 'catalog' | 'returns';
+type EmptyKind = 'orders' | 'cart' | 'address' | 'offline' | 'error' | 'search' | 'notifications' | 'favorites' | 'offers' | 'browse' | 'serviceable' | 'catalog' | 'returns';
 
 interface EmptyStateViewProps {
   kind: EmptyKind;
@@ -50,6 +50,12 @@ const CONFIG: Record<
     title: "You're offline",
     body: 'Check your connection and try again. We saved your cart.',
     cta: 'Retry',
+  },
+  error: {
+    icon: 'alert-circle',
+    title: 'Something went wrong',
+    body: "We couldn't load this right now. Check your connection and try again.",
+    cta: 'Try again',
   },
   search: {
     icon: 'search',
@@ -110,6 +116,7 @@ const EMPTY_COPY_KEYS: Record<EmptyKind, { title: string; body: string; cta: str
   cart: { title: 'empty.cartTitle', body: 'empty.cartBody', cta: 'empty.cartCTA' },
   address: { title: 'empty.addressTitle', body: 'empty.addressBody', cta: 'empty.addressCTA' },
   offline: { title: 'empty.offlineTitle', body: 'empty.offlineBody', cta: 'empty.offlineCTA' },
+  error: { title: 'empty.errorTitle', body: 'empty.errorBody', cta: 'empty.errorCTA' },
   search: { title: 'empty.searchTitle', body: 'empty.searchBody', cta: 'empty.searchCTA' },
   notifications: { title: 'empty.notificationsTitle', body: 'empty.notificationsBody', cta: 'empty.notificationsCTA' },
   favorites: { title: 'empty.favoritesTitle', body: 'empty.favoritesBody', cta: 'empty.favoritesCTA' },
@@ -133,7 +140,7 @@ export function EmptyStateView({ kind, onCTA, ctaLabel, body, title }: EmptyStat
     <View style={styles.wrap} accessibilityRole="text" testID={`empty-state-${kind}`}>
       <View style={[styles.halo, { borderColor: colors.borderSubtle }]}>
         <View style={[styles.iconWrap, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Feather name={c.icon} size={30} color={colors.accent} />
+          <Feather name={c.icon} size={30} color={colors.accent} importantForAccessibility="no" />
         </View>
       </View>
       {/* Android release-build-only paint defect (px-proven on device): without a

@@ -23,6 +23,7 @@ import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { toast } from '../components/ToastContainer';
 import { formatPaisa } from '../components/PriceText';
 import { localizedStatusLabel } from '../utils/statusLabel';
+import { formatOrderTimestamp } from '../utils/orderDate';
 import { helpActions, type HelpActionId } from '../utils/orderHelp';
 import type { Order, Payment, SupportCase, SupportTimelineEntry } from '@faltu/api-client';
 
@@ -61,17 +62,6 @@ function timelineActor(entry: SupportTimelineEntry, t: (key: string) => string):
   return t('help.caseActorUpdate');
 }
 
-function formatTimelineTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
 export function HelpScreen() {
   const { token, loading: authLoading } = useSecureAuth();
   const [session, setSession] = useState({ token, revision: 0 });
@@ -85,13 +75,14 @@ export function HelpScreen() {
 
 function HelpContent({ signedIn }: { signedIn: boolean }) {
   const { colors, radius } = useTheme();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const navigation = useNavigation();
   const api = useBuyerApi();
   const { orders, refresh } = useOrders();
   const [open, setOpen] = useState<number | null>(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
   const [paymentResult, setPaymentResult] = useState<{ orderId: string; value: Payment } | null>(null);
   const [paymentPendingId, setPaymentPendingId] = useState<string | null>(null);
   const paymentRequestId = useRef(0);
@@ -225,20 +216,25 @@ function HelpContent({ signedIn }: { signedIn: boolean }) {
   }, [api, paymentLoading, selectedOrderId, t, signedIn]);
 
   const confirmCancel = useCallback(async () => {
-    if (!activeSession.current || !signedIn || !selected) return;
-    setCancelOpen(false);
+    if (!activeSession.current || !signedIn || !selected || cancelBusy) return;
+    setCancelBusy(true);
     try {
       const o = await api.raw.cancelOrder(String(selected.id), { code: 'CHANGED_MIND' });
       if (!activeSession.current) return;
-      toast('success', o.refund?.paymentStatus === 'REFUNDED' ? 'Cancelled — refund initiated' : 'Order cancelled');
+      toast('success', o.refund?.paymentStatus === 'REFUNDED' ? t('help.cancelledWithRefund') : t('help.cancelled'));
       paymentRequestId.current += 1;
       setPaymentResult(null);
       setPaymentPendingId(null);
       refresh();
     } catch (e) {
       if (activeSession.current) toast('error', errorMessage(e));
+    } finally {
+      if (activeSession.current) {
+        setCancelBusy(false);
+        setCancelOpen(false);
+      }
     }
-  }, [api, refresh, selected, signedIn]);
+  }, [api, cancelBusy, refresh, selected, signedIn, t]);
 
   const openCaseComposer = useCallback(() => {
     if (!selected) return;
@@ -256,7 +252,7 @@ function HelpContent({ signedIn }: { signedIn: boolean }) {
     setCreatingCase(true);
     try {
       const created = await api.raw.createSupportCase({
-        subject: 'Order ' + String(selected.id).slice(0, 8) + ' help',
+        subject: t('help.caseSubject').replace('{id}', String(selected.id).slice(0, 8)),
         message,
         orderId: String(selected.id),
       });
@@ -373,7 +369,7 @@ function HelpContent({ signedIn }: { signedIn: boolean }) {
                   { borderColor: on ? colors.accent : colors.border, backgroundColor: on ? colors.accentPale : colors.surface, borderRadius: radius.full },
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel={localizedStatusLabel(String(o.status), t) + ' order ' + String(o.id).slice(0, 8)}
+                accessibilityLabel={t('help.orderChipA11y').replace('{status}', localizedStatusLabel(String(o.status), t)).replace('{id}', String(o.id).slice(0, 8))}
                 accessibilityState={{ selected: on }}
               >
                 <Text style={[type.label, { color: on ? colors.accentDeep : colors.text }]}>
@@ -388,7 +384,7 @@ function HelpContent({ signedIn }: { signedIn: boolean }) {
       {actions.map((id) =>
         id === 'delay' ? (
           <View key={id} style={[styles.row, { borderColor: colors.border, backgroundColor: colors.surface, borderRadius: radius.md }]}>
-            <Feather name={ACTION_ICON[id]} size={16} color={colors.textMuted} />
+            <Feather name={ACTION_ICON[id]} size={16} color={colors.textMuted}  importantForAccessibility="no" />
             <Text style={[type.body, { color: colors.textSecondary, flex: 1 }]}>{t(ACTION_KEY[id])}</Text>
           </View>
         ) : (
@@ -399,12 +395,12 @@ function HelpContent({ signedIn }: { signedIn: boolean }) {
             accessibilityRole="button"
             accessibilityLabel={t(ACTION_KEY[id])}
           >
-            <Feather name={ACTION_ICON[id]} size={16} color={colors.accent} />
+            <Feather name={ACTION_ICON[id]} size={16} color={colors.accent}  importantForAccessibility="no" />
             <Text style={[type.bodyStrong, { color: colors.text, flex: 1 }]}>{t(ACTION_KEY[id])}</Text>
             {id === 'refundStatus' && paymentLoading ? (
               <ActivityIndicator size="small" color={colors.textMuted} />
             ) : (
-              <Feather name="chevron-right" size={16} color={colors.textMuted} />
+              <Feather name="chevron-right" size={16} color={colors.textMuted}  importantForAccessibility="no" />
             )}
           </TouchableOpacity>
         ),
@@ -476,7 +472,7 @@ function HelpContent({ signedIn }: { signedIn: boolean }) {
             accessibilityLabel={t('help.caseRefresh')}
             style={styles.refreshButton}
           >
-            {supportLoading ? <ActivityIndicator size="small" color={colors.accent} /> : <Feather name="refresh-cw" size={16} color={colors.accent} />}
+            {supportLoading ? <ActivityIndicator size="small" color={colors.accent} /> : <Feather name="refresh-cw" size={16} color={colors.accent}  importantForAccessibility="no" />}
           </TouchableOpacity>
         </View>
         {supportError ? (
@@ -507,7 +503,7 @@ function HelpContent({ signedIn }: { signedIn: boolean }) {
                 <Text style={[type.bodyStrong, { color: colors.text }]}>{item.subject}</Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
                   {item.orderId ? t('help.caseOrder') + ' #' + item.orderId.slice(0, 8) : t('help.caseNoOrder')}
-                  {' · '}{formatTimelineTime(item.updatedAt)}
+                  {' · '}{formatOrderTimestamp(item.updatedAt, locale)}
                 </Text>
               </View>
               <Text style={[type.label, { color: isActive ? colors.accentDeep : colors.textSecondary }]}>{t(caseStatusKey(item.status))}</Text>
@@ -548,7 +544,7 @@ function HelpContent({ signedIn }: { signedIn: boolean }) {
                     <Text style={[type.label, { color: colors.text }]}>{timelineActor(entry, t)}</Text>
                     {entry.note ? <Text style={[type.body, { color: colors.textSecondary, marginTop: 3 }]}>{entry.note}</Text> : null}
                     {entry.kind === 'order' ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 3 }]}>{localizedStatusLabel(entry.label, t)}</Text> : null}
-                    <Text style={[type.caption, { color: colors.textMuted, marginTop: 3 }]}>{formatTimelineTime(entry.at)}</Text>
+                    <Text style={[type.caption, { color: colors.textMuted, marginTop: 3 }]}>{formatOrderTimestamp(entry.at, locale)}</Text>
                   </View>
                 ))
               )}
@@ -603,7 +599,7 @@ function HelpContent({ signedIn }: { signedIn: boolean }) {
         >
           <View style={styles.qRow}>
             <Text style={[type.bodyStrong, { color: colors.text, flex: 1 }]}>{t('help.q' + (i + 1))}</Text>
-            <Feather name={open === i ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textMuted} />
+            <Feather name={open === i ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textMuted}  importantForAccessibility="no" />
           </View>
           {open === i ? (
             <Text style={[type.body, { color: colors.textSecondary, marginTop: 8 }]}>{t('help.a' + (i + 1))}</Text>
@@ -625,11 +621,12 @@ function HelpContent({ signedIn }: { signedIn: boolean }) {
         visible={cancelOpen}
         title={t('help.cancelTitle')}
         body={t('help.cancelBody')}
+        loading={cancelBusy}
         actions={[
-          { label: t('help.cancelConfirm'), kind: 'destructive', onPress: () => void confirmCancel() },
+          { label: t('help.cancelConfirm'), kind: 'destructive', onPress: confirmCancel },
           { label: t('help.keep'), kind: 'secondary', onPress: () => setCancelOpen(false) },
         ]}
-        onClose={() => setCancelOpen(false)}
+        onClose={() => { if (!cancelBusy) setCancelOpen(false); }}
       />
     </ScrollView>
   );

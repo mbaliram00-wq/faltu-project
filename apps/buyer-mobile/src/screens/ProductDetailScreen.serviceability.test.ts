@@ -26,7 +26,9 @@ describe('product detail outlet eligibility', () => {
     expect(source).toContain('if (!product || !canAdd) return;');
     expect(source).toContain('canAdd={outletCanAdd}');
     expect(stepper).toContain('onPress={handleDec}');
-    expect(stepper).toContain('disabled={!state.canInc || Boolean(disabled) || !canAdd}');
+    expect(stepper).toContain('const incDisabled = !state.canInc || Boolean(disabled) || !canAdd;');
+    expect(stepper).toContain('disabled={incDisabled}');
+    expect(stepper).toContain('disabled={decDisabled}');
   });
 
   it('shows the store-scoped result rather than a contradictory city answer', () => {

@@ -51,7 +51,7 @@ vi.mock('../components/ScreenHeader', () => ({ ScreenHeader: () => null }));
 vi.mock('../components/PriceText', () => ({ formatPaisa: String }));
 vi.mock('../components/ToastContainer', () => ({ toast: vi.fn() }));
 vi.mock('../state/CartProvider', () => ({ useCart: () => ({ cart: mocks.cart }) }));
-vi.mock('../utils/statusLabel', () => ({ statusLabel: String }));
+vi.mock('../utils/statusLabel', () => ({ localizedStatusLabel: (s: string) => s }));
 vi.mock('../i18n/LocaleProvider', () => ({
   useLocale: () => ({ t: (key: string) => key }),
 }));
@@ -93,7 +93,7 @@ describe('OffersScreen request ordering', () => {
     await act(async () => { newer.resolve([{ code: 'NEW' }]); });
     await act(async () => { older.reject(new Error('stale failure')); });
     expect(ui.getByText('NEW')).toBeTruthy();
-    expect(ui.queryByText('offline')).toBeNull();
+    expect(ui.queryByText('error')).toBeNull();
   });
 
   it('keeps the refresh indicator active until the latest request settles', async () => {
@@ -118,9 +118,9 @@ describe('OffersScreen request ordering', () => {
     mocks.listPromos.mockReturnValueOnce(initial.promise).mockReturnValueOnce(retry.promise);
     const ui = render(<OffersScreen />);
     await act(async () => { initial.reject(new Error('network')); });
-    fireEvent.click(ui.getByRole('button', { name: 'offline' }));
+    fireEvent.click(ui.getByRole('button', { name: 'error' }));
     expect(ui.getByText('loading')).toBeTruthy();
-    expect(ui.queryByText('offline')).toBeNull();
+    expect(ui.queryByText('error')).toBeNull();
     await act(async () => { retry.resolve([{ code: 'ACTIVE' }, { code: 'DISABLED', enabled: false }]); });
     expect(ui.getByText('ACTIVE')).toBeTruthy();
     expect(ui.queryByText('DISABLED')).toBeNull();

@@ -23,7 +23,7 @@ function CartGlyph({ kind, color }: { kind: CartKind; color: string }) {
     return (
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         <MaterialCommunityIcons name="food-takeout-box" size={20} color={color} />
-        <Feather name="shopping-bag" size={16} color={color} />
+        <Feather name="shopping-bag" size={16} color={color}  importantForAccessibility="no" />
       </View>
     );
   }
@@ -31,7 +31,7 @@ function CartGlyph({ kind, color }: { kind: CartKind; color: string }) {
     return <MaterialCommunityIcons name="food-takeout-box" size={22} color={color} />;
   }
   const name = kind === 'grocery' ? 'shopping-bag' : 'shopping-cart';
-  return <Feather name={name} size={20} color={color} />;
+  return <Feather name={name} size={20} color={color}  importantForAccessibility="no" />;
 }
 
 function cartA11y(kind: CartKind, badge: number | undefined, t: (key: string) => string): string {
@@ -104,7 +104,7 @@ export function TabBar({ tabs, activeTab, onTabPress, navigationLabel, translate
               accessibilityState={{ selected: isActive }}
             >
               <View style={styles.iconWrap}>
-                {isCart ? <CartGlyph kind={cartKind} color={color} /> : <Feather name={tab.icon} size={20} color={color} />}
+                {isCart ? <CartGlyph kind={cartKind} color={color} /> : <Feather name={tab.icon} size={20} color={color}  importantForAccessibility="no" />}
                 {tab.badge != null && tab.badge > 0 ? (
                   <View style={[styles.badge, { backgroundColor: colors.danger }]}>
                     <Text style={[styles.badgeText, { color: colors.textOnError }]}>

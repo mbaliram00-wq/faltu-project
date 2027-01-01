@@ -11,7 +11,7 @@ import { formatPaisa } from '../components/PriceText';
 import { useCart } from '../state/CartProvider';
 import { maxContentWidth } from '../theme/adaptive';
 import type { PromoCode } from '@faltu/api-client';
-import { statusLabel } from '../utils/statusLabel';
+import { localizedStatusLabel } from '../utils/statusLabel';
 import { useLocale } from '../i18n/LocaleProvider';
 
 export function OffersScreen() {
@@ -80,7 +80,7 @@ export function OffersScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
         contentContainerStyle={{ flexGrow: 1 }}
         ListEmptyComponent={
-          error ? <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void load()} /> : loading || refreshing ? (
+          error ? <EmptyStateView kind="error" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void load()} /> : loading || refreshing ? (
             <SkeletonView
               count={3}
               blocks={[
@@ -99,7 +99,7 @@ export function OffersScreen() {
               <Text style={[type.bodyStrong, { color: colors.accentDeep }]}>{item.code}</Text>
             </View>
             <Text style={[type.body, { color: colors.text, marginTop: 8 }]}>
-              {item.description || statusLabel(String(item.kind ?? ''))}
+              {item.description || localizedStatusLabel(String(item.kind ?? ''), t)}
             </Text>
             {/* Skip the amount line when the description already says it ("Flat ₹50 off") */}
             {item.discountPaisa && !item.description?.includes(formatPaisa(item.discountPaisa)) ? (

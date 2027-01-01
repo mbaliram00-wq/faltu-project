@@ -40,7 +40,15 @@ declare module 'react-native' {
     ) => { remove: () => void };
   };
   export const LogBox: { ignoreAllLogs: (value?: boolean) => void };
-  export const AccessibilityInfo: { isReduceMotionEnabled: () => Promise<boolean> };
+  export const AccessibilityInfo: {
+    isReduceMotionEnabled: () => Promise<boolean>;
+    setAccessibilityFocus?: (reactTag: number) => void;
+    addEventListener?: (
+      eventName: string,
+      handler: (value: boolean) => void,
+    ) => { remove: () => void };
+  };
+  export function findNodeHandle(componentOrHandle: unknown): number | null;
   export const Linking: {
     openURL: (url: string) => Promise<unknown>;
     openSettings: () => Promise<void>;

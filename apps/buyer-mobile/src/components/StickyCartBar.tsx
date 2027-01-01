@@ -59,7 +59,7 @@ export function StickyCartBar({ cartCount, subtotalPaisa, nudge, progress, onPre
     >
       <View style={styles.info}>
         <View style={styles.infoRow}>
-          <Feather name="shopping-cart" size={18} color={colors.textOnAccentPrimary} accessible={false} />
+          <Feather name="shopping-cart" size={18} color={colors.textOnAccentPrimary} accessible={false}  importantForAccessibility="no" />
           <Text style={[type.label, { color: colors.textOnAccentPrimary }]} numberOfLines={1}>
             {countLabel}
           </Text>
@@ -90,7 +90,7 @@ export function StickyCartBar({ cartCount, subtotalPaisa, nudge, progress, onPre
       </View>
       <View style={styles.cta}>
         <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary, flexShrink: 1 }]}>{cartLabel}</Text>
-        <Feather name="chevron-right" size={16} color={colors.textOnAccentPrimary} accessible={false} />
+        <Feather name="chevron-right" size={16} color={colors.textOnAccentPrimary} accessible={false}  importantForAccessibility="no" />
       </View>
     </TouchableOpacity>
   );

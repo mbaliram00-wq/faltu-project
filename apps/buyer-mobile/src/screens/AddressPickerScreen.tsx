@@ -4,7 +4,6 @@
  */
 import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
@@ -25,6 +24,7 @@ import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { useLocation } from '../state/LocationContext';
 import { EmptyStateView } from '../components/EmptyStateView';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { DialogModal } from '../components/DialogModal';
 import { SkeletonView } from '../components/SkeletonView';
 import type { SkeletonBlock } from '../components/SkeletonView';
 import { toast } from '../components/ToastContainer';
@@ -76,6 +76,9 @@ function AddressPickerContent({ signedIn }: { signedIn: boolean }) {
   const [editingDraftPin, setEditingDraftPin] = useState(false);
   const [adding, setAdding] = useState(false);
   const [selectingAddressId, setSelectingAddressId] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<{ id: string; name: string } | null>(null);
+  const [removing, setRemoving] = useState(false);
   const line1Ref = React.useRef<any>(null);
 
   const active = useRef(false);
@@ -161,7 +164,7 @@ function AddressPickerContent({ signedIn }: { signedIn: boolean }) {
       );
       if (!active.current) return;
       const saved = book.items?.[0];
-      if (!saved?.id) throw new Error('Address was saved, but its delivery pin could not be confirmed');
+      if (!saved?.id) throw new Error(t('addr.saveUnconfirmed'));
       // Clear the draft as soon as the address book write succeeds, so a later
       // activation failure cannot cause a duplicate address on the next tap.
       setLine1('');
@@ -194,11 +197,13 @@ function AddressPickerContent({ signedIn }: { signedIn: boolean }) {
     }
   }, [api, line1, label, locality, landmark, blockName, district, pincode, draftPin, load, setLocation, t, signedIn]);
 
-  const removeAddress = useCallback(async (id: string) => {
-    if (!active.current || !signedIn || actionLock.current) return;
+  const removeAddress = useCallback(async () => {
+    const target = removeTarget;
+    if (!active.current || !signedIn || actionLock.current || !target) return;
     actionLock.current = true;
+    setRemoving(true);
     try {
-      await api.removeDeliveryPin(id);
+      await api.removeDeliveryPin(target.id);
       if (!active.current) return;
       await load();
       if (active.current) toast('info', t('addr.removed'));
@@ -206,15 +211,39 @@ function AddressPickerContent({ signedIn }: { signedIn: boolean }) {
       if (active.current) toast('error', errorMessage(e));
     } finally {
       actionLock.current = false;
+      if (active.current) {
+        setRemoving(false);
+        setRemoveTarget(null);
+      }
     }
-  }, [api, load, t, signedIn]);
+  }, [api, load, removeTarget, t, signedIn]);
 
-  const confirmRemove = useCallback((id: string, name: string) => {
-    Alert.alert(t('addr.removeTitle'), t('addr.removeBody').replace('{name}', name), [
-      { text: t('addr.remove'), style: 'destructive', onPress: () => void removeAddress(id) },
-      { text: t('addr.cancel'), style: 'cancel' },
-    ]);
-  }, [removeAddress, t]);
+  const selectCurrentLocation = useCallback(async () => {
+    if (!active.current || actionLock.current || locating) return;
+    actionLock.current = true;
+    setLocating(true);
+    try {
+      const fix = await requestLocation();
+      if (!active.current) return;
+      if (!fix) {
+        toast('error', t('addr.locationUnavailable'));
+        return;
+      }
+      // Current location remains usable locally if account sync is offline;
+      // a signed-in buyer also updates the server-side primary pin.
+      if (signedIn) {
+        try {
+          await api.setDeliveryPin(fix.lat, fix.lng);
+        } catch (e) {
+          if (active.current) toast('error', t('addr.selectionFailed').replace('{error}', errorMessage(e)));
+        }
+      }
+      if (active.current) navigation.goBack();
+    } finally {
+      actionLock.current = false;
+      if (active.current) setLocating(false);
+    }
+  }, [api, locating, navigation, requestLocation, signedIn, t]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
@@ -231,34 +260,17 @@ function AddressPickerContent({ signedIn }: { signedIn: boolean }) {
       <TouchableOpacity
         style={[styles.gpsBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
         testID="address-use-gps"
-        onPress={() => {
-          void (async () => {
-            if (!active.current || actionLock.current) return;
-            actionLock.current = true;
-            try {
-            const fix = await requestLocation();
-            if (!active.current) return;
-            if (!fix) {
-              toast('error', t('addr.locationUnavailable'));
-              return;
-            }
-            // Current location remains usable locally if account sync is offline;
-            // a signed-in buyer also updates the server-side primary pin.
-            if (signedIn) {
-              try {
-                await api.setDeliveryPin(fix.lat, fix.lng);
-              } catch (e) {
-                if (active.current) toast('error', t('addr.selectionFailed').replace('{error}', errorMessage(e)));
-              }
-            }
-            if (active.current) navigation.goBack();
-            } finally { actionLock.current = false; }
-          })();
-        }}
+        onPress={() => void selectCurrentLocation()}
+        disabled={locating}
         accessibilityRole="button"
         accessibilityLabel={t('addr.gps')}
+        accessibilityState={{ disabled: locating, busy: locating }}
       >
-        <Feather name="navigation" size={16} color={colors.accent} />
+        {locating ? (
+          <ActivityIndicator size="small" color={colors.accent} />
+        ) : (
+          <Feather name="navigation" size={16} color={colors.accent}  importantForAccessibility="no" />
+        )}
         <Text style={[type.bodyStrong, { color: colors.accent }]}>{t('addr.gps')}</Text>
       </TouchableOpacity>
 
@@ -268,7 +280,7 @@ function AddressPickerContent({ signedIn }: { signedIn: boolean }) {
       ) : loading ? (
         <SkeletonView blocks={ADDR_SKELETON} />
       ) : error ? (
-        <EmptyStateView kind="offline" onCTA={() => void load()} />
+        <EmptyStateView kind="error" onCTA={() => void load()} />
       ) : addresses.length === 0 ? (
         <EmptyStateView kind="address" onCTA={() => line1Ref.current?.focus?.()} />
       ) : (
@@ -324,13 +336,14 @@ function AddressPickerContent({ signedIn }: { signedIn: boolean }) {
               )}
             </TouchableOpacity>
             <TouchableOpacity
-              onPress={() => confirmRemove(a.id, lines.title)}
-              disabled={selectingAddressId !== null}
+              onPress={() => setRemoveTarget({ id: a.id, name: lines.title })}
+              disabled={selectingAddressId !== null || removing}
               style={styles.iconBtn}
               accessibilityRole="button"
               accessibilityLabel={t('addr.removeA11y').replace('{name}', lines.title)}
+              accessibilityState={{ disabled: selectingAddressId !== null || removing }}
             >
-              <Feather name="trash-2" size={16} color={colors.danger} />
+              <Feather name="trash-2" size={16} color={colors.danger}  importantForAccessibility="no" />
             </TouchableOpacity>
           </View>
           );
@@ -411,7 +424,7 @@ function AddressPickerContent({ signedIn }: { signedIn: boolean }) {
           {pinningDraft ? (
             <ActivityIndicator size="small" color={colors.accent} />
           ) : (
-            <Feather name="map-pin" size={16} color={colors.accent} />
+            <Feather name="map-pin" size={16} color={colors.accent}  importantForAccessibility="no" />
           )}
           <Text style={[type.bodyStrong, { color: colors.accent }]}>
             {draftPin ? t('addr.pinCaptured') : t('addr.pinForAddress')}
@@ -428,7 +441,7 @@ function AddressPickerContent({ signedIn }: { signedIn: boolean }) {
               accessibilityLabel={t('addr.adjustPin')}
               accessibilityState={{ selected: editingDraftPin, disabled: adding || pinningDraft }}
             >
-              <Feather name="map" size={16} color={colors.accent} />
+              <Feather name="map" size={16} color={colors.accent}  importantForAccessibility="no" />
               <Text style={[type.bodyStrong, { color: colors.accent }]}>{t('addr.adjustPin')}</Text>
             </TouchableOpacity>
             {editingDraftPin ? (
@@ -462,6 +475,17 @@ function AddressPickerContent({ signedIn }: { signedIn: boolean }) {
       </View> : null}
 
     </ScrollView>
+    <DialogModal
+      visible={removeTarget !== null}
+      title={t('addr.removeTitle')}
+      body={t('addr.removeBody').replace('{name}', removeTarget?.name ?? '')}
+      loading={removing}
+      onClose={() => { if (!removing) setRemoveTarget(null); }}
+      actions={[
+        { label: t('addr.cancel'), kind: 'secondary', onPress: () => setRemoveTarget(null) },
+        { label: t('addr.remove'), kind: 'destructive', onPress: removeAddress },
+      ]}
+    />
     </KeyboardAvoidingView>
   );
 }

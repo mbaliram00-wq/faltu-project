@@ -5,6 +5,7 @@ import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { useLocale } from '../i18n/LocaleProvider';
 import { type } from '../theme/type';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 import { useToast, type ToastKind, type ToastItem } from '../state/ToastProvider';
 
 export { toast } from '../state/ToastProvider';
@@ -17,6 +18,14 @@ const KIND_ICON: Record<ToastKind, keyof typeof Feather.glyphMap> = {
   error: 'x-circle',
 };
 
+export function toastA11y(kind: ToastKind) {
+  const urgent = kind === 'error' || kind === 'warning';
+  return {
+    accessibilityRole: urgent ? ('alert' as const) : ('text' as const),
+    accessibilityLiveRegion: urgent ? ('assertive' as const) : ('polite' as const),
+  };
+}
+
 // ponytail: inline token lookup — avoids module-level constant that can't access theme
 const kindColor = (colors: ReturnType<typeof useTheme>['colors'], kind: ToastKind) =>
   ({ success: colors.statusSuccess, info: colors.statusInfo, warning: colors.statusWarning, error: colors.statusError })[kind];
@@ -24,16 +33,25 @@ const kindColor = (colors: ReturnType<typeof useTheme>['colors'], kind: ToastKin
 function ToastRow({ item, onDismiss }: { item: ToastItem; onDismiss: (id: string) => void }) {
   const { colors, radius, space } = useTheme();
   const { t } = useLocale();
+  const reduceMotion = useReducedMotion();
   const A = Animated as any;
-  const slide = useRef<any>(new A.Value(-120)).current;
+  const slide = useRef<any>(new A.Value(reduceMotion ? 0 : -120)).current;
 
   useEffect(() => {
-    A.spring(slide, { toValue: 0, useNativeDriver: true, tension: 80, friction: 12 }).start();
+    if (reduceMotion) {
+      slide.setValue(0);
+    } else {
+      A.spring(slide, { toValue: 0, useNativeDriver: true, tension: 80, friction: 12 }).start();
+    }
     const timer = setTimeout(() => onDismiss(item.id), item.durationMs);
     return () => clearTimeout(timer);
-  }, []);
+  }, [reduceMotion]);
 
   const dismiss = () => {
+    if (reduceMotion) {
+      onDismiss(item.id);
+      return;
+    }
     A.timing(slide, { toValue: -120, duration: 200, useNativeDriver: true }).start(() => onDismiss(item.id));
   };
 
@@ -51,10 +69,9 @@ function ToastRow({ item, onDismiss }: { item: ToastItem; onDismiss: (id: string
           gap: space.xs + 2,
         },
       ]}
-      accessibilityRole="alert"
-      accessibilityLiveRegion="polite"
+      {...toastA11y(item.kind)}
     >
-      <Feather name={KIND_ICON[item.kind]} size={18} color={kindColor(colors, item.kind)} />
+      <Feather name={KIND_ICON[item.kind]} size={18} color={kindColor(colors, item.kind)}  importantForAccessibility="no" />
       <View style={styles.toastBody}>
         <Text style={[type.label, { color: colors.text }]}>{item.title}</Text>
         {item.body ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 2 }]}>{item.body}</Text> : null}
@@ -65,7 +82,7 @@ function ToastRow({ item, onDismiss }: { item: ToastItem; onDismiss: (id: string
         accessibilityRole="button"
         accessibilityLabel={t('toast.dismiss')}
       >
-        <Feather name="x" size={14} color={colors.textMuted} />
+        <Feather name="x" size={14} color={colors.textMuted}  importantForAccessibility="no" />
       </TouchableOpacity>
     </Animated.View>
   );

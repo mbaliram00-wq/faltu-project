@@ -412,7 +412,7 @@ export function CartScreen() {
       ) : null}
       {stockCheckState === 'error' ? (
         <View style={styles.priceAlert} testID="cart-stock-unknown" accessibilityLiveRegion="polite">
-          <Feather name="alert-circle" size={14} color={colors.statusWarning} />
+          <Feather name="alert-circle" size={14} color={colors.statusWarning}  importantForAccessibility="no" />
           <Text style={[type.caption, { color: colors.statusWarning, flex: 1 }]}>{unavailableId ? t('cart.unavailableItems') : t('cart.stockUnknown')}</Text>
           <TouchableOpacity
             onPress={() => setStockRetry((current) => current + 1)}
@@ -420,7 +420,7 @@ export function CartScreen() {
             accessibilityLabel={t('cart.stockRetry')}
             style={styles.alertAction}
           >
-            <Feather name="rotate-cw" size={14} color={colors.statusWarning} />
+            <Feather name="rotate-cw" size={14} color={colors.statusWarning}  importantForAccessibility="no" />
           </TouchableOpacity>
         </View>
       ) : null}
@@ -432,7 +432,7 @@ export function CartScreen() {
       ) : null}
       {priceAlertText ? (
         <View style={styles.priceAlert} testID="cart-price-changed" accessibilityLiveRegion="polite">
-          <Feather name="alert-triangle" size={14} color={colors.statusWarning} />
+          <Feather name="alert-triangle" size={14} color={colors.statusWarning}  importantForAccessibility="no" />
           <Text style={[type.caption, { color: colors.statusWarning, flex: 1 }]}>{priceAlertText}</Text>
           <TouchableOpacity
             onPress={() => setPriceChanges([])}
@@ -440,13 +440,13 @@ export function CartScreen() {
             accessibilityLabel={t('cart.dismissPrice')}
             style={styles.alertAction}
           >
-            <Feather name="x" size={14} color={colors.statusWarning} />
+            <Feather name="x" size={14} color={colors.statusWarning}  importantForAccessibility="no" />
           </TouchableOpacity>
         </View>
       ) : null}
       {loadError && cart ? (
         <View style={styles.priceAlert} testID="cart-load-error" accessibilityLiveRegion="polite">
-          <Feather name="refresh-cw" size={14} color={colors.statusWarning} />
+          <Feather name="refresh-cw" size={14} color={colors.statusWarning}  importantForAccessibility="no" />
           <Text style={[type.caption, { color: colors.statusWarning, flex: 1 }]}>
             {t('cart.loadError')}
           </Text>
@@ -456,7 +456,7 @@ export function CartScreen() {
             accessibilityLabel={t('cart.retryLoad')}
             style={styles.alertAction}
           >
-            <Feather name="rotate-cw" size={14} color={colors.statusWarning} />
+            <Feather name="rotate-cw" size={14} color={colors.statusWarning}  importantForAccessibility="no" />
           </TouchableOpacity>
         </View>
       ) : null}
@@ -477,7 +477,7 @@ export function CartScreen() {
         />
       ) : cartLines.length === 0 ? (
         loadError ? (
-          <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void loadCart()} />
+          <EmptyStateView kind="error" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void loadCart()} />
         ) : (
           <EmptyStateView
             kind="cart"
@@ -563,7 +563,7 @@ export function CartScreen() {
       />
       {promoCode.length > 0 ? (
         <TouchableOpacity onPress={() => setPromoCode('')} style={styles.clearPromo} accessibilityRole="button" accessibilityLabel={t('cart.clearPromo')} testID="cart-promo-clear">
-          <Feather name="x" size={18} color={colors.textMuted} />
+          <Feather name="x" size={18} color={colors.textMuted}  importantForAccessibility="no" />
         </TouchableOpacity>
       ) : null}
       </View>
@@ -680,7 +680,7 @@ export function CartScreen() {
           onPress={goCheckout}
         >
           <Text style={[type.bodyStrong, { color: colors.textOnAccentPrimary, flexShrink: 1, textAlign: 'center' }]}>{ctaLabel}</Text>
-          {!placing ? <Feather name="arrow-right" size={16} color={colors.textOnAccentPrimary} /> : null}
+          {!placing ? <Feather name="arrow-right" size={16} color={colors.textOnAccentPrimary}  importantForAccessibility="no" /> : null}
         </TouchableOpacity>
       </View>
     ) : null}

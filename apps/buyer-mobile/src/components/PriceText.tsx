@@ -1,15 +1,21 @@
 /**
- * PriceText — formats paisa as Indian Rupee with ₹1,00,000 grouping.
- * ponytail: toLocaleString('en-IN') handles Indian numbering natively.
+ * PriceText — formats integer paisa as Indian Rupee with ₹1,00,000 grouping.
+ * Avoids floating-point division so large paisa values stay exact.
  */
 export function formatPaisa(paisa: number): string {
   if (!Number.isFinite(paisa)) return '₹0';
-  const sign = paisa < 0 ? '-' : '';
-  const abs = Math.abs(paisa);
-  const rupees = abs / 100;
-  const formatted = rupees.toLocaleString('en-IN', {
-    minimumFractionDigits: abs % 100 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  });
-  return `${sign}₹${formatted}`;
+  const rounded = Math.round(paisa);
+  const sign = rounded < 0 ? '-' : '';
+  const abs = Math.abs(rounded);
+  const rupees = Math.floor(abs / 100);
+  const paise = abs % 100;
+  const digits = String(rupees);
+  let grouped = digits;
+  if (digits.length > 3) {
+    const last3 = digits.slice(-3);
+    const rest = digits.slice(0, -3);
+    grouped = `${rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',')},${last3}`;
+  }
+  const fraction = paise === 0 ? '' : `.${String(paise).padStart(2, '0')}`;
+  return `${sign}₹${grouped}${fraction}`;
 }

@@ -90,6 +90,7 @@ function ProfileContent() {
   const [addressLoading, setAddressLoading] = useState(false);
   const [addressError, setAddressError] = useState('');
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const api = useBuyerApi();
   const booted = useRef(false);
@@ -142,11 +143,12 @@ function ProfileContent() {
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    void Promise.all([loadProfile(), loadOrders()]).finally(() => setRefreshing(false));
+    void Promise.allSettled([loadProfile(), loadOrders()]).finally(() => setRefreshing(false));
   }, [loadProfile, loadOrders]);
 
   const handleLogout = useCallback(async () => {
-    setLogoutOpen(false);
+    if (loggingOut) return;
+    setLoggingOut(true);
     // Revoke server-side so a lost device doesn't keep the session live until
     // token expiry; the JWT carries no session id, so logout revokes every
     // still-live session of the account. Failures are not fatal — the local
@@ -158,9 +160,12 @@ function ProfileContent() {
       );
     } catch {
       /* best-effort */
+    } finally {
+      await clearToken();
+      setLoggingOut(false);
+      setLogoutOpen(false);
     }
-    await clearToken();
-  }, [api, clearToken]);
+  }, [api, clearToken, loggingOut]);
 
   const onReportIssue = useCallback(() => {
     const subject = encodeURIComponent('Faltu app issue');
@@ -341,12 +346,12 @@ function ProfileContent() {
           }
           accessibilityRole="button"
           accessibilityLabel={
-            activeName ? `${activeName}, ${activeStatus}. Track order` : `${activeStatus}. Track order`
+            activeName ? `${activeName}, ${activeStatus}. ${t('profile.track')}` : `${activeStatus}. ${t('profile.track')}`
           }
           testID="profile-active-order"
         >
           <View style={[styles.rowIcon, { backgroundColor: colors.accentPale }]}>
-            <Feather name="package" size={18} color={colors.accentDeep} accessibilityElementsHidden />
+            <Feather name="package" size={18} color={colors.accentDeep} accessibilityElementsHidden  importantForAccessibility="no" />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={[type.bodyStrong, { color: colors.text }]} numberOfLines={1}>
@@ -371,7 +376,7 @@ function ProfileContent() {
           title={t('profile.help')}
           interaction="navigation"
           onPress={() => go('help')}
-          hint="Opens the help center"
+          hint={t('profile.helpHint')}
           testID="profile-help"
         />
         <SettingsRow
@@ -380,7 +385,7 @@ function ProfileContent() {
           value={orders[0] ? localizedStatusLabel(String(orders[0].status), t) : undefined}
           interaction="navigation"
           onPress={() => go('orders')}
-          hint="Opens your orders"
+          hint={t('profile.ordersHint')}
           testID="profile-orders"
         />
         <SettingsRow
@@ -389,7 +394,7 @@ function ProfileContent() {
           value={favorites.size > 0 ? `${favorites.size} ${t('profile.saved')}` : undefined}
           interaction="navigation"
           onPress={() => go('favorites')}
-          hint="Opens your saved items"
+          hint={t('profile.favouritesHint')}
           testID="profile-favourites"
         />
         <SettingsRow
@@ -398,7 +403,7 @@ function ProfileContent() {
           value={addressValue}
           interaction="navigation"
           onPress={() => go('addressPicker')}
-          hint="Opens your delivery addresses"
+          hint={t('profile.addressesHint')}
           testID="profile-addresses"
         />
         <SettingsRow
@@ -406,7 +411,7 @@ function ProfileContent() {
           title={t('profile.offers')}
           interaction="navigation"
           onPress={() => go('offers')}
-          hint="Opens offers"
+          hint={t('profile.offersHint')}
           testID="profile-offers"
         />
         <SettingsRow
@@ -414,7 +419,7 @@ function ProfileContent() {
           title={t('profile.returns')}
           interaction="navigation"
           onPress={() => go('returns')}
-          hint="Opens returns"
+          hint={t('profile.returnsHint')}
           testID="profile-returns"
         />
       </SettingsGroup>
@@ -429,7 +434,7 @@ function ProfileContent() {
           value={unreadCount > 0 ? `${unreadCount} ${t('profile.unread')}` : undefined}
           interaction="navigation"
           onPress={() => go('notifications')}
-          hint="Opens your notifications"
+          hint={t('profile.notificationsHint')}
           testID="profile-notifications"
         />
         <SettingsRow
@@ -437,16 +442,16 @@ function ProfileContent() {
           title={t('profile.notifSettings')}
           interaction="navigation"
           onPress={() => go('notificationSettings')}
-          hint="Opens notification settings"
+          hint={t('profile.notifSettingsHint')}
           testID="profile-notif-settings"
         />
         <SettingsRow
           icon="sun"
           title={t('settings.appearance')}
-          value={appearance === 'system' ? 'System' : appearance === 'light' ? 'Light' : 'Dark'}
+          value={t(appearance === 'system' ? 'settings.themeSystem' : appearance === 'light' ? 'settings.themeLight' : 'settings.themeDark')}
           interaction="navigation"
           onPress={() => go('settings', 'appearance')}
-          hint="Opens appearance settings"
+          hint={t('profile.appearanceHint')}
           testID="profile-appearance"
         />
         <SettingsRow
@@ -455,7 +460,7 @@ function ProfileContent() {
           value={locale === 'en' ? 'English' : locale === 'hi' ? 'हिन्दी' : 'भोजपुरी'}
           interaction="navigation"
           onPress={() => go('settings', 'language')}
-          hint="Opens language settings"
+          hint={t('profile.languageHint')}
           testID="profile-language"
         />
         <SettingsRow
@@ -463,7 +468,7 @@ function ProfileContent() {
           title={t('profile.settings')}
           interaction="navigation"
           onPress={() => go('settings')}
-          hint="Opens settings"
+          hint={t('profile.settingsHint')}
           testID="profile-settings"
         />
         <SettingsRow
@@ -471,7 +476,7 @@ function ProfileContent() {
           title={t('settings.privacyRow')}
           interaction="navigation"
           onPress={() => go('privacy')}
-          hint="Opens privacy and security"
+          hint={t('profile.privacyHint')}
           testID="profile-privacy"
         />
       </SettingsGroup>
@@ -485,7 +490,7 @@ function ProfileContent() {
           title={t('profile.report')}
           interaction="action"
           onPress={onReportIssue}
-          hint="Opens your email app"
+          hint={t('profile.reportHint')}
           testID="profile-report"
         />
         <SettingsRow
@@ -493,7 +498,7 @@ function ProfileContent() {
           title={t('profile.rate')}
           interaction="action"
           onPress={() => void onRate()}
-          hint="Opens the app listing"
+          hint={t('profile.rateHint')}
           testID="profile-rate"
         />
         <SettingsRow
@@ -501,7 +506,7 @@ function ProfileContent() {
           title={t('profile.share')}
           interaction="action"
           onPress={onShare}
-          hint="Opens the share sheet"
+          hint={t('profile.shareHint')}
           testID="profile-share"
         />
       </SettingsGroup>
@@ -513,7 +518,7 @@ function ProfileContent() {
           interaction="action"
           destructive
           onPress={() => setLogoutOpen(true)}
-          hint="Asks for confirmation before signing out"
+          hint={t('profile.logoutHint')}
           testID="profile-logout"
         />
       </SettingsGroup>
@@ -526,10 +531,11 @@ function ProfileContent() {
         visible={logoutOpen}
         title={t('profile.logoutTitle')}
         body={t('profile.logoutBody')}
+        loading={loggingOut}
         onClose={() => setLogoutOpen(false)}
         actions={[
           { label: t('profile.stay'), kind: 'secondary', onPress: () => undefined },
-          { label: t('profile.logout'), kind: 'destructive', onPress: () => void handleLogout() },
+          { label: t('profile.logout'), kind: 'destructive', onPress: handleLogout },
         ]}
       />
     </ScrollView>

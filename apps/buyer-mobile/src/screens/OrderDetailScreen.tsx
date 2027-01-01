@@ -4,11 +4,11 @@
  */
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
-  Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -28,6 +28,7 @@ import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
 import { RETURN_REASON_CODES, type Order } from '@faltu/api-client';
 import { localizedStatusLabel } from '../utils/statusLabel';
+import { formatCustomizations } from '../utils/cartLineDisplay';
 import { useLocale } from '../i18n/LocaleProvider';
 
 const ORDER_SKELETON: SkeletonBlock[] = [
@@ -65,13 +66,15 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
   const [order, setOrder] = useState<Order | null>(null);
   const [payment, setPayment] = useState<any>(null);
   const [timeline, setTimeline] = useState<{ events: any[]; currentStatus: string } | null>(null);
-  const [riderLocation, setRiderLocation] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [cancelVisible, setCancelVisible] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
   const [ratingStars, setRatingStars] = useState(0);
   const [ratingComment, setRatingComment] = useState('');
+  const [ratingBusy, setRatingBusy] = useState(false);
   const [rated, setRated] = useState(false);
+  const [tipBusy, setTipBusy] = useState(false);
   const [tipGiven, setTipGiven] = useState(false);
   const [error, setError] = useState('');
   const readRequestId = useRef(0);
@@ -125,63 +128,48 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
   }, [load]);
 
   const confirmCancel = useCallback(async () => {
-    setCancelVisible(false);
+    if (cancelBusy) return;
+    setCancelBusy(true);
     try {
       await api.cancelOrder(orderId);
       await load();
       toast('success', t('orders.cancelled'));
     } catch (e) {
       toast('error', errorMessage(e));
+    } finally {
+      setCancelBusy(false);
+      setCancelVisible(false);
     }
-  }, [api, orderId, load, t]);
-
-  const requestReturn = useCallback(() => {
-    Alert.alert(t('returns.requestTitle'), t('returns.reasonPrompt'), [
-      ...RETURN_CODES.map((code) => ({
-        text: t(RETURN_REASON_KEYS[code]),
-        onPress: () => {
-          void api.requestReturn(orderId, code).then(() => {
-            toast('success', t('orders.returnRequested'));
-            return load();
-          }).catch((e) => toast('error', errorMessage(e)));
-        },
-      })),
-      { text: t('orders.keepIt'), style: 'cancel' },
-    ]);
-  }, [api, orderId, load, t]);
+  }, [api, cancelBusy, orderId, load, t]);
 
   const submitRating = useCallback(async () => {
+    if (ratingBusy) return;
     if (!ratingStars) { toast('info', t('orders.pickStars')); return; }
+    setRatingBusy(true);
     try {
       await api.rateOrder(orderId, ratingStars, ratingComment || undefined);
       setRated(true);
       toast('success', t('orders.rateSuccess').replace('{stars}', String(ratingStars)));
     } catch (e) {
       toast('error', errorMessage(e));
+    } finally {
+      setRatingBusy(false);
     }
-  }, [api, orderId, ratingStars, ratingComment, t]);
+  }, [api, orderId, ratingBusy, ratingStars, ratingComment, t]);
 
   const addTip = useCallback(async (amountPaisa: number) => {
+    if (tipBusy) return;
+    setTipBusy(true);
     try {
       await api.addTip(orderId, amountPaisa);
       setTipGiven(true);
       toast('success', t('orders.tipSuccess').replace('{amount}', formatPaisa(amountPaisa)));
     } catch (e) {
       toast('error', errorMessage(e));
+    } finally {
+      setTipBusy(false);
     }
-  }, [api, orderId, t]);
-
-  const loadRider = useCallback(async () => {
-    try {
-      const assignment = await api.getDispatchAssignment(orderId);
-      if (assignment?.riderId) {
-        const loc = await api.getDispatchLocation(assignment.riderId);
-        setRiderLocation(`${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)}`);
-      }
-    } catch {
-      setRiderLocation('unavailable');
-    }
-  }, [api, orderId]);
+  }, [api, orderId, tipBusy, t]);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const isTransit = order?.status === 'IN_TRANSIT' || order?.status === 'PICKED_UP';
@@ -199,11 +187,23 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
   if (!order) {
     return (
       <View style={styles.root}>
-        <ScreenHeader title="Order" onBack={() => navigation.goBack()} />
+        <ScreenHeader title={t('orderDetail.title')} onBack={() => navigation.goBack()} />
         {error ? (
-          <EmptyStateView kind="offline" onCTA={() => { setLoading(true); void load(); }} />
+          <EmptyStateView
+            kind="error"
+            title={t('aux.loadFailed')}
+            body={t('aux.loadFailedBody')}
+            ctaLabel={t('tracking.retry')}
+            onCTA={() => { setLoading(true); void load(); }}
+          />
         ) : (
-          <EmptyStateView kind="orders" onCTA={() => (navigation as any).navigate('ordersMain')} />
+          <EmptyStateView
+            kind="orders"
+            title={t('orderDetail.notFoundTitle')}
+            body={t('orderDetail.notFoundBody')}
+            ctaLabel={t('orderDetail.viewOrders')}
+            onCTA={() => (navigation as any).navigate('ordersMain')}
+          />
         )}
       </View>
     );
@@ -246,14 +246,20 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
       {order.items && order.items.length > 0 ? (
         <View style={styles.section}>
           <Text style={styles.sectionTitle} accessibilityRole="header">{t('orderDetail.items')}</Text>
-          {order.items.map((it: any, idx: number) => (
-            <View key={idx} style={styles.itemRow}>
-              <Text style={[styles.muted, { flex: 1 }]} numberOfLines={1}>
-                {String(it.name ?? it.productId).slice(0, 40)} × {it.quantity}
-              </Text>
-              {it.unitPricePaisa != null ? <Text style={styles.muted}>{formatPaisa(it.unitPricePaisa * it.quantity)}</Text> : null}
-            </View>
-          ))}
+          {order.items.map((it: any, idx: number) => {
+            const mods = formatCustomizations(it.customizations);
+            return (
+              <View key={idx} style={styles.itemRow}>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={[styles.muted, { color: colors.text }]}>
+                    {String(it.name ?? it.productId)} × {it.quantity}
+                  </Text>
+                  {mods ? <Text style={styles.muted}>{mods}</Text> : null}
+                </View>
+                {it.unitPricePaisa != null ? <Text style={styles.muted}>{formatPaisa(it.unitPricePaisa * it.quantity)}</Text> : null}
+              </View>
+            );
+          })}
         </View>
       ) : null}
 
@@ -298,13 +304,23 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
       {/* Actions */}
       <View style={styles.actions}>
         {CANCELLABLE.has(String(order.status)) ? (
-          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.danger }]} onPress={() => setCancelVisible(true)} accessibilityRole="button">
+          <TouchableOpacity
+            style={[styles.actionBtn, { backgroundColor: colors.danger }]}
+            onPress={() => setCancelVisible(true)}
+            accessibilityRole="button"
+            accessibilityLabel={t('orderDetail.cancel')}
+          >
             <Text style={[styles.actionBtnText, { color: colors.textOnError }]}>{t('orderDetail.cancel')}</Text>
           </TouchableOpacity>
         ) : null}
 
         {isDelivered && (order.returnWindowMsRemaining ?? 0) > 0 ? (
-          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.statusWarning }]} onPress={() => (navigation as any).navigate('returns', { orderId })} accessibilityRole="button">
+          <TouchableOpacity
+            style={[styles.actionBtn, { backgroundColor: colors.statusWarning }]}
+            onPress={() => (navigation as any).navigate('returns', { orderId })}
+            accessibilityRole="button"
+            accessibilityLabel={t('orderDetail.return')}
+          >
             <Text style={[styles.actionBtnText, { color: colors.textOnWarning }]}>{t('orderDetail.return')}</Text>
           </TouchableOpacity>
         ) : null}
@@ -321,14 +337,29 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
                 style={[styles.starBtn, ratingStars >= s && { backgroundColor: colors.accent }]}
                 onPress={() => setRatingStars(s)}
                 accessibilityRole="button"
-                accessibilityLabel={`${s} star${s > 1 ? 's' : ''}`}
+                accessibilityLabel={t(s === 1 ? 'orders.starOne' : 'orders.star').replace('{count}', String(s))}
                 accessibilityState={{ selected: ratingStars >= s }}
               >
                 <Text style={[type.label, { color: ratingStars >= s ? colors.textOnAccentPrimary : colors.textMuted }]}>{s}★</Text>
               </TouchableOpacity>
             ))}
           </View>
-          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.accent, marginTop: 8 }]} onPress={() => void submitRating()} accessibilityRole="button">
+          <TextInput
+            style={[styles.input, { borderColor: colors.borderStrong, backgroundColor: colors.surface, color: colors.text }]}
+            placeholder={t('orders.commentPlaceholder')}
+            placeholderTextColor={colors.textMuted}
+            value={ratingComment}
+            onChangeText={setRatingComment}
+            accessibilityLabel={t('orders.ratingComment')}
+          />
+          <TouchableOpacity
+            style={[styles.actionBtn, { backgroundColor: colors.accent, marginTop: 8 }, ratingBusy && { opacity: 0.5 }]}
+            onPress={() => void submitRating()}
+            disabled={ratingBusy}
+            accessibilityRole="button"
+            accessibilityLabel={t('orderDetail.submitRating')}
+            accessibilityState={{ disabled: ratingBusy, busy: ratingBusy }}
+          >
             <Text style={styles.actionBtnText}>{t('orderDetail.submitRating')}</Text>
           </TouchableOpacity>
         </View>
@@ -342,10 +373,12 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
             {[1000, 2000, 5000].map((p) => (
               <TouchableOpacity
                 key={p}
-                style={[styles.tipBtn, { borderColor: colors.border }]}
+                style={[styles.tipBtn, { borderColor: colors.border }, tipBusy && { opacity: 0.5 }]}
                 onPress={() => void addTip(p)}
+                disabled={tipBusy}
                 accessibilityRole="button"
                 accessibilityLabel={t('orderDetail.tip').replace('{amount}', formatPaisa(p))}
+                accessibilityState={{ disabled: tipBusy, busy: tipBusy }}
               >
                 <Text style={[type.label, { color: colors.text }]}>{formatPaisa(p)}</Text>
               </TouchableOpacity>
@@ -358,10 +391,11 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
         visible={cancelVisible}
         title={t('orders.cancelTitle')}
         body={t('orders.cancelBody')}
-        onClose={() => setCancelVisible(false)}
+        onClose={() => { if (!cancelBusy) setCancelVisible(false); }}
+        loading={cancelBusy}
         actions={[
           { label: t('orders.keepIt'), kind: 'secondary', onPress: () => setCancelVisible(false) },
-          { label: t('orderDetail.cancel'), kind: 'destructive', onPress: () => void confirmCancel() },
+          { label: t('orderDetail.cancel'), kind: 'destructive', onPress: confirmCancel },
         ]}
       />
     </ScrollView>
@@ -380,7 +414,8 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     section: { marginTop: 16 },
     sectionTitle: { ...type.bodyStrong, color: colors.text, marginBottom: 6 },
     muted: { color: colors.textMuted, fontSize: 13 },
-    itemRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
+    itemRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', paddingVertical: 4 },
+    input: { borderWidth: 1, borderRadius: 8, padding: 10, marginTop: 8, minHeight: 44 },
     actions: { flexDirection: 'row', gap: 8, marginTop: 16, flexWrap: 'wrap' },
     actionBtn: { paddingHorizontal: 16, minHeight: MIN_TAP_TARGET, justifyContent: 'center', borderRadius: 8 },
     actionBtnText: { color: colors.textOnAccentPrimary, fontWeight: '600', fontSize: 14 },

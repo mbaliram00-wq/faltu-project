@@ -52,10 +52,10 @@ async function readDevicePermissionStatus(): Promise<Notifications.PermissionSta
   return normalizeDevicePermissionStatus(await Notifications.getPermissionsAsync());
 }
 
-const CHANNELS: { key: Channel; label: string; description: string }[] = [
-  { key: 'push', label: 'Push', description: 'Order and delivery alerts on this device' },
-  { key: 'sms', label: 'SMS', description: 'Text messages for delivery and payment updates' },
-  { key: 'email', label: 'Email', description: 'Receipts and support replies' },
+const CHANNELS: { key: Channel }[] = [
+  { key: 'push' },
+  { key: 'sms' },
+  { key: 'email' },
 ];
 
 /** Quiet-hour presets: no picker dependency, and every option is reversible. */
@@ -90,6 +90,7 @@ function NotificationSettingsContent({ signedIn }: { signedIn: boolean }) {
   // State disables controls after rendering; the ref serializes same-tick writes.
   const preferenceWritePending = useRef(false);
   const [permissionFailed, setPermissionFailed] = useState(false);
+  const [permissionBusy, setPermissionBusy] = useState(false);
   const lifecycle = useRef({ active: false, generation: 0, readSequence: 0, permissionSequence: 0 });
   useLayoutEffect(() => {
     const scope = lifecycle.current;
@@ -232,6 +233,7 @@ function NotificationSettingsContent({ signedIn }: { signedIn: boolean }) {
           }
           value={permissionFailed ? t('profile.unavailable') : deviceGranted ? t('notificationSettings.allowed') : deviceStatus === Notifications.PermissionStatus.DENIED ? t('notificationSettings.blocked') : t('notificationSettings.ask')}
           interaction="action"
+          disabled={permissionBusy}
           testID="notif-device-permission"
           onPress={() => {
             if (deviceGranted || deviceStatus === Notifications.PermissionStatus.DENIED) {
@@ -244,6 +246,7 @@ function NotificationSettingsContent({ signedIn }: { signedIn: boolean }) {
             const owner = scope.generation;
             const request = ++scope.permissionSequence;
             const current = () => scope.active && owner === scope.generation && request === scope.permissionSequence;
+            setPermissionBusy(true);
             void requestPermission().then((status) => {
               if (!current()) return;
               setDeviceStatus(status);
@@ -252,6 +255,8 @@ function NotificationSettingsContent({ signedIn }: { signedIn: boolean }) {
               if (!current()) return;
               setPermissionFailed(true);
               toast('error', t('notificationSettings.permissionFailed'));
+            }).finally(() => {
+              if (current()) setPermissionBusy(false);
             });
           }}
           hint={t('notificationSettings.permissionHint')}
@@ -262,7 +267,7 @@ function NotificationSettingsContent({ signedIn }: { signedIn: boolean }) {
       {loading ? (
         <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.6, heightPx: 16 }, { kind: 'text', widthRatio: 0.6, heightPx: 16 }]} />
       ) : error && !prefs ? (
-        <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={load} />
+        <EmptyStateView kind="error" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={load} />
       ) : prefs ? (
         <SettingsGroup>
           {CHANNELS.map((c) => (

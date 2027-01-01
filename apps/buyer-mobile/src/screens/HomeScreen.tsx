@@ -495,7 +495,7 @@ export function HomeScreen() {
             accessibilityLabel={unreadCount > 0 ? t('home.unreadNotifications').replace('{count}', String(unreadCount)) : t('home.notifications')}
             style={styles.inboxBtn}
           >
-            <Feather name="bell" size={20} color={colors.text} accessible={false} />
+            <Feather name="bell" size={20} color={colors.text} accessible={false}  importantForAccessibility="no" />
             {unreadCount > 0 ? <View style={[styles.inboxDot, { backgroundColor: colors.danger }]} /> : null}
           </TouchableOpacity>
         </View>
@@ -527,7 +527,7 @@ export function HomeScreen() {
             accessibilityHint={t('home.searchHint')}
             accessibilityRole="button"
           >
-            <Feather name="search" size={20} color={config.tint} style={{ marginRight: 10 }} accessible={false} />
+            <Feather name="search" size={20} color={config.tint} style={{ marginRight: 10 }} accessible={false}  importantForAccessibility="no" />
             <Text style={[type.body, styles.searchPlaceholder, { color: colors.textMuted }]} maxFontSizeMultiplier={1.4}>{searchLabel}</Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -537,7 +537,7 @@ export function HomeScreen() {
             accessibilityLabel={t('home.voiceSearch')}
             accessibilityRole="button"
           >
-            <Feather name="mic" size={20} color={config.tint} accessible={false} />
+            <Feather name="mic" size={20} color={config.tint} accessible={false}  importantForAccessibility="no" />
           </TouchableOpacity>
         </View>
         {promoChips.length > 0 ? (
@@ -559,7 +559,7 @@ export function HomeScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t('home.offerA11y').replace('{title}', p.title)}
               >
-                <Feather name="tag" size={12} color={colors.offer} />
+                <Feather name="tag" size={12} color={colors.offer}  importantForAccessibility="no" />
                 <Text style={[type.caption, { color: colors.text }]} numberOfLines={1}>{p.title}</Text>
               </TouchableOpacity>
             ))}
@@ -576,7 +576,7 @@ export function HomeScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t('home.shopA11y').replace('{label}', c.label)}
               >
-                <Feather name="clock" size={12} color={colors.accent} accessible={false} />
+                <Feather name="clock" size={12} color={colors.accent} accessible={false}  importantForAccessibility="no" />
                 <Text style={[type.caption, { color: colors.accent }]}>{c.label}</Text>
               </TouchableOpacity>
             ))}
@@ -590,7 +590,7 @@ export function HomeScreen() {
             accessibilityLabel={t('home.trackOrder')}
             style={[styles.liveOrder, { backgroundColor: colors.accentPale, borderColor: colors.accent }]}
           >
-            <Feather name="navigation" size={16} color={colors.accent} accessible={false} />
+            <Feather name="navigation" size={16} color={colors.accent} accessible={false}  importantForAccessibility="no" />
             <HomeLiveOrderText
               orderId={String(liveOrder.id)}
               status={String(liveOrder.status)}
@@ -611,7 +611,7 @@ export function HomeScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t('search.forTerm').replace('{term}', q)}
               >
-                <Feather name="clock" size={12} color={colors.textMuted} />
+                <Feather name="clock" size={12} color={colors.textMuted}  importantForAccessibility="no" />
                 <Text style={[type.caption, { color: colors.text }]}>{q}</Text>
               </TouchableOpacity>
             ))}
@@ -632,7 +632,7 @@ export function HomeScreen() {
         ) : null}
 
         {loadFailed && !loading && !refreshing && !notServiceable ? (
-          <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={onRefresh} />
+          <EmptyStateView kind="error" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={onRefresh} />
         ) : null}
 
         {notServiceable ? (
@@ -712,7 +712,7 @@ export function HomeScreen() {
                           accessibilityRole="button"
                           accessibilityLabel={`${t('home.orderAgain')} ${storeName}`}
                         >
-                          <Feather name="rotate-cw" size={14} color={colors.textOnAccentPrimary} />
+                          <Feather name="rotate-cw" size={14} color={colors.textOnAccentPrimary}  importantForAccessibility="no" />
                           <Text style={[type.label, { color: colors.textOnAccentPrimary }]}>
                             {t('home.orderAgain')}
                           </Text>
@@ -811,9 +811,9 @@ export function HomeScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t('home.buyAgain')}
               >
-                <Feather name="rotate-cw" size={16} color={colors.accent} style={{ marginRight: 8 }} />
+                <Feather name="rotate-cw" size={16} color={colors.accent} style={{ marginRight: 8 }}  importantForAccessibility="no" />
                 <Text style={[type.body, styles.searchPlaceholder, { color: colors.text }]}>{t('home.buyAgainHistory')}</Text>
-                <Feather name="chevron-right" size={16} color={colors.textMuted} />
+                <Feather name="chevron-right" size={16} color={colors.textMuted}  importantForAccessibility="no" />
               </TouchableOpacity>
             ) : null}
 
@@ -1094,7 +1094,7 @@ export function HomeScreen() {
             <View testID="home-signin" style={styles.signin}>
               <View style={[styles.signinHalo, { borderColor: colors.borderSubtle }]}>
                 <View style={[styles.signinIcon, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  <Feather name="log-in" size={30} color={colors.accent} />
+                  <Feather name="log-in" size={30} color={colors.accent}  importantForAccessibility="no" />
                 </View>
               </View>
               <Text style={[type.section, styles.signinTitle, { color: colors.text }]}>{t('home.signInTitle')}</Text>
@@ -1139,7 +1139,7 @@ export function HomeScreen() {
               accessibilityLabel={searchLabel}
               style={styles.floatSearch}
             >
-              <Feather name="search" size={18} color={config.tint} accessible={false} />
+              <Feather name="search" size={18} color={config.tint} accessible={false}  importantForAccessibility="no" />
             </TouchableOpacity>
           </View>
         </View>

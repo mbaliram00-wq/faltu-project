@@ -105,7 +105,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
             ]}
             pointerEvents="none"
           >
-            <Feather name="clock" size={10} color={colors.accent} />
+            <Feather name="clock" size={10} color={colors.accent} importantForAccessibility="no" />
             <Text style={[styles.pillText, { color: colors.accent }]}>{t('store.etaMinutes').replace('{minutes}', String(etaMin))}</Text>
           </View>
         ) : null}
@@ -131,7 +131,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ store, onPres
                 rating >= 4 && { backgroundColor: colors.statusSuccess },
               ]}
             >
-              <Feather name="star" size={12} color={rating >= 4 ? colors.textOnSuccessFill : colors.rating} />
+              <Feather name="star" size={12} color={rating >= 4 ? colors.textOnSuccessFill : colors.rating} importantForAccessibility="no" />
               <Text
                 style={[
                   styles.ratingText,

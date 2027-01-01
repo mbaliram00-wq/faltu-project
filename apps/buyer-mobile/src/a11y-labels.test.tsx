@@ -311,6 +311,34 @@ describe('CartStepper', () => {
     const el = React.createElement(CartStepper, { cartQty: 1, onAdd: noop, onDec: noop, onInc: noop });
     expect(render(el).find((n) => n.label === 'Remove from cart')?.role).toBe('button');
   });
+
+  it('includes product identity in stepper control labels', () => {
+    const el = React.createElement(CartStepper, {
+      cartQty: 2,
+      available: 5,
+      productLabel: 'Amul Taaza Milk, ₹65',
+      onAdd: noop,
+      onDec: noop,
+      onInc: noop,
+    });
+    const nodes = render(el);
+    expect(nodes.find((n) => n.label === 'Amul Taaza Milk, ₹65, Decrease quantity')?.role).toBe('button');
+    expect(nodes.find((n) => n.label === 'Amul Taaza Milk, ₹65, Increase quantity')?.role).toBe('button');
+  });
+
+  it('disables both stepper controls when the parent is disabled', () => {
+    const el = React.createElement(CartStepper, {
+      cartQty: 2,
+      available: 5,
+      disabled: true,
+      onAdd: noop,
+      onDec: noop,
+      onInc: noop,
+    });
+    const nodes = render(el);
+    expect(nodes.find((n) => n.label === 'Decrease quantity')?.state?.disabled).toBe(true);
+    expect(nodes.find((n) => n.label === 'Increase quantity')?.state?.disabled).toBe(true);
+  });
 });
 
 describe('EmptyStateView', () => {
@@ -405,7 +433,8 @@ describe('CartItemRow', () => {
         onRemove: () => undefined,
       }),
     );
-    expect(nodes.some((n) => n.label === 'Increase quantity')).toBe(true);
+    expect(nodes.some((n) => n.label === 'Amul Butter 100g, ₹45, Increase quantity')).toBe(true);
+    expect(nodes.some((n) => n.label === 'Amul Butter 100g, ₹45, Decrease quantity')).toBe(true);
     expect(nodes.some((n) => n.label === 'Remove Amul Butter 100g from cart')).toBe(false);
     expect(nodes.some((n) => n.label?.includes('out of stock'))).toBe(false);
   });

@@ -385,7 +385,7 @@ function ProductDetailContent({ productId }: { productId: string }) {
       accessibilityRole="button"
       accessibilityLabel={t('detail.back')}
     >
-      <Feather name="arrow-left" size={20} color={colors.text} />
+      <Feather name="arrow-left" size={20} color={colors.text}  importantForAccessibility="no" />
     </TouchableOpacity>
   );
 
@@ -398,7 +398,7 @@ function ProductDetailContent({ productId }: { productId: string }) {
       accessibilityLabel={t(isFav ? 'product.unsaveName' : 'product.saveName').replace('{name}', product.name)}
       accessibilityState={{ selected: isFav }}
     >
-      <Feather name="heart" size={18} color={isFav ? colors.danger : colors.text} />
+      <Feather name="heart" size={18} color={isFav ? colors.danger : colors.text}  importantForAccessibility="no" />
     </TouchableOpacity>
   ) : null;
 
@@ -432,7 +432,7 @@ function ProductDetailContent({ productId }: { productId: string }) {
       <View style={styles.root}>
         {header}
         <EmptyStateView
-          kind={network === 'api_unreachable' ? 'offline' : 'browse'}
+          kind={network === 'api_unreachable' ? 'offline' : 'error'}
           onCTA={() => void refresh()}
           title={t('aux.loadFailed')}
           body={t('aux.loadFailedBody')}
@@ -484,7 +484,7 @@ function ProductDetailContent({ productId }: { productId: string }) {
             {split.pack ? <Text style={[type.caption, { color: colors.textMuted }]}>{split.pack}</Text> : null}
             {product.rating != null && product.rating > 0 ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                <Feather name="star" size={11} color={colors.rating} />
+                <Feather name="star" size={11} color={colors.rating}  importantForAccessibility="no" />
                 <Text style={[type.caption, { color: colors.textSecondary }]}>{product.rating.toFixed(1)}</Text>
               </View>
             ) : null}
@@ -522,17 +522,17 @@ function ProductDetailContent({ productId }: { productId: string }) {
             </Text>
             {outletDeliveryState === 'unavailable' ? (
               <>
-                <Feather name="truck" size={12} color={colors.statusWarning} />
+                <Feather name="truck" size={12} color={colors.statusWarning}  importantForAccessibility="no" />
                 <Text style={[type.caption, { color: colors.statusWarning }]}>{t('product.notDeliverable')}</Text>
               </>
             ) : outletDeliveryState === 'available' && delivery?.etaMinutes != null ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.accentPale, paddingHorizontal: 8, minHeight: 28, borderRadius: 14 }}>
-                <Feather name="clock" size={12} color={colors.accent} />
+                <Feather name="clock" size={12} color={colors.accent}  importantForAccessibility="no" />
                 <Text style={[type.caption, { color: colors.accent, fontWeight: '700' }]}>{delivery.etaMinutes} {t('tracking.minutes')}</Text>
               </View>
             ) : (
               <>
-                <Feather name="truck" size={12} color={colors.textMuted} />
+                <Feather name="truck" size={12} color={colors.textMuted}  importantForAccessibility="no" />
                 <Text style={[type.caption, { color: colors.textMuted }]}>{t('product.deliveryAtCheckout')}</Text>
               </>
             )}
