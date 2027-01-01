@@ -335,13 +335,13 @@ export function SearchScreen() {
           <View
             style={styles.voicePanel}
             testID="voice-panel"
-            accessibilityLiveRegion={voice.state.status === 'error' || voice.state.status === 'denied' ? 'assertive' : 'polite'}
+            accessibilityLiveRegion="none"
             accessibilityRole="alert"
           >
             {voice.state.status === 'requesting_permission' || voice.state.status === 'starting' ? (
               <View style={styles.voiceRow} testID="voice-status">
                 <ActivityIndicator size="small" color={colors.accent} />
-                <Text style={styles.voiceText}>{t('search.ready')}</Text>
+                <Text style={styles.voiceText} accessibilityLiveRegion="polite">{t('search.ready')}</Text>
               </View>
             ) : null}
 
@@ -352,6 +352,7 @@ export function SearchScreen() {
                   <Text
                     style={[styles.voiceText, voice.state.partial ? undefined : styles.voiceMuted]}
                     numberOfLines={2}
+                    accessibilityLiveRegion="polite"
                   >
                     {voice.state.partial || t('search.listening')}
                   </Text>
@@ -372,13 +373,13 @@ export function SearchScreen() {
             {voice.state.status === 'finalizing' ? (
               <View style={styles.voiceRow} testID="voice-status">
                 <ActivityIndicator size="small" color={colors.accent} />
-                <Text style={styles.voiceText}>{t('search.searching')}</Text>
+                <Text style={styles.voiceText} accessibilityLiveRegion="polite">{t('search.searching')}</Text>
               </View>
             ) : null}
 
             {voice.state.status === 'low_confidence' ? (
               <View testID="voice-low-confidence">
-                <Text style={styles.voiceText} numberOfLines={3}>
+                <Text style={styles.voiceText} numberOfLines={3} accessibilityLiveRegion="polite">
                   {voice.state.requiresReview
                     ? t('search.reviewTranscript').replace('{text}', voice.state.finalText)
                     : t('search.uncertainTranscript').replace('{text}', voice.state.finalText)}
@@ -418,7 +419,7 @@ export function SearchScreen() {
 
             {voice.state.status === 'denied' ? (
               <View testID="voice-denied">
-                <Text style={styles.voiceText}>{voiceErrorCopy['not-allowed']}</Text>
+                <Text style={styles.voiceText} accessibilityLiveRegion="assertive">{voiceErrorCopy['not-allowed']}</Text>
                 <TouchableOpacity
                   onPress={voice.reset}
                   testID="voice-dismiss"
@@ -432,7 +433,7 @@ export function SearchScreen() {
 
             {voice.state.status === 'error' ? (
               <View testID="voice-error">
-                <Text style={styles.voiceText}>
+                <Text style={styles.voiceText} accessibilityLiveRegion="assertive">
                   {voiceErrorCopy[voice.state.errorKind ?? 'unknown']}
                 </Text>
                 <View style={styles.voiceRow}>
