@@ -3,13 +3,14 @@
  * (POST confirm → DELETE /auth/me, then the session ends).
  */
 import React, { useCallback, useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { useBuyerApi, errorMessage } from '../hooks/useBuyerApi';
 import { useSecureAuth } from '../state/SecureAuthProvider';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { DialogModal } from '../components/DialogModal';
 import { SettingsRow, SettingsGroup } from '../components/SettingsRow';
 import { SkeletonView } from '../components/SkeletonView';
 import { useLocale } from '../i18n/LocaleProvider';
@@ -27,7 +28,7 @@ function maskIp(ip: string): string {
 
 export function PrivacyScreen() {
   const { colors } = useTheme();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const navigation = useNavigation();
   const api = useBuyerApi();
   const { clearToken } = useSecureAuth();
@@ -41,6 +42,8 @@ export function PrivacyScreen() {
   const [keysLoading, setKeysLoading] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [error, setError] = useState('');
+  const [confirm, setConfirm] = useState<{ kind: 'session' | 'key' | 'account'; id?: string } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const loadSessions = useCallback(async () => {
@@ -102,50 +105,41 @@ export function PrivacyScreen() {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  const revoke = (id: string) => {
-    Alert.alert(t('privacy.revoke'), id, [
-      { text: t('addr.cancel'), style: 'cancel' },
-      {
-        text: t('privacy.revoke'),
-        style: 'destructive',
-        onPress: () => {
-          void api.revokeSession(id).then(load).catch((e) => setError(errorMessage(e)));
-        },
-      },
-    ]);
-  };
+  const confirmTitle = confirm?.kind === 'session'
+    ? t('privacy.revoke')
+    : confirm?.kind === 'key'
+      ? t('privacy.deleteKey')
+      : t('privacy.deleteAccount');
+  const confirmBody = confirm?.kind === 'session'
+    ? t('privacy.revokeBody')
+    : confirm?.kind === 'key'
+      ? t('privacy.deleteKeyBody')
+      : t('privacy.deleteAccountBody');
 
-  const dropKey = (id: string) => {
-    Alert.alert(t('privacy.deleteKey'), undefined, [
-      { text: t('addr.cancel'), style: 'cancel' },
-      {
-        text: t('privacy.deleteKey'),
-        style: 'destructive',
-        onPress: () => {
-          void api.deleteCredential(id).then(load).catch((e) => setError(errorMessage(e)));
-        },
-      },
-    ]);
-  };
-
-  const deleteAccount = () => {
-    Alert.alert(t('privacy.deleteAccount'), t('privacy.deleteAccountBody'), [
-      { text: t('addr.cancel'), style: 'cancel' },
-      {
-        text: t('privacy.deleteAccount'),
-        style: 'destructive',
-        onPress: () => {
-          // Server anonymizes the account; dropping the local token ends the
-          // session so the app gates back to sign-in even if the call payload
-          // lingers on screen.
-          void api
-            .deleteAccount()
-            .then(() => clearToken())
-            .catch((e) => setError(errorMessage(e)));
-        },
-      },
-    ]);
-  };
+  const runConfirm = useCallback(async () => {
+    if (!confirm || confirmBusy) return;
+    setConfirmBusy(true);
+    try {
+      if (confirm.kind === 'session' && confirm.id) {
+        await api.revokeSession(confirm.id);
+        await load();
+      } else if (confirm.kind === 'key' && confirm.id) {
+        await api.deleteCredential(confirm.id);
+        await load();
+      } else if (confirm.kind === 'account') {
+        // Server anonymizes the account; dropping the local token ends the
+        // session so the app gates back to sign-in even if the call payload
+        // lingers on screen.
+        await api.deleteAccount();
+        await clearToken();
+      }
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setConfirmBusy(false);
+      setConfirm(null);
+    }
+  }, [api, clearToken, confirm, confirmBusy, load]);
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
@@ -165,11 +159,11 @@ export function PrivacyScreen() {
             <SettingsRow
               key={s.sessionId}
               icon="smartphone"
-              title={s.deviceType || 'Device'}
-              description={new Date(s.lastActiveAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+              title={s.deviceType || t('privacy.unknownDevice')}
+              description={new Date(s.lastActiveAt).toLocaleString(locale === 'en' ? 'en-IN' : 'hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}
               interaction="action"
               destructive
-              onPress={() => revoke(s.sessionId)}
+              onPress={() => setConfirm({ kind: 'session', id: s.sessionId })}
               hint={t('privacy.revoke')}
             />
           ))}
@@ -190,10 +184,10 @@ export function PrivacyScreen() {
               key={k.credentialId}
               icon="key"
               title={k.credentialId.slice(0, 8)}
-              description={new Date(k.createdAt).toLocaleDateString('en-IN')}
+              description={new Date(k.createdAt).toLocaleDateString(locale === 'en' ? 'en-IN' : 'hi-IN')}
               interaction="action"
               destructive
-              onPress={() => dropKey(k.credentialId)}
+              onPress={() => setConfirm({ kind: 'key', id: k.credentialId })}
               hint={t('privacy.deleteKey')}
             />
           ))}
@@ -211,10 +205,10 @@ export function PrivacyScreen() {
         <View>
           {history.map((h) => (
             <Text key={`${h.at}-${h.deviceId}`} style={[type.body, { color: colors.text, marginBottom: 8 }]}>
-              {h.deviceId || 'Device'}
+              {h.deviceId || t('privacy.unknownDevice')}
               {'\n'}
               <Text style={styles.hint}>
-                {[new Date(h.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }), maskIp(h.ip)].filter(Boolean).join(' · ')}
+                {[new Date(h.at).toLocaleString(locale === 'en' ? 'en-IN' : 'hi-IN', { dateStyle: 'medium', timeStyle: 'short' }), maskIp(h.ip)].filter(Boolean).join(' · ')}
               </Text>
             </Text>
           ))}
@@ -229,10 +223,21 @@ export function PrivacyScreen() {
           description={t('privacy.deleteAccountBody')}
           interaction="action"
           destructive
-          onPress={deleteAccount}
+          onPress={() => setConfirm({ kind: 'account' })}
           hint={t('privacy.deleteAccount')}
         />
       </SettingsGroup>
+      <DialogModal
+        visible={confirm !== null}
+        title={confirmTitle}
+        body={confirmBody}
+        loading={confirmBusy}
+        onClose={() => { if (!confirmBusy) setConfirm(null); }}
+        actions={[
+          { label: t('addr.cancel'), kind: 'secondary', onPress: () => setConfirm(null) },
+          { label: confirmTitle, kind: 'destructive', onPress: runConfirm },
+        ]}
+      />
     </ScrollView>
   );
 }

@@ -127,7 +127,7 @@ export function ProductTile({
           hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
         >
           <View style={[styles.favDisc, { backgroundColor: colors.surface }]}>
-            <Feather name="heart" size={15} color={isFavorite ? colors.danger : colors.textMuted} />
+            <Feather name="heart" size={15} color={isFavorite ? colors.danger : colors.textMuted} importantForAccessibility="no" />
           </View>
         </TouchableOpacity>
 
@@ -157,12 +157,12 @@ export function ProductTile({
       <View style={styles.metaRow}>
         {etaLabel || product.deliveryTime ? (
           <View style={[styles.etaPill, { backgroundColor: colors.accentPale }]}>
-            <Feather name="clock" size={10} color={colors.accent} />
+            <Feather name="clock" size={10} color={colors.accent} importantForAccessibility="no" />
             <Text style={[styles.etaText, { color: colors.accent }]}>{etaLabel ?? product.deliveryTime}</Text>
           </View>
         ) : rating != null && rating > 0 ? (
           <View style={[styles.etaPill, { backgroundColor: colors.ratingSurface }]}>
-            <Feather name="star" size={10} color={colors.rating} />
+            <Feather name="star" size={10} color={colors.rating} importantForAccessibility="no" />
             <Text style={[styles.etaText, { color: colors.textSecondary }]}>{rating.toFixed(1)}</Text>
           </View>
         ) : null}

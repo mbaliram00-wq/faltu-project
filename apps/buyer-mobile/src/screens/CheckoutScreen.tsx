@@ -41,6 +41,7 @@ import { checkoutErrorCopy, isUnconfirmedCheckoutError } from '../utils/checkout
 import { useLocale } from '../i18n/LocaleProvider';
 import { resolveCheckoutLocation, type CheckoutSavedPin } from '../utils/resolveCheckoutLocation';
 import { InvalidServerOrderTotalError, PendingOnlinePaymentError } from '../domain/checkout';
+import { customizationExtraPaisa, formatCustomizations } from '../utils/cartLineDisplay';
 
 const METHODS = ['COD', 'UPI'] as const;
 const EMPTY_SAVED_PINS: CheckoutSavedPin[] = [];
@@ -151,11 +152,17 @@ export function CheckoutScreen() {
           ...line,
           name: line.name ?? p?.name,
           unitPricePaisa: unitPrice,
+          addonPaisa: customizationExtraPaisa(line.customizations),
+          mods: formatCustomizations(line.customizations),
         };
       }),
     [cart, products, menuProducts],
   );
-  const subtotalPaisa = lines.reduce((s: number, i: any) => s + i.unitPricePaisa * (i.quantity ?? 0), 0);
+  // Mirror CartProvider's line math: add-on extras ride on each portion.
+  const subtotalPaisa = lines.reduce(
+    (s: number, i: any) => s + (i.unitPricePaisa + i.addonPaisa) * (i.quantity ?? 0),
+    0,
+  );
 
   // A cleared/absent session must not leave Checkout behind a disabled quote CTA.
   // Wait for SecureStore hydration, then replace this route with the same
@@ -569,7 +576,7 @@ export function CheckoutScreen() {
           accessibilityRole="button"
           accessibilityLabel={pinTitle ? t('checkout.selectedAddress').replace('{address}', [pinTitle, pinLine].filter(Boolean).join(', ')) : t('checkout.changeAddress')}
         >
-          <Feather name="map-pin" size={16} color={colors.accent} />
+          <Feather name="map-pin" size={16} color={colors.accent}  importantForAccessibility="no" />
           <View style={{ flex: 1 }}>
             <Text style={[type.bodyStrong, { color: colors.text }]}>{pinTitle || (pin?.source === 'current' ? t('checkout.currentLocation') : t('checkout.addPin'))}</Text>
             <Text style={styles.muted}>
@@ -578,7 +585,7 @@ export function CheckoutScreen() {
             {eta != null ? <Text style={[type.caption, { color: colors.accent }]}>{eta} min</Text> : null}
             {rangeLabel ? <Text style={[type.caption, { color: colors.statusError }]}>{rangeLabel}</Text> : null}
           </View>
-          <Feather name="chevron-right" size={16} color={colors.textMuted} />
+          <Feather name="chevron-right" size={16} color={colors.textMuted}  importantForAccessibility="no" />
         </TouchableOpacity>
         {pinsChecking ? (
           <Text style={[type.caption, { color: colors.textMuted, marginTop: 8 }]} accessibilityLiveRegion="polite">
@@ -622,9 +629,16 @@ export function CheckoutScreen() {
           const quoted = checkoutQuote?.pricing.lines.find((line) => line.productId === String(it.productId));
           return (
             <View key={String(it.productId)} style={styles.row}>
-              <Text style={[type.body, { color: colors.text, flex: 1, flexShrink: 1 }]}>
-                {String(it.name ?? it.productId)} × {it.quantity}
-              </Text>
+              <View style={{ flex: 1, flexShrink: 1 }}>
+                <Text style={[type.body, { color: colors.text }]}>
+                  {String(it.name ?? it.productId)} × {it.quantity}
+                </Text>
+                {it.mods ? (
+                  <Text style={[type.caption, { color: colors.textMuted }]} numberOfLines={2}>
+                    {it.mods}
+                  </Text>
+                ) : null}
+              </View>
               <Text style={[type.caption, { color: colors.textSecondary }]}>{quoted ? formatPaisa(quoted.lineTotalPaisa) : t('checkout.priceUpdating')}</Text>
             </View>
           );
@@ -644,7 +658,7 @@ export function CheckoutScreen() {
           />
           {promoCode.length > 0 ? (
             <TouchableOpacity onPress={() => setPromoCode('')} style={styles.clearPromo} accessibilityRole="button" accessibilityLabel={t('cart.clearPromo')} testID="checkout-promo-clear">
-              <Feather name="x" size={18} color={colors.textMuted} />
+              <Feather name="x" size={18} color={colors.textMuted}  importantForAccessibility="no" />
             </TouchableOpacity>
           ) : null}
           <TouchableOpacity
@@ -772,14 +786,14 @@ export function CheckoutScreen() {
                 accessibilityLabel={m === 'UPI' ? t('checkout.payment.upiTest') : t('checkout.payment.cash')}
                 accessibilityHint={m === 'UPI' ? t('checkout.payment.upiHint') : t('checkout.payment.cashHint')}
               >
-                <Feather name={m === 'COD' ? 'dollar-sign' : 'smartphone'} size={22} color={colors.text} />
+                <Feather name={m === 'COD' ? 'dollar-sign' : 'smartphone'} size={22} color={colors.text}  importantForAccessibility="no" />
                 <View style={styles.paymentCopy}>
                   <Text style={[type.bodyStrong, { color: colors.text }]}>{m === 'UPI' ? t('checkout.payment.upiTest') : t('checkout.payment.cash')}</Text>
                   <Text style={[type.caption, { color: colors.textMuted }]}>{m === 'COD'
                     ? t('checkout.payment.cashDetail')
                     : upiChecking ? t('checkout.payment.upiChecking') : upiAvailable ? t('checkout.payment.upiHosted') : t('checkout.payment.upiUnavailable')}</Text>
                 </View>
-                <Feather name={selected ? 'check-circle' : 'circle'} size={20} color={selected ? colors.accentDeep : colors.textMuted} />
+                <Feather name={selected ? 'check-circle' : 'circle'} size={20} color={selected ? colors.accentDeep : colors.textMuted}  importantForAccessibility="no" />
               </TouchableOpacity>
             );
           })}
@@ -840,7 +854,7 @@ export function CheckoutScreen() {
             <Text style={[type.body, { color: colors.textSecondary }]} accessibilityLiveRegion="polite">{t('checkout.billPending')}</Text>
           </View>
         )}
-        {needMore > 0 ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]}>{t('cart.minimum').replace('{amount}', formatPaisa(needMore))}</Text> : null}
+        {needMore > 0 ? <Text style={[type.caption, { color: colors.statusError, marginTop: 8 }]} accessibilityLiveRegion="polite">{t('cart.minimum').replace('{amount}', formatPaisa(needMore))}</Text> : null}
         {quoteLoading ? <Text style={[type.caption, { color: colors.textMuted, marginTop: 8 }]} accessibilityLiveRegion="polite">{t('checkout.calculating')}</Text> : null}
         {quoteError ? (
           <View style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 12 }}>

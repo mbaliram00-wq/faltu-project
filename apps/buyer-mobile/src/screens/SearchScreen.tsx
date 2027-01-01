@@ -295,7 +295,7 @@ export function SearchScreen() {
         />
         {query ? (
           <TouchableOpacity onPress={() => clearQuery()} testID="search-clear" accessibilityRole="button" accessibilityLabel={t('search.clear')} style={{ minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, justifyContent: 'center', alignItems: 'center' }}>
-            <Feather name="x" size={20} color={colors.textMuted} />
+            <Feather name="x" size={20} color={colors.textMuted} importantForAccessibility="no" />
           </TouchableOpacity>
         ) : null}
         <TouchableOpacity
@@ -305,7 +305,7 @@ export function SearchScreen() {
           accessibilityLabel={t('search.searchByVoice')}
           style={[styles.filterBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
         >
-          <Feather name="mic" size={18} color={colors.accent} />
+          <Feather name="mic" size={18} color={colors.accent} importantForAccessibility="no" />
         </TouchableOpacity>
         <TouchableOpacity
           onPress={() => setFiltersOpen(true)}
@@ -314,7 +314,7 @@ export function SearchScreen() {
           accessibilityLabel={`${t('search.sortAndFilter')}${activeFilterCount ? ', ' + t('search.activeOptions').replace('{count}', String(activeFilterCount)) : ''}`}
           style={[styles.filterBtn, { borderColor: activeFilterCount ? colors.accent : colors.border, backgroundColor: activeFilterCount ? colors.accentPale : colors.surface }]}
         >
-          <Feather name="sliders" size={18} color={activeFilterCount ? colors.accentDeep : colors.textSecondary} />
+          <Feather name="sliders" size={18} color={activeFilterCount ? colors.accentDeep : colors.textSecondary} importantForAccessibility="no" />
             {activeFilterCount ? (
               <View testID="search-filter-badge" style={[styles.filterBadge, { backgroundColor: colors.accent }]}>
                 <Text style={styles.filterBadgeText}>{activeFilterCount}</Text>
@@ -348,7 +348,7 @@ export function SearchScreen() {
             {voice.state.status === 'listening' ? (
               <View testID="voice-status">
                 <View style={styles.voiceRow}>
-                  <Feather name="mic" size={16} color={colors.accent} />
+                  <Feather name="mic" size={16} color={colors.accent} importantForAccessibility="no" />
                   <Text
                     style={[styles.voiceText, voice.state.partial ? undefined : styles.voiceMuted]}
                     numberOfLines={2}
@@ -363,7 +363,7 @@ export function SearchScreen() {
                   accessibilityLabel={t('search.stopVoice')}
                   style={styles.voiceBtn}
                 >
-                  <Feather name="square" size={12} color={colors.textOnAccentPrimary} />
+                  <Feather name="square" size={12} color={colors.textOnAccentPrimary} importantForAccessibility="no" />
                   <Text style={styles.voiceBtnText}>{t('search.stop')}</Text>
                 </TouchableOpacity>
               </View>
@@ -673,7 +673,7 @@ export function SearchScreen() {
             borderRadius: 8,
           }}
         >
-          <Feather name="refresh-cw" size={14} color={colors.accent} />
+          <Feather name="refresh-cw" size={14} color={colors.accent}  importantForAccessibility="no" />
           <Text style={[type.label, { color: colors.accent }]}>{t('search.retryDeliveryCheck')}</Text>
         </TouchableOpacity>
       ) : null}
@@ -712,7 +712,7 @@ export function SearchScreen() {
             </View>
           ) : shownStores.length > 0 || buyAgain.length > 0 ? null : (
             <View style={styles.empty}>
-              <Feather name="search" size={32} color={colors.textMuted} />
+              <Feather name="search" size={32} color={colors.textMuted}  importantForAccessibility="no" />
               <Text style={[type.caption, { color: colors.textMuted, marginBottom: 8 }]}>
                 {loading ? t('search.searching') : config.searchPlaceholder}
               </Text>

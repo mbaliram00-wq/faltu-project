@@ -24,6 +24,17 @@ const REASON_KEYS: Record<(typeof REASONS)[number], string> = {
   QUALITY: 'returns.reasons.quality',
   OTHER: 'returns.reasons.other',
 };
+const RESOLUTION_KEYS: Record<string, string> = {
+  REFUND: 'returns.resolution.refund',
+  REPLACEMENT: 'returns.resolution.replacement',
+  COUPON: 'returns.resolution.coupon',
+  REJECTED: 'returns.resolution.rejected',
+};
+const resolutionLabel = (value: unknown, t: (key: string) => string): string => {
+  if (!value) return '—';
+  const key = RESOLUTION_KEYS[String(value)];
+  return key ? t(key) : localizedStatusLabel(String(value), t);
+};
 
 export function ReturnsScreen() {
   const route = useRoute<any>();
@@ -50,6 +61,7 @@ function ReturnsContent({ orderId }: { orderId: string }) {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [cancelBusyId, setCancelBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const requestId = ++listRequestId.current;
@@ -129,12 +141,16 @@ function ReturnsContent({ orderId }: { orderId: string }) {
   };
 
   const cancel = async (id: string) => {
+    if (cancelBusyId) return;
+    setCancelBusyId(id);
     try {
       await api.raw.cancelReturnRequest(id);
       toast('success', t('returns.cancelled'));
       await load();
     } catch (e) {
       toast('error', errorMessage(e));
+    } finally {
+      setCancelBusyId(null);
     }
   };
 
@@ -150,7 +166,7 @@ function ReturnsContent({ orderId }: { orderId: string }) {
           >
             <Text style={[type.bodyStrong, { color: colors.text }]}>{t('returns.alreadyRequested')}</Text>
             <Text style={[type.caption, { color: colors.textMuted, marginTop: 4 }]}>
-              {localizedStatusLabel(String(existingPending.status), t)} · {t(REASON_KEYS[existingPending.reasonCode as keyof typeof REASON_KEYS] ?? 'returns.reasons.other')} · see status below
+              {localizedStatusLabel(String(existingPending.status), t)} · {t(REASON_KEYS[existingPending.reasonCode as keyof typeof REASON_KEYS] ?? 'returns.reasons.other')} · {t('returns.seeStatusBelow')}
             </Text>
           </View>
         ) : (
@@ -169,7 +185,7 @@ function ReturnsContent({ orderId }: { orderId: string }) {
           </TouchableOpacity>
         ))}
       </View>
-      {linesError ? <EmptyStateView kind="offline" onCTA={() => setLinesRetry((n) => n + 1)} /> : !linesReady ? <Text accessibilityLiveRegion="polite" style={[type.caption, { color: colors.textMuted }]}>{t('profile.loading')}</Text> : null}
+      {linesError ? <EmptyStateView kind="error" onCTA={() => setLinesRetry((n) => n + 1)} /> : !linesReady ? <Text accessibilityLiveRegion="polite" style={[type.caption, { color: colors.textMuted }]}>{t('profile.loading')}</Text> : null}
       {linesReady ? (
         <View style={{ marginTop: 12, gap: 4 }} accessibilityRole="list" accessibilityLabel={t('returns.itemsLabel')}>
           <Text style={[type.caption, { color: colors.textMuted }]}>{t('returns.items')}</Text>
@@ -185,10 +201,10 @@ function ReturnsContent({ orderId }: { orderId: string }) {
                 })}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: on }}
-                accessibilityLabel={`${line.name}, quantity ${line.quantity}`}
+                accessibilityLabel={`${line.name}, ${t('cart.quantity').replace('{count}', String(line.quantity))}`}
                 style={[styles.line, { borderColor: on ? colors.accent : colors.border, backgroundColor: on ? colors.accentPale : colors.surface }]}
               >
-                <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={1}>
+                <Text style={[type.body, { color: colors.text, flex: 1 }]}>
                   {line.name} × {line.quantity}
                 </Text>
                 <Text style={[type.label, { color: on ? colors.accent : colors.textMuted }]}>{on ? t('returns.return') : t('returns.keep')}</Text>
@@ -214,7 +230,7 @@ function ReturnsContent({ orderId }: { orderId: string }) {
         <EmptyStateView kind="returns" onCTA={() => (navigation as any).navigate('orders')} />
       )}
 
-      {error ? <EmptyStateView kind="offline" onCTA={() => void load()} /> : (
+      {error ? <EmptyStateView kind="error" onCTA={() => void load()} /> : (
         <FlatList
           style={{ marginTop: 16 }}
           data={items}
@@ -228,11 +244,11 @@ function ReturnsContent({ orderId }: { orderId: string }) {
                   {localizedStatusLabel(String(item.status ?? ''), t)} · {t(REASON_KEYS[item.reasonCode as (typeof REASONS)[number]] ?? 'returns.reasons.other')}
                 </Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
-                  {String(item.orderId).slice(0, 8)} · {item.resolutionType ?? '—'}
+                  {String(item.orderId).slice(0, 8)} · {resolutionLabel(item.resolutionType, t)}
                   {item.resolutionAmountPaisa ? ` · ${formatPaisa(item.resolutionAmountPaisa)}` : ''}
                 </Text>
               </View>
-              {item.status === 'PENDING' ? <AppButton title={t('returns.cancel')} variant="danger" onPress={() => void cancel(String(item.id))} /> : null}
+              {item.status === 'PENDING' ? <AppButton title={t('returns.cancel')} variant="danger" disabled={cancelBusyId === String(item.id)} onPress={() => void cancel(String(item.id))} /> : null}
             </View>
           )}
         />

@@ -175,7 +175,7 @@ describe('NotificationsScreen', () => {
     await act(async () => { b.resolve([notice('Fresh notice')]); });
     await act(async () => { a.reject(new Error('old failure')); });
     expect(ui.getByText('Fresh notice')).toBeTruthy();
-    expect(ui.queryByText('offline')).toBeNull();
+    expect(ui.queryByText('error')).toBeNull();
   });
 
   it('retains confirmed notices after a transient refresh failure and recovers on retry', async () => {
@@ -199,7 +199,7 @@ describe('NotificationsScreen', () => {
     const ui = render(<NotificationsScreen />);
     await ui.findByText('Private notice');
     fireEvent.click(ui.getByRole('button', { name: 'refresh' }));
-    await ui.findByText('offline');
+    await ui.findByText('error');
     expect(ui.queryByText('Private notice')).toBeNull();
   });
 
@@ -209,7 +209,7 @@ describe('NotificationsScreen', () => {
     mocks.loadInbox.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise);
     const ui = render(<NotificationsScreen />);
     await act(async () => { a.reject(new Error('network')); });
-    fireEvent.click(ui.getByRole('button', { name: 'offline' }));
+    fireEvent.click(ui.getByRole('button', { name: 'error' }));
     expect(ui.getByText('loading')).toBeTruthy();
     expect(ui.queryByText('notifications')).toBeNull();
     await act(async () => { b.resolve([]); });

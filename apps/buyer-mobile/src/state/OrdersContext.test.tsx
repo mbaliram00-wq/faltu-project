@@ -222,4 +222,35 @@ describe('OrdersContext read ownership', () => {
     expect(ordersCtx.loadingMore).toBe(false);
     expect(ordersCtx.hasMore).toBe(false);
   });
+
+  it('background refresh preserves loaded pages and pagination cursor', async () => {
+    vi.useFakeTimers();
+    try {
+      const page1 = Array.from({ length: 20 }, (_, n) => ({ ...row('p1-' + n), status: 'CREATED' }));
+      const page2 = Array.from({ length: 20 }, (_, n) => ({ ...row('p2-' + n), status: 'CREATED' }));
+      orderMocks.listOrders
+        .mockResolvedValueOnce(page1)
+        .mockResolvedValueOnce(page2)
+        .mockResolvedValueOnce([
+          { ...page1[0], status: 'STORE_ACCEPTED' },
+          { ...row('new-order'), status: 'CREATED' },
+        ]);
+      render(tree());
+      await act(async () => { await ordersCtx.load(); });
+      await act(async () => { ordersCtx.loadMore(); });
+      await act(async () => { await Promise.resolve(); });
+      expect(ordersCtx.orders).toHaveLength(40);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(orderMocks.listOrders).toHaveBeenLastCalledWith({ limit: 20, offset: 0 });
+      expect(ordersCtx.orders).toHaveLength(41);
+      expect(ordersCtx.orders[0].id).toBe('new-order');
+      expect(ordersCtx.orders.find((o) => o.id === 'p1-0')?.status).toBe('STORE_ACCEPTED');
+      await act(async () => { ordersCtx.loadMore(); });
+      expect(orderMocks.listOrders).toHaveBeenLastCalledWith({ limit: 20, offset: 40 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

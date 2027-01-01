@@ -201,7 +201,7 @@ function CategoryGridContent({ storeId }: { storeId: string }) {
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <Feather name="arrow-left" size={20} color={colors.text} />
+      <Feather name="arrow-left" size={20} color={colors.text}  importantForAccessibility="no" />
     </TouchableOpacity>
   );
 
@@ -226,17 +226,17 @@ function CategoryGridContent({ storeId }: { storeId: string }) {
           accessibilityLabel={t('category.searchProducts')}
           accessibilityHint={t('category.searchHint')}
         >
-          <Feather name="search" size={18} color={colors.accent} accessible={false} />
+          <Feather name="search" size={18} color={colors.accent} accessible={false}  importantForAccessibility="no" />
           <Text style={[type.body, styles.searchEntryText, { color: colors.textMuted }]}>
             {t('category.searchProducts')}
           </Text>
-          <Feather name="chevron-right" size={18} color={colors.textMuted} accessible={false} />
+          <Feather name="chevron-right" size={18} color={colors.textMuted} accessible={false}  importantForAccessibility="no" />
         </TouchableOpacity>
 
         {loading ? (
           <SkeletonView blocks={GRID_SKELETON} count={2} />
         ) : categoryError ? (
-          <EmptyStateView kind="offline" onCTA={() => { void onRefresh(); }} />
+          <EmptyStateView kind="error" onCTA={() => { void onRefresh(); }} />
         ) : categories.length === 0 ? (
           <EmptyStateView kind="browse" onCTA={() => { void onRefresh(); }} />
         ) : (
@@ -266,7 +266,7 @@ function CategoryGridContent({ storeId }: { storeId: string }) {
                     { backgroundColor: mediaTint(item.value, isDark), borderRadius: radius.md },
                   ]}
                 >
-                  <Feather name={categoryIcon(item.value)} size={26} color={colors.text} accessible={false} />
+                  <Feather name={categoryIcon(item.value)} size={26} color={colors.text} accessible={false}  importantForAccessibility="no" />
                 </View>
                 <Text style={[type.bodyStrong, styles.gridLabel, { color: colors.text }]} numberOfLines={2}>
                   {item.value}
@@ -297,7 +297,7 @@ function CategoryGridContent({ storeId }: { storeId: string }) {
           accessibilityRole="button"
           accessibilityLabel={t('category.searchProducts')}
         >
-          <Feather name="search" size={18} color={colors.accent} />
+          <Feather name="search" size={18} color={colors.accent}  importantForAccessibility="no" />
         </TouchableOpacity>
         <TouchableOpacity
           onPress={() => setFiltersOpen(true)}
@@ -315,19 +315,19 @@ function CategoryGridContent({ storeId }: { storeId: string }) {
             name="sliders"
             size={18}
             color={activeFilterCount ? colors.accentDeep : colors.textSecondary}
-          />
+           importantForAccessibility="no" />
         </TouchableOpacity>
       </View>
 
       {menuLoading ? (
         <SkeletonView blocks={GRID_SKELETON} count={3} />
       ) : productError ? (
-        <EmptyStateView kind="offline" onCTA={() => void loadProducts(selectedCategory)} />
+        <EmptyStateView kind="error" onCTA={() => void loadProducts(selectedCategory)} />
       ) : products.length === 0 ? (
         <EmptyStateView kind="browse" onCTA={() => void loadProducts(selectedCategory)} />
       ) : shownProducts.length === 0 ? (
         <View style={styles.filteredEmpty} testID="category-filter-empty">
-          <Feather name="filter" size={28} color={colors.textMuted} accessible={false} />
+          <Feather name="filter" size={28} color={colors.textMuted} accessible={false}  importantForAccessibility="no" />
           <Text style={[type.bodyStrong, { color: colors.text, textAlign: 'center' }]}>
             {t('category.emptyFilterTitle')}
           </Text>

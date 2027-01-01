@@ -52,7 +52,7 @@ export default function AddressPinMap({
               toolbarEnabled={false}
             />
             <View pointerEvents="none" style={styles.centerPin}>
-              <Feather name="map-pin" size={34} color={colors.danger} />
+              <Feather name="map-pin" size={34} color={colors.danger}  importantForAccessibility="no" />
             </View>
           </View>
           <Text style={[type.caption, { color: colors.textMuted, paddingHorizontal: 12, paddingTop: 10 }]}>
@@ -82,7 +82,7 @@ export default function AddressPinMap({
         </>
       ) : (
         <View style={styles.unavailable}>
-          <Feather name="map" size={24} color={colors.textMuted} />
+          <Feather name="map" size={24} color={colors.textMuted}  importantForAccessibility="no" />
           <Text style={[type.body, { color: colors.text, textAlign: 'center' }]}>
             {t('addr.mapUnavailable')}
           </Text>

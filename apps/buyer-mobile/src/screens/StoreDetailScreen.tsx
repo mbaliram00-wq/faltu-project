@@ -312,7 +312,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
     return (
       <View style={styles.root}>
         <ScreenHeader title={t('detail.storeTitle')} onBack={() => navigation.goBack()} />
-        <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void load()} />
+        <EmptyStateView kind="error" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void load()} />
       </View>
     );
   }
@@ -336,7 +336,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
           <Image source={{ uri: apiBaseUrl() + store.imageUrl }} style={styles.heroImage} contentFit="cover" />
 
         ) : (
-          <Feather name="shopping-bag" size={40} color={colors.textMuted} />
+          <Feather name="shopping-bag" size={40} color={colors.textMuted}  importantForAccessibility="no" />
         )}
         <TouchableOpacity
           onPress={() => navigation.goBack()}
@@ -345,7 +345,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
           accessibilityRole="button"
           accessibilityLabel={t('detail.back')}
         >
-          <Feather name="arrow-left" size={20} color={colors.textOnAccent} />
+          <Feather name="arrow-left" size={20} color={colors.textOnAccent}  importantForAccessibility="no" />
         </TouchableOpacity>
         <TouchableOpacity
           onPress={() => void onShare()}
@@ -354,7 +354,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
           accessibilityRole="button"
           accessibilityLabel={t('detail.shareStore')}
         >
-          <Feather name="share-2" size={18} color={colors.textOnAccent} />
+          <Feather name="share-2" size={18} color={colors.textOnAccent}  importantForAccessibility="no" />
         </TouchableOpacity>
       </View>
 
@@ -374,7 +374,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
         <View style={styles.metaRow}>
           {store?.rating?.average != null ? (
             <View style={styles.rating}>
-              <Feather name="star" size={14} color={colors.rating} />
+              <Feather name="star" size={14} color={colors.rating}  importantForAccessibility="no" />
               <Text style={[type.label, { color: colors.text }]}>{store.rating.average.toFixed(1)}</Text>
               {store.rating?.count != null ? (
                 <Text style={[type.caption, { color: colors.textMuted }]}>({store.rating.count})</Text>
@@ -441,7 +441,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
               testID={`store-offer-${p.code}`}
               style={[styles.offerChip, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.sm }]}
             >
-              <Feather name="tag" size={12} color={colors.accent} />
+              <Feather name="tag" size={12} color={colors.accent}  importantForAccessibility="no" />
               <Text style={[type.caption, { color: colors.text }]} numberOfLines={1}>
                 {offerChipLabel(p)}
               </Text>
@@ -451,7 +451,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
       ) : null}
 
       <View style={[styles.searchRow, { borderColor: colors.borderStrong, backgroundColor: colors.surface, borderRadius: radius.md }]}>
-        <Feather name="search" size={16} color={colors.textMuted} />
+        <Feather name="search" size={16} color={colors.textMuted}  importantForAccessibility="no" />
         <TextInput
           style={[styles.searchInput, { color: colors.text }]}
           value={query}
@@ -472,7 +472,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
             testID="store-search-clear"
             style={styles.clearBtn}
           >
-            <Feather name="x" size={18} color={colors.textMuted} />
+            <Feather name="x" size={18} color={colors.textMuted}  importantForAccessibility="no" />
           </TouchableOpacity>
         ) : null}
       </View>
@@ -503,7 +503,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
         accessibilityLabel={t('detail.aboutStore')}
       >
         <Text style={[type.section, { color: colors.text }]}>{t('detail.about')}</Text>
-        <Feather name={aboutOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} />
+        <Feather name={aboutOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted}  importantForAccessibility="no" />
       </TouchableOpacity>
       {aboutOpen ? (
         <View style={styles.aboutBody}>
@@ -518,7 +518,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
           ) : null}
           {status.deliveryFeePaisa != null ? (
             <Text style={[type.body, { color: colors.textSecondary }]}>
-              {formatPaisa(status.deliveryFeePaisa)} delivery
+              {t('store.deliveryFee').replace('{amount}', formatPaisa(status.deliveryFeePaisa))}
             </Text>
           ) : null}
           {status.freeAbovePaisa != null ? (
@@ -528,8 +528,8 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
           ) : null}
           {store?.rating?.average != null ? (
             <Text style={[type.body, { color: colors.textSecondary }]}>
-              Rated {store.rating.average.toFixed(1)}
-              {store.rating?.count != null ? ` (${store.rating.count} ratings)` : ''}
+              {t('store.rated').replace('{rating}', store.rating.average.toFixed(1))}
+              {store.rating?.count != null ? ` (${store.rating.count})` : ''}
             </Text>
           ) : null}
         </View>
@@ -633,7 +633,7 @@ function StoreDetailContent({ storeId, seed }: { storeId: string; seed: Store | 
           loading || menuRefreshing || refreshing ? (
             <SkeletonView blocks={STORE_SKELETON} />
           ) : menuError ? (
-            <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} ctaLabel={t('detail.retryMenu')} onCTA={retryMenu} />
+            <EmptyStateView kind="error" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} ctaLabel={t('detail.retryMenu')} onCTA={retryMenu} />
           ) : query.trim() ? (
             <EmptyStateView kind="search" ctaLabel={t('detail.clearSearch')} onCTA={() => { setQuery(''); void loadMenu(''); }} />
           ) : (

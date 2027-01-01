@@ -49,6 +49,7 @@ export function SettingsScreen() {
   const [pushOn, setPushOn] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [locationPerm, setLocationPerm] = useState<string | null>(null);
   // Clear private values in the same render cycle as an account change without
   // remounting the device settings or developer token input.
@@ -62,6 +63,7 @@ export function SettingsScreen() {
     setPushOn(null);
     setLoading(Boolean(token));
     setLogoutOpen(false);
+    setLoggingOut(false);
   }
   useLayoutEffect(() => {
     activeScope.current = accountScope;
@@ -111,9 +113,15 @@ export function SettingsScreen() {
   );
 
   const handleLogout = useCallback(async () => {
-    setLogoutOpen(false);
-    await clearToken();
-  }, [clearToken]);
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await clearToken();
+    } finally {
+      setLoggingOut(false);
+      setLogoutOpen(false);
+    }
+  }, [clearToken, loggingOut]);
 
   const onReportIssue = useCallback(() => {
     const subject = encodeURIComponent('Faltu app issue');
@@ -288,10 +296,11 @@ export function SettingsScreen() {
         visible={logoutOpen}
         title={t('settings.logoutTitle')}
         body={t('settings.logoutBody')}
+        loading={loggingOut}
         onClose={() => setLogoutOpen(false)}
         actions={[
           { label: t('settings.staySignedIn'), kind: 'secondary', onPress: () => undefined },
-          { label: t('settings.logout'), kind: 'destructive', onPress: () => void handleLogout() },
+          { label: t('settings.logout'), kind: 'destructive', onPress: handleLogout },
         ]}
       />
     </ScrollView>
@@ -326,7 +335,7 @@ function AppearanceRow({
       style={rowStyles.row}
     >
       <View style={[rowStyles.icon, { backgroundColor: colors.accentPale }]}>
-        <Feather name={icon} size={16} color={colors.accentDeep} />
+        <Feather name={icon} size={16} color={colors.accentDeep}  importantForAccessibility="no" />
       </View>
       <Text style={[type.bodyStrong, { color: colors.text, flex: 1 }]}>{label}</Text>
       <Feather

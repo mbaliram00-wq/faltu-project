@@ -96,7 +96,7 @@ export function NetworkBanner({ state, onRetry }: NetworkBannerProps) {
         accessibilityLabel={t('network.slow')}
         accessibilityLiveRegion="polite"
       >
-        <Feather name="cloud-off" size={14} color={onNetwork} />
+        <Feather name="cloud-off" size={14} color={onNetwork}  importantForAccessibility="no" />
         <Text style={[styles.text, { color: onNetwork }]}>{t('network.slow')}</Text>
         {retryAction}
       </View>
@@ -110,7 +110,7 @@ export function NetworkBanner({ state, onRetry }: NetworkBannerProps) {
       accessibilityLabel={t('network.unreachable')}
       accessibilityLiveRegion="assertive"
     >
-      <Feather name="cloud-off" size={14} color={onNetwork} />
+      <Feather name="cloud-off" size={14} color={onNetwork}  importantForAccessibility="no" />
       <Text style={[styles.text, { color: onNetwork }]}>{t('network.unreachable')}</Text>
       {retryAction}
     </View>

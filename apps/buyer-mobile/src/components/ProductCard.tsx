@@ -154,7 +154,7 @@ export const ProductCard = React.memo(function ProductCard({
               name="heart"
               size={15}
               color={isFavorite ? colors.danger : colors.textMuted}
-            />
+             importantForAccessibility="no" />
           </View>
         </TouchableOpacity>
         {/* Menu anatomy: the stepper rides the image's bottom edge. */}
@@ -171,7 +171,7 @@ export const ProductCard = React.memo(function ProductCard({
           <VegMark veg={vegMark(product)} />
           {rating != null && rating > 0 ? (
             <View style={[styles.ratingPill, { backgroundColor: colors.ratingSurface }]}>
-              <Feather name="star" size={10} color={colors.rating} />
+              <Feather name="star" size={10} color={colors.rating}  importantForAccessibility="no" />
               <Text style={[styles.ratingText, { color: colors.textSecondary }]}>{rating.toFixed(1)}</Text>
             </View>
           ) : null}

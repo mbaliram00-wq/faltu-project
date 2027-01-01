@@ -44,7 +44,7 @@ export function SectionHeader({ title, subtitle, actionLabel, onAction }: Sectio
           accessibilityLabel={`${actionLabel}, ${title}`}
         >
           <Text style={[type.label, { color: colors.accent, flexShrink: 1 }]}>{actionLabel}</Text>
-          <Feather name="chevron-right" size={16} color={colors.accent} accessible={false} />
+          <Feather name="chevron-right" size={16} color={colors.accent} accessible={false}  importantForAccessibility="no" />
         </TouchableOpacity>
       ) : null}
     </View>

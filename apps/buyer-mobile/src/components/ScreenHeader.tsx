@@ -24,7 +24,7 @@ export function ScreenHeader({
         accessibilityRole="button"
         accessibilityLabel={t('detail.back')}
       >
-        <Feather name="arrow-left" size={20} color={colors.text} />
+        <Feather name="arrow-left" size={20} color={colors.text}  importantForAccessibility="no" />
       </TouchableOpacity>
       <Text style={[type.title, { color: colors.text, flex: 1 }]} accessibilityRole="header">{title}</Text>
       {right}

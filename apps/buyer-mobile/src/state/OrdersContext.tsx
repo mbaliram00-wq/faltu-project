@@ -110,6 +110,37 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
     void load();
   }, [canRead, scope, load]);
 
+  // Background refresh updates the first page in place without resetting the
+  // pagination cursor or discarding already-loaded pages.
+  const backgroundRefresh = useCallback(() => {
+    if (!canRead || activeScope.current !== scope || firstPageInFlight.current || loadMoreRef.current) return;
+    const loadReq = loadReqIdRef.current;
+    const pageReq = pageReqIdRef.current;
+    const current = () => activeScope.current === scope &&
+      loadReq === loadReqIdRef.current && pageReq === pageReqIdRef.current;
+    void (async () => {
+      try {
+        const items = await getApiClient().listOrders({ limit: PAGE_SIZE, offset: 0 });
+        if (!current()) return;
+        setOrders((prev) => {
+          if (prev.length === 0) return items;
+          const fresh = new Map(items.map((o) => [String(o.id), o]));
+          const seen = new Set(prev.map((o) => String(o.id)));
+          const updated = prev.map((o) => fresh.get(String(o.id)) ?? o);
+          const added = items.filter((o) => !seen.has(String(o.id)));
+          return [...added, ...updated];
+        });
+        if (offsetRef.current <= PAGE_SIZE) {
+          offsetRef.current = items.length;
+          setHasMore(items.length === PAGE_SIZE);
+        }
+        setError('');
+      } catch {
+        if (current()) logEvent('orders.background_refresh_error');
+      }
+    })();
+  }, [canRead, scope]);
+
   const loadMore = useCallback(() => {
     if (!canRead || activeScope.current !== scope || firstPageInFlight.current ||
         loadMoreRef.current || !hasMore || offsetRef.current === 0) return;
@@ -150,10 +181,10 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
       !['DELIVERED', 'CANCELLED', 'REFUNDED', 'RETURNED', 'SETTLED', 'REJECTED'].includes(o.status),
     )) return;
     const timer = setInterval(() => {
-      if (!firstPageInFlight.current) void load();
+      backgroundRefresh();
     }, BACKGROUND_REFRESH_MS);
     return () => clearInterval(timer);
-  }, [orders, load, readCurrent]);
+  }, [orders, backgroundRefresh, readCurrent]);
 
   return (
     <OrdersCtx.Provider value={{

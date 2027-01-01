@@ -30,7 +30,7 @@ export function OrderSuccessScreen() {
   return (
     <View style={styles.root} testID="order-confirmation">
       <View style={[styles.badge, { backgroundColor: colors.accentPale, borderRadius: radius.full }]}>
-        <Feather name="check" size={36} color={colors.accent} />
+        <Feather name="check" size={36} color={colors.accent}  importantForAccessibility="no" />
       </View>
       <Text style={[type.title, { color: colors.text, textAlign: 'center' }]}>{t('orderSuccess.title')}</Text>
       <Text style={[type.body, { color: colors.textMuted, textAlign: 'center' }]}>

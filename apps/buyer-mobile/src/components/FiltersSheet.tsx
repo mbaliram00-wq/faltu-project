@@ -9,6 +9,7 @@ import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
 import { useLocale } from '../i18n/LocaleProvider';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 
 import { type SortKey, type Filters, DEFAULT_FILTERS } from '../utils/applyFilters';
@@ -32,6 +33,7 @@ interface FiltersSheetProps {
 export function FiltersSheet({ visible, filters, brands, onApply, onClose }: FiltersSheetProps) {
   const { colors, radius, space } = useTheme();
   const { t } = useLocale();
+  const reduceMotion = useReducedMotion();
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const compact = width <= 360 || fontScale >= 1.3;
@@ -57,7 +59,7 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
   // A server-filtered page can omit the currently selected brand.
   const visibleBrands = useMemo(() => [...new Set([...draft.brands, ...brands])].slice(0, 12), [draft.brands, brands]);
 
-  const chip = (label: string, active: boolean, onPress: () => void) => (
+  const chip = (label: string, active: boolean, onPress: () => void, role: 'radio' | 'checkbox') => (
     <TouchableOpacity
       key={label}
       onPress={onPress}
@@ -69,8 +71,8 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
           borderRadius: radius.full,
         },
       ]}
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
+      accessibilityRole={role}
+      accessibilityState={role === 'radio' ? { selected: active, checked: active } : { checked: active }}
       accessibilityLabel={label}
     >
       <Text style={[type.label, { color: active ? colors.textOnAccentPrimary : colors.text }]}>{label}</Text>
@@ -78,13 +80,13 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
   );
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={onClose}>
       <View style={[styles.overlay, { backgroundColor: colors.scrim }]} accessibilityViewIsModal>
         <View style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.border, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, paddingBottom: Math.max(insets.bottom, 16) }]}>
           <View style={styles.header}>
             <Text style={[type.section, { color: colors.text, flex: 1 }]} accessibilityRole="header">{t('search.sortAndFilter')}</Text>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('category.closeFilters')}>
-              <Feather name="x" size={18} color={colors.textMuted} />
+              <Feather name="x" size={18} color={colors.textMuted}  importantForAccessibility="no" />
             </TouchableOpacity>
           </View>
 
@@ -92,14 +94,14 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
             <View>
               <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>{t('filters.sortBy')}</Text>
               <View style={styles.wrap}>
-                {SORTS.map((s) => chip(t(s.labelKey), draft.sort === s.key, () => setDraft((prev) => ({ ...prev, sort: s.key }))))}
+                {SORTS.map((s) => chip(t(s.labelKey), draft.sort === s.key, () => setDraft((prev) => ({ ...prev, sort: s.key })), 'radio'))}
               </View>
             </View>
 
             <View>
               <Text style={[type.label, { color: colors.textMuted, marginBottom: 6 }]}>{t('filters.preferences')}</Text>
               <View style={styles.wrap}>
-                {chip(t('filters.inStock'), draft.inStockOnly, () => setDraft((prev) => ({ ...prev, inStockOnly: !prev.inStockOnly })))}
+                {chip(t('filters.inStock'), draft.inStockOnly, () => setDraft((prev) => ({ ...prev, inStockOnly: !prev.inStockOnly })), 'checkbox')}
               </View>
             </View>
 
@@ -108,8 +110,7 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
               <View style={styles.wrap}>
                 {pricePresets.map((p) =>
                   chip(p.label, draft.maxPricePaisa === p.value, () =>
-                    setDraft((prev) => ({ ...prev, maxPricePaisa: prev.maxPricePaisa === p.value ? null : p.value })),
-                  ),
+                    setDraft((prev) => ({ ...prev, maxPricePaisa: prev.maxPricePaisa === p.value ? null : p.value })), 'checkbox'),
                 )}
               </View>
             </View>
@@ -124,8 +125,7 @@ export function FiltersSheet({ visible, filters, brands, onApply, onClose }: Fil
                         ...prev,
                         // Radio: one brand at a time (server filter is single-valued).
                         brands: prev.brands.includes(b) ? [] : [b],
-                      })),
-                    ),
+                      })), 'radio'),
                   )}
                 </View>
               </View>

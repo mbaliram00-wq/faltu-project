@@ -3,7 +3,6 @@
  * Owns UI state + callbacks; delegates catalog data to CatalogContext.
  */
 import React, { createContext, useContext, useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   clearAddItemsRequestKey,
@@ -79,7 +78,6 @@ export interface HomeContextValue {
   onRefresh: () => void;
   /** True when the last load hit a network/timeout error (vs a genuine empty result). */
   loadFailed: boolean;
-  handleAddToCart: (productId: string) => Promise<void>;
   handleSetQty: (productId: string, next: number) => Promise<void>;
   handleAdjustQty: (productId: string, delta: number) => Promise<void>;
   handleRemoveFromCart: (productId: string) => Promise<void>;
@@ -164,7 +162,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
   }, [buyerScope]);
   const visibleRecentOrders = recentOrdersScope === buyerScope ? recentOrders : [];
   const visibleLastOrder = recentOrdersScope === buyerScope ? lastOrder : null;
-  const { cart, cartCount, cartItems, addToCart, setQty, adjustQty, removeFromCart, clearCart, reorder } = useCart();
+  const { cart, cartCount, cartItems, setQty, adjustQty, removeFromCart, clearCart, reorder } = useCart();
   const [optionalRefresh, setOptionalRefresh] = useState(0);
   const accountReadScope = useMemo(() => ({}), [token, authLoading, optionalRefresh]);
   const feedReadScope = useMemo(() => ({}), [accountReadScope, locationScope]);
@@ -331,37 +329,6 @@ export function HomeProvider({ children }: { children: ReactNode }) {
     });
   }, [load, loadScope]);
 
-  const handleAddToCart = useCallback(
-    async (productId: string) => {
-      if (!storeId) return;
-      const cartStoreId = cart?.storeId;
-      if (cartStoreId && cartStoreId !== storeId) {
-        Alert.alert(t('cart.differentStoreTitle'), t('cart.differentStoreBody'), [
-          { text: t('cart.cancel'), style: 'cancel' },
-          {
-            text: t('cart.clearAndAdd'),
-            onPress: () => {
-              void (async () => {
-                await clearCart();
-                await addToCart(storeId, productId);
-                toast('success', t('cart.added'));
-              })();
-            },
-          },
-        ]);
-        return;
-      }
-      try {
-        await addToCart(storeId, productId);
-        toast('success', t('cart.added'));
-      } catch (e) {
-        toast('error', t('cart.addFailed'));
-        setStatus(errorMessage(e));
-      }
-    },
-    [addToCart, storeId, cart, clearCart, t],
-  );
-
   const handleSetQty = useCallback(
     async (productId: string, next: number) => {
       try {
@@ -396,7 +363,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
 
   const handleClearCart = useCallback(async () => {
     try { await clearCart(); toast('info', t('cart.clearSuccess')); }
-    catch (e) { setStatus(errorMessage(e)); }
+    catch (e) { setStatus(errorMessage(e)); toast('error', errorMessage(e)); }
   }, [clearCart, t]);
 
   const handleReorder = useCallback(
@@ -534,7 +501,7 @@ export function HomeProvider({ children }: { children: ReactNode }) {
         cart, cartCount, cartItems, api, colors, isDark, loadFailed,
         setServiceMode, setSelectedProduct, setSelectedStore, setLoading, setStatus,
         setCitySlug, setStoreId, setCategory,
-        onRefresh, handleAddToCart, handleSetQty, handleAdjustQty, handleRemoveFromCart,
+        onRefresh, handleSetQty, handleAdjustQty, handleRemoveFromCart,
         handleClearCart, handleReorder, buy, addOrderItems, load,
       }}
     >

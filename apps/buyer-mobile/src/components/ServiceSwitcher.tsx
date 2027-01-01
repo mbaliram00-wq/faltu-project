@@ -79,7 +79,7 @@ export function ServiceSwitcher({ compact = false, available, loading = false, b
             accessibilityLabel={enabled ? t('service.switchTo').replace('{service}', label) : t('service.unavailable').replace('{service}', label)}
             accessibilityHint={isActive ? t('service.activeHint').replace('{service}', label) : t('service.activateHint').replace('{service}', label)}
           >
-            <Feather name={opt.icon} size={16} color={iconColor} />
+            <Feather name={opt.icon} size={16} color={iconColor}  importantForAccessibility="no" />
             <Text
               style={[compact ? type.caption : type.label, { color: isActive ? optionOnTint : colors.text }]}
               maxFontSizeMultiplier={1.2}

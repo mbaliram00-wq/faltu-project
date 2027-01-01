@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, Image, Linking, Platform, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { AppState, Image, Linking, Platform, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeProvider';
@@ -17,6 +17,7 @@ import { EmptyStateView } from '../components/EmptyStateView';
 import { SkeletonView } from '../components/SkeletonView';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { AppButton } from '../components/AppButton';
+import { DialogModal } from '../components/DialogModal';
 import { formatPaisa } from '../components/PriceText';
 import { toast } from '../components/ToastContainer';
 import { maxContentWidth } from '../theme/adaptive';
@@ -127,6 +128,8 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [cancelVisible, setCancelVisible] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
   const loadInFlight = useRef(false);
   const activeRef = useRef(true);
   const generationRef = useRef(0);
@@ -288,24 +291,20 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
   const storeName = String(order?.store?.name ?? t('store.fallbackName'));
   const address = String(order?.deliveryAddress ?? order?.addressLine1 ?? '');
 
-  const confirmCancel = useCallback(() => {
-    Alert.alert(t('tracking.cancelTitle'), t('tracking.cancelBody'), [
-      { text: t('tracking.cancelKeep'), style: 'cancel' },
-      {
-        text: t('tracking.cancelAction'),
-        style: 'destructive',
-        onPress: () => {
-          void api
-            .cancelOrder(orderId)
-            .then(() => {
-              toast('success', t('tracking.cancelled'));
-              void load();
-            })
-            .catch((e) => toast('error', errorMessage(e)));
-        },
-      },
-    ]);
-  }, [api, orderId, load, t]);
+  const confirmCancel = useCallback(async () => {
+    if (cancelBusy) return;
+    setCancelBusy(true);
+    try {
+      await api.cancelOrder(orderId);
+      toast('success', t('tracking.cancelled'));
+      await load();
+    } catch (e) {
+      toast('error', errorMessage(e));
+    } finally {
+      setCancelBusy(false);
+      setCancelVisible(false);
+    }
+  }, [api, cancelBusy, orderId, load, t]);
 
   // The timeline's fix is the live one (it refreshes with every poll); the
   // one-shot dispatch read is the fallback.
@@ -321,6 +320,7 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
   }, [riderPos, t]);
 
   return (
+    <>
     <ScrollView
       style={styles.root}
       testID="order-tracking"
@@ -349,10 +349,10 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
         />
       ) : null}
 
-      {error && !tl ? <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} ctaLabel={t('tracking.retry')} onCTA={() => void load()} /> : null}
+      {error && !tl ? <EmptyStateView kind="error" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} ctaLabel={t('tracking.retry')} onCTA={() => void load()} /> : null}
       {error && tl ? (
         <View style={styles.refreshWarning} testID="tracking-stale-error" accessibilityRole="alert">
-          <Feather name="alert-circle" size={16} color={colors.statusWarning} />
+          <Feather name="alert-circle" size={16} color={colors.statusWarning}  importantForAccessibility="no" />
           <Text style={styles.refreshWarningText}>{t('tracking.liveUnavailable')}</Text>
           <TouchableOpacity
             style={styles.refreshWarningAction}
@@ -375,7 +375,14 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
                 {t('tracking.updated').replace('{time}', relTime(tl.updatedAt, t, locale))}
               </Text>
             </View>
-            <Text style={styles.headline} accessibilityRole="header">{error ? t('tracking.lastKnownStatus').replace('{status}', localizedStatusLabel(status, t)) : headlineFor(status, phase, eta, etaRange, overdue, t)}</Text>
+            <Text
+              style={styles.headline}
+              accessibilityRole="header"
+              accessibilityLiveRegion="polite"
+              testID="tracking-headline"
+            >
+              {error ? t('tracking.lastKnownStatus').replace('{status}', localizedStatusLabel(status, t)) : headlineFor(status, phase, eta, etaRange, overdue, t)}
+            </Text>
             {showArrivalEstimate && !overdue ? (
               <View style={styles.etaRow}>
                 {etaRange ? (
@@ -399,7 +406,7 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
             {phase === 'awaiting_payment' ? <Text testID="tracking-payment-pending" style={[type.body, { color: colors.textSecondary }]}>{t('tracking.paymentPendingNote')}</Text> : null}
             {tl.deliveryNote ? (
               <View style={styles.row}>
-                <Feather name="message-square" size={13} color={colors.textSecondary} />
+                <Feather name="message-square" size={13} color={colors.textSecondary}  importantForAccessibility="no" />
                 <Text style={[type.caption, { color: colors.textSecondary, flex: 1 }]}>
                   {tl.deliveryNote}
                 </Text>
@@ -432,7 +439,7 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
               testID="tracking-open-maps"
             >
               <View style={styles.avatar}>
-                <Feather name="navigation" size={18} color={colors.text} />
+                <Feather name="navigation" size={18} color={colors.text}  importantForAccessibility="no" />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[type.bodyStrong, { color: colors.text }]}>
@@ -448,7 +455,7 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
           ) : !error && riderMode === 'locating' ? (
             <View style={[styles.card, styles.row]}>
               <View style={styles.avatar}>
-                <Feather name="truck" size={18} color={colors.text} />
+                <Feather name="truck" size={18} color={colors.text}  importantForAccessibility="no" />
               </View>
               <Text style={[type.body, { color: colors.text, flex: 1 }]}>
                 {t('tracking.riderLocating')}
@@ -461,7 +468,7 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
             <View style={styles.card}>
               <Text style={styles.cardLabel}>{t('tracking.deliveringTo')}</Text>
               <View style={styles.row}>
-                <Feather name="map-pin" size={15} color={colors.textMuted} />
+                <Feather name="map-pin" size={15} color={colors.textMuted}  importantForAccessibility="no" />
                 <Text style={[type.body, { color: colors.text, flex: 1 }]}>
                   {address}
                 </Text>
@@ -479,7 +486,7 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
           >
             <View style={[styles.row, { justifyContent: 'space-between' }]}>
               <View style={[styles.row, { flex: 1, gap: 8 }]}>
-                <Feather name="shopping-bag" size={15} color={colors.textMuted} />
+                <Feather name="shopping-bag" size={15} color={colors.textMuted}  importantForAccessibility="no" />
                 <Text style={[type.body, { color: colors.text, flex: 1 }]}>
                   {storeName}
                   {itemCount > 0 ? ' · ' + t('tracking.itemCount').replace('{count}', String(itemCount)) : ''}
@@ -491,7 +498,7 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
             </View>
             {cod ? (
               <View style={[styles.row, { marginTop: 8 }]}>
-                <Feather name="credit-card" size={14} color={colors.statusWarning} />
+                <Feather name="credit-card" size={14} color={colors.statusWarning}  importantForAccessibility="no" />
                 <Text style={[type.caption, { color: colors.statusWarning }]}>
                   {t('tracking.codDue').replace('{amount}', formatPaisa(cod.outstandingPaisa))}
                 </Text>
@@ -499,7 +506,7 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
             ) : null}
             {tl.actions.canRate ? (
               <View style={[styles.row, { marginTop: 8 }]}>
-                <Feather name="star" size={14} color={colors.accent} />
+                <Feather name="star" size={14} color={colors.accent}  importantForAccessibility="no" />
                 <Text style={[type.caption, { color: colors.accent }]}>
                   {t('tracking.rateDelivered')}
                 </Text>
@@ -510,7 +517,7 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
           {/* Delivery proof */}
           {proof ? (
             <View style={[styles.card, styles.row]}>
-              <Feather name="check-circle" size={16} color={colors.statusSuccess} />
+              <Feather name="check-circle" size={16} color={colors.statusSuccess}  importantForAccessibility="no" />
               <View style={{ flex: 1 }}>
                 <Text style={[type.body, { color: colors.text }]}>{t('tracking.deliveredProof')}</Text>
                 <Text style={[type.caption, { color: colors.textMuted }]}>
@@ -532,6 +539,9 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
                   }}
                   style={styles.proofImg}
                   resizeMode="cover"
+                  accessible
+                  accessibilityRole="image"
+                  accessibilityLabel={t('tracking.proofPhotoLabel')}
                 />
               ) : null}
             </View>
@@ -547,7 +557,7 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
           {/* Actions */}
           <View style={styles.actions}>
             {tl.actions.canCancel ? (
-              <AppButton title={t('tracking.cancelAction')} variant="danger" onPress={confirmCancel} testID="tracking-cancel" />
+              <AppButton title={t('tracking.cancelAction')} variant="danger" onPress={() => setCancelVisible(true)} testID="tracking-cancel" />
             ) : null}
             <AppButton
               title={t('tracking.details')}
@@ -558,6 +568,18 @@ function OrderTrackingContent({ orderId }: { orderId: string }) {
         </>
       ) : null}
     </ScrollView>
+    <DialogModal
+      visible={cancelVisible}
+      title={t('tracking.cancelTitle')}
+      body={t('tracking.cancelBody')}
+      onClose={() => { if (!cancelBusy) setCancelVisible(false); }}
+      loading={cancelBusy}
+      actions={[
+        { label: t('tracking.cancelKeep'), kind: 'secondary', onPress: () => setCancelVisible(false) },
+        { label: t('tracking.cancelAction'), kind: 'destructive', onPress: confirmCancel },
+      ]}
+    />
+    </>
   );
 }
 

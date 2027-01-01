@@ -14,6 +14,7 @@ import { CartStepper } from './CartStepper';
 import { formatPaisa } from './PriceText';
 import { apiBaseUrl } from '../config/apiBaseUrl';
 import { isPlaceholderImage, mediaTint } from '../utils/mediaTint';
+import { customizationExtraPaisa, formatCustomizations } from '../utils/cartLineDisplay';
 
 export interface CartLine {
   productId: string;
@@ -44,17 +45,11 @@ export function CartItemRow({ item, withdrawn, onInc, onDec, onPress, onRemove }
   const unitPaisa = item.unitPricePaisa ?? item.pricePaisa;
   const qty = item.quantity ?? 0;
   // Priced add-ons ride on the line (order-side fold) — per-portion extra.
-  const addonPaisa = (item.customizations ?? []).reduce((s, c) => s + Math.round(c.pricePaisa ?? 0), 0);
+  const addonPaisa = customizationExtraPaisa(item.customizations);
   const total = unitPaisa == null ? null : formatPaisa((unitPaisa + addonPaisa) * qty);
   const name = item.name ?? `Item ${String(item.productId).slice(0, 8)}`;
   const unavailable = withdrawn ? t('cart.itemUnavailable') : item.available === 0 ? t('cart.noStock') : null;
-  const mods = (item.customizations ?? [])
-    .map((c) => {
-      const label = c.value ? (c.name ? `${c.name}: ${c.value}` : c.value) : c.name;
-      return c.pricePaisa ? `${label} +${formatPaisa(c.pricePaisa)}` : label;
-    })
-    .filter(Boolean)
-    .join(', ');
+  const mods = formatCustomizations(item.customizations);
   const label = `${name}${item.weight ? `, ${item.weight}` : ''}${mods ? `, ${mods}` : ''}, quantity ${qty}${total ? ', ' + total : ''}${unavailable ? ', ' + unavailable : ''}`;
 
   return (

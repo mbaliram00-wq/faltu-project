@@ -11,6 +11,7 @@ import { useService } from '../state/ServiceContext';
 import { type, MIN_TAP_TARGET } from '../theme/type';
 import { categoryIcon } from '../utils/categoryIcon';
 import { mediaTint } from '../utils/mediaTint';
+import { useLocale } from '../i18n/LocaleProvider';
 
 interface CategoryRailProps {
   categories: { value: string; count: number }[];
@@ -21,6 +22,7 @@ interface CategoryRailProps {
 export function CategoryRail({ categories, active, onPress }: CategoryRailProps) {
   const { colors, radius, space, isDark } = useTheme();
   const { config } = useService();
+  const { t } = useLocale();
 
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
@@ -48,14 +50,14 @@ export function CategoryRail({ categories, active, onPress }: CategoryRailProps)
             }}
             accessibilityRole="button"
             accessibilityState={{ selected }}
-            accessibilityLabel={`${item.value}, ${item.count} items`}
+            accessibilityLabel={`${item.value}, ${item.count} ${t(item.count === 1 ? 'category.item' : 'category.items')}`}
           >
             <View style={[styles.iconWrap, { backgroundColor: mediaTint(item.value, isDark), borderRadius: 14 }]}>
               <Feather
                 name={categoryIcon(item.value)}
                 size={22}
                 color={selected ? config.tint : colors.text}
-              />
+               importantForAccessibility="no" />
             </View>
             <Text
               style={[type.caption, { color: selected ? config.tint : colors.text, textAlign: 'center' }]}

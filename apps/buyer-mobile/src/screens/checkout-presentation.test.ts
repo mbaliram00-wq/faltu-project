@@ -37,6 +37,15 @@ describe('cart and checkout presentation', () => {
     expect(checkout).toContain("t('checkout.selectedAddress')");
   });
 
+  it('includes customization add-ons in local subtotal and displays selected add-ons', () => {
+    expect(checkout).toContain("import { customizationExtraPaisa, formatCustomizations } from '../utils/cartLineDisplay';");
+    expect(checkout).toContain('addonPaisa: customizationExtraPaisa(line.customizations)');
+    expect(checkout).toContain('mods: formatCustomizations(line.customizations)');
+    expect(checkout).toContain('(i.unitPricePaisa + i.addonPaisa) * (i.quantity ?? 0)');
+    expect(checkout).toContain('{it.mods ?');
+    expect(checkout).toContain("accessibilityLiveRegion=\"polite\">{t('cart.minimum')");
+  });
+
   it('shares visible and spoken pay action text and preserves payment gates', () => {
     expect(checkout).toContain('accessibilityLabel={payActionText}');
     expect(checkout).toContain('{payActionText}</Text>');

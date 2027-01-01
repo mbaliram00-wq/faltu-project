@@ -26,6 +26,14 @@ describe('account i18n', () => {
     expect(t('en', 'settings.logoutBody')).toBe(
       'You will need to sign in again to order. Your cart and saved addresses stay on this device.',
     );
+    expect(t('en', 'auth.legal')).toBe('By continuing, you agree to our Terms of Service and Privacy Policy.');
+    expect(t('en', 'auth.resendInSeconds')).toContain('{seconds}');
+    for (const locale of LOCALES) {
+      expect(t(locale, 'auth.legal')).not.toContain('auth.legal');
+      expect(t(locale, 'auth.resendInSeconds')).toContain('{seconds}');
+    }
+    expect(t('hi', 'auth.legal')).not.toBe(t('en', 'auth.legal'));
+    expect(t('bho', 'auth.resendInSeconds')).not.toBe(t('en', 'auth.resendInSeconds'));
     expect(t('en', 'service.searchFood')).toBe('Search dishes and cuisines…');
     expect(t('hi', 'home.searchWhatNeed')).toBe('आज आपको क्या चाहिए?');
     expect(t('bho', 'home.searchWhatNeed')).toBe('आज रउरा का चाहीं?');

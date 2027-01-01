@@ -9,7 +9,6 @@
  */
 import React, { useState, useCallback, useMemo } from 'react';
 import {
-  Alert,
   FlatList,
   RefreshControl,
   StyleSheet,
@@ -27,6 +26,7 @@ import { useOrders } from '../state/OrdersContext';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { fmtWindow } from '@faltu/utils/ui';
 import { DialogModal } from '../components/DialogModal';
+import { SkeletonView } from '../components/SkeletonView';
 import { toast } from '../components/ToastContainer';
 import { AppButton } from '../components/AppButton';
 import { EmptyStateView } from '../components/EmptyStateView';
@@ -38,6 +38,9 @@ import { RETURN_REASON_CODES, type Order } from '@faltu/api-client';
 import { localizedStatusLabel } from '../utils/statusLabel';
 import { StatusPill } from '../components/StatusPill';
 import { useLocale } from '../i18n/LocaleProvider';
+import { TERMINAL_ORDER_STATUSES } from '../utils/orderTrackingRiderCard';
+import { formatOrderTimestamp } from '../utils/orderDate';
+import { formatCustomizations } from '../utils/cartLineDisplay';
 
 const RETURN_CODES = RETURN_REASON_CODES;
 const RETURN_REASON_KEYS: Record<(typeof RETURN_CODES)[number], string> = {
@@ -53,11 +56,11 @@ const RATEABLE = new Set(['DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'SETTLEME
 
 export function OrdersScreen() {
   const { colors } = useTheme();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const navigation = useNavigation();
   const { height: screenHeight } = useWindowDimensions();
   const api = useBuyerApi();
-  const { orders, refreshing, hasMore, loadingMore, error, load, refresh, loadMore } = useOrders();
+  const { orders, loading, refreshing, hasMore, loadingMore, error, load, refresh, loadMore } = useOrders();
   const { serviceMode } = useHome();
   const againLabel = serviceMode === 'grocery' ? t('home.buyAgain') : t('home.orderAgain');
 
@@ -66,6 +69,11 @@ export function OrdersScreen() {
   const [orderReturns, setOrderReturns] = useState<Record<string, any>>({});
   const [ratingStars, setRatingStars] = useState<Record<string, number>>({});
   const [cancelTarget, setCancelTarget] = useState<string | null>(null);
+  const [returnTarget, setReturnTarget] = useState<string | null>(null);
+  const [returnBusy, setReturnBusy] = useState(false);
+  const [ratingBusy, setRatingBusy] = useState<string | null>(null);
+  const [tipBusy, setTipBusy] = useState<string | null>(null);
+  const [reorderBusy, setReorderBusy] = useState<string | null>(null);
   const [ratingComment, setRatingComment] = useState<Record<string, string>>({});
   const [orderTipAmounts, setOrderTipAmounts] = useState<Record<string, number>>({});
   const [status, setStatus] = useState('');
@@ -133,68 +141,75 @@ export function OrdersScreen() {
     [api, refresh, setStatusMsg, t],
   );
 
-  const requestReturn = useCallback(
-    (orderId: string) => {
-      Alert.alert(t('returns.requestTitle'), t('returns.reasonPrompt'), [
-        ...RETURN_CODES.map((code) => ({
-          text: t(RETURN_REASON_KEYS[code]),
-          onPress: () => {
-            void api
-              .requestReturn(orderId, code)
-              .then((ret) => {
-                toast('success', t('orders.returnRequested'));
-                setStatusMsg(t('orders.returnReference').replace('{id}', String(ret.id ?? '').slice(0, 8)).replace('{status}', localizedStatusLabel(String(ret.status ?? ''), t)));
-                return refresh();
-              })
-              .catch((e) => {
-                toast('error', t('orders.returnFailed'));
-                setStatusMsg(errorMessage(e), true);
-              });
-          },
-        })),
-        { text: t('orders.keepIt'), style: 'cancel' },
-      ]);
+  const submitReturn = useCallback(
+    async (orderId: string, code: (typeof RETURN_CODES)[number]) => {
+      if (returnBusy) return;
+      setReturnBusy(true);
+      try {
+        const ret = await api.requestReturn(orderId, code);
+        toast('success', t('orders.returnRequested'));
+        setStatusMsg(t('orders.returnReference').replace('{id}', String(ret.id ?? '').slice(0, 8)).replace('{status}', localizedStatusLabel(String(ret.status ?? ''), t)));
+        await refresh();
+      } catch (e) {
+        toast('error', t('orders.returnFailed'));
+        setStatusMsg(errorMessage(e), true);
+      } finally {
+        setReturnBusy(false);
+        setReturnTarget(null);
+      }
     },
-    [api, refresh, setStatusMsg, t],
+    [api, refresh, returnBusy, setStatusMsg, t],
   );
 
   const submitRating = useCallback(
     async (orderId: string) => {
+      if (ratingBusy) return;
       const stars = ratingStars[orderId];
       if (!stars) { setStatusMsg(t('orders.pickStars')); return; }
+      setRatingBusy(orderId);
       try {
         await api.rateOrder(orderId, stars, ratingComment[orderId] || undefined);
         setStatusMsg(t('orders.rateSuccess').replace('{stars}', String(stars)));
       } catch (e) {
         setStatusMsg(errorMessage(e), true);
+      } finally {
+        setRatingBusy(null);
       }
     },
-    [api, ratingStars, ratingComment, setStatusMsg, t],
+    [api, ratingStars, ratingComment, ratingBusy, setStatusMsg, t],
   );
 
   const addTip = useCallback(
     async (orderId: string, amountPaisa: number) => {
+      if (tipBusy) return;
+      setTipBusy(orderId);
       try {
         await api.addTip(orderId, amountPaisa);
         setOrderTipAmounts((prev) => ({ ...prev, [orderId]: amountPaisa }));
         setStatusMsg(t('orders.tipSuccess').replace('{amount}', formatPaisa(amountPaisa)));
       } catch (e) {
         setStatusMsg(errorMessage(e), true);
+      } finally {
+        setTipBusy(null);
       }
     },
-    [api, setStatusMsg, t],
+    [api, tipBusy, setStatusMsg, t],
   );
 
   const reorder = useCallback(
     async (orderId?: string) => {
+      if (orderId && reorderBusy) return;
+      if (orderId) setReorderBusy(orderId);
       try {
-        const r = await api.reorder(orderId);
+        await api.reorder(orderId);
         setStatusMsg(t('cart.reordered'));
       } catch (e) {
         setStatusMsg(errorMessage(e), true);
+      } finally {
+        if (orderId) setReorderBusy(null);
       }
     },
-    [api, setStatusMsg, t],
+    [api, reorderBusy, setStatusMsg, t],
   );
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -225,16 +240,40 @@ export function OrdersScreen() {
             {status ? (
               <Text
                 style={[type.caption, styles.status, { color: statusIsError ? colors.statusError : colors.statusInfo }]}
+                accessibilityRole={statusIsError ? 'alert' : undefined}
                 accessibilityLiveRegion="polite"
               >
                 {status}
               </Text>
             ) : null}
+            {error && orders.length > 0 ? (
+              <View style={styles.inlineError} accessibilityRole="alert">
+                <Text style={[type.caption, { color: colors.statusError, flex: 1 }]}>{t('profile.ordersRefreshFailed')}</Text>
+                <TouchableOpacity
+                  onPress={() => void refresh()}
+                  style={styles.inlineRetry}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('tracking.retry')}
+                >
+                  <Text style={[type.label, { color: colors.accent }]}>{t('tracking.retry')}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
           </View>
         }
         ListEmptyComponent={
-          error ? (
-            <EmptyStateView kind="offline" onCTA={() => void refresh()} />
+          loading ? (
+            <View style={{ padding: 16 }}>
+              <SkeletonView
+                blocks={[
+                  { kind: 'text', widthRatio: 0.7, heightPx: 20 },
+                  { kind: 'text', widthRatio: 1, heightPx: 88 },
+                  { kind: 'text', widthRatio: 1, heightPx: 88 },
+                ]}
+              />
+            </View>
+          ) : error ? (
+            <EmptyStateView kind="error" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} onCTA={() => void refresh()} />
           ) : (
             <EmptyStateView kind="orders" title={t('orders.emptyTitle')} body={t('orders.emptyBody')} onCTA={() => (navigation as any).navigate('home')} />
           )
@@ -245,7 +284,9 @@ export function OrdersScreen() {
           const id = String(order.id);
           const status = String(order.status);
           const isExpanded = expandedOrder === id;
-          const created = order.createdAt ? new Date(order.createdAt) : null;
+          const createdLabel = formatOrderTimestamp(order.createdAt, locale);
+          const itemsLabel = t(n === 1 ? 'orders.itemOne' : 'orders.itemCount').replace('{count}', String(n));
+          const substitutedLabel = subbed > 0 ? ` · ${t('orders.substitutedCount').replace('{count}', String(subbed))}` : '';
 
           return (
             <View key={id} style={styles.card}>
@@ -256,28 +297,29 @@ export function OrdersScreen() {
                 testID="order-card"
                 accessibilityRole="button"
                 accessibilityState={{ expanded: isExpanded }}
-                accessibilityLabel={`Order ${id.slice(0, 8)}, ${n} items, ${localizedStatusLabel(status, t)}, ${formatPaisa(order.totalPaisa ?? 0)}`}
+                accessibilityLabel={t('orders.cardA11y')
+                  .replace('{id}', id.slice(0, 8))
+                  .replace('{items}', itemsLabel)
+                  .replace('{status}', localizedStatusLabel(status, t))
+                  .replace('{total}', formatPaisa(order.totalPaisa ?? 0))}
               >
                 <View style={styles.headRow}>
                   <Text style={[type.bodyStrong, { color: colors.text, flex: 1 }]} numberOfLines={1}>
-                    {String(order.items?.[0]?.name ?? `${n} item${n === 1 ? '' : 's'}`)}
+                    {String(order.items?.[0]?.name ?? itemsLabel)}
                   </Text>
                   <Text style={styles.price}>{formatPaisa(order.totalPaisa ?? 0)}</Text>
                 </View>
                 <View style={styles.headRow}>
                   <Text style={styles.meta} numberOfLines={1}>
-                    #{id.slice(0, 8)} · {n} item{n === 1 ? '' : 's'}
-                    {subbed > 0 ? ` · ${subbed} substituted` : ''}
+                    #{id.slice(0, 8)} · {itemsLabel}{substitutedLabel}
                   </Text>
-                  {created ? (
-                    <Text style={styles.meta}>
-                      {created.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
-                    </Text>
+                  {createdLabel ? (
+                    <Text style={styles.meta}>{createdLabel}</Text>
                   ) : null}
                 </View>
                 <View style={styles.headRow}>
                   <StatusPill status={status} />
-                  <Feather name={isExpanded ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} />
+                  <Feather name={isExpanded ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted}  importantForAccessibility="no" />
                 </View>
               </TouchableOpacity>
 
@@ -286,25 +328,31 @@ export function OrdersScreen() {
                   {order.items && order.items.length > 0 ? (
                     <View style={styles.block}>
                       <Text style={styles.blockLabel}>{t('orders.items')}</Text>
-                      {order.items.map((it: any, idx: number) => (
-                        <View key={idx} style={styles.itemRow}>
-                          <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={1}>
-                            {String(it.name ?? 'item')} × {it.quantity}
-                            {it.substituteOfProductId ? ` · ${t('orders.substituted')}` : ''}
-                          </Text>
-                          {it.unitPricePaisa != null ? (
-                            <Text style={[type.body, { color: colors.textSecondary }]}>
-                              {formatPaisa(it.unitPricePaisa * it.quantity)}
-                            </Text>
-                          ) : null}
-                        </View>
-                      ))}
+                      {order.items.map((it: any, idx: number) => {
+                        const mods = formatCustomizations(it.customizations);
+                        return (
+                          <View key={idx} style={styles.itemRow}>
+                            <View style={{ flex: 1 }}>
+                              <Text style={[type.body, { color: colors.text }]}>
+                                {String(it.name ?? t('orders.itemFallback'))} × {it.quantity}
+                                {it.substituteOfProductId ? ` · ${t('orders.substituted')}` : ''}
+                              </Text>
+                              {mods ? <Text style={[type.caption, { color: colors.textMuted }]}>{mods}</Text> : null}
+                            </View>
+                            {it.unitPricePaisa != null ? (
+                              <Text style={[type.body, { color: colors.textSecondary }]}>
+                                {formatPaisa(it.unitPricePaisa * it.quantity)}
+                              </Text>
+                            ) : null}
+                          </View>
+                        );
+                      })}
                     </View>
                   ) : null}
 
                   {order.deliveryAddress || order.addressLine1 ? (
                     <View style={styles.infoRow}>
-                      <Feather name="map-pin" size={14} color={colors.textMuted} />
+                      <Feather name="map-pin" size={14} color={colors.textMuted}  importantForAccessibility="no" />
                       <Text style={[styles.infoText, { maxHeight: 38 }]} numberOfLines={2} ellipsizeMode="tail">
                         {String(order.deliveryAddress || order.addressLine1)}
                       </Text>
@@ -312,7 +360,7 @@ export function OrdersScreen() {
                   ) : null}
                   {orderPayments[id] ? (
                     <View style={styles.infoRow}>
-                      <Feather name="credit-card" size={14} color={colors.textMuted} />
+                      <Feather name="credit-card" size={14} color={colors.textMuted}  importantForAccessibility="no" />
                       <Text style={styles.infoText}>
                         {localizedStatusLabel(orderPayments[id].status, t)} · {formatPaisa(orderPayments[id].amountPaisa ?? 0)}
                       </Text>
@@ -320,34 +368,36 @@ export function OrdersScreen() {
                   ) : null}
                   {orderReturns[id] ? (
                     <View style={styles.infoRow}>
-                      <Feather name="rotate-ccw" size={14} color={colors.statusWarning} />
+                      <Feather name="rotate-ccw" size={14} color={colors.statusWarning}  importantForAccessibility="no" />
                       <Text style={[styles.infoText, { color: colors.statusWarning }]}>
-                        Return {localizedStatusLabel(String(orderReturns[id].status ?? ''), t)}
+                        {t('orders.returnStatus').replace('{status}', localizedStatusLabel(String(orderReturns[id].status ?? ''), t))}
                       </Text>
                     </View>
                   ) : null}
                   {order.deliveryNote ? (
                     <View style={styles.infoRow}>
-                      <Feather name="message-square" size={14} color={colors.textMuted} />
+                      <Feather name="message-square" size={14} color={colors.textMuted}  importantForAccessibility="no" />
                       <Text style={styles.infoText} numberOfLines={2}>{String(order.deliveryNote)}</Text>
                     </View>
                   ) : null}
                   {status === 'DELIVERED' && typeof order.returnWindowMsRemaining === 'number' ? (
                     <View style={styles.infoRow}>
-                      <Feather name="clock" size={14} color={colors.textMuted} />
+                      <Feather name="clock" size={14} color={colors.textMuted}  importantForAccessibility="no" />
                       <Text style={styles.infoText}>{t('orders.returnWindow').replace('{time}', fmtWindow(order.returnWindowMsRemaining))}</Text>
                     </View>
                   ) : null}
 
                   <View style={styles.actions}>
-                    {n > 0 ? <AppButton title={againLabel} variant="ghost" onPress={() => void reorder(id)} /> : null}
+                    {n > 0 ? <AppButton title={againLabel} variant="ghost" disabled={reorderBusy === id} onPress={() => void reorder(id)} /> : null}
                     <AppButton title={t('orders.details')} variant="ghost" onPress={() => (navigation as any).navigate('orderDetail', { orderId: id })} />
-                    <AppButton title={t('orders.track')} variant="ghost" onPress={() => (navigation as any).navigate('orderTracking', { orderId: id })} />
+                    {!TERMINAL_ORDER_STATUSES.has(status) ? (
+                      <AppButton title={t('orders.track')} variant="ghost" onPress={() => (navigation as any).navigate('orderTracking', { orderId: id })} />
+                    ) : null}
                     {['CREATED', 'PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'STORE_ACCEPTED', 'PICKING', 'PACKED'].includes(status) ? (
                       <AppButton title={t('orders.cancel')} variant="danger" testID="order-cancel" onPress={() => setCancelTarget(id)} />
                     ) : null}
                     {status === 'DELIVERED' && (order.returnWindowMsRemaining ?? 0) > 0 ? (
-                      <AppButton title={t('orders.return')} variant="ghost" onPress={() => (navigation as any).navigate('returns', { orderId: id })} />
+                      <AppButton title={t('orders.return')} variant="ghost" onPress={() => setReturnTarget(id)} />
                     ) : null}
                   </View>
 
@@ -360,7 +410,7 @@ export function OrdersScreen() {
                             key={s}
                             activeOpacity={0.7}
                             onPress={() => setRatingStars((prev) => ({ ...prev, [id]: s }))}
-                            accessibilityLabel={t('orders.star').replace('{count}', String(s))}
+                            accessibilityLabel={t(s === 1 ? 'orders.starOne' : 'orders.star').replace('{count}', String(s))}
                             accessibilityRole="button"
                             accessibilityState={{ selected: (ratingStars[id] ?? 0) >= s }}
                             style={styles.starBtn}
@@ -379,7 +429,7 @@ export function OrdersScreen() {
                         placeholderTextColor={colors.textMuted}
                         accessibilityLabel={t('orders.ratingComment')}
                       />
-                      <AppButton title={t('orders.submitRating')} onPress={() => void submitRating(id)} />
+                      <AppButton title={t('orders.submitRating')} disabled={ratingBusy === id} onPress={() => void submitRating(id)} />
                     </View>
                   ) : null}
 
@@ -388,7 +438,7 @@ export function OrdersScreen() {
                       <Text style={styles.blockLabel}>{t('orders.tipRider')}</Text>
                       <View style={styles.actions}>
                         {[1000, 2000, 5000].map((p) => (
-                          <AppButton key={p} title={formatPaisa(p)} variant="ghost" onPress={() => void addTip(id, p)} />
+                          <AppButton key={p} title={formatPaisa(p)} variant="ghost" disabled={tipBusy === id} onPress={() => void addTip(id, p)} />
                         ))}
                       </View>
                     </View>
@@ -411,6 +461,24 @@ export function OrdersScreen() {
         actions={[
           { label: t('orders.keepIt'), kind: 'secondary', onPress: () => setCancelTarget(null) },
           { label: t('orders.cancel'), kind: 'destructive', onPress: () => { if (cancelTarget) void confirmCancel(cancelTarget); } },
+        ]}
+      />
+
+      <DialogModal
+        visible={returnTarget !== null}
+        title={t('returns.requestTitle')}
+        body={t('returns.reasonPrompt')}
+        onClose={() => { if (!returnBusy) setReturnTarget(null); }}
+        loading={returnBusy}
+        stacked
+        actions={[
+          ...RETURN_CODES.map((code) => ({
+            label: t(RETURN_REASON_KEYS[code]),
+            kind: 'secondary' as const,
+            testID: `return-reason-${code.toLowerCase()}`,
+            onPress: (): Promise<void> => (returnTarget ? submitReturn(returnTarget, code) : Promise.resolve()),
+          })),
+          { label: t('orders.keepIt'), kind: 'secondary' as const, testID: 'return-reason-cancel', onPress: () => setReturnTarget(null) },
         ]}
       />
     </>
@@ -442,6 +510,8 @@ function makeStyles(colors: ReturnType<typeof useTheme>['colors']) {
     starsRow: { flexDirection: 'row', gap: 4 },
     starBtn: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center' },
     status: { marginTop: 4 },
+    inlineError: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+    inlineRetry: { minHeight: MIN_TAP_TARGET, minWidth: MIN_TAP_TARGET, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
     input: {
       borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, padding: 10,
       marginTop: 4, backgroundColor: colors.surface, color: colors.text, fontSize: 14, minHeight: 44,

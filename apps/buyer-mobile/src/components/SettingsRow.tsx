@@ -53,12 +53,7 @@ export function SettingsRow({
   const s = useMemo(() => makeStyles(colors), [colors]);
   const tint = destructive ? colors.danger : colors.accentDeep;
   const label = value ? `${title}, ${value}` : title;
-  const state =
-    interaction === 'switch'
-      ? { checked: Boolean(checked) }
-      : interaction === 'selection'
-        ? { selected: false }
-        : undefined;
+  const state = interaction === 'switch' ? { checked: Boolean(checked) } : undefined;
 
   return (
     <TouchableOpacity
@@ -72,7 +67,7 @@ export function SettingsRow({
       style={[s.row, disabled && s.rowDisabled]}
     >
       <View style={[s.icon, { backgroundColor: colors.accentPale }]}>
-        <Feather name={icon} size={16} color={tint} />
+        <Feather name={icon} size={16} color={tint}  importantForAccessibility="no" />
       </View>
       <View style={s.labels}>
         <Text style={[type.bodyStrong, { color: destructive ? colors.danger : colors.text }]} numberOfLines={2}>

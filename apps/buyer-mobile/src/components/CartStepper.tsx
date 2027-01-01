@@ -57,6 +57,9 @@ export const CartStepper = React.memo(function CartStepper({
   const { colors, radius, space } = useTheme();
   const { t } = useLocale();
   const state = stepperState({ available }, cartQty);
+  const prefix = productLabel ? `${productLabel}, ` : '';
+  const decDisabled = Boolean(disabled || cartQty <= 0);
+  const incDisabled = !state.canInc || Boolean(disabled) || !canAdd;
 
   const handleAdd = () => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -87,7 +90,7 @@ export const CartStepper = React.memo(function CartStepper({
         accessibilityLabel={addDisabled && addDisabledReason ? addDisabledReason : productLabel ? `${productLabel}, ${t('cart.addA11y')}` : t('cart.addA11y')}
         accessibilityState={{ disabled: addDisabled }}
       >
-        <Feather name="plus" size={14} color={fg} />
+        <Feather name="plus" size={14} color={fg}  importantForAccessibility="no" />
         <Text style={[type.label, { color: fg }]}>{t('cart.add')}</Text>
       </TouchableOpacity>
     );
@@ -96,18 +99,20 @@ export const CartStepper = React.memo(function CartStepper({
   return (
     <View style={[styles.stepper, disabled && { opacity: DISABLED_OPACITY }]}>
       <TouchableOpacity
-        style={[styles.stepBtn, { borderColor: colors.accent, borderRadius: radius.sm }]}
+        style={[styles.stepBtn, { borderColor: decDisabled ? colors.border : colors.accent, borderRadius: radius.sm }]}
         activeOpacity={0.7}
         onPress={handleDec}
+        disabled={decDisabled}
         testID={testIds?.dec}
         accessibilityRole="button"
-        accessibilityLabel={cartQty === 1 ? t('cart.removeFromCart') : t('cart.decreaseQty')}
+        accessibilityLabel={prefix + (cartQty === 1 ? t('cart.removeFromCart') : t('cart.decreaseQty'))}
+        accessibilityState={{ disabled: decDisabled }}
       >
         <Feather
           name={cartQty === 1 ? 'trash-2' : 'minus'}
           size={14}
-          color={cartQty === 1 ? colors.danger : colors.accent}
-        />
+          color={decDisabled ? colors.textMuted : cartQty === 1 ? colors.danger : colors.accent}
+         importantForAccessibility="no" />
       </TouchableOpacity>
 
       <Text
@@ -126,17 +131,17 @@ export const CartStepper = React.memo(function CartStepper({
         ]}
         activeOpacity={0.7}
         onPress={handleInc}
-        disabled={!state.canInc || Boolean(disabled) || !canAdd}
+        disabled={incDisabled}
         testID={testIds?.inc}
         accessibilityRole="button"
-        accessibilityLabel={t('cart.increaseQty')}
-        accessibilityState={{ disabled: !state.canInc || Boolean(disabled) || !canAdd }}
+        accessibilityLabel={prefix + t('cart.increaseQty')}
+        accessibilityState={{ disabled: incDisabled }}
       >
         <Feather
           name="plus"
           size={14}
           color={state.canInc && !disabled && canAdd ? colors.accent : colors.textMuted}
-        />
+         importantForAccessibility="no" />
       </TouchableOpacity>
 
       {state.caption ? (

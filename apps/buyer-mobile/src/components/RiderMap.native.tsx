@@ -17,6 +17,8 @@ export default function RiderMap({ lat, lng, height = 200 }: RiderMapProps) {
     <View
       style={[styles.box, { borderColor: colors.border, height }]}
       testID="rider-map-card"
+      accessible
+      accessibilityRole="image"
       accessibilityLabel={t('tracking.liveRiderMap')}
     >
       <MapView

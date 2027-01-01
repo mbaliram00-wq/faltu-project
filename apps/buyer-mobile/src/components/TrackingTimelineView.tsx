@@ -63,7 +63,7 @@ export function TrackingTimelineView({ timeline, times }: TrackingTimelineViewPr
             {step.current ? (
               <ActivityIndicator size="small" color={colors.accent} />
             ) : step.done ? (
-              <Feather name="check" size={12} color={colors.statusSuccess} />
+              <Feather name="check" size={12} color={colors.statusSuccess}  importantForAccessibility="no" />
             ) : null}
             {times?.[step.id] ? (
               <Text

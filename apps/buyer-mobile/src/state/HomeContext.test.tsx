@@ -676,7 +676,6 @@ describe('HomeContext type exports', () => {
       setStoreId: () => {},
       setCategory: () => {},
       onRefresh: () => {},
-      handleAddToCart: async () => {},
       handleSetQty: async () => {},
       handleAdjustQty: async () => {},
       handleRemoveFromCart: async () => {},
@@ -688,7 +687,7 @@ describe('HomeContext type exports', () => {
     };
     expect(c.serviceMode).toBe('grocery');
     expect(typeof c.load).toBe('function');
-    expect(typeof c.handleAddToCart).toBe('function');
+    expect(typeof c.handleSetQty).toBe('function');
   });
 });
 

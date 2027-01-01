@@ -45,7 +45,7 @@ export function LocationBar() {
       }
       accessibilityLiveRegion="polite"
     >
-      <Feather name="map-pin" size={16} color={serviceable === false ? colors.danger : colors.accent} />
+      <Feather name="map-pin" size={16} color={serviceable === false ? colors.danger : colors.accent} importantForAccessibility="no" />
       {loading ? (
         <ActivityIndicator size="small" color={colors.accent} style={{ marginLeft: 6 }} />
       ) : error ? (
@@ -80,7 +80,7 @@ export function LocationBar() {
       {serviceable === false && (
         <View style={[styles.dot, { backgroundColor: colors.danger }]} />
       )}
-      <Feather name="chevron-right" size={14} color={colors.textMuted} style={{ marginLeft: 'auto' }} />
+      <Feather name="chevron-right" size={14} color={colors.textMuted} style={{ marginLeft: 'auto' }} importantForAccessibility="no" />
     </TouchableOpacity>
   );
 }

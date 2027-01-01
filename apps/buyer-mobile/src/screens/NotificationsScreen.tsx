@@ -108,8 +108,8 @@ function NotificationsContent({ signedIn }: { signedIn: boolean }) {
     const rowStyle = [styles.item, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, padding: space.sm }];
     const content = (
       <>
-        <View style={[styles.iconWrap, { backgroundColor: colors.accentSoft }]}>
-          <Feather name={icon} size={18} color={colors.textSecondary} />
+        <View style={[styles.iconWrap, { backgroundColor: colors.accentSoft }]} importantForAccessibility="no">
+          <Feather name={icon} size={18} color={colors.textSecondary} importantForAccessibility="no" />
         </View>
         <View style={styles.itemBody}>
           <Text style={[type.label, { color: colors.text }]}>{humanize(item.title, t)}</Text>
@@ -118,8 +118,8 @@ function NotificationsContent({ signedIn }: { signedIn: boolean }) {
             {new Date(item.createdAt).toLocaleString(locale === 'en' ? 'en-IN' : 'hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}
           </Text>
         </View>
-        {unread ? <View style={[styles.unreadDot, { backgroundColor: colors.accent }]} /> : null}
-        {canOpen ? <Feather name="chevron-right" size={18} color={colors.textMuted} /> : null}
+        {unread ? <View style={[styles.unreadDot, { backgroundColor: colors.accent }]} importantForAccessibility="no" /> : null}
+        {canOpen ? <Feather name="chevron-right" size={18} color={colors.textMuted} importantForAccessibility="no" /> : null}
       </>
     );
     return canOpen ? (
@@ -157,7 +157,7 @@ function NotificationsContent({ signedIn }: { signedIn: boolean }) {
         accessibilityRole="list"
         ListEmptyComponent={
           !signedIn ? <EmptyStateView kind="notifications" title={t('aux.signInTitle')} body={t('aux.signInBody')} ctaLabel={t('notifications.browse')} onCTA={() => (navigation as any).navigate('home')} /> :
-          error ? <EmptyStateView kind="offline" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} ctaLabel={t('notifications.retry')} onCTA={onRefresh} /> : loading || refreshing ? (
+          error ? <EmptyStateView kind="error" title={t('aux.loadFailed')} body={t('aux.loadFailedBody')} ctaLabel={t('notifications.retry')} onCTA={onRefresh} /> : loading || refreshing ? (
             <SkeletonView blocks={[{ kind: 'text', widthRatio: 0.5, heightPx: 20 }, { kind: 'image', widthRatio: 1, heightPx: 80 }, { kind: 'image', widthRatio: 1, heightPx: 80 }]} />
           ) : (
             <EmptyStateView kind="notifications" title={t('notifications.emptyTitle')} body={t('notifications.emptyBody')} ctaLabel={t('notifications.browse')} onCTA={() => (navigation as any).navigate('home')} />
