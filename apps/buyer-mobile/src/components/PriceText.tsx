@@ -4,7 +4,8 @@
  */
 export function formatPaisa(paisa: number): string {
   if (!Number.isFinite(paisa)) return '₹0';
-  const rounded = Math.round(paisa);
+  // Money is integer paisa by contract; truncate (never round up) a stray fraction.
+  const rounded = Math.trunc(paisa);
   const sign = rounded < 0 ? '-' : '';
   const abs = Math.abs(rounded);
   const rupees = Math.floor(abs / 100);

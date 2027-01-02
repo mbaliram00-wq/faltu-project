@@ -302,7 +302,7 @@ function CategoryGridContent({ storeId }: { storeId: string }) {
         <TouchableOpacity
           onPress={() => setFiltersOpen(true)}
           accessibilityRole="button"
-          accessibilityLabel={`${t('search.sortAndFilter')}${activeFilterCount ? `, ${activeFilterCount} active` : ''}`}
+          accessibilityLabel={`${t('search.sortAndFilter')}${activeFilterCount ? ', ' + t('search.activeOptions').replace('{count}', String(activeFilterCount)) : ''}`}
           style={[
             styles.iconAction,
             {

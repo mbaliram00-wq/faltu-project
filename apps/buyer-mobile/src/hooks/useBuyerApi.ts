@@ -36,10 +36,7 @@ export function useBuyerApi() {
         await api.markNotificationRead(String(n.id));
       }
     },
-    // cart
-    loadCart: async (): Promise<Cart | null> => {
-      try { return await api.getCart(); } catch { return null; }
-    },
+    // cart (no loadCart wrapper: CartProvider reads api.getCart directly and surfaces loadError)
     addToCart: (storeId: string, productId: string): Promise<Cart> =>
       api.addCartItem(storeId, productId, 1),
     setQty: (productId: string, next: number): Promise<Cart> =>
@@ -115,7 +112,8 @@ export function useBuyerApi() {
     // stores / cities
     listStores: (): Promise<Store[]> => api.listStores(),
     getStore: (storeId: string) => api.getStore(storeId),
-    listCities: (): Promise<CityConfig[]> => api.listCities().catch(() => [] as CityConfig[]),
+    // No catch-to-empty here: HomeContext tracks failures for its error state.
+    listCities: (): Promise<CityConfig[]> => api.listCities(),
     // favorites
     listFavorites: (storeId?: string): Promise<{ items: FavoriteLine[] }> =>
       api.listFavorites(storeId ? { storeId } : undefined),
@@ -141,10 +139,8 @@ export function useBuyerApi() {
     revokeSession: (sessionId: string): Promise<void> => api.revokeSession(sessionId),
     deleteAccount: (): Promise<{ ok: boolean }> => api.deleteAccount(),
     loginHistory: () => api.loginHistory(),
-    // home feed
-    getHomeFeed: async () => {
-      try { return await api.getHomeFeed(); } catch { return null; }
-    },
+    // home feed (caller treats failure as optional-rail absence)
+    getHomeFeed: () => api.getHomeFeed(),
     // payments
     createPaymentCheckout: (orderId: string, opts?: { idempotencyKey?: string; provider?: string }) =>
       api.createPaymentCheckout(orderId, opts ?? {}),
