@@ -216,6 +216,55 @@ describe('SecureAuthProvider — session lifecycle (bearer-only, AD-02)', () => 
     expect(fetchMock).not.toHaveBeenCalledWith('http://localhost:3000/auth/logout', expect.anything());
   });
 
+  it('keeps stored credentials when restore verification is indeterminate (network down)', async () => {
+    store.set('faltu_auth_token', 'restored-jwt');
+    store.set('faltu_refresh_token', 'restored-refresh');
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network request failed'); }));
+
+    renderProvider();
+    await flush();
+    await flush();
+
+    expect(ctx.loading).toBe(false);
+    expect(ctx.token).not.toBe('restored-jwt');
+    // Offline/slow /me proves nothing about the session: never clear it.
+    expect(store.get('faltu_auth_token')).toBe('restored-jwt');
+    expect(store.get('faltu_refresh_token')).toBe('restored-refresh');
+  });
+
+  it('clears stored credentials only on definitive server rejection (401)', async () => {
+    store.set('faltu_auth_token', 'restored-jwt');
+    store.set('faltu_refresh_token', 'restored-refresh');
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 401, json: async () => ({}) })));
+
+    renderProvider();
+    await flush();
+    await flush();
+
+    expect(ctx.loading).toBe(false);
+    expect(ctx.token).not.toBe('restored-jwt');
+    expect(store.has('faltu_auth_token')).toBe(false);
+    expect(store.has('faltu_refresh_token')).toBe(false);
+  });
+
+  it('admits a session whose /me verification answers after the old read deadline', async () => {
+    vi.useFakeTimers();
+    store.set('faltu_auth_token', 'restored-jwt');
+    const gate = deferred<Response>();
+    vi.stubGlobal('fetch', vi.fn(async () => gate.promise));
+
+    renderProvider();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    // Read settled long ago; slow verification must not be abandoned.
+    expect(ctx.loading).toBe(true);
+
+    gate.resolve({ ok: true, status: 200, json: async () => ({ sub: 'buyer-1', role: 'buyer' }) } as Response);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await flush();
+
+    expect(ctx.token).toBe('restored-jwt');
+  });
+
   it('expires the session cookie on logout', async () => {
     const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }));
     vi.stubGlobal('fetch', fetchMock);
