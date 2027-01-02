@@ -248,7 +248,7 @@ describe('OrdersContext read ownership', () => {
       expect(ordersCtx.orders[0].id).toBe('new-order');
       expect(ordersCtx.orders.find((o) => o.id === 'p1-0')?.status).toBe('STORE_ACCEPTED');
       await act(async () => { ordersCtx.loadMore(); });
-      expect(orderMocks.listOrders).toHaveBeenLastCalledWith({ limit: 20, offset: 40 });
+      expect(orderMocks.listOrders).toHaveBeenLastCalledWith({ limit: 20, offset: 41 });
     } finally {
       vi.useRealTimers();
     }

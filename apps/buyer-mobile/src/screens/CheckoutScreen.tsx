@@ -804,7 +804,7 @@ export function CheckoutScreen() {
             : t('checkout.payment.upiRetryNote')}
         </Text>
         {__DEV__ && !upiAvailable && !upiChecking ? (
-          <TouchableOpacity accessibilityRole="button" disabled={submitting} onPress={() => setUpiRetry(n => n + 1)} style={styles.linkBtn}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('checkout.payment.upiRetry')} accessibilityState={{ disabled: submitting, busy: submitting }} disabled={submitting} onPress={() => setUpiRetry(n => n + 1)} style={styles.linkBtn}>
             <Text style={[type.label, { color: colors.accentDeep }]} >{t('checkout.payment.upiRetry')}</Text>
           </TouchableOpacity>
         ) : null}

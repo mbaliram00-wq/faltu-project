@@ -15,6 +15,7 @@ const favorites = read('./FavoritesScreen.tsx');
 const notificationSettings = read('./NotificationSettingsScreen.tsx');
 const notifications = read('./NotificationsScreen.tsx');
 const priceText = read('../components/PriceText.tsx');
+const buyerApi = read('../hooks/useBuyerApi.ts');
 
 describe('shared UX contract for latest buyer slice', () => {
   it('EmptyStateView supports error kind with dedicated copy keys', () => {
@@ -81,6 +82,12 @@ describe('shared UX contract for latest buyer slice', () => {
 
   it('PriceText avoids floating point division', () => {
     expect(priceText).toContain('Math.floor(abs / 100)');
+  });
+
+  it('useBuyerApi does not swallow cart/home/city transport errors', () => {
+    expect(buyerApi).not.toContain('catch { return null; }');
+    expect(buyerApi).not.toContain(".catch(() => [] as CityConfig[])");
+    expect(buyerApi).not.toContain('loadCart: async');
   });
 
   it('NotificationSettings disables permission row while request is busy', () => {

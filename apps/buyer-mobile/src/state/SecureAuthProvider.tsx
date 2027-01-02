@@ -25,6 +25,7 @@ const REFRESH_BEFORE_MS = 5 * 60 * 1000; // refresh 5 min before expiry
 const MAX_PENDING_LOGOUTS = 5;
 /** A hung logout call must not wedge every later flush. */
 const LOGOUT_FETCH_TIMEOUT_MS = 10_000;
+const RESTORE_READ_TIMEOUT_MS = 2_500;
 
 interface PendingLogoutRevocation {
   accessToken: string;
@@ -108,17 +109,39 @@ async function loadTokens(): Promise<{ token: string | null; refreshToken: strin
 
 // Server is authoritative for buyer identity; never admit a persisted token
 // without verifying it (and its buyer role) against /me.
-async function verifyRestoredSession(token: string): Promise<{ ok: boolean; userId: string | null }> {
+type RestoreVerification =
+  | { status: 'verified'; userId: string }
+  | { status: 'rejected' }
+  | { status: 'indeterminate' };
+
+/**
+ * Only a definitive server rejection (401/403, or a verified non-buyer
+ * identity) may clear stored credentials. Network failure, timeout, 5xx or a
+ * malformed body proves nothing about the session: the buyer is signed out
+ * for this launch only, and the stored credentials survive for the next one.
+ */
+async function verifyRestoredSession(token: string): Promise<RestoreVerification> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LOGOUT_FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(`${apiBaseUrl()}/me`, {
       headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
     });
-    if (!res.ok) return { ok: false, userId: null };
+    if (res.status === 401 || res.status === 403) return { status: 'rejected' };
+    if (!res.ok) return { status: 'indeterminate' };
     const data = (await res.json()) as { sub?: unknown; role?: unknown };
-    const ok = typeof data.sub === 'string' && data.sub.length > 0 && data.role === 'buyer';
-    return { ok, userId: ok ? String(data.sub) : null };
+    if (typeof data.sub === 'string' && data.sub.length > 0 && data.role === 'buyer') {
+      return { status: 'verified', userId: data.sub };
+    }
+    if (typeof data.sub === 'string' && data.sub.length > 0 && typeof data.role === 'string') {
+      return { status: 'rejected' };
+    }
+    return { status: 'indeterminate' };
   } catch {
-    return { ok: false, userId: null };
+    return { status: 'indeterminate' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -331,7 +354,7 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
     let live = true;
     const epoch = sessionGenerationRef.current;
     void verifyRestoredSession(parentToken).then((verified) => {
-      if (live && verified.ok && sessionGenerationRef.current === epoch && tokenRef.current === parentToken) {
+      if (live && verified.status === 'verified' && sessionGenerationRef.current === epoch && tokenRef.current === parentToken) {
         setBuyerId(verified.userId);
       }
     });
@@ -364,13 +387,18 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
       if (token) {
         const verified = await verifyRestoredSession(token);
         if (done || sessionGenerationRef.current !== restoreGeneration) return;
-        if (!verified.ok) {
+        if (verified.status === 'rejected') {
           admittedToken = null;
           admittedRefresh = null;
           await withTokenStorageLock(async () => {
             if (done || sessionGenerationRef.current !== restoreGeneration) return;
             await clearTokens();
           }).catch(() => undefined);
+        } else if (verified.status === 'indeterminate') {
+          // Signed out for this launch; stored credentials are NOT cleared,
+          // so a later launch (or refresh) can still restore the session.
+          admittedToken = null;
+          admittedRefresh = null;
         } else {
           admittedBuyerId = verified.userId;
         }
@@ -387,9 +415,16 @@ export function SecureAuthProvider({ children }: { children: React.ReactNode }) 
       if (admittedRefresh) refreshTokenRef.current = admittedRefresh;
       setLoading(false);
     };
-    void loadTokens().then(({ token, refreshToken }) => { void finish(token, refreshToken); });
-    // ponytail: SecureStore can hang on a cold emulator; don't block Home forever
-    const t = setTimeout(() => { void finish(null, null); }, 1500);
+    // Bound only the SecureStore read (it can hang on a cold emulator).
+    // Once credentials are read, /me verification gets its own fetch timeout
+    // above; a slow-but-answering server must not discard a valid session.
+    let readSettled = false;
+    const t = setTimeout(() => { if (!readSettled) void finish(null, null); }, RESTORE_READ_TIMEOUT_MS);
+    void loadTokens().then(({ token, refreshToken }) => {
+      readSettled = true;
+      clearTimeout(t);
+      void finish(token, refreshToken);
+    });
     return () => {
       clearTimeout(t);
       appStateSubscription.remove();

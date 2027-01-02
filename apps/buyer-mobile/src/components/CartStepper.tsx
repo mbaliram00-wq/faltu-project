@@ -4,7 +4,7 @@
  * Haptic feedback on add/increment/decrement.
  */
 import React from 'react';
-import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { Text, TouchableOpacity, View, StyleSheet, AccessibilityInfo } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { stepperState } from '@faltu/buyer-app';
@@ -61,18 +61,31 @@ export const CartStepper = React.memo(function CartStepper({
   const decDisabled = Boolean(disabled || cartQty <= 0);
   const incDisabled = !state.canInc || Boolean(disabled) || !canAdd;
 
+  const haptic = () => {
+    const read = AccessibilityInfo?.isReduceMotionEnabled;
+    if (typeof read === 'function') {
+      void Promise.resolve(read())
+        .then((reduced) => {
+          if (!reduced) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        })
+        .catch(() => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
+    } else {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+  };
+
   const handleAdd = () => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    haptic();
     onAdd();
   };
 
   const handleInc = () => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    haptic();
     onInc();
   };
 
   const handleDec = () => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    haptic();
     onDec();
   };
 

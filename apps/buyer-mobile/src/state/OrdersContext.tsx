@@ -128,12 +128,12 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
           const seen = new Set(prev.map((o) => String(o.id)));
           const updated = prev.map((o) => fresh.get(String(o.id)) ?? o);
           const added = items.filter((o) => !seen.has(String(o.id)));
+          // Keep the pagination cursor aligned with the number of rows now
+          // present, including newly surfaced orders, so "load more" cannot
+          // re-fetch an already visible tail.
+          if (added.length > 0) offsetRef.current += added.length;
           return [...added, ...updated];
         });
-        if (offsetRef.current <= PAGE_SIZE) {
-          offsetRef.current = items.length;
-          setHasMore(items.length === PAGE_SIZE);
-        }
         setError('');
       } catch {
         if (current()) logEvent('orders.background_refresh_error');

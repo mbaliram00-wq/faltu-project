@@ -18,8 +18,9 @@ describe('formatPaisa integer paisa formatting', () => {
   it('formats negatives', () => {
     expect(formatPaisa(-500)).toBe('-₹5');
   });
-  it('rounds fractional paisa input', () => {
-    expect(formatPaisa(100.6)).toBe('₹1.01');
+  it('truncates fractional paisa input instead of rounding up', () => {
+    expect(formatPaisa(100.6)).toBe('₹1');
+    expect(formatPaisa(199.99)).toBe('₹1.99');
   });
   it('rejects non-finite input', () => {
     expect(formatPaisa(Number.NaN)).toBe('₹0');
